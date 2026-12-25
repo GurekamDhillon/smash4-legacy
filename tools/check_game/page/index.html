@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Informe de Smash 4</title>
+<meta name="claude:search" content="Página que lee un archivo .wua de Smash 4 en el propio navegador y escribe un informe técnico: funciones encontradas, instrucciones y funciones de la consola que usa. La persona elige el archivo, espera unos segundos y copia el informe con un botón. Fondo azul noche con un gran recuadro turquesa para soltar el archivo.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#071c2c;--ink:#eaf7fb;--teal:#1f9bb0;--deep:#0d3a50;--gold:#ffb52e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:860px;margin:auto;padding:clamp(24px,5vw,56px) 16px}
+h1{font:italic 800 clamp(36px,7vw,52px)/1.05 "Barlow Condensed",Impact,sans-serif;margin:0 0 10px}
+p{margin:0 0 18px;max-width:62ch}
+#drop{display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;min-height:300px;padding:28px;cursor:pointer;background:var(--teal);color:#fff;clip-path:polygon(28px 0,100% 0,calc(100% - 28px) 100%,0 100%);font-size:19px}
+#drop b{font:italic 800 34px/1.1 "Barlow Condensed",Impact,sans-serif}
+#drop.on{background:#2bb7ce}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+#file:focus-visible+#drop{outline:4px solid var(--gold);outline-offset:4px}
+#drop span,button{display:inline-block;min-height:48px;padding:11px 26px;background:var(--gold);color:#1c1200;font:600 18px/26px Barlow,sans-serif;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#state{font-size:21px;font-weight:600;margin:22px 0 14px;min-height:32px}
+#bar{height:8px;background:var(--deep)}#bar i{display:block;height:100%;width:0;background:var(--gold)}
+#result{margin-top:8px}
+textarea{width:100%;height:260px;margin-top:16px;padding:14px;background:#041019;color:var(--ink);border:0;font:14px/1.45 Consolas,monospace;resize:vertical}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>Informe de Smash 4</h1>
+<p>Elige tu juego y copia el resultado. Se lee aquí, en tu navegador: no se sube nada ni se cambia tu archivo.</p>
+<input type="file" id="file" accept=".wua,.rpx">
+<label id="drop" for="file"><b>Smash4-USA-v304.wua</b>Está en Documentos, carpeta wiiu<span>Elegir archivo</span></label>
+<div id="state" role="status"></div>
+<div id="bar" hidden><i></i></div>
+<div id="result" hidden>
+  <button id="copy">Copiar informe</button>
+  <textarea id="text" readonly aria-label="Informe" spellcheck="false"></textarea>
+</div>
+</main>
+<script src="fzstd.js"></script><script src="wua.js"></script><script src="analyzer.js"></script>
+<script>{
+const $=i=>document.getElementById(i),pause=()=>new Promise(r=>setTimeout(r,60));
+const say=(t,p)=>{$("state").textContent=t;$("bar").hidden=p==null;if(p!=null)$("bar").firstChild.style.width=p*100+"%"};
+const finish=t=>{$("text").value=t;$("result").hidden=false};
+let busy=false;
+async function game(f){
+  const tail=dv(await slice(f,Math.max(0,f.size-4),Math.min(4,f.size)));
+  if(f.size>=144&&tail.getUint32(0)===0x169f52d6){
+    const z=await openWua(f),up=z.kids(z.root).filter(n=>n.name.toLowerCase().startsWith("0005000e10144f00"));
+    if(up.length!==1)throw Error("no encuentro la actualización de Smash 4 USA dentro del archivo");
+    const get=(n,q)=>z.kids(n).find(k=>k.name.toLowerCase()===q),code=get(up[0],"code"),r=code&&get(code,"cross_f.rpx");
+    if(!r)throw Error("falta code/cross_f.rpx");
+    return z.read(r)}
+  if(f.size<4e8&&dv(await slice(f,0,4)).getUint32(0)===0x7f454c46)return slice(f,0,f.size);
+  throw Error("ese archivo no es el juego. Busca Smash4-USA-v304.wua")}
+async function run(f){
+  if(busy)return;busy=true;$("result").hidden=true;
+  try{
+    say("Leyendo el juego…",.25);await pause();
+    const d=await game(f);
+    say("Analizando. La página puede quedarse quieta unos segundos…",.6);await pause();
+    const m=await loadAnalyzer(),p=m._malloc(d.length);
+    if(!p)throw Error("falta memoria: cierra otras pestañas y prueba otra vez");
+    m.HEAPU8.set(d,p);
+    const t=m.UTF8ToString(m._analyze(p,d.length));
+    finish(t);
+    say(t.includes("ERROR:")?"Terminó con un error. Copia el informe igual y pásaselo a Claude.":"Listo. Copia el informe y pégalo en el chat de Claude.",1);
+  }catch(e){finish("ERROR: "+(e&&e.message||e)+"\narchivo: "+f.name+", "+f.size+" bytes");say("No se pudo: "+(e&&e.message||e))}
+  busy=false}
+$("file").onchange=e=>{const f=e.target.files[0];e.target.value="";f&&run(f)};
+$("copy").onclick=async()=>{const t=$("text");t.focus();t.select();
+  try{await navigator.clipboard.writeText(t.value);$("copy").textContent="Copiado"}
+  catch{$("copy").textContent=document.execCommand("copy")?"Copiado":"Pulsa Ctrl+C"}
+  setTimeout(()=>$("copy").textContent="Copiar informe",2500)};
+addEventListener("dragover",e=>{e.preventDefault();$("drop").className="on"});
+addEventListener("dragleave",()=>$("drop").className="");
+addEventListener("drop",e=>{e.preventDefault();$("drop").className="";const f=e.dataTransfer.files[0];f&&run(f)});
+}</script></body></html>

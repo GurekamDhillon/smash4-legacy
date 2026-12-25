@@ -421,7 +421,19 @@ static Bytes load(FILE* f) {                       // a .wua, or a cross_f.rpx o
   return w.extract(w.child(w.child(w.child(w.node(0), "0005000e10144f00", true), "code", false), "cross_f.rpx", false));
 }
 
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+// For the web page: it reads the .wua itself and hands over cross_f.rpx.
+extern "C" const char* analyze(const u8* data, u32 size) {
+  static char* text = nullptr; static size_t length = 0;
+  free(text); text = nullptr;
+  FILE* o = open_memstream(&text, &length);
+  try { Rpx r(Bytes(data, data + size)); report(r, o, false); }
+  catch (const std::bad_alloc&) { fprintf(o, "\nERROR: falta memoria\n"); }
+  catch (const std::exception& e) { fprintf(o, "\nERROR: %s\n", e.what()); }
+  fclose(o);
+  return text;
+}
+#elif defined(_WIN32)
 static std::wstring folder_of_program() { wchar_t p[4096]; DWORD n = GetModuleFileNameW(nullptr, p, 4096); while (n && p[n - 1] != L'\\') --n; return {p, n}; }
 static bool exists(const std::wstring& p) { const DWORD a = GetFileAttributesW(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
 static std::wstring find_game() {

@@ -7,3 +7,6 @@ out of the repository anyway.
 
 - Build: `build.sh <zlib source> <zstd source> <output folder>` (Linux with mingw-w64)
 - Test: `python test.py <check_game> <files.rpx>` compares it with `recomp/`
+
+`page/` is the same check as a web page, for when Windows blocks the program. It reads the game inside the browser
+and sends nothing. Build `page/analyzer.js` with `build_page.sh`. `fzstd.js` is by Arjun Barrett (MIT).
