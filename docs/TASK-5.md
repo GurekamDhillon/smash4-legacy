@@ -16,6 +16,8 @@ Also tested:
 
 ## To finish
 
+First, `Tarea5.exe` (`tools/check_game`) answers steps 1 and the decoding half of step 2 with a double-click on Seimy's PC.
+
 1. `python tools/check_symtab.py private/dumps/cross_f.rpx`
 2. `python recomp/recomp.py private/dumps/cross_f.rpx private/generated`. It must end with `OK`.
 3. Compile everything in `private/generated` with the settings in the plan.

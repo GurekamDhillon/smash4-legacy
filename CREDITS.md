@@ -7,6 +7,7 @@
 | [Melee Unlocked](https://github.com/Hero88go/melee-unlocked) | `net/`, `docs/mu-net-protocol.md`, `recomp/gekko.py`, `recomp/emit.py`, `runtime/ppc/` | GPL-3.0-or-later; files in `net/` and `runtime/ppc/` are GPL-2.0-or-later |
 | [Dolphin](https://github.com/dolphin-emu/dolphin) | Exact float rules in `runtime/ppc/`. Its interpreter is the reference in `tests/oracle/` (not copied) | GPL-2.0-or-later |
 | [Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC) | Test adapters in `tests/oracle/`; the way `recomp/functions.py` finds functions and switches | MIT, `tests/oracle/LICENSE-smash4pc.txt` |
+| zlib (zlib license), zstd (BSD-3-Clause) | Built into `Tarea5.exe`. Not copied here | as named |
 | Anton, Russo One, Barlow Condensed | Fonts in `mod/menus/fonts/` | SIL Open Font License 1.1 |
 
 ## References

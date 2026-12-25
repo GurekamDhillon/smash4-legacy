@@ -10,6 +10,7 @@
 *.nut
 *.nus3bank
 stats.json
+resultado-*.txt
 /generated/
 
 # Builds
