@@ -435,12 +435,40 @@ static std::wstring find_game() {
   o.lpstrFilter = L"Smash 4 (*.wua)\0*.wua\0"; o.lpstrTitle = L"Elige tu Smash4-USA-v304.wua"; o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
   return GetOpenFileNameW(&o) ? pick : L"";
 }
+// Windows may refuse to write next to the program or in Documents (ransomware protection, a synced or
+// read-only folder), so there are several places to try. The last ones are always the user's own.
+static FILE* open_result(std::wstring& at, std::string& tried) {
+  std::vector<std::wstring> places{folder_of_program()};
+  for (const KNOWNFOLDERID* id : {&FOLDERID_Downloads, &FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_LocalAppData}) {
+    PWSTR p = nullptr;
+    if (SHGetKnownFolderPath(*id, 0, nullptr, &p) == S_OK) places.push_back(std::wstring(p) + L"\\");
+    CoTaskMemFree(p);
+  }
+  wchar_t temp[MAX_PATH + 1]; const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
+  if (n && n <= MAX_PATH) places.push_back(temp);
+  for (const std::wstring& p : places) {
+    at = p + L"resultado-tarea5.txt";
+    SetLastError(0);
+    if (FILE* f = _wfopen(at.c_str(), L"wb")) return f;
+    tried += (tried.empty() ? "" : " ") + std::to_string(GetLastError());
+  }
+  return nullptr;
+}
+static void show_in_folder(const std::wstring& at) {
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (PIDLIST_ABSOLUTE id = ILCreateFromPathW(at.c_str())) { SHOpenFolderAndSelectItems(id, 0, nullptr, 0); ILFree(id); }
+}
 int wmain(int argc, wchar_t** argv) {
   const bool quiet = argc > 1;                     // with a file name: no windows, for the tests
-  std::wstring where = folder_of_program(), at = where + L"resultado-tarea5.txt", message; std::string why; bool clean = false, done = false;
-  FILE* o = _wfopen(at.c_str(), L"wb");
-  if (!o) { PWSTR docs = nullptr; if (SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs) == S_OK) at = std::wstring(docs) + L"\\resultado-tarea5.txt"; CoTaskMemFree(docs); o = _wfopen(at.c_str(), L"wb"); }
-  if (!o) { if (!quiet) MessageBoxW(nullptr, L"No puedo guardar el resultado. Copia el programa a otra carpeta.", L"Tarea 5", MB_ICONERROR); return 2; }
+  std::wstring at, message; std::string why, tried; bool clean = false, done = false;
+  FILE* o = open_result(at, tried);
+  if (!o) {
+    message = L"Windows no me deja guardar en ninguna carpeta. Dile a Claude estos n\u00fameros: " + std::wstring(tried.begin(), tried.end());
+    if (!quiet) MessageBoxW(nullptr, message.c_str(), L"Tarea 5", MB_ICONERROR);
+    printf("no se pudo guardar: %s\n", tried.c_str());
+    return 2;
+  }
+  if (!tried.empty()) fprintf(o, "(guardado aqui porque otras carpetas fallaron: %s)\n", tried.c_str());
   puts("Leyendo Smash 4. Solo leo, no cambio nada. Tarda menos de un minuto...");
   try {
     const std::wstring game = quiet ? argv[1] : find_game();
@@ -453,10 +481,12 @@ int wmain(int argc, wchar_t** argv) {
   } catch (const std::bad_alloc&) { why = "falta memoria: cierra otros programas y prueba otra vez"; }
   catch (const std::exception& e) { why = e.what(); }
   if (!done) fprintf(o, "\nERROR: %s\n", why.c_str());
+  if (fflush(o) || ferror(o)) { done = false; why = "no se pudo escribir el informe entero (disco lleno?)"; }
   fclose(o);
   puts(done ? "Listo." : why.c_str());
-  message = done ? L"Listo. P\u00e1sale a Claude este archivo:\n\n" + at : L"No se pudo terminar: " + std::wstring(why.begin(), why.end()) + L"\n\nP\u00e1sale a Claude este archivo:\n\n" + at;
+  message = done ? L"Listo. Al cerrar este aviso se abre la carpeta con el archivo marcado. Arr\u00e1stralo al chat de Claude:\n\n" + at : L"No se pudo terminar: " + std::wstring(why.begin(), why.end()) + L"\n\nP\u00e1sale a Claude este archivo:\n\n" + at;
   if (!quiet) MessageBoxW(nullptr, message.c_str(), L"Tarea 5", done ? MB_ICONINFORMATION : MB_ICONWARNING);
+  if (!quiet) show_in_folder(at);
   return done ? (clean ? 0 : 1) : 2;
 }
 #else
