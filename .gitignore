@@ -1,0 +1,29 @@
+# Game files and anything made from them. These must never be uploaded.
+/private/
+*.wua
+*.wud
+*.wux
+*.rpx
+*.rpl
+*.iso
+*.rvz
+*.nut
+*.nus3bank
+stats.json
+/generated/
+
+# Builds
+/build/
+/build-*/
+*.obj
+*.o
+*.pdb
+*.exe
+*.dll
+*.log
+
+# Local
+__pycache__/
+.vs/
+.vscode/
+.env

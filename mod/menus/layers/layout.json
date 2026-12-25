@@ -1,0 +1,449 @@
+{
+ "design_size": [
+  1456,
+  819
+ ],
+ "png_scale": 1.75824,
+ "note": "x,y,w,h are in design units (1456x819). Multiply by png_scale for 2560x1440, by 1.31868 for 1920x1080, by 0.87912 for 1280x720. Boxes include glows and shadows.",
+ "assets": {
+  "main-menu": {
+   "background": {
+    "file": "layers/main-menu/background.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 819.0
+   },
+   "frame": {
+    "file": "layers/main-menu/frame.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 819.0
+   },
+   "title-bar": {
+    "file": "layers/main-menu/title-bar.png",
+    "x": 279.8,
+    "y": 52.9,
+    "w": 583.5,
+    "h": 52.3
+   },
+   "notices-button": {
+    "file": "layers/main-menu/notices-button.png",
+    "x": 0.0,
+    "y": 116.6,
+    "w": 241.7,
+    "h": 96.7,
+    "in_repo": false
+   },
+   "smash-button-selected": {
+    "file": "layers/main-menu/smash-button-selected.png",
+    "x": 62.0,
+    "y": 76.2,
+    "w": 946.4,
+    "h": 621.6,
+    "in_repo": false
+   },
+   "smash-button-plain": {
+    "file": "layers/main-menu/smash-button-plain.png",
+    "x": 124.0,
+    "y": 138.2,
+    "w": 824.7,
+    "h": 497.7
+   },
+   "smash-button-plate-only": {
+    "file": "layers/main-menu/smash-button-plate-only.png",
+    "x": 124.0,
+    "y": 138.2,
+    "w": 824.7,
+    "h": 497.7
+   },
+   "online-button": {
+    "file": "layers/main-menu/online-button.png",
+    "x": 980.5,
+    "y": 104.6,
+    "w": 258.8,
+    "h": 258.8
+   },
+   "smash-tour-button": {
+    "file": "layers/main-menu/smash-tour-button.png",
+    "x": 669.4,
+    "y": 367.4,
+    "w": 672.3,
+    "h": 139.9,
+    "in_repo": false
+   },
+   "games-button": {
+    "file": "layers/main-menu/games-button.png",
+    "x": 803.6,
+    "y": 507.9,
+    "w": 587.0,
+    "h": 113.2,
+    "in_repo": false
+   },
+   "small-buttons-base": {
+    "file": "layers/main-menu/small-buttons-base.png",
+    "x": 518.7,
+    "y": 538.6,
+    "w": 666.6,
+    "h": 176.9
+   },
+   "challenges-button": {
+    "file": "layers/main-menu/challenges-button.png",
+    "x": 581.3,
+    "y": 550.6,
+    "w": 201.9,
+    "h": 118.9,
+    "in_repo": false
+   },
+   "3ds-button": {
+    "file": "layers/main-menu/3ds-button.png",
+    "x": 824.7,
+    "y": 639.8,
+    "w": 120.6,
+    "h": 69.4,
+    "in_repo": false
+   },
+   "help-button": {
+    "file": "layers/main-menu/help-button.png",
+    "x": 978.8,
+    "y": 639.8,
+    "w": 120.6,
+    "h": 68.8
+   },
+   "description-text": {
+    "file": "layers/main-menu/description-text.png",
+    "x": 312.2,
+    "y": 744.5,
+    "w": 799.7,
+    "h": 30.7
+   },
+   "logo-small": {
+    "file": "layers/main-menu/logo-small.png",
+    "x": 1181.9,
+    "y": 622.2,
+    "w": 265.0,
+    "h": 106.9
+   },
+   "button-hints": {
+    "file": "layers/main-menu/button-hints.png",
+    "x": 1116.5,
+    "y": 3.4,
+    "w": 188.8,
+    "h": 26.7
+   }
+  },
+  "character-select": {
+   "background": {
+    "file": "layers/character-select/background.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 819.0
+   },
+   "top-frame-and-back": {
+    "file": "layers/character-select/top-frame-and-back.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 135.9
+   },
+   "mode-plate": {
+    "file": "layers/character-select/mode-plate.png",
+    "x": 356.6,
+    "y": 52.9,
+    "w": 246.8,
+    "h": 72.2
+   },
+   "rule-bar": {
+    "file": "layers/character-select/rule-bar.png",
+    "x": 590.4,
+    "y": 68.8,
+    "w": 787.1,
+    "h": 56.3
+   },
+   "rule-bar-empty": {
+    "file": "layers/character-select/rule-bar-empty.png",
+    "x": 590.4,
+    "y": 68.8,
+    "w": 787.1,
+    "h": 56.3
+   },
+   "cell-empty": {
+    "file": "layers/character-select/cell-empty.png",
+    "x": 188.8,
+    "y": 142.2,
+    "w": 131.9,
+    "h": 76.2
+   },
+   "cell-random": {
+    "file": "layers/character-select/cell-random.png",
+    "x": 1006.1,
+    "y": 426.6,
+    "w": 131.9,
+    "h": 76.2
+   },
+   "cell-frame-cpu": {
+    "file": "layers/character-select/cell-frame-cpu.png",
+    "x": 1003.8,
+    "y": 425.4,
+    "w": 136.5,
+    "h": 78.5
+   },
+   "cell-selected-p1": {
+    "file": "layers/character-select/cell-selected-p1.png",
+    "x": 235.5,
+    "y": 322.5,
+    "w": 211.0,
+    "h": 141.6
+   },
+   "token-p1": {
+    "file": "layers/character-select/token-p1.png",
+    "x": 267.3,
+    "y": 410.1,
+    "w": 41.0,
+    "h": 42.1
+   },
+   "token-cpu": {
+    "file": "layers/character-select/token-cpu.png",
+    "x": 1100.5,
+    "y": 412.3,
+    "w": 41.0,
+    "h": 42.1
+   },
+   "logo-energy-back": {
+    "file": "layers/character-select/logo-energy-back.png",
+    "x": 405.5,
+    "y": 461.3,
+    "w": 645.0,
+    "h": 283.2
+   },
+   "logo": {
+    "file": "layers/character-select/logo.png",
+    "x": 479.5,
+    "y": 511.3,
+    "w": 491.4,
+    "h": 197.9
+   },
+   "bottom-bar": {
+    "file": "layers/character-select/bottom-bar.png",
+    "x": 0.0,
+    "y": 762.7,
+    "w": 1456.0,
+    "h": 56.3
+   },
+   "panel-p1-empty": {
+    "file": "layers/character-select/panel-p1-empty.png",
+    "x": 95.0,
+    "y": 504.5,
+    "w": 256.5,
+    "h": 261.6
+   },
+   "panel-p1-label": {
+    "file": "layers/character-select/panel-p1-label.png",
+    "x": 159.8,
+    "y": 722.3,
+    "w": 125.1,
+    "h": 35.3
+   },
+   "panel-cpu-random": {
+    "file": "layers/character-select/panel-cpu-random.png",
+    "x": 1111.3,
+    "y": 504.5,
+    "w": 256.5,
+    "h": 261.6
+   },
+   "panel-cpu-empty": {
+    "file": "layers/character-select/panel-cpu-empty.png",
+    "x": 1111.3,
+    "y": 504.5,
+    "w": 256.5,
+    "h": 261.6
+   },
+   "slot-none-p2": {
+    "file": "layers/character-select/slot-none-p2.png",
+    "x": 454.4,
+    "y": 701.8,
+    "w": 208.7,
+    "h": 64.3
+   },
+   "slot-none-p3": {
+    "file": "layers/character-select/slot-none-p3.png",
+    "x": 792.8,
+    "y": 701.8,
+    "w": 208.7,
+    "h": 64.3
+   },
+   "button-hints": {
+    "file": "layers/character-select/button-hints.png",
+    "x": 566.5,
+    "y": 792.8,
+    "w": 295.2,
+    "h": 26.2
+   }
+  },
+  "stage-select": {
+   "background": {
+    "file": "layers/stage-select/background.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 819.0
+   },
+   "top-frame-and-back": {
+    "file": "layers/stage-select/top-frame-and-back.png",
+    "x": 0.0,
+    "y": 0.0,
+    "w": 1456.0,
+    "h": 198.5
+   },
+   "title": {
+    "file": "layers/stage-select/title.png",
+    "x": 1111.9,
+    "y": 24.5,
+    "w": 308.3,
+    "h": 97.3
+   },
+   "preview-frame-random": {
+    "file": "layers/stage-select/preview-frame-random.png",
+    "x": 354.3,
+    "y": 62.6,
+    "w": 747.3,
+    "h": 373.1
+   },
+   "preview-frame-empty-name": {
+    "file": "layers/stage-select/preview-frame-empty-name.png",
+    "x": 354.3,
+    "y": 62.6,
+    "w": 747.3,
+    "h": 373.1
+   },
+   "logo": {
+    "file": "layers/stage-select/logo.png",
+    "x": 5.7,
+    "y": 185.4,
+    "w": 364.0,
+    "h": 147.9
+   },
+   "vs-card-p1-empty": {
+    "file": "layers/stage-select/vs-card-p1-empty.png",
+    "x": 9.7,
+    "y": 328.2,
+    "w": 166.6,
+    "h": 87.0
+   },
+   "vs-card-cpu-random": {
+    "file": "layers/stage-select/vs-card-cpu-random.png",
+    "x": 221.2,
+    "y": 328.2,
+    "w": 167.2,
+    "h": 87.0
+   },
+   "vs-text": {
+    "file": "layers/stage-select/vs-text.png",
+    "x": 171.2,
+    "y": 341.2,
+    "w": 60.3,
+    "h": 52.3
+   },
+   "form-title": {
+    "file": "layers/stage-select/form-title.png",
+    "x": 1276.8,
+    "y": 143.9,
+    "w": 128.0,
+    "h": 33.0
+   },
+   "form-normal-on": {
+    "file": "layers/stage-select/form-normal-on.png",
+    "x": 1100.5,
+    "y": 171.2,
+    "w": 308.8,
+    "h": 69.4
+   },
+   "form-omega-off": {
+    "file": "layers/stage-select/form-omega-off.png",
+    "x": 1107.4,
+    "y": 230.9,
+    "w": 295.8,
+    "h": 50.1
+   },
+   "form-music-off": {
+    "file": "layers/stage-select/form-music-off.png",
+    "x": 1107.4,
+    "y": 281.0,
+    "w": 295.8,
+    "h": 50.1
+   },
+   "grid-plate": {
+    "file": "layers/stage-select/grid-plate.png",
+    "x": 155.8,
+    "y": 406.1,
+    "w": 1142.0,
+    "h": 319.1
+   },
+   "thumb-frame": {
+    "file": "layers/stage-select/thumb-frame.png",
+    "x": 166.1,
+    "y": 415.2,
+    "w": 113.8,
+    "h": 75.6
+   },
+   "bottom-bar": {
+    "file": "layers/stage-select/bottom-bar.png",
+    "x": 0.0,
+    "y": 724.6,
+    "w": 1456.0,
+    "h": 94.4
+   },
+   "tab-extra": {
+    "file": "layers/stage-select/tab-extra.png",
+    "x": 544.9,
+    "y": 731.4,
+    "w": 216.7,
+    "h": 47.8
+   },
+   "tab-normal": {
+    "file": "layers/stage-select/tab-normal.png",
+    "x": 744.5,
+    "y": 731.4,
+    "w": 257.1,
+    "h": 47.8
+   },
+   "tab-custom": {
+    "file": "layers/stage-select/tab-custom.png",
+    "x": 984.5,
+    "y": 731.4,
+    "w": 236.6,
+    "h": 47.8
+   },
+   "tab-random-selected": {
+    "file": "layers/stage-select/tab-random-selected.png",
+    "x": 124.0,
+    "y": 713.8,
+    "w": 460.1,
+    "h": 83.6
+   },
+   "cursor-emblem": {
+    "file": "layers/stage-select/cursor-emblem.png",
+    "x": 150.7,
+    "y": 711.5,
+    "w": 42.7,
+    "h": 42.7
+   },
+   "next-page-arrow": {
+    "file": "layers/stage-select/next-page-arrow.png",
+    "x": 1229.6,
+    "y": 739.4,
+    "w": 47.8,
+    "h": 31.9
+   },
+   "button-hints": {
+    "file": "layers/stage-select/button-hints.png",
+    "x": 566.5,
+    "y": 792.8,
+    "w": 313.9,
+    "h": 26.2
+   }
+  }
+ }
+}
