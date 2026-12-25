@@ -172,5 +172,6 @@ class Rpx:
                     continue
                 else:
                     raise RpxError("relocation type %d at %08X is not supported" % (kind, site))
-                if kind != R_LO and self.code_section(v):     # LO always comes with a matching HA or HI
+                # LO counts on its own: one lis can serve several addi, each with a different target.
+                if self.code_section(v):
                     self.code_refs.append((site & ~3, v))

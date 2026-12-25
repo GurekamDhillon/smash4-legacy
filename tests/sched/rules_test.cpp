@@ -142,6 +142,12 @@ int main() {
   for (int i = 0; i < 3; ++i) { state::load(1); expect("load gives the saved threads", sched::hash() == at_save); run(5 * MS); expect("and they end the same way", sched::hash() == after); }
   expect_trace("the same call returns once per load", "kkkk");
 
+  begin();                                         // longjmp inside a thread, and again after going back
+  struct Jump { static void down(uint32_t n) { volatile uint32_t here = n; if (!n) { sleep(MS); throw ppc::LongJump{}; } down(n - 1); say((char)here); } };
+  thread([](uint32_t) { try { Jump::down(20); } catch (const ppc::LongJump&) { say('j'); } }, 0, 10, 1);
+  run(MS / 2); state::save(1); run(5 * MS); state::load(1); run(5 * MS);
+  expect_trace("a long jump leaves deep calls, also after a load", "jj");
+
   begin();
   thread([](uint32_t) { wait(OBJ); }, 0, 10, 1);
   expect("a deadlock is reported", run(NEVER) == Ran::Deadlock);

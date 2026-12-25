@@ -129,7 +129,7 @@ struct Rpx {
   u32 entry; std::string hash; std::vector<Section> sec; std::vector<Section*> code;
   std::map<u32, u32> functions; std::vector<Import> imports; std::unordered_map<u32, int> import_at;
   std::unordered_map<u32, u32> rel24; std::vector<std::pair<u32, u32>> refs; std::map<int, u64> kinds;
-  u64 symbols = 0, named = 0; std::vector<std::pair<std::string, u32>> exports;
+  std::unordered_map<u32, int> low_only; u64 symbols = 0, named = 0; std::vector<std::pair<std::string, u32>> exports;
 
   explicit Rpx(const Bytes& raw) : hash(sha1(raw)) {
     if (raw.size() < 52 || memcmp(&raw[0], "\x7f" "ELF\x01\x02", 6) || b16(&raw[18]) != 20) throw Problem("cross_f.rpx no es un RPX");
@@ -218,9 +218,10 @@ struct Rpx {
             break; }
           default: throw Problem("tipo de reubicacion no previsto: " + std::to_string(kind));
         }
-        if (kind == 10 || kind == 11 || kind == 4) continue;
+        if (kind == 10 || kind == 11) continue;
         auto m = import_at.find(v);
-        if (m != import_at.end()) ++imports[m->second].taken;
+        if (m != import_at.end() && kind != 4) ++imports[m->second].taken;
+        if (kind == 4 && at(v)) ++low_only[v]; else if (at(v)) low_only[v] -= 1000000;
         if (at(v)) refs.push_back({site & ~3u, v});
       }
     }
@@ -404,9 +405,23 @@ static bool report(Rpx& r, FILE* o, bool dump) {
     for (u32 i = 0; i < p.start.size(); ++i) { const Section* s = r.at(p.start[i]);
       for (u32 b = p.start[i]; b < p.end[i]; b += 4) { const u32 w = b32(&s->data[b - s->addr]); if (w >> 26 == 18 && p.target(b, w) == at) { ++n; who.insert((int)i); } } }
     for (auto [site, t] : r.refs) taken += t == at;
-    say("\n%s %08X (%u instructions): called %u times by %zu functions, address taken %u times:", v == &sp_saves ? "setjmp?" : "longjmp?", at, (p.end[(size_t)f] - at) / 4, n, who.size(), taken);
+    u32 lr = 0; for (u32 b = p.start[(size_t)f]; b < p.end[(size_t)f]; b += 4) lr += (text_word(b) & 0xFC1FFFFF) == (v == &sp_saves ? 0x7C0802A6u : 0x7C0803A6u);
+    say("\n%s %08X (%u instructions, touches LR %u times): called %u times by %zu functions, address taken %u times:", v == &sp_saves ? "setjmp?" : "longjmp?", at, (p.end[(size_t)f] - at) / 4, lr, n, who.size(), taken);
     int k = 0; for (int i : who) { if (k++ == 12) break; say(" %08X", p.start[(size_t)i]); }
   }
+  // A word that is not an instruction does no harm if nothing can run into it: it is data between functions.
+  u32 can = 0;
+  { more += "\nundecodable words that code can run into:";
+    std::set<u32> aimed, reached;
+    for (u32 a : bad) { const u32 f = (u32)p.index(a), lo = p.start[f], hi = p.end[f]; const Section* s = r.at(lo);
+      for (u32 b = lo; b < hi; b += 4) { const u32 w = b32(&s->data[b - s->addr]), op = w >> 26; if (op == 16 || op == 18) aimed.insert(p.target(b, w)); }
+      if (p.entries.count(f)) for (u32 e : p.entries[f]) aimed.insert(e);
+      if (p.switches.count(f)) for (u32 e : p.switches[f]) aimed.insert(e); }
+    for (u32 a : bad) { const u32 before = a > p.start[(size_t)p.index(a)] ? text_word(a - 4) : 0, op = before >> 26, bo = before >> 21 & 31;
+      const bool ends = (op == 18 && !(before & 1)) || (op == 19 && ((before >> 1 & 1023) == 16 || (before >> 1 & 1023) == 528) && !(before & 1) && (bo & 0x14) == 0x14);
+      if (((!ends || a == p.start[(size_t)p.index(a)]) && !(a > p.start[(size_t)p.index(a)] && !decode(before) && !reached.count(a - 4))) || aimed.count(a)) { reached.insert(a); ++can; say(" %08X", a); } }
+    if (!can) more += " none"; }
+  { u32 n = 0; for (auto& [v, k] : r.low_only) n += k > 0; say("\ncode addresses found only through their low half: %u", n); }
   more += "\nlibraries named in the data:"; std::set<std::string> libs;
   for (const Section& s : r.sec) if ((s.name == ".rodata" || s.name == ".data") && s.data.size() > 4)
     for (size_t i = 3; i + 1 < s.data.size(); ++i) if (!memcmp(&s.data[i - 3], ".rpl", 4) && !s.data[i + 1]) {
@@ -427,9 +442,9 @@ static bool report(Rpx& r, FILE* o, bool dump) {
     }
   for (auto& a : asked) say(" %s", a.c_str());
   more += "\n";
-  const bool right = r.hash == TARGET, ok = bad.empty() && p.bad_symbols.empty() && p.stray.empty();
-  fprintf(o, "Smash 4 Legacy, informe de la Tarea 5 (version 2)\n\nsha1 %s  %s\nentry %08X\n\n", r.hash.c_str(), right ? "matches the target file" : "DIFFERENT from the target file: stop and ask", r.entry);
-  fprintf(o, "RESULT: %s\n\n", ok ? "every instruction in every function decodes" : "NOT CLEAN, see the lists below");
+  const bool right = r.hash == TARGET, ok = !can && p.bad_symbols.empty() && p.stray.empty();
+  fprintf(o, "Smash 4 Legacy, informe de la Tarea 5 (version 3)\n\nsha1 %s  %s\nentry %08X\n\n", r.hash.c_str(), right ? "matches the target file" : "DIFFERENT from the target file: stop and ask", r.entry);
+  fprintf(o, "RESULT: %s\n\n", ok ? "every instruction that can run decodes" : "NOT CLEAN, see the lists below");
   fprintf(o, "%-34s %llu (%llu with a name)\n", "symbols", (unsigned long long)r.symbols, (unsigned long long)r.named);
   fprintf(o, "%-34s %zu\n%-34s %llu\n%-34s %llu\n%-34s %llu\n", "functions", p.start.size(), "functions_from_symbols", (unsigned long long)(p.start.size() - guessed), "functions_from_analysis",
           (unsigned long long)guessed, "instructions", (unsigned long long)words);

@@ -102,4 +102,52 @@ FN sum_strings
   addi 1, 1, 96
   blr
 END sum_strings
+FN my_setjmp
+  mflr 0
+  mfcr 5
+  stw 1, 0(3)
+  stw 0, 4(3)
+  stw 5, 8(3)
+  stw 2, 12(3)
+  stmw 13, 16(3)
+  stfd 30, 96(3)
+  stfd 31, 104(3)
+  li 3, 0
+  blr
+END my_setjmp
+
+FN my_longjmp
+  lwz 1, 0(3)
+  lwz 0, 4(3)
+  lwz 5, 8(3)
+  lwz 2, 12(3)
+  mtlr 0
+  mtcr 5
+  lmw 13, 16(3)
+  lfd 30, 96(3)
+  lfd 31, 104(3)
+  mr. 3, 4
+  bnelr
+  li 3, 1
+  blr
+END my_longjmp
+
+# One lis for two functions: the second is known only by its low half. And data in the middle of code.
+FN pick
+  lis 5, hidden_a@ha
+  cmpwi 3, 0
+  bne 1f
+  addi 5, 5, hidden_a@l
+  mtctr 5
+  bctr
+  .long 0x00012340
+1: addi 5, 5, hidden_b@l
+  mtctr 5
+  bctr
+END pick
+  .balign 16
+hidden_a: addi 3, 4, 100
+  blr
+hidden_b: addi 3, 4, 200
+  blr
   .section .note.GNU-stack, "", @progbits

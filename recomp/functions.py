@@ -134,6 +134,8 @@ class Program:
             else:
                 self.entries.setdefault(i, set()).add(t)
 
+        # setjmp keeps the stack pointer (r1) somewhere that is not the stack, longjmp puts it back.
+        self.setjmp, self.longjmp = set(), set()
         jumps = []
         for i, (lo, hi) in enumerate(zip(self.start, self.end)):
             s = r.code_section(lo)
@@ -149,6 +151,10 @@ class Program:
                             enter(t)
                     elif not lo <= t < hi:
                         enter(t)
+                elif w >> 21 == 0x481 and w >> 16 & 31 != 1:       # stw r1, x(not r1)
+                    self.setjmp.add(s.addr + n * 4)
+                elif w >> 21 == 0x401 and w >> 16 & 31 != 1:       # lwz r1, x(not r1)
+                    self.longjmp.add(s.addr + n * 4)
                 elif w & 0xFC0007FF == 0x4C000420:
                     jumps.append((i, s.addr + n * 4))
         has_jump = {i for i, _ in jumps}
@@ -171,3 +177,15 @@ class Program:
             if self.index_of(site) != i:
                 enter(t)
         self.no_table = [a for i, a in jumps if i not in self.switch]
+        # From the instruction found to the address the function is called at
+        # Both also handle the return address (LR); a lone load or store of r1 is something else.
+        self.setjmp = {self._entry_before(a) for a in self.setjmp if self._contains(a, 0x7C0802A6)}
+        self.longjmp = {self.index_of(a) for a in self.longjmp if self._contains(a, 0x7C0803A6)}
+
+    def _contains(self, a, instruction):
+        i = self.index_of(a)
+        return any(self.word(b) & 0xFC1FFFFF == instruction for b in range(self.start[i], self.end[i], 4))
+
+    def _entry_before(self, a):
+        i = self.index_of(a)
+        return max([self.start[i]] + [e for e in self.entries.get(i, ()) if e <= a])

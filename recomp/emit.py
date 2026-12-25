@@ -84,19 +84,26 @@ class Emitter:
                 t = p.branch_target(a, i.raw)
                 if lo <= t < hi:
                     labels.add(t)
+        # Where a setjmp called here returns to: longjmp comes back through these (see ppc.h, LongJump)
+        self.leaves_by_jump = index in p.longjmp
+        self.returns = sorted(a + 4 for a, i in code if i is not None and i.op == "b" and i.lk and p.branch_target(a, i.raw) in p.setjmp)
+        labels.update(self.returns)
         out = ["void %s(ppc::Context& __restrict c, uint8_t* __restrict m) {" % fname(lo)]
-        if entries:
+        if self.returns:
+            out.append("  uint32_t kept = 0; for (;;) try {")
+        if entries or self.returns:
             out.append("  if (c.entry) { const uint32_t e = c.entry; c.entry = 0; switch (e) { %s } ppc::fatal(c, \"bad entry\", e); }"
-                       % " ".join("case %s: goto L_%08X;" % (hexs(e), e) for e in entries))
+                       % " ".join("case %s: goto L_%08X;" % (hexs(e), e) for e in sorted(set(entries) | set(self.returns))))
         bad = []
         last = None
         for a, i in code:
             if a in labels:
                 out.append("L_%08X:;" % a)
             if i is None:
-                bad.append(a)
+                # A word nothing can run into is data placed between functions, not a missing instruction.
+                if a in labels or a == lo or last is None or not self._ends(last):
+                    bad.append(a)
                 out.append("  ppc::fatal(c, \"undecodable instruction\", %s);" % hexs(a))
-                last = None
                 continue
             text = self.insn(a, i)
             if text:
@@ -104,6 +111,9 @@ class Emitter:
             last = i
         if last is None or not self._ends(last):
             out.append("  " + self._tail(hi))      # runs on into the next function
+        if self.returns:
+            out.append("  return; } catch (const ppc::LongJump&) { if (c.r[1] != kept || !(%s)) throw; c.entry = c.lr; }"
+                       % " || ".join("c.lr == %s" % hexs(r) for r in self.returns))
         out.append("}")
         for e in entries:
             out.append("void %s(ppc::Context& c, uint8_t* m) { c.entry = %s; %s(c, m); }" % (fname(e), hexs(e), fname(lo)))
@@ -158,6 +168,8 @@ class Emitter:
                 return self._jump(a, t)
             if t == a + 4:                           # only reads its own address
                 return "c.lr = %s;" % hexs(t)
+            if t in self.p.setjmp:
+                return "kept = c.r[1]; " + self._call(a, self._go(t))
             return self._call(a, self._go(t))
         if op == "bc":
             t = self.p.branch_target(a, i.raw)
@@ -170,7 +182,7 @@ class Emitter:
         if op == "bclr":
             if i.lk:
                 return "{ const uint32_t t = c.lr & ~3u; c.lr = %s; %s }" % (hexs(a + 4), self._if(f, "ppc::call(c, m, t);"))
-            return self._if(f, "return;")
+            return self._if(f, "throw ppc::LongJump{};" if self.leaves_by_jump else "return;")
         if op == "bcctr":
             if i.lk:
                 return "c.lr = %s; " % hexs(a + 4) + self._if(f, "ppc::call(c, m, c.ctr & ~3u); ppc::returned(c, %s);" % hexs(a + 4))

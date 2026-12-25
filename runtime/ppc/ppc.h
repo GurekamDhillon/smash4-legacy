@@ -55,6 +55,10 @@ void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uin
 double fres(double v);
 double frsqrte(double v);
 
+// The game's longjmp runs as it is: it puts every register back, then throws this instead of returning.
+// The function that called setjmp catches it, checks that the stack is its own, and goes on from there.
+struct LongJump {};
+
 // A guest loop that waits for another thread must let it run.
 inline void backedge(Context& c) { if ((++c.backedges & 0x3FFu) == 0) loop_poll(c); }
 

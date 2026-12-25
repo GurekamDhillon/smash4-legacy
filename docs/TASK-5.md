@@ -9,20 +9,24 @@ has been compiled from the game yet, so Task 5 is not done.**
 | Every instruction in every found function decodes | **Not yet.** 11,394,939 of 11,394,945 do. The other 6 are at 04AE1434, 04AE14E0, 04AE1668, 04AE16BC, 04AE170C and 04AE1764 |
 | All C++ compiles | Not run on the game. Test programs compile |
 
-## The real game (report of 2026-12-25, from `check_game`)
+## The real game (reports of 2026-12-25, from `check_game`)
 
-- The sha1 is the target's. There are 175,138 functions; symbols give only one, so the rest come from analysis.
+- The sha1 is the target's. Version 2 of the report found 175,138 functions; symbols give only one, so the rest come
+  from analysis.
 - It uses 170 kinds of instruction. All have a translation, and all that compute anything match Dolphin.
+- 6 words do not decode. Their main number is 0, which no instruction has, so they look like data between functions.
+  Version 3 checks whether code can run into them.
 - It never reads or writes FPSCR and has no `fadd.`-type instructions, so not tracking its status bits is safe.
-- 1,514 functions have a switch. 5,237 more computed jumps have no table: probably calls through pointers at the
-  end of a function, which already work. Version 2 of the report sorts them.
-- One function saves the stack pointer elsewhere and one loads it back: probably `setjmp` and `longjmp`.
-- One branch goes to address 0: probably an optional function that was left out. A call to it stops with a message.
+- `setjmp` is 04ADC79C (6 callers) and `longjmp` 04ADC8D4 (4 functions call it).
+- 2 calls go to optional functions that were left out. They stop with a message if they ever run.
 - It imports 841 things from 27 system modules; 194 are from `coreinit` and 158 from `gx2`.
+- **It showed a mistake of ours.** There are 35,781 more low-half relocations than high-half ones: one `lis` serves
+  several `addi`. We only followed the high half, so some functions and switch tables were missed, and a call to one
+  would have stopped the game. Fixed, with a test. The function count will change in version 3.
 
 Also tested:
 
-- A whole PowerPC program gives identical output through our recompiler and in qemu: 213 values, built with -O0,
+- A whole PowerPC program gives identical output through our recompiler and in qemu: 232 values, built with -O0,
   -O2 and -Os, each with and without function symbols.
 - A made-up file as big as Smash 4 (11.4 million instructions): 72 s, 3.9 GB of memory and 1.3 GB of C++ on 2 cores.
 
@@ -50,6 +54,6 @@ First, `Tarea5.exe` (`tools/check_game`) answers steps 1 and the decoding half o
 
 - The sticky status bits of FPSCR are not tracked. The game never looks at them.
 - Not compared with Dolphin: branches (the program test covers them), cache and system instructions, `mcrfs`.
-- `setjmp`/`longjmp` is not handled. The game contains something that looks like it.
+- `setjmp`/`longjmp` use a C++ exception. They work inside threads and after a rollback in our tests.
 - A computed jump with no table found is listed in the report. It works only if it leaves the function.
 - The cost of the exact float rules has not been measured. Measure it in Task 7.

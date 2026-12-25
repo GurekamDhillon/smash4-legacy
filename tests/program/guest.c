@@ -28,6 +28,26 @@ extern u32 count_bits(u32 x);                 /* asm: bdnz loop with a condition
 extern u32 lock_add(u32 *p, u32 n);           /* asm: lwarx, stwcx. */
 extern u32 sum_strings(void *a, void *b);     /* asm: lswi, stswi, lmw, stmw */
 
+extern u32 pick(u32 which, u32 x);
+extern int my_setjmp(u32 *) __attribute__((returns_twice)); extern void my_longjmp(u32 *, int) __attribute__((noreturn));
+static u32 jump_buf[40], outer_buf[40];
+static void deep(u32 n, double x) { volatile u32 here = n; if (!n) my_longjmp(jump_buf, 7); deep(n - 1, x * 1.5); put(here); }
+static u32 jump_out;
+static u32 again(u32 n) {                     /* each level has its own setjmp; the jump must reach the right one */
+  u32 buf[40]; volatile u32 seen = 0; volatile double d = n * 1.25; int v = my_setjmp(buf);
+  if (v == 0) { if (n == 0) { if (jump_out) my_longjmp(outer_buf, 3); return 1; } seen = again(n - 1); if (n & 1) my_longjmp(buf, (int)n + 10); }
+  return seen * 3 + (u32)v + (u32)(d * 4);
+}
+static void jumps(void) {
+  volatile u32 count = 0; volatile float f = 2.5f; int v = my_setjmp(jump_buf);
+  put((u32)v); putf(f); f = f * 2;
+  if (++count < 4) deep(count * 3, 1.0);
+  put(count);
+  put(again(6)); jump_out = 1;
+  if (my_setjmp(outer_buf) == 0) put(again(5)); else put(0xABC);
+  { u32 buf[40]; volatile int k = my_setjmp(buf); put((u32)k); if (k < 5) my_longjmp(buf, k + 1); }
+  put(pick(0, 1)); put(pick(1, 1));
+}
 static u32 c_switch(u32 k, u32 x) {
   switch (k) { case 0: return x + 1; case 1: return x * 3; case 2: return x ^ 0x55; case 3: return x >> 3; case 4: return x << 2;
     case 5: return ~x; case 6: return x % 7; case 7: return x / 9; case 9: return x | 0x100; case 11: return x - 5; default: return 0xDEAD; }
@@ -78,7 +98,7 @@ static void work(void) {
   for (k = 0; k < 2; ++k) for (i = 0; i < 4; ++i) for (j = 0; j < 4; ++j) matrix[k][i][j] = (float)(s32)(rnd() % 200 - 100) / 37.0f;
   for (i = 0; i < 4; ++i) for (j = 0; j < 4; ++j) { float s = 0; for (k = 0; k < 4; ++k) s += matrix[0][i][k] * matrix[1][k][j]; matrix[2][i][j] = s; putf(s); }
   putd(root(2.0)); putd(root(1e-9)); put((u32)(s32)-1234.9); put((u32)(s32)3e30f); putd((double)0xFFFFFFFFu); putf((float)123456789); putd((double)-77);
-  put(sum_va(9, 1, 2, 3, 4, 5, 6, 7, 8, 9)); put(shared_value);
+  jumps(); put(sum_va(9, 1, 2, 3, 4, 5, 6, 7, 8, 9)); put(shared_value);
 }
 #ifdef GUEST
 void entry(void) { work(); }
