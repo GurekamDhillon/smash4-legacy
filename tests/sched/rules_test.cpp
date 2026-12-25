@@ -1,0 +1,154 @@
+// The scheduler's rules, one at a time. Threads here are small C++ functions placed at made-up guest
+// addresses. SPDX-License-Identifier: GPL-3.0-or-later
+#include "../../runtime/sched/sync.h"
+#include "../../runtime/state/save.h"
+#include <cfenv>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+using namespace sched;
+static char trace[4096];                           // what happened, in order
+static size_t trace_n;
+static void say(char x) { if (trace_n < sizeof trace - 1) trace[trace_n++] = x, trace[trace_n] = 0; }
+static int failures, checks;
+static void expect(const char* what, bool ok) { ++checks; if (!ok) { ++failures; printf("FAILED %s   [%s]\n", what, trace); } }
+static void expect_trace(const char* what, const char* wanted) { expect(what, !strcmp(trace, wanted)); }
+
+constexpr uint32_t CODE = 0x02000000, OBJ = 0x10000000, HANDLE = 0x10010000;
+static uint32_t next_code, next_thread;
+using Body = void (*)(uint32_t arg);
+static Body bodies[64];
+template <int N> static void stub(ppc::Context& c, uint8_t*) { bodies[N](c.r[3]); }
+template <int... N> static ppc::Fn stub_at(int i, std::integer_sequence<int, N...>) { static const ppc::Fn f[] = {stub<N>...}; return f[i]; }
+static uint32_t thread(Body body, uint32_t arg, int priority, uint32_t affinity, bool start = true) {
+  const uint32_t i = next_code++, at = CODE + i * 4, h = HANDLE + next_thread++ * 0x800;
+  bodies[i] = body;
+  ppc::set_function(at, stub_at((int)i, std::make_integer_sequence<int, 64>()));
+  if (!create(h, at, arg, 0, 0x20000000 + next_thread * 0x10000, priority, affinity)) { puts("no thread"); exit(1); }
+  if (start) resume(h);
+  return h;
+}
+static void begin() { state::init(); next_code = next_thread = 0; trace_n = 0; trace[0] = 0; }
+constexpr uint64_t MS = TICKS_PER_SECOND / 1000;
+static uint32_t other;
+
+int main() {
+  begin();
+  thread([](uint32_t) { say('c'); }, 0, 20, 1); thread([](uint32_t) { say('a'); }, 0, 5, 1); thread([](uint32_t) { say('b'); }, 0, 5, 1);
+  run(MS); expect_trace("important first, then first come", "abc");
+
+  begin();
+  for (uint32_t i = 0; i < 3; ++i) thread([](uint32_t a) { for (int k = 0; k < 2; ++k) { say((char)a); yield(); } }, 'a' + i, 10, 1);
+  run(MS); expect_trace("yield takes turns among equals", "abcabc");
+
+  begin();
+  thread([](uint32_t) { say('1'); wait(OBJ); say('4'); }, 0, 5, 1); thread([](uint32_t) { say('2'); say('3'); wake(OBJ); say('5'); }, 0, 10, 1);
+  run(MS); expect_trace("waking a more important thread runs it at once", "12345");
+
+  begin();
+  thread([](uint32_t) { wait(OBJ); say('b'); }, 0, 20, 1); thread([](uint32_t) { sleep(100); say('a'); wake(OBJ); say('c'); }, 0, 10, 1);
+  run(MS); expect_trace("waking a less important one does not", "acb");
+
+  begin();
+  thread([](uint32_t) { sleep(3 * MS); say('3'); }, 0, 5, 1); thread([](uint32_t) { sleep(MS); say('1'); }, 0, 9, 2); thread([](uint32_t) { sleep(2 * MS); say('2'); }, 0, 9, 4);
+  run(10 * MS); expect_trace("sleepers wake in time order", "123"); expect("time stops where asked", now() == 10 * MS);
+
+  begin();
+  thread([](uint32_t) { say(wait(OBJ, 2 * MS) ? 'n' : 't'); say(now() >= 2 * MS && now() < 2 * MS + 100 ? 'k' : 'x'); }, 0, 5, 1);
+  run(10 * MS); expect_trace("a wait can run out of time", "tk");
+
+  begin();                                         // a loop on core 0 waits for core 1
+  thread([](uint32_t) { while (!ppc::ld32(self().c, ppc::g_memory, OBJ)) ppc::backedge(self().c); say('b'); }, 0, 5, 1);
+  thread([](uint32_t) { say('a'); ppc::st32(self().c, ppc::g_memory, OBJ, 1); }, 0, 25, 2);
+  run(MS); expect_trace("a thread that spins lets the other cores work", "ab");
+
+  begin();                                         // the same core: only a more important thread gets in
+  thread([](uint32_t) { for (int i = 0; i < 100000; ++i) ppc::backedge(self().c); say('b'); }, 0, 10, 1);
+  thread([](uint32_t) { say('c'); }, 0, 10, 1); thread([](uint32_t) { sleep(5000); say('a'); }, 0, 2, 1);
+  run(100 * MS); expect_trace("equals do not interrupt each other, important ones do", "abc");
+
+  begin();                                         // mutex: recursion, order, fairness
+  thread([](uint32_t) { sync::mutex_init(OBJ); sync::mutex_lock(OBJ); sync::mutex_lock(OBJ); say('1'); sleep(MS); sync::mutex_unlock(OBJ); sleep(MS); say('2'); sync::mutex_unlock(OBJ); say('5'); }, 0, 15, 1);
+  thread([](uint32_t) { sleep(10); say(sync::mutex_try(OBJ) ? 'x' : 'n'); sync::mutex_lock(OBJ); say('4'); sync::mutex_unlock(OBJ); }, 0, 12, 1);
+  thread([](uint32_t) { sleep(20); sync::mutex_lock(OBJ); say('3'); sync::mutex_unlock(OBJ); }, 0, 4, 1);
+  run(20 * MS); expect_trace("a mutex locks twice and goes to the most important", "1n2345");
+
+  begin();                                         // priority inheritance
+  other = thread([](uint32_t) { sync::mutex_init(OBJ); sync::mutex_lock(OBJ); say('l'); for (int i = 0; i < 20000; ++i) ppc::backedge(self().c); say(self().priority == 2 ? 'r' : 'x'); sync::mutex_unlock(OBJ); say(self().priority == 25 ? 'e' : 'x'); }, 0, 25, 1);
+  thread([](uint32_t) { sleep(1000); sync::mutex_lock(OBJ); say('H'); sync::mutex_unlock(OBJ); }, 0, 2, 1);
+  thread([](uint32_t) { sleep(2000); say('m'); }, 0, 10, 1);
+  run(50 * MS); expect_trace("the holder of a lock is as important as who waits for it", "lrHme");
+
+  begin();                                         // events
+  sync::event_init(OBJ, false, true);
+  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
+  thread([](uint32_t) { sync::event_signal(OBJ); say('1'); sleep(100); sync::event_signal(OBJ); sync::event_signal(OBJ); say(sync::event_wait(OBJ, 0) ? 'y' : 'x'); say(sync::event_wait(OBJ, 0) ? 'x' : 'n'); }, 0, 20, 2);
+  run(MS); expect_trace("an automatic event lets one through", "1aynb");
+
+  begin();
+  sync::event_init(OBJ, false, false);
+  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
+  thread([](uint32_t) { sync::event_signal(OBJ); say(sync::event_wait(OBJ) ? 'y' : 'x'); sync::event_reset(OBJ); say(sync::event_wait(OBJ, 10) ? 'x' : 't'); }, 0, 20, 1);
+  run(MS); expect_trace("a manual event lets everyone through until reset", "abyt");
+
+  begin();                                         // semaphore
+  sync::semaphore_init(OBJ, 1);
+  thread([](uint32_t) { for (int i = 0; i < 3; ++i) { sync::semaphore_wait(OBJ); say('w'); } }, 0, 10, 1);
+  thread([](uint32_t) { say('1'); sync::semaphore_signal(OBJ); say('2'); sync::semaphore_signal(OBJ); say('3'); }, 0, 20, 1);
+  run(MS); expect_trace("a semaphore counts", "w1w2w3");
+
+  begin();                                         // message queue of 2: a full one blocks, urgent goes first
+  sync::queue_init(OBJ, OBJ + 0x100, 2);
+  thread([](uint32_t) { for (uint32_t i = 'a'; i < 'd'; ++i) sync::queue_send(OBJ, {{i, 0, 0, 0}}, true, false); say('.'); say(sync::queue_send(OBJ, {{'z', 0, 0, 0}}, false, false) ? 'x' : 'f'); }, 0, 10, 1);
+  thread([](uint32_t) { sync::Message m; sync::queue_receive(OBJ, m, true); say((char)m.v[0]); sync::queue_receive(OBJ, m, true); say((char)m.v[0]); sync::queue_send(OBJ, {{'u', 0, 0, 0}}, true, true);
+    while (sync::queue_receive(OBJ, m, false)) say((char)m.v[0]); }, 0, 20, 1);
+  run(MS); expect_trace("a message queue blocks when full and keeps order", ".fabuc");
+
+  begin();                                         // condition variable
+  sync::mutex_init(OBJ); sync::cond_init(OBJ + 0x40);
+  thread([](uint32_t) { sync::mutex_lock(OBJ); say('1'); sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); sync::mutex_unlock(OBJ); }, 0, 10, 1);
+  thread([](uint32_t) { sync::mutex_lock(OBJ); say('2'); sync::cond_signal(OBJ + 0x40); say('3'); sync::mutex_unlock(OBJ); }, 0, 5, 1);
+  run(MS); expect_trace("a condition signalled too early is not kept", "231");
+  begin();
+  sync::mutex_init(OBJ); sync::cond_init(OBJ + 0x40);
+  thread([](uint32_t) { sync::mutex_lock(OBJ); say('1'); sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); sync::mutex_unlock(OBJ); }, 0, 5, 1);
+  thread([](uint32_t) { sync::mutex_lock(OBJ); say('2'); sync::cond_signal(OBJ + 0x40); say('3'); sync::mutex_unlock(OBJ); }, 0, 10, 1);
+  run(MS); expect_trace("a condition gives the lock back", "1234o");
+
+  begin();                                         // join, exit value, suspend, cancel
+  other = thread([](uint32_t) { sleep(MS); say('1'); sched::exit(77); }, 0, 20, 2);
+  thread([](uint32_t) { uint32_t v = 0; say(join(other, &v) && v == 77 ? '2' : 'x'); say(find(other) ? 'x' : '3'); }, 0, 10, 1);
+  run(10 * MS); expect_trace("join waits and returns the exit value", "123");
+  begin();
+  other = thread([](uint32_t) { for (;;) { say('s'); sleep(MS); } }, 0, 20, 2);
+  thread([](uint32_t) { sleep(MS / 2); suspend(other); say('('); sleep(3 * MS); say(')'); resume(other); sleep(3 * MS / 2); cancel(other); say('.'); }, 0, 10, 1);
+  run(20 * MS); expect_trace("suspend holds a thread, cancel ends it", "s()ss.");
+
+  begin();
+  thread([](uint32_t) { lock_core(true); wake(OBJ); say('1'); lock_core(false); say('3'); }, 0, 10, 1); other = thread([](uint32_t) { wait(OBJ); say('2'); }, 0, 5, 1);
+  run(MS); expect_trace("with switching off, an important thread waits its turn", "123");
+
+  begin();                                         // every thread keeps its own rounding mode
+  thread([](uint32_t) { std::fesetround(FE_DOWNWARD); sleep(MS); say(std::fegetround() == FE_DOWNWARD ? 'd' : 'x'); }, 0, 10, 1);
+  thread([](uint32_t) { std::fesetround(FE_UPWARD); sleep(MS); say(std::fegetround() == FE_UPWARD ? 'u' : 'x'); }, 0, 10, 1);
+  run(5 * MS); expect_trace("rounding mode belongs to the thread", "du"); expect("the host keeps its own", std::fegetround() == FE_TONEAREST);
+
+  begin();                                         // a save in the middle of a function, on a deep stack
+  struct Deep { static uint32_t down(uint32_t n) { volatile uint32_t here = n * 3; if (!n) { sleep(MS); return 1; } const uint32_t v = down(n - 1); return v + here; } };
+  thread([](uint32_t) { const uint32_t v = Deep::down(300); say(v == 1 + 3 * 300 * 301 / 2 ? 'k' : 'x'); }, 0, 10, 1);
+  run(MS / 2); state::save(1); const uint64_t at_save = sched::hash();
+  run(5 * MS); const uint64_t after = sched::hash(); expect_trace("a deep call finishes", "k");
+  for (int i = 0; i < 3; ++i) { state::load(1); expect("load gives the saved threads", sched::hash() == at_save); run(5 * MS); expect("and they end the same way", sched::hash() == after); }
+  expect_trace("the same call returns once per load", "kkkk");
+
+  begin();
+  thread([](uint32_t) { wait(OBJ); }, 0, 10, 1);
+  expect("a deadlock is reported", run(NEVER) == Ran::Deadlock);
+  begin();
+  for (int i = 0; i < 60; ++i) thread([](uint32_t) { sleep(10); say('.'); }, 0, 10, 7);
+  run(MS); expect("sixty threads all finish", trace_n == 60);
+
+  printf("%d checks, %d failed\n%s\n", checks, failures, failures ? "FAILED" : "PASS");
+  return failures != 0;
+}

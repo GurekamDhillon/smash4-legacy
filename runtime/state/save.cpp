@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "save.h"
+#include "../platform/pages.h"
+#include "../sched/scheduler.h"
+#include <deque>
+#include <vector>
+
+namespace state {
+constexpr uint32_t PAGE = 1u << ppc::PAGE_SHIFT;
+Stats stats;
+static uint8_t* shadow;                            // guest memory as it was at the newest save
+static uint8_t* used;                              // pages that ever held something
+struct Save {
+  uint64_t frame;
+  std::vector<uint8_t> threads;                    // sched::State, then each live stack
+  std::vector<uint32_t> pages;                     // pages that changed after this save, before the next...
+  std::vector<uint8_t> old;                        // ...and what they held at this save
+};
+static std::deque<Save> saves;
+static std::vector<Save> spare;                    // their memory is used again
+static int limit = 16;
+
+template <typename F> static void each_dirty(F f) {
+  static_assert(ppc::PAGE_COUNT % 8 == 0);
+  for (uint32_t i = 0; i < ppc::PAGE_COUNT; i += 8) {
+    uint64_t any; std::memcpy(&any, ppc::g_dirty + i, 8);
+    if (!any) continue;
+    for (uint32_t p = i; p < i + 8; ++p) if (ppc::g_dirty[p]) f(p);
+    std::memset(ppc::g_dirty + i, 0, 8);
+  }
+}
+
+bool init() {
+  if (!ppc::g_memory) {
+    ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+    shadow = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+    used = new uint8_t[ppc::PAGE_COUNT]();
+    if (!ppc::g_memory || !shadow) return false;
+  }
+  each_dirty([](uint32_t p) { used[p] = 1; });
+  for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p)
+    if (used[p]) { std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = 0; }
+  forget();
+  sched::init();
+  return true;
+}
+void forget() { while (!saves.empty()) { spare.push_back(std::move(saves.back())); saves.pop_back(); } }
+void keep(int n) { limit = n; }
+
+static bool has_stack(const sched::Thread& t) { return t.status == sched::Status::Ready || t.status == sched::Status::Waiting; }
+
+static void save_threads(std::vector<uint8_t>& out) {
+  const sched::State& s = sched::state();
+  const size_t head = offsetof(sched::State, threads) + s.used * sizeof(sched::Thread);
+  size_t size = head;
+  for (uint32_t i = 0; i < s.used; ++i) if (has_stack(s.threads[i])) size += (uintptr_t)sched::host_stack_top((int)i) - s.threads[i].host_sp;
+  out.resize(size);
+  std::memcpy(out.data(), &s, head);
+  size_t at = head;
+  for (uint32_t i = 0; i < s.used; ++i) {
+    if (!has_stack(s.threads[i])) continue;
+    const size_t n = (uintptr_t)sched::host_stack_top((int)i) - s.threads[i].host_sp;
+    std::memcpy(out.data() + at, reinterpret_cast<void*>((uintptr_t)s.threads[i].host_sp), n);
+    at += n;
+  }
+  stats.stack_bytes = size - head;
+}
+
+static void load_threads(const std::vector<uint8_t>& in) {
+  sched::State& s = sched::state();
+  const uint32_t before = s.used;
+  std::memcpy(static_cast<void*>(&s), in.data(), offsetof(sched::State, threads));
+  size_t at = offsetof(sched::State, threads);
+  std::memcpy(static_cast<void*>(s.threads), in.data() + at, s.used * sizeof(sched::Thread));
+  at += s.used * sizeof(sched::Thread);
+  for (uint32_t i = s.used; i < before; ++i) std::memset(static_cast<void*>(&s.threads[i]), 0, sizeof(sched::Thread));
+  for (uint32_t i = 0; i < s.used; ++i) {
+    if (!has_stack(s.threads[i])) continue;
+    const size_t n = (uintptr_t)sched::host_stack_top((int)i) - s.threads[i].host_sp;
+    std::memcpy(reinterpret_cast<void*>((uintptr_t)s.threads[i].host_sp), in.data() + at, n);
+    at += n;
+  }
+}
+
+void save(uint64_t frame) {
+  Save* last = saves.empty() ? nullptr : &saves.back();
+  if (last) { last->pages.clear(); last->old.clear(); }
+  stats.pages_saved = 0;
+  each_dirty([&](uint32_t p) {
+    const size_t at = (size_t)p * PAGE;
+    if (last) {
+      last->pages.push_back(p);
+      last->old.insert(last->old.end(), shadow + at, shadow + at + PAGE);
+    }
+    std::memcpy(shadow + at, ppc::g_memory + at, PAGE);
+    used[p] = 1;
+    ++stats.pages_saved;
+  });
+  Save s;
+  if (!spare.empty()) { s = std::move(spare.back()); spare.pop_back(); }
+  s.frame = frame; s.pages.clear(); s.old.clear();
+  save_threads(s.threads);
+  saves.push_back(std::move(s));
+  while ((int)saves.size() > limit) { spare.push_back(std::move(saves.front())); saves.pop_front(); }
+}
+
+bool load(uint64_t frame) {
+  bool found = false;
+  for (const Save& s : saves) found |= s.frame == frame;
+  if (!found) return false;
+  stats.pages_loaded = 0;
+  each_dirty([&](uint32_t p) {                     // back to the newest save...
+    std::memcpy(ppc::g_memory + (size_t)p * PAGE, shadow + (size_t)p * PAGE, PAGE);
+    used[p] = 1;
+    ++stats.pages_loaded;
+  });
+  while (saves.back().frame != frame) {            // ...then one save at a time
+    spare.push_back(std::move(saves.back()));
+    saves.pop_back();
+    const Save& s = saves.back();
+    for (size_t k = 0; k < s.pages.size(); ++k) {
+      const size_t at = (size_t)s.pages[k] * PAGE;
+      std::memcpy(shadow + at, s.old.data() + k * PAGE, PAGE);
+      std::memcpy(ppc::g_memory + at, s.old.data() + k * PAGE, PAGE);
+      ++stats.pages_loaded;
+    }
+  }
+  load_threads(saves.back().threads);
+  return true;
+}
+
+uint64_t hash_memory() {
+  uint64_t h = 0;
+  for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p) {
+    if (!used[p] && !ppc::g_dirty[p]) continue;
+    uint64_t v[4] = {1, 2, 3, 4}, any = 0;
+    const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
+    for (uint32_t i = 0; i < PAGE; i += 32)
+      for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; v[k] = (v[k] ^ x) * 0xFF51AFD7ED558CCDull; v[k] ^= v[k] >> 32; }
+    if (!any) continue;                            // a page of zeros is the same as an untouched one
+    for (uint64_t x : v) { h = (h ^ x ^ p) * 0xC4CEB9FE1A85EC53ull; h ^= h >> 29; }
+  }
+  return h;
+}
+}  // namespace state

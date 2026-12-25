@@ -34,7 +34,6 @@ struct Context {
   uint32_t core;          // which of the three cores this thread runs on
   uint32_t entry;         // address inside a function to start at, 0 = its beginning
   uint32_t backedges;     // loops taken: the scheduler counts these instead of using a clock
-  uint64_t tb;            // time base, moved by the scheduler
 };
 
 using Fn = void (*)(Context&, uint8_t*);
@@ -44,6 +43,7 @@ using Fn = void (*)(Context&, uint8_t*);
 void call(Context& c, uint8_t* m, uint32_t addr);     // indirect call by address
 void set_function(uint32_t addr, Fn fn);              // the dispatch table: also how a function is replaced
 Fn lookup(uint32_t addr);
+extern uint8_t* g_memory;                             // the host block that holds guest memory
 void loop_poll(Context& c);
 uint32_t spr_read(Context& c, uint32_t n);
 void spr_write(Context& c, uint32_t n, uint32_t v);
@@ -67,11 +67,15 @@ inline void returned(Context&, uint32_t) {}
 
 // ---- memory ----
 // One block from address 0 holds code (0x02000000) and the game's main memory (0x10000000 up).
-// MEM1 and the other small areas go through region().
+// MEM1 and the foreground bucket sit far above it on the console. Here they follow it in the same host
+// block, and region() translates their addresses.
 constexpr uint32_t RAM_SIZE = 0x50000000u;
+constexpr uint32_t MEM1_BASE = 0xF4000000u, MEM1_SIZE = 0x02000000u;
+constexpr uint32_t BUCKET_BASE = 0xE0000000u, BUCKET_SIZE = 0x04000000u;
+constexpr uint32_t BACKING_SIZE = RAM_SIZE + MEM1_SIZE + BUCKET_SIZE;
 constexpr uint32_t PAGE_SHIFT = 12;
-constexpr uint32_t PAGE_COUNT = RAM_SIZE >> PAGE_SHIFT;
-extern uint8_t g_dirty[PAGE_COUNT + 1];               // 1 = written since the last save
+constexpr uint32_t PAGE_COUNT = BACKING_SIZE >> PAGE_SHIFT;
+extern uint8_t g_dirty[PAGE_COUNT];                   // 1 = written since the last save
 uint8_t* region(uint32_t ea, uint32_t bytes, bool write);   // nullptr: no memory there
 
 #if defined(_MSC_VER) && !defined(__clang__)

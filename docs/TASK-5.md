@@ -23,7 +23,7 @@ Also tested:
 ## What changed from Melee Unlocked, and why
 
 - **NaN and tiny numbers.** x86 gives a different NaN sign, and flushes tiny numbers after rounding instead of
-  before. Now the result is the processor's own and does not depend on host CPU settings. ARM is untested.
+  before. Now the result is the processor's own and does not depend on host CPU settings. ARM64 gives the same results (in qemu).
 - **Single-precision multiply-add** rounds once, as the processor does. Melee Unlocked rounds twice in rare ties,
   because it copies Dolphin's JIT.
 - **Overflow forms, traps, `lwarx`/`stwcx.`, `lswx`/`stswx`** now do their real work.

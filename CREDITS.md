@@ -15,6 +15,7 @@
 |---|---|
 | [doldecomp/melee](https://github.com/doldecomp/melee) | Melee's mechanics |
 | Cemu | Hardware behavior |
+| [wut](https://github.com/devkitPro/wut) (zlib) | Layout and behavior of the console's locks and queues |
 | Smash4PC | Reference for graphics and shaders |
 | rpxrecomp, melee-hd | Ideas |
 | Legacy TE, Project M | Look, content and gameplay approach |
