@@ -101,6 +101,9 @@ def main():
     for t in range(tables):
         lines.append("extern const ppc::Fn table_fn_%d[]; extern const uint32_t table_at_%d[];\n" % (t, t))
     lines.append("namespace game {\nconst uint32_t entry = 0x%Xu, function_count = %du;\n" % (rpx.entry, len(known)))
+    data_end = max([s.addr + s.size for s in rpx.sections if s.flags & F_ALLOC and 0x10000000 <= s.addr < 0x50000000] or [0x10000000])
+    lines.append("const uint32_t sda = 0x%Xu, sda2 = 0x%Xu, stack_size = 0x%Xu, data_end = 0x%Xu, preinit = 0x%Xu;\n" % (
+        rpx.sda, rpx.sda2, rpx.stack, data_end, rpx.exports.get("__preinit_user", 0)))
     lines.append("void register_functions() {\n" + "".join(
         "  for (uint32_t i = 0; i < %du; ++i) ppc::set_function(table_at_%d[i], table_fn_%d[i]);\n" % (
             min(step, len(known) - t * step), t, t) for t in range(tables)) + "}\n")
@@ -116,6 +119,7 @@ def main():
 namespace game {
 struct Import { const char* module; const char* name; uint32_t addr; bool is_data; };
 extern const uint32_t entry, function_count, import_count;
+extern const uint32_t sda, sda2, stack_size, data_end, preinit;   // preinit: 0 when the game has none
 extern const Import import_list[];
 void register_functions();
 }

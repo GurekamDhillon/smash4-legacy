@@ -207,8 +207,17 @@ void set_priority(uint32_t handle, int priority) {
   if (Thread* t = find(handle)) { t->base_priority = priority; update_priorities(); reconsider(); }
 }
 
+void set_affinity(uint32_t handle, uint32_t affinity) {
+  if (Thread* t = find(handle); t && affinity & 7) {
+    t->affinity = affinity & 7;
+    if (on_thread() && t == &self() && !(t->affinity >> t->c.core & 1)) switch_out();
+  }
+}
+
+void (*on_finish)(Thread&);
 static void finish(Thread& t, uint32_t value) {
   t.exit_value = value;
+  if (on_finish) on_finish(t);
   t.status = t.detached ? Status::Free : Status::Done;
   t.wait_key = t.wait_owner = 0;
   for (auto& lock : g->core_lock) if (lock == t.handle) lock = 0;

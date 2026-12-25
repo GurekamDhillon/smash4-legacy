@@ -1,8 +1,8 @@
 # Task 6: boot without a picture
 
-**Status: started early, with Seimy's OK, while Task 5 waits for the game file. The scheduler, the locks and a
-first save state work with a small test game. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a
-real match.**
+**Status: started early, with Seimy's OK, while Task 5 waits to be compiled. The scheduler, save states and the first
+136 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
+match.**
 
 ## What is written
 
@@ -12,6 +12,7 @@ real match.**
 | Scheduler | `runtime/sched/scheduler.*` |
 | Mutex, condition, event, semaphore, message queue, in guest memory | `runtime/sched/sync.*` |
 | Save and load: changed pages, registers, thread stacks | `runtime/state/save.*` |
+| System functions: threads, locks, alarms, time, heaps, block copies, messages, start and end | `runtime/os/` |
 | Function table, MEM1 and the foreground bucket | `runtime/ppc/dispatch.cpp` |
 
 ## How it follows the threading rule
@@ -30,13 +31,37 @@ threads run in: shared float sums, an unprotected counter, a spin loop between t
 
 | Test | Result |
 |---|---|
-| 32 checks of the rules: priorities, locks, timeouts, cancel, save in the middle of a deep call | **PASS** |
+| 33 checks of the rules: priorities, locks, timeouts, cancel, save in the middle of a deep call | **PASS** |
 | Two separate runs, hash of all memory and threads on each of 2,000 frames | **Same** |
 | 10,000 frames, going back 7 on every one, with wrong controller guesses in between | **0 different** |
 | The Windows build (in Wine) and the ARM64 build (in qemu), 2,000 frames | **Same hashes as Linux x86-64** |
 | Faults added on purpose: stacks not saved, a page not marked, core order not saved, a real clock | **All 4 caught** |
 
 Instruction results on ARM64 (in qemu) also match Dolphin: 1,237,200 comparisons, 0 different.
+
+## System functions
+
+The game imports 841 things from 27 modules. **136 are written, all from `coreinit` (194).** One that is missing stops
+the program and prints its name; nothing pretends to work.
+
+`tests/os/run.sh` runs a program made for the console's processor through the recompiler:
+
+| Test | Result |
+|---|---|
+| `printf` and calendar, 411 lines, against a PowerPC Linux C library (qemu) | **Identical** |
+| 671 checks: heaps (2 x 20,000 random steps), threads, locks, alarms, queues, atomics, copies | **PASS**, built with -O2 and -O0 |
+| 2,000 frames with heaps, alarms and locks in use, going back 7 on every one with wrong guesses | **0 different** |
+| ARM64 (qemu) and Windows (Wine), same 2,000 frames | **Same output and hashes** |
+| 10 faults added on purpose | **All caught.** One was missed at first, so the test was made stricter |
+
+The memory hash only covers pages marked as written, so it cannot notice a write that forgot to mark its page. The test
+reads those blocks directly. Keep this in mind when the hash is used to compare two players.
+
+From `coreinit`, 58 are left: 35 for files, and the rest for hardware and settings (`IM`, `MCP`, `UC`, registers,
+shared fonts, drivers).
+
+Choices to check when the game runs: libraries such as `erreula` answer "not found"; the size of the main heap is
+everything after the game's data, which is more than on the console.
 
 ## Not known yet
 
@@ -50,5 +75,5 @@ Instruction results on ARM64 (in qemu) also match Dolphin: 1,237,200 comparisons
 
 ## Next in Task 6
 
-The console's system functions the game calls: memory, files, threads, and graphics and sound calls that do nothing
-yet. The list comes from `report.json` once the game file has been read.
+Files (`FS`, `SAVE`), read straight from the `.wua`, with loading times that do not depend on the disk. Then graphics and
+sound calls that do nothing yet, and network modules that answer "not available".

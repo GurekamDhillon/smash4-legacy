@@ -83,6 +83,8 @@ void sleep(uint64_t ticks);
 void yield();                                 // lets equals on this core go first
 bool join(uint32_t handle, uint32_t* exit_value);
 [[noreturn]] void exit(uint32_t value);
+void set_affinity(uint32_t handle, uint32_t affinity);
+extern void (*on_finish)(Thread&);             // told when a thread ends, while its handle still works
 bool lock_core(bool on);                      // stops switching on this core; returns the old setting
 
 uint64_t hash();                              // of everything above except host addresses

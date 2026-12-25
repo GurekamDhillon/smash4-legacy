@@ -59,7 +59,7 @@ class Program:
     # ---- boundaries ----
     def _starts(self):
         r = self.rpx
-        starts = {r.entry}
+        starts = {r.entry} | {a for a in r.exports.values() if r.code_section(a)}
         for s in r.code:
             a = s.addr
             for w in r.words[s.addr]:

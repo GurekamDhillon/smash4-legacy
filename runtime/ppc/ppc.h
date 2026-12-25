@@ -43,6 +43,8 @@ using Fn = void (*)(Context&, uint8_t*);
 void call(Context& c, uint8_t* m, uint32_t addr);     // indirect call by address
 void set_function(uint32_t addr, Fn fn);              // the dispatch table: also how a function is replaced
 Fn lookup(uint32_t addr);
+// Host address of guest bytes in one piece, or nullptr. For writing, it marks the pages as changed.
+uint8_t* span(uint32_t ea, uint32_t bytes, bool write);
 extern uint8_t* g_memory;                             // the host block that holds guest memory
 void loop_poll(Context& c);
 uint32_t spr_read(Context& c, uint32_t n);
@@ -76,7 +78,8 @@ inline void returned(Context&, uint32_t) {}
 constexpr uint32_t RAM_SIZE = 0x50000000u;
 constexpr uint32_t MEM1_BASE = 0xF4000000u, MEM1_SIZE = 0x02000000u;
 constexpr uint32_t BUCKET_BASE = 0xE0000000u, BUCKET_SIZE = 0x04000000u;
-constexpr uint32_t BACKING_SIZE = RAM_SIZE + MEM1_SIZE + BUCKET_SIZE;
+constexpr uint32_t LC_BASE = 0xFFC00000u, LC_STEP = 0x40000u, LC_SIZE = 0x8000u;   // one small fast memory per core
+constexpr uint32_t BACKING_SIZE = RAM_SIZE + MEM1_SIZE + BUCKET_SIZE + 3 * LC_SIZE;
 constexpr uint32_t PAGE_SHIFT = 12;
 constexpr uint32_t PAGE_COUNT = BACKING_SIZE >> PAGE_SHIFT;
 extern uint8_t g_dirty[PAGE_COUNT];                   // 1 = written since the last save

@@ -12,7 +12,7 @@ void forget();                    // drops all saves
 void save(uint64_t frame);        // only between runs, never on a game thread
 bool load(uint64_t frame);        // goes back; saves newer than `frame` are gone. false: no such save
 void keep(int saves);             // how many to hold (default 16)
-uint64_t hash_memory();           // of all pages with something in them
+uint64_t hash_memory();           // of the pages marked as written: it cannot see a write that forgot to mark
 struct Stats { uint64_t pages_saved, pages_loaded, stack_bytes; };
 extern Stats stats;               // of the last save and load
 }

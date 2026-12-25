@@ -31,8 +31,8 @@ When the project is finished, `tools/cleanup_windows.bat` removes what setup add
 | 2. Melee numbers | Done |
 | 3. Menus | Design v9 ready. Waiting for Hero, not in the game yet |
 | 4. Project setup | Repository done. PC tools pending |
-| 5. Code to C++ | Tool written and tested against Dolphin. Not run on the game yet: [docs/TASK-5.md](docs/TASK-5.md) |
-| 6. Boot | Scheduler, locks and save states work in a test game. Not the real one yet: [docs/TASK-6.md](docs/TASK-6.md) |
+| 5. Code to C++ | Matches Dolphin, and all of the game's code decodes. Compiling it is left: [docs/TASK-5.md](docs/TASK-5.md) |
+| 6. Boot | Scheduler, save states and 136 system functions work in test programs. Not the real game yet: [docs/TASK-6.md](docs/TASK-6.md) |
 | 7 to 12 | Not started |
 
 License: GPL-3.0-or-later. See [CREDITS.md](CREDITS.md).

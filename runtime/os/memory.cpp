@@ -1,0 +1,204 @@
+// Heaps, block copies and the locked cache. SPDX-License-Identifier: GPL-3.0-or-later
+#include "os.h"
+#include <algorithm>
+
+namespace os {
+#define OS(name) static void name(Context& c, uint8_t*)
+void fill(Context& c, uint32_t at, uint8_t v, uint32_t n) {
+  if (!n) return;
+  uint8_t* p = ppc::span(at, n, true);
+  if (!p) ppc::fatal(c, "fill outside memory", at);
+  std::memset(p, v, n);
+}
+void copy(Context& c, uint32_t to, uint32_t from, uint32_t n) {
+  if (!n || to == from) return;
+  const uint8_t* s = ppc::span(from, n, false);
+  uint8_t* d = ppc::span(to, n, true);
+  if (!s || !d) ppc::fatal(c, "copy outside memory", s ? to : from);
+  std::memmove(d, s, n);
+}
+OS(memcpy_) { const uint32_t d = arg(c, 0); copy(c, d, arg(c, 1), arg(c, 2)); ret(c, d); }
+OS(memset_) { const uint32_t d = arg(c, 0); fill(c, d, (uint8_t)arg(c, 1), arg(c, 2)); ret(c, d); }
+OS(DCZeroRange) {                                        // whole 32-byte lines
+  const uint32_t a = arg(c, 0) & ~31u, e = (arg(c, 0) + arg(c, 1) + 31) & ~31u;
+  if (arg(c, 1)) fill(c, a, 0, e - a);
+}
+
+// ---- heaps ----
+// Header: tag 0x00, start 0x18, end 0x1C, flags 0x30. Expanded heap: free list 0x40, used list 0x48, mode 0x52.
+// Block: marks 0x00 (bit 31 taken from the end, 8-30 gap before it), size 0x04, previous 0x08, next 0x0C, tag 0x10.
+constexpr uint32_t EXPANDED = 0x45585048, FRAME = 0x46524D48, HEAD = 0x14, H_FREE = 0x40, H_USED = 0x48, SMALLEST = HEAD + 4;
+constexpr uint32_t FREE_TAG = 0x46520000, USED_TAG = 0x55440000;
+
+static void header(Context& c, uint32_t h, uint32_t tag, uint32_t start, uint32_t end, uint32_t flags) {
+  fill(c, h, 0, 0x54);
+  wr32(h, tag); wr32(h + 0x18, start); wr32(h + 0x1C, end); wr32(h + 0x30, flags);
+}
+static void unlink(uint32_t list, uint32_t b) {
+  const uint32_t p = rd32(b + 8), n = rd32(b + 12);
+  if (p) wr32(p + 12, n); else wr32(list, n);
+  if (n) wr32(n + 8, p); else wr32(list + 4, p);
+}
+static void link(uint32_t list, uint32_t b, uint32_t after) {
+  const uint32_t next = after ? rd32(after + 12) : rd32(list);
+  wr32(b + 8, after); wr32(b + 12, next);
+  if (after) wr32(after + 12, b); else wr32(list, b);
+  if (next) wr32(next + 8, b); else wr32(list + 4, b);
+}
+static void add_free(uint32_t heap, uint32_t start, uint32_t end) {   // joined with its neighbors, kept in order
+  uint32_t before = 0, b = rd32(heap + H_FREE);
+  while (b && b < start) { before = b; b = rd32(b + 12); }
+  if (b && b == end) { end = b + HEAD + rd32(b + 4); unlink(heap + H_FREE, b); }
+  if (before && before + HEAD + rd32(before + 4) == start) { wr32(before + 4, end - before - HEAD); return; }
+  wr32(start, 0); wr32(start + 4, end - start - HEAD); wr32(start + 16, FREE_TAG);
+  link(heap + H_FREE, start, before);
+}
+uint32_t heap_create(Context& c, uint32_t at, uint32_t size, uint32_t flags) {
+  const uint32_t h = (at + 3) & ~3u, end = (at + size) & ~3u;
+  if (!at || h > end || end - h < 0x54 + SMALLEST) return 0;
+  header(c, h, EXPANDED, h + 0x54, end, flags);
+  add_free(h, h + 0x54, end);
+  return h;
+}
+uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
+  if (rd32(heap) != EXPANDED) ppc::fatal(c, "not an expanded heap", heap);
+  if (size > 0x7FFFFFF0u) return 0;
+  size = std::max(4u, (size + 3) & ~3u);
+  const bool from_end = align < 0;
+  const uint32_t a = std::max(4u, (uint32_t)(from_end ? -(int64_t)align : align));
+  const bool nearest = ppc::ld16(c, ppc::g_memory, heap + 0x52) & 1;
+  uint32_t best = 0, best_data = 0, best_size = ~0u;
+  for (uint32_t b = from_end ? rd32(heap + H_FREE + 4) : rd32(heap + H_FREE); b; b = rd32(b + (from_end ? 8 : 12))) {
+    const uint32_t lo = b + HEAD, room = rd32(b + 4), hi = lo + room;
+    if (room < size) continue;
+    const uint32_t data = from_end ? (hi - size) & ~(a - 1) : (lo + a - 1) & ~(a - 1);
+    if (data < lo || data > hi - size) continue;
+    if (room < best_size) { best = b; best_data = data; best_size = room; if (!nearest || room == size) break; }
+  }
+  if (!best) return 0;
+  uint32_t start = best, end = best + HEAD + best_size, block = best_data - HEAD, tail = best_data + size;
+  unlink(heap + H_FREE, best);
+  if (block - start >= SMALLEST) { add_free(heap, start, block); start = block; }
+  if (end - tail >= SMALLEST) { add_free(heap, tail, end); end = tail; }
+  wr32(block, (from_end ? 0x80000000u : 0) | (block - start) << 8 | (ppc::ld16(c, ppc::g_memory, heap + 0x50) & 0xFF));
+  wr32(block + 4, end - best_data); wr32(block + 16, USED_TAG);
+  link(heap + H_USED, block, rd32(heap + H_USED + 4));
+  if (rd32(heap + 0x30) & 1) fill(c, best_data, 0, end - best_data);
+  return best_data;
+}
+void heap_free(Context& c, uint32_t heap, uint32_t data) {
+  if (!data) return;
+  const uint32_t b = data - HEAD;
+  if (rd32(heap) != EXPANDED || rd32(b + 16) != USED_TAG) ppc::fatal(c, "free of something that was not allocated", data);
+  const uint32_t start = b - (rd32(b) >> 8 & 0x7FFFFF), end = data + rd32(b + 4);
+  unlink(heap + H_USED, b);
+  wr32(b + 16, 0);                                       // a second free is caught
+  add_free(heap, start, end);
+}
+OS(MEMCreateExpHeapEx) { ret(c, heap_create(c, arg(c, 0), arg(c, 1), arg(c, 2))); }
+OS(MEMDestroyExpHeap) { wr32(arg(c, 0), 0); }
+OS(MEMAllocFromExpHeapEx) { ret(c, heap_alloc(c, arg(c, 0), arg(c, 1), (int32_t)arg(c, 2))); }
+OS(MEMFreeToExpHeap) { heap_free(c, arg(c, 0), arg(c, 1)); }
+OS(MEMSetAllocModeForExpHeap) {
+  const uint32_t at = arg(c, 0) + 0x52, old = ppc::ld16(c, ppc::g_memory, at);
+  ppc::st16(c, ppc::g_memory, at, (old & ~1u) | (arg(c, 1) & 1));
+  ret(c, old & 1);
+}
+OS(MEMGetTotalFreeSizeForExpHeap) { uint32_t n = 0; for (uint32_t b = rd32(arg(c, 0) + H_FREE); b; b = rd32(b + 12)) n += rd32(b + 4); ret(c, n); }
+OS(MEMGetAllocatableSizeForExpHeapEx) {
+  const int32_t align = (int32_t)arg(c, 1); const uint32_t a = std::max(4u, (uint32_t)(align < 0 ? -(int64_t)align : align)); uint32_t n = 0;
+  for (uint32_t b = rd32(arg(c, 0) + H_FREE); b; b = rd32(b + 12)) {
+    const uint32_t lo = (b + HEAD + a - 1) & ~(a - 1), hi = b + HEAD + rd32(b + 4);
+    if (hi > lo) n = std::max(n, hi - lo);
+  }
+  ret(c, n);
+}
+// Frame heap: only a front and a back that move toward each other
+static uint32_t frame_create(Context& c, uint32_t at, uint32_t size, uint32_t flags) {
+  const uint32_t h = (at + 3) & ~3u, end = (at + size) & ~3u;
+  if (!at || h > end || end - h < 0x4C) return 0;
+  header(c, h, FRAME, h + 0x4C, end, flags);
+  wr32(h + 0x40, h + 0x4C); wr32(h + 0x44, end);
+  return h;
+}
+OS(MEMAllocFromFrmHeapEx) {
+  const uint32_t h = arg(c, 0), size = std::max(4u, (arg(c, 1) + 3) & ~3u); const int32_t align = (int32_t)arg(c, 2);
+  const uint32_t a = std::max(4u, (uint32_t)(align < 0 ? -(int64_t)align : align)), lo = rd32(h + 0x40), hi = rd32(h + 0x44);
+  uint32_t at = 0;
+  if (align >= 0) { const uint64_t p = ((uint64_t)lo + a - 1) & ~(uint64_t)(a - 1); if (p + size <= hi) { at = (uint32_t)p; wr32(h + 0x40, at + size); } }
+  else if (size <= hi - lo) { const uint32_t p = (hi - size) & ~(a - 1); if (p >= lo) { at = p; wr32(h + 0x44, at); } }
+  if (at && rd32(h + 0x30) & 1) fill(c, at, 0, size);
+  ret(c, at);
+}
+OS(MEMGetAllocatableSizeForFrmHeapEx) {
+  const uint32_t h = arg(c, 0), a = std::max(4u, (uint32_t)std::abs((int32_t)arg(c, 1))), lo = (rd32(h + 0x40) + a - 1) & ~(a - 1), hi = rd32(h + 0x44);
+  ret(c, hi > lo ? hi - lo : 0);
+}
+OS(MEMGetBaseHeapHandle) { const uint32_t k = arg(c, 0); ret(c, k == 0 || k == 1 ? rd32(BASE_HEAPS + k * 4) : k == 8 ? rd32(BASE_HEAPS + 8) : 0); }
+OS(MEMAllocFromDefaultHeap) { ret(c, heap_alloc(c, rd32(BASE_HEAPS + 4), arg(c, 0), 0x40)); }
+OS(MEMAllocFromDefaultHeapEx) { ret(c, heap_alloc(c, rd32(BASE_HEAPS + 4), arg(c, 0), (int32_t)arg(c, 1))); }
+OS(MEMFreeToDefaultHeap) { heap_free(c, rd32(BASE_HEAPS + 4), arg(c, 0)); }
+// An allocator is a pair of the game's own functions; the arguments are already in place
+OS(MEMAllocFromAllocator) { ppc::call(c, ppc::g_memory, rd32(rd32(arg(c, 0)))); }
+OS(MEMFreeToAllocator) { ppc::call(c, ppc::g_memory, rd32(rd32(arg(c, 0)) + 4)); }
+
+OS(OSGetMemBound) {
+  const uint32_t kind = arg(c, 0), at = arg(c, 1), size = arg(c, 2), low = (game_data_end() + 0xFFFF) & ~0xFFFFu;
+  if (kind != 1 && kind != 2) { ret(c, ~0u); return; }
+  if (at) wr32(at, kind == 1 ? ppc::MEM1_BASE : low);
+  if (size) wr32(size, kind == 1 ? ppc::MEM1_SIZE : ppc::RAM_SIZE - low);
+  ret(c, 0);
+}
+OS(OSGetForegroundBucket) { const uint32_t at = arg(c, 0), size = arg(c, 1); if (at) wr32(at, ppc::BUCKET_BASE); if (size) wr32(size, ppc::BUCKET_SIZE); ret(c, 1); }
+
+// ---- locked cache: 16 KB per core, handed out in 512-byte blocks ----
+static uint32_t lc_marks(Context& c) { return LC_STATE + c.core * 0x28; }
+OS(LCAlloc) {
+  const uint32_t n = (arg(c, 0) + 511) / 512, marks = lc_marks(c);
+  if (n && n <= 32) for (uint32_t i = 0; i + n <= 32; ++i) {
+    uint32_t k = 0;
+    while (k < n && !ppc::ld8(c, ppc::g_memory, marks + i + k)) ++k;
+    if (k < n) continue;
+    for (k = 0; k < n; ++k) ppc::st8(c, ppc::g_memory, marks + i + k, k == n - 1 ? 2 : 1);
+    wr32(marks + 32, rd32(marks + 32) + n);
+    ret(c, ppc::LC_BASE + c.core * ppc::LC_STEP + i * 512);
+    return;
+  }
+  ret(c, 0);
+}
+OS(LCDealloc) {
+  const uint32_t o = arg(c, 0) - ppc::LC_BASE - c.core * ppc::LC_STEP, marks = lc_marks(c);
+  if (o >= 0x4000 || o & 511) return;
+  for (uint32_t i = o / 512; i < 32; ++i) {
+    const uint32_t v = ppc::ld8(c, ppc::g_memory, marks + i);
+    if (!v) break;
+    ppc::st8(c, ppc::g_memory, marks + i, 0); wr32(marks + 32, rd32(marks + 32) - 1);
+    if (v == 2) break;
+  }
+}
+OS(LCGetUnallocated) { ret(c, 0x4000 - rd32(lc_marks(c) + 32) * 512); }
+OS(LCEnableDMA) { const uint32_t at = lc_marks(c) + 36; wr32(at, rd32(at) + 1); ret(c, 1); }
+OS(LCDisableDMA) { const uint32_t at = lc_marks(c) + 36; if (rd32(at)) wr32(at, rd32(at) - 1); }
+OS(LCIsDMAEnabled) { ret(c, rd32(lc_marks(c) + 36) != 0); }
+OS(lc_move) { const uint32_t n = arg(c, 2); copy(c, arg(c, 0), arg(c, 1), (n ? n : 128) * 32); }   // done at once
+OS(nothing) { (void)c; }
+
+void init_memory(Context& c) {
+  const uint32_t low = (game_data_end() + 0xFFFF) & ~0xFFFFu;
+  wr32(BASE_HEAPS + 0, frame_create(c, ppc::MEM1_BASE, ppc::MEM1_SIZE, 0));
+  wr32(BASE_HEAPS + 4, heap_create(c, low, ppc::RAM_SIZE - low, 4));
+  wr32(BASE_HEAPS + 8, frame_create(c, ppc::BUCKET_BASE, 0x02800000, 0));   // the rest of the bucket is the system's
+}
+
+#define E(n) {#n, n}
+static const Entry list[] = {
+  {"memcpy", memcpy_}, {"memmove", memcpy_}, {"memset", memset_}, {"OSBlockMove", memcpy_}, {"OSBlockSet", memset_}, E(DCZeroRange),
+  {"DCFlushRange", nothing}, {"DCFlushRangeNoSync", nothing}, {"DCInvalidateRange", nothing},
+  E(MEMCreateExpHeapEx), E(MEMDestroyExpHeap), E(MEMAllocFromExpHeapEx), E(MEMFreeToExpHeap), E(MEMSetAllocModeForExpHeap), E(MEMGetTotalFreeSizeForExpHeap),
+  E(MEMGetAllocatableSizeForExpHeapEx), E(MEMAllocFromFrmHeapEx), E(MEMGetAllocatableSizeForFrmHeapEx), E(MEMGetBaseHeapHandle), E(MEMAllocFromAllocator), E(MEMFreeToAllocator),
+  E(OSGetMemBound), E(OSGetForegroundBucket), E(LCAlloc), E(LCDealloc), E(LCGetUnallocated), E(LCEnableDMA), E(LCDisableDMA), E(LCIsDMAEnabled),
+  {"LCLoadDMABlocks", lc_move}, {"LCStoreDMABlocks", lc_move}, {"LCWaitDMAQueue", nothing},
+  // imported as variables that hold a function's address
+  E(MEMAllocFromDefaultHeap), E(MEMAllocFromDefaultHeapEx), E(MEMFreeToDefaultHeap)};
+const Module memory_module = {"coreinit", list, sizeof list / sizeof *list};
+}  // namespace os

@@ -13,7 +13,7 @@ size, count, names = struct.unpack(">HHH", d[46:52])
 heads = [struct.unpack(">10I", d[table + i * size:table + i * size + 40]) for i in range(count)]
 text = lambda s, o: d[heads[s][4] + o:d.index(b"\0", heads[s][4] + o)].decode()
 b, moved, shift = Builder(), {}, {}
-FAR = {".fimport_testlib": 0xC0000000, ".dimport_testlib": 0xC1000000}
+FAR = {".fimport_testlib": 0xC0000000, ".dimport_testlib": 0xC1000000, ".fimport_coreinit": 0xC2000000, ".dimport_coreinit": 0xC3000000}
 for i, h in enumerate(heads):
     n = text(names, h[0])
     if h[2] & 2 and h[1] in (1, 8):
@@ -32,6 +32,10 @@ for k in range(1, heads[symtab][5] // 16):
         index[k] = b.symbol(text(heads[symtab][6], n) if far and info & 15 != 3 else "", (v + far) & 0xFFFFFFFF, s, info, moved[sec])
     elif sec == 0:                                   # an optional function that is absent
         index[k] = b.symbol("", 0, 0, info, 0)
+for k in range(1, heads[symtab][5] // 16):           # a function the console calls by name before the entry
+    n, v = struct.unpack(">II", d[heads[symtab][4] + k * 16:heads[symtab][4] + k * 16 + 8])
+    if text(heads[symtab][6], n) == "__preinit_user":
+        b.section(".fexports", 0x80000001, 0, 0, struct.pack(">IIII", 1, 0, v, 16) + b"__preinit_user\0\0")
 rel = [(i, h) for i, h in enumerate(heads) if h[1] == 4 and h[7] in moved]
 for i, h in rel:
     out = bytearray()

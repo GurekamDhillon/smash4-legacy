@@ -14,7 +14,7 @@ R_NONE, R_ADDR32, R_LO, R_HI, R_HA, R_REL24, R_REL14 = 0, 1, 4, 5, 6, 10, 11
 STT_FUNC = 2
 
 DATA_IMPORT_BASE = 0x01000000   # our own slots for imported variables, below the game's code
-DATA_IMPORT_SLOT = 0x100
+DATA_IMPORT_SLOT = 0x1000
 
 
 class RpxError(Exception):
@@ -80,6 +80,15 @@ class Rpx:
         self.code_refs = []      # (site, target): addresses inside code that something stores or builds
         self._symbols()
         self._relocations()
+        self.exports = {}
+        for s in self.sections:
+            if s.type == RPL_EXPORTS and len(s.data) >= 8:
+                for i in range(struct.unpack(">I", s.data[:4])[0]):
+                    addr, name = struct.unpack(">II", s.data[8 + i * 8:16 + i * 8])
+                    self.exports[self._str(s, name & 0x7FFFFFFF)] = addr
+        info = [s for s in self.sections if s.type == RPL_FILEINFO and len(s.data) >= 0x30]
+        # small-data pointers (r13, r2) and the main thread's stack size
+        self.sda, self.sda2, self.stack = struct.unpack(">3I", info[0].data[0x24:0x30]) if info else (0, 0, 0x10000)
         self.words = {s.addr: self._words(s) for s in self.code}
 
     @staticmethod

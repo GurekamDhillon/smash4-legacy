@@ -181,7 +181,7 @@ struct Rpx {
         if (b32(e) && kind != 3 && !slots.count(value)) {
           Import m; m.module = s.name.substr(s.name.find('_') + 1); m.name = text(names, b32(e)); m.data = s.name.compare(0, 9, ".dimport_") == 0;
           if (m.module.size() > 4 && m.module.compare(m.module.size() - 4, 4, ".rpl") == 0) m.module.resize(m.module.size() - 4);
-          m.stub = m.data ? 0x01000000 + vars++ * 0x100 : value;
+          m.stub = m.data ? 0x01000000 + vars++ * 0x1000 : value;
           slots[value] = m.stub; import_at[m.stub] = (int)imports.size(); imports.push_back(m);
         }
       } else if (kind == 2 && s.code() && s.has(value) && size) { u32& f = functions[value]; f = std::max(f, size); named += b32(e) != 0; }
@@ -262,6 +262,7 @@ struct Program {
 
   explicit Program(Rpx& rpx) : r(rpx) {
     std::set<u32> starts{r.entry};
+    for (const auto& e : r.exports) for (Section* s : r.code) if (e.second - s->addr < s->size) starts.insert(e.second);
     for (Section* s : r.code) for (u32 o = 0; o + 4 <= s->size; o += 4) {
       const u32 w = b32(&s->data[o]), a = s->addr + o;
       if ((w & 0xFC000001) == 0x48000001) { const u32 t = target(a, w); if (t != a + 4) starts.insert(t); }
