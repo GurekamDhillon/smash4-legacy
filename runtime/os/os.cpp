@@ -1,6 +1,8 @@
 // Connects the game to our system functions and starts it. SPDX-License-Identifier: GPL-3.0-or-later
 #include "os.h"
 #include "../state/save.h"
+#include "../files/content.h"
+#include "../files/disk.h"
 #include "game.h"
 #include <cstdio>
 #include <array>
@@ -31,7 +33,7 @@ uint32_t call_guest(Context& c, uint32_t fn, uint32_t a, uint32_t b, uint32_t d)
 }
 uint32_t game_data_end() { return game::data_end; }
 
-static const Module* const modules[] = {&threads_module, &memory_module, &system_module};
+static const Module* const modules[] = {&threads_module, &memory_module, &system_module, &files_module, &saves_module};
 static ppc::Fn find(const char* module, const char* name) {
   for (const Module* m : modules)
     if (!std::strcmp(m->name, module)) for (int i = 0; i < m->count; ++i) if (!std::strcmp(m->list[i].name, name)) return m->list[i].fn;
@@ -88,7 +90,7 @@ static bool load_image(const char* path) {
   while (ok && std::fread(s, 4, 3, f) == 3) {
     for (auto& x : s) x = __builtin_bswap32(x);
     uint8_t* to = ppc::span(s[0], s[2], true);
-    ok = to && std::fread(to, 1, s[2], f) == s[2];
+    ok = to && (s[0] >= disk::BASE + disk::SIZE || (uint64_t)s[0] + s[1] <= disk::BASE) && std::fread(to, 1, s[2], f) == s[2];
   }
   std::fclose(f);
   return ok;
@@ -108,6 +110,7 @@ static void first_thread(Context& c, uint8_t* m) {       // on core 1, as on the
 
 bool boot(const char* image, const Options& options) {
   if (!state::init()) return false;
+  content::close();
   if (!load_image(image)) return false;
   game::register_functions();
   bind();
@@ -115,6 +118,9 @@ bool boot(const char* image, const Options& options) {
   init_memory(host);
   init_threads(host);
   init_system(host);
+  init_files(host);
+  std::string problem;
+  if ((options.game && !content::open(options.game, problem)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
   const char name[] = "cross_f.rpx";
   wr32(PROGRAM_ARGS, PROGRAM_ARGS + 8);
   for (uint32_t i = 0; i < sizeof name; ++i) ppc::st8(host, ppc::g_memory, PROGRAM_ARGS + 8 + i, (uint8_t)name[i]);

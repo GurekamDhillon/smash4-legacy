@@ -9,6 +9,7 @@
 | [Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC) | Test adapters in `tests/oracle/`; the way `recomp/functions.py` finds functions and switches | MIT, `tests/oracle/LICENSE-smash4pc.txt` |
 | zlib (zlib license), zstd (BSD-3-Clause) | Built into `Tarea5.exe`. Not copied here | as named |
 | Anton, Russo One, Barlow Condensed | Fonts in `mod/menus/fonts/` | SIL Open Font License 1.1 |
+| [zstd](https://github.com/facebook/zstd) 1.5.5 | `third_party/zstd/zstddeclib.c`, unpacks the `.wua`. Unchanged | BSD 3-Clause (or GPL-2.0) |
 
 ## References
 

@@ -1,7 +1,7 @@
 # Task 6: boot without a picture
 
-**Status: started early, with Seimy's OK, while Task 5 waits to be compiled. The scheduler, save states and the first
-136 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
+**Status: started early, with Seimy's OK, while Task 5 waits to be compiled. The scheduler, save states and the
+first 179 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
 match.**
 
 ## What is written
@@ -13,6 +13,8 @@ match.**
 | Mutex, condition, event, semaphore, message queue, in guest memory | `runtime/sched/sync.*` |
 | Save and load: changed pages, registers, thread stacks | `runtime/state/save.*` |
 | System functions: threads, locks, alarms, time, heaps, block copies, messages, start and end | `runtime/os/` |
+| Files of the game, read from the `.wua` without unpacking it | `runtime/files/content.*` |
+| Save data: a small disk in guest memory, copied to a folder on the PC | `runtime/files/disk.*` |
 | Function table, MEM1 and the foreground bucket | `runtime/ppc/dispatch.cpp` |
 
 ## How it follows the threading rule
@@ -41,8 +43,8 @@ Instruction results on ARM64 (in qemu) also match Dolphin: 1,237,200 comparisons
 
 ## System functions
 
-The game imports 841 things from 27 modules. **136 are written, all from `coreinit` (194).** One that is missing stops
-the program and prints its name; nothing pretends to work.
+The game imports 841 things from 27 modules. **179 are written: 168 of `coreinit` (194) and 11 of `nn_save` (12).** One
+that is missing stops the program and prints its name; nothing pretends to work.
 
 `tests/os/run.sh` runs a program made for the console's processor through the recompiler:
 
@@ -57,8 +59,31 @@ the program and prints its name; nothing pretends to work.
 The memory hash only covers pages marked as written, so it cannot notice a write that forgot to mark its page. The test
 reads those blocks directly. Keep this in mind when the hash is used to compare two players.
 
-From `coreinit`, 58 are left: 35 for files, and the rest for hardware and settings (`IM`, `MCP`, `UC`, registers,
-shared fonts, drivers).
+From `coreinit`, 26 are left: hardware and settings (`IM`, `MCP`, `UC`, registers, shared fonts, drivers), and three file
+functions whose behavior we do not know well enough: `FSAppendFile`, `FSMount`, `FSUnmount`. Also `SAVERollbackQuota`.
+
+## Files
+
+- **The game** is read in 64 KB blocks straight from the `.wua`. The update's files go over the base game's.
+- **Loading time is counted, not measured:** 0.1 ms a command plus 100 MB a second. The same on every PC, so slow disks
+  cannot make two players differ. A read error stops the program with a message instead of telling the game.
+- **Save data lives in guest memory** (128 MB at 08000000, which the game does not use). Going back undoes writes too.
+  The folder on the PC changes only when the host calls `disk::store`, once those frames are final. Each file is written
+  next to the old one and then swapped. Only an empty folder, or one we made, is accepted.
+- One player account, `80000001`. No SD card.
+
+| Test (`files_guest.c`, with a made-up base game, update and older update) | Result |
+|---|---|
+| Every file, read whole and in random pieces, against its checksum; folders, errors, saves, full disk | **PASS** |
+| The same archive made by the real ZArchive tool | **PASS** |
+| Saves found again by a second run; deleted files gone from the folder | **PASS** |
+| Reading and saving while going back 7 frames on every one | **0 different** |
+| ARM64 (qemu) and Windows (Wine) | **Same output and hashes** |
+| 40 damaged archives | 38 noticed, 2 had no effect on what was read, **0 crashes** |
+| 14 faults added on purpose | **All caught.** Two were missed at first, so the test was made stricter |
+
+Not tested: the real Smash 4 `.wua`, and its speed. `node` numbers and saves must be equal for both players online, so
+Task 8 has to compare the game file and agree on one set of saves.
 
 Choices to check when the game runs: libraries such as `erreula` answer "not found"; the size of the main heap is
 everything after the game's data, which is more than on the console.
@@ -75,5 +100,5 @@ everything after the game's data, which is more than on the console.
 
 ## Next in Task 6
 
-Files (`FS`, `SAVE`), read straight from the `.wua`, with loading times that do not depend on the disk. Then graphics and
-sound calls that do nothing yet, and network modules that answer "not available".
+Graphics and sound calls that do nothing yet (`gx2`, `snd_core`), controllers, and network modules that answer "not
+available". Then the first try to boot, on a PC that has the game.

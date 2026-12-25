@@ -13,7 +13,7 @@ size, count, names = struct.unpack(">HHH", d[46:52])
 heads = [struct.unpack(">10I", d[table + i * size:table + i * size + 40]) for i in range(count)]
 text = lambda s, o: d[heads[s][4] + o:d.index(b"\0", heads[s][4] + o)].decode()
 b, moved, shift = Builder(), {}, {}
-FAR = {".fimport_testlib": 0xC0000000, ".dimport_testlib": 0xC1000000, ".fimport_coreinit": 0xC2000000, ".dimport_coreinit": 0xC3000000}
+FAR = {".fimport_testlib": 0xC0000000, ".dimport_testlib": 0xC1000000, ".fimport_coreinit": 0xC2000000, ".dimport_coreinit": 0xC3000000, ".fimport_nn_save": 0xC4000000}
 for i, h in enumerate(heads):
     n = text(names, h[0])
     if h[2] & 2 and h[1] in (1, 8):

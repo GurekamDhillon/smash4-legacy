@@ -29,11 +29,14 @@ constexpr uint32_t DEFAULT_THREADS = OS_AREA + 0x1000;   // three of the console
 constexpr uint32_t ALARM_THREADS = OS_AREA + 0x3000;     // and three that run alarms
 constexpr uint32_t FILE_LOCKS = OS_AREA + 0x5000, FILE_LOCK_IDS = OS_AREA + 0x7000;   // the C library's 100 streams
 constexpr uint32_t THREAD_STEP = 0x800;
+constexpr uint32_t FILE_THREAD = OS_AREA + 0x4800;       // runs file commands that do not wait
+constexpr uint32_t FS_STATE = OS_AREA + 0x10000;
+constexpr uint32_t ACCOUNT = 0x80000001;                 // the one player account's number, as in a folder name
 constexpr uint32_t STACKS = 0x00200000, STACK_STEP = 0x00100000;
 
 struct Entry { const char* name; ppc::Fn fn; };
 struct Module { const char* name; const Entry* list; int count; };
-extern const Module threads_module, memory_module, system_module;
+extern const Module threads_module, memory_module, system_module, files_module, saves_module;
 
 // ---- for writing them: arguments and results where the console puts them ----
 inline uint32_t arg(Context& c, int n) { return c.r[3 + n]; }
@@ -63,11 +66,17 @@ uint32_t game_data_end();
 void init_memory(Context& c);
 void init_threads(Context& c);
 void init_system(Context& c);
+void init_files(Context& c);
 uint32_t variable(const char* name);                     // where the game expects one of the system's variables, or 0
 bool make_thread(Context& c, uint32_t t, uint32_t entry, uint32_t argc, uint32_t argv, uint32_t stack, uint32_t size, int priority, uint32_t attr);
 
 // ---- starting a game ----
-struct Options { uint64_t start_time = 0; };             // ticks since 2000. Online, both players must use the same
+struct Options {
+  uint64_t start_time = 0;                               // ticks since 2000. Online, both players must use the same
+  const char* game = nullptr;                            // the .wua
+  const char* saves = nullptr;                           // folder for save data. Without it nothing is kept. See disk::store
+};
+extern void (*file_note)(const char* what, const char* path, int result);   // told about file commands that fail
 bool boot(const char* image, const Options& options);    // everything ready; sched::run() then plays it
 int bind();                                              // returns how many functions are not written yet
 extern void (*print)(const char*, size_t);               // the game's messages. nullptr: dropped, as when playing a frame again
