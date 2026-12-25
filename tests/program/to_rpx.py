@@ -30,6 +30,8 @@ for k in range(1, heads[symtab][5] // 16):
         if stripped and info & 15 == 2:
             info = info & 0xF0
         index[k] = b.symbol(text(heads[symtab][6], n) if far and info & 15 != 3 else "", (v + far) & 0xFFFFFFFF, s, info, moved[sec])
+    elif sec == 0:                                   # an optional function that is absent
+        index[k] = b.symbol("", 0, 0, info, 0)
 rel = [(i, h) for i, h in enumerate(heads) if h[1] == 4 and h[7] in moved]
 for i, h in rel:
     out = bytearray()

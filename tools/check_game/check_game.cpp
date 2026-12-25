@@ -255,7 +255,7 @@ static u32 branch(u32 a, u32 w) {
 }
 struct Program {
   Rpx& r; std::vector<u32> start, end; std::vector<bool> guessed; std::vector<u32> bad_symbols, no_table;
-  std::map<u32, std::set<u32>> entries, switches; std::set<u32> stray;
+  std::map<u32, std::set<u32>> entries, switches; std::set<u32> stray; u32 absent = 0;
   int index(u32 a) const { const auto i = std::upper_bound(start.begin(), start.end(), a) - start.begin() - 1; return i >= 0 && a < end[(size_t)i] ? (int)i : -1; }
   u32 target(u32 a, u32 w) { const auto i = r.rel24.find(a); return i != r.rel24.end() ? i->second : branch(a, w); }
 
@@ -309,6 +309,7 @@ struct Program {
     }
   }
   void enter(u32 t) {
+    if (!t) { ++absent; return; }                 // an optional function the game was built without
     if (std::binary_search(start.begin(), start.end(), t) || r.import_at.count(t)) return;
     const int i = index(t);
     if (i < 0 || t & 3) stray.insert(t); else entries[(u32)i].insert(t);
@@ -370,8 +371,64 @@ static bool report(Rpx& r, FILE* o, bool dump) {
   }
   for (auto& [i, s] : p.entries) { inner += s.size(); for (u32 a : s) mix(a); }
   for (auto& [i, s] : p.switches) for (u32 a : s) mix(a);
+  // ---- what the first report on the real game left open ----
+  std::string more;
+  auto say = [&](const char* f, auto... a) { char b[512]; snprintf(b, sizeof b, f, a...); more += b; };
+  auto text_word = [&](u32 a) { return r.word(a); };
+  more += "\nDETAILS\nundecodable, by kind (main number / second number):";
+  for (u32 a : bad) { const u32 w = text_word(a); if (w) say(" %08X:%u/%u", a, w >> 26, w >> 1 & 1023); else say(" %08X:zero", a); }
+  // Computed jumps without a table: where does the address come from?
+  std::map<std::string, u32> how; std::vector<u32> look;
+  for (u32 at : p.no_table) {
+    const u32 lo = p.start[(size_t)p.index(at)]; int reg = -1; std::string kind = "ctr set elsewhere"; u32 a = at;
+    while (a > lo && at - a < 200) {
+      a -= 4; const u32 w = text_word(a), op = w >> 26, d = w >> 21 & 31, x = w >> 1 & 1023;
+      if (reg < 0) { if (op == 31 && x == 467 && ((w >> 16 & 31) | (w >> 11 & 31) << 5) == 9) { reg = (int)d; kind = "argument"; } continue; }
+      if (op == 32 && (int)d == reg) { kind = "loaded pointer"; break; }
+      if (op == 31 && x == 23 && (int)d == reg) { kind = "loaded with an index"; look.push_back(at); break; }
+      if ((op == 14 || op == 15) && (int)d == reg) { kind = "built from parts"; look.push_back(at); break; }
+      if (op == 31 && (x & 511) == 266 && (int)d == reg) { kind = "added"; look.push_back(at); break; }
+      if (op == 31 && x == 444 && (w >> 16 & 31) == (u32)reg) { reg = (int)d; continue; }
+    }
+    ++how[kind];
+  }
+  more += "\njumps without a table:"; for (auto& [k, n] : how) say(" [%s] %u", k.c_str(), n);
+  more += "\njumps to look at:"; for (size_t i = 0; i < look.size() && i < 40; ++i) say(" %08X", look[i]);
+  say("\ncalls to optional functions that are absent: %u", p.absent);
+  // Who uses the function that keeps the stack pointer (setjmp) and the one that puts it back (longjmp)
+  for (auto* v : {&sp_saves, &sp_loads}) for (size_t q = 0; q < v->size() && q < 4; ++q) {
+    const u32 a = (*v)[q];
+    const int f = p.index(a); if (f < 0) continue;
+    u32 at = p.start[(size_t)f]; std::set<int> who; u32 n = 0, taken = 0;
+    if (p.entries.count((u32)f)) for (u32 e : p.entries[(u32)f]) if (e <= a) at = e;   // the nearest way in
+    for (u32 i = 0; i < p.start.size(); ++i) { const Section* s = r.at(p.start[i]);
+      for (u32 b = p.start[i]; b < p.end[i]; b += 4) { const u32 w = b32(&s->data[b - s->addr]); if (w >> 26 == 18 && p.target(b, w) == at) { ++n; who.insert((int)i); } } }
+    for (auto [site, t] : r.refs) taken += t == at;
+    say("\n%s %08X (%u instructions): called %u times by %zu functions, address taken %u times:", v == &sp_saves ? "setjmp?" : "longjmp?", at, (p.end[(size_t)f] - at) / 4, n, who.size(), taken);
+    int k = 0; for (int i : who) { if (k++ == 12) break; say(" %08X", p.start[(size_t)i]); }
+  }
+  more += "\nlibraries named in the data:"; std::set<std::string> libs;
+  for (const Section& s : r.sec) if ((s.name == ".rodata" || s.name == ".data") && s.data.size() > 4)
+    for (size_t i = 3; i + 1 < s.data.size(); ++i) if (!memcmp(&s.data[i - 3], ".rpl", 4) && !s.data[i + 1]) {
+      size_t b = i - 3; while (b && i - b < 40 && (isalnum(s.data[b - 1]) || s.data[b - 1] == '_')) --b; libs.insert(std::string((const char*)&s.data[b], i + 1 - b)); }
+  for (auto& l : libs) say(" %s", l.c_str());
+  // Exports asked for by name: the text whose address is built just before each call to FindExport
+  more += "\nfunctions looked up by name:"; std::set<std::string> asked;
+  for (size_t m = 0; m < r.imports.size(); ++m) if (r.imports[m].name == "OSDynLoad_FindExport")
+    for (auto [site, t] : r.rel24) if (t == r.imports[m].stub && p.index(site) >= 0) {
+      const u32 lo = p.start[(size_t)p.index(site)]; std::map<u32, u32> high;
+      for (u32 a = std::max(lo, site - std::min(site, 80u)); a < site; a += 4) {
+        const u32 w = text_word(a), op = w >> 26, d = w >> 21 & 31, b = w >> 16 & 31;
+        if (op == 15 && !b) high[d] = w << 16;
+        if (op == 14 && high.count(b)) { const u32 v = high[b] + (u32)(int32_t)(int16_t)w;
+          for (const Section& s : r.sec) if (s.type == 1 && !s.code() && s.has(v)) { size_t o = v - s.addr, e = o; while (e < s.data.size() && e - o < 80 && (isalnum(s.data[e]) || s.data[e] == '_')) ++e;
+            if (e - o > 3 && e < s.data.size() && !s.data[e]) asked.insert(std::string((const char*)&s.data[o], e - o)); } }
+      }
+    }
+  for (auto& a : asked) say(" %s", a.c_str());
+  more += "\n";
   const bool right = r.hash == TARGET, ok = bad.empty() && p.bad_symbols.empty() && p.stray.empty();
-  fprintf(o, "Smash 4 Legacy, informe de la Tarea 5 (version 1)\n\nsha1 %s  %s\nentry %08X\n\n", r.hash.c_str(), right ? "matches the target file" : "DIFFERENT from the target file: stop and ask", r.entry);
+  fprintf(o, "Smash 4 Legacy, informe de la Tarea 5 (version 2)\n\nsha1 %s  %s\nentry %08X\n\n", r.hash.c_str(), right ? "matches the target file" : "DIFFERENT from the target file: stop and ask", r.entry);
   fprintf(o, "RESULT: %s\n\n", ok ? "every instruction in every function decodes" : "NOT CLEAN, see the lists below");
   fprintf(o, "%-34s %llu (%llu with a name)\n", "symbols", (unsigned long long)r.symbols, (unsigned long long)r.named);
   fprintf(o, "%-34s %zu\n%-34s %llu\n%-34s %llu\n%-34s %llu\n", "functions", p.start.size(), "functions_from_symbols", (unsigned long long)(p.start.size() - guessed), "functions_from_analysis",
@@ -382,7 +439,8 @@ static bool report(Rpx& r, FILE* o, bool dump) {
   fprintf(o, "%-34s %llu\n%-34s %llu\n%-34s %016llX\n", "calls_through_lr", (unsigned long long)blrl, "conditional_returns", (unsigned long long)cond_blr, "function_list_hash", (unsigned long long)list_hash);
   std::sort(biggest.rbegin(), biggest.rend());
   fprintf(o, "%-34s", "biggest_functions"); for (size_t i = 0; i < biggest.size() && i < 10; ++i) fprintf(o, " %08X:%u", biggest[i].second, biggest[i].first);
-  fprintf(o, "\n\nRELOCATIONS"); for (auto [k, n] : r.kinds) fprintf(o, " %d:%llu", k, (unsigned long long)n);
+  fprintf(o, "\n%s", more.c_str());
+  fprintf(o, "\nRELOCATIONS"); for (auto [k, n] : r.kinds) fprintf(o, " %d:%llu", k, (unsigned long long)n);
   fprintf(o, "\n\nSECTIONS\n");
   for (const Section& s : r.sec) {
     fprintf(o, "%-24s %08X %10u type %X\n", s.name.c_str(), s.addr, s.size, s.type);

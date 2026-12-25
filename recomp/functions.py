@@ -119,9 +119,13 @@ class Program:
         self.entries = {}        # function index -> addresses inside it that something else enters
         self.switch = {}         # function index -> targets of its computed jumps
         self.stray = set()       # branch targets that are not code we know
+        self.absent = 0          # branches to 0: optional functions the game was built without
         self.no_table = []       # computed jumps with no table found
 
         def enter(t):
+            if t == 0:
+                self.absent += 1
+                return
             if t in self.is_start or t in r.import_at:
                 return
             i = self.index_of(t)

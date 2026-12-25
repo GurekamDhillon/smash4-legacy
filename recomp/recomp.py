@@ -139,6 +139,7 @@ void register_functions();
         "functions_with_a_switch": len(p.switch), "computed_jumps_without_a_table": ["%08X" % a for a in p.no_table],
         "undecodable_instructions": ["%08X" % a for a in bad], "bad_symbols": ["%08X" % a for a, _ in p.overlaps],
         "branches_to_unknown_code": ["%08X" % a for a in sorted(p.stray)],
+        "calls_to_absent_functions": p.absent,
         "float_record_instructions": sum(r[3] for r in results),
         "imports": collections.Counter(i.module for i in rpx.imports),
         "imports_called_directly": len(set().union(*(r[4] for r in results))) if results else 0,
