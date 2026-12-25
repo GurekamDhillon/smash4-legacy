@@ -4,7 +4,9 @@
 
 | Project | What we use | License |
 |---|---|---|
-| [Melee Unlocked](https://github.com/Hero88go/melee-unlocked) | `net/`, `docs/mu-net-protocol.md` | GPL-3.0-or-later; files in `net/` are GPL-2.0-or-later |
+| [Melee Unlocked](https://github.com/Hero88go/melee-unlocked) | `net/`, `docs/mu-net-protocol.md`, `recomp/gekko.py`, `recomp/emit.py`, `runtime/ppc/` | GPL-3.0-or-later; files in `net/` and `runtime/ppc/` are GPL-2.0-or-later |
+| [Dolphin](https://github.com/dolphin-emu/dolphin) | Exact float rules in `runtime/ppc/`. Its interpreter is the reference in `tests/oracle/` (not copied) | GPL-2.0-or-later |
+| [Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC) | Test adapters in `tests/oracle/`; the way `recomp/functions.py` finds functions and switches | MIT, `tests/oracle/LICENSE-smash4pc.txt` |
 | Anton, Russo One, Barlow Condensed | Fonts in `mod/menus/fonts/` | SIL Open Font License 1.1 |
 
 ## References
@@ -12,8 +14,8 @@
 | Project | Why |
 |---|---|
 | [doldecomp/melee](https://github.com/doldecomp/melee) | Melee's mechanics |
-| Dolphin, Cemu | Hardware behavior |
-| [Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC) (MIT) | Reference for function discovery, graphics and shaders |
+| Cemu | Hardware behavior |
+| Smash4PC | Reference for graphics and shaders |
 | rpxrecomp, melee-hd | Ideas |
 | Legacy TE, Project M | Look, content and gameplay approach |
 | 4XM | Ideas only. No files copied |
