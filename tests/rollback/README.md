@@ -75,6 +75,28 @@ compares the local program's imports against the compiled registry and counts
 the runtime's own data declarations. It returns 1 when entries are missing.
 This measures names registered. Several services still use placeholders.
 
+## Short private probe from Seimy's preview
+
+The original GamePad-Pro script at 17b258d pauses at frame 3190.
+Its two-minute match cannot cover 10,006 uninterrupted ticks at 60 Hz.
+Use a short diagnostic to test both players after the reported GO at 2940.
+Use the same standard headless and rollback_trial build and full local archive.
+Where the preview files are absent, read the input from the merged main branch
+into a new private path. The following example runs from the repository root.
+
+```powershell
+git show 17b258d:tools/native-preview/GamePad-Pro.txt | Set-Content -Encoding ascii private/preview-route.txt
+python tests/rollback/verify.py --preview-probe --bin-dir BIN_DIR --image IMAGE --archive ARCHIVE --script private/preview-route.txt --evidence private/probe-01
+```
+
+The probe preserves frames 0 through 2999 and drives both sticks and attacks
+through 3125. Two independent processes must agree before 120 confirmations
+and their six lookahead ticks are tested. The last tick may be at most 3160.
+Both player perturbations must still affect draw hashes. Keep probe-input.txt
+for profile_replay.py in place of the original script. Confirm gameplay
+separately. The preview used diagnostic runtime changes, and these new inputs
+can change gameplay. A passing probe cannot authorize Task 7.
+
 ## Later private run
 
 Wait for a real matched build and a demonstrated controllable two-player

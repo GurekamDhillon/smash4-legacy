@@ -337,6 +337,9 @@ OS(GX2SetGeometryShader) { put(c, SHADER, 2, arg(c, 0)); }
 OS(GX2SetShaderModeEx) { put(c, SHADER_MODE, arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), arg(c, 4), arg(c, 5), arg(c, 6)); }
 static void uniforms(Context& c, uint32_t stage) {
   const uint32_t n = arg(c, 1), from = arg(c, 2); uint32_t w[1025];
+  // Minus one is GX2's answer when a shader has no uniform of that name. Smash 4 sets it all the same. The console would
+  // write far outside the registers a shader can read, so there is nothing to write down. Any other place still counts.
+  if (arg(c, 0) == UINT32_MAX) return;
   if (arg(c, 0) + (uint64_t)n > 1024) stop(c, "uniform registers out of range");
   w[0] = stage << 16 | arg(c, 0);
   for (uint32_t i = 0; i < n; ++i) w[i + 1] = rd32(from + i * 4);

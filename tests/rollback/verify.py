@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -19,6 +20,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "build" / "driver-fixture"
 DEPTH = 7
+# 17b258d tools/native-preview/GamePad-Pro.txt, normalized script records.
+PREVIEW_ID = "7d3fb53d4891841bf070fd0825c0394b6177c31bc526bb6a0a0fb86825ed843b"
+PROBE_START = 3000
+PROBE_COUNT = 120
 FIELDS = ("frame", "pictures", "memory", "threads", "drawn", "heard")
 HEADERS = ("revision", "build", "platform", "start_memory", "script", "start_time",
            "from", "frames", "system_functions_missing")
@@ -29,6 +34,30 @@ TIMING = re.compile(r"load_plus_seven_ms n=(\d+) p50=(\d+\.\d+) p95=(\d+\.\d+) p
 
 class Failed(Exception):
     pass
+
+
+def preview_records(script):
+    """Identify the reviewed two-minute preview even with CRLF or comments."""
+    rows = [" ".join(line.partition("#")[0].split())
+            for line in script.read_text(encoding="utf-8-sig").splitlines()]
+    rows = [line for line in rows if line]
+    if hashlib.sha256("\n".join(rows).encode()).hexdigest() == PREVIEW_ID:
+        return rows
+    return None
+
+
+def probe_script(rows, start, end):
+    """Keep selection and GO intact. Replace the pause sequence with a short input probe."""
+    if not PROBE_START <= start < end <= 3161:
+        raise Failed("preview probe must fit frames 3000 through 3160 including six lookahead ticks")
+    lines = [rows[0]] + [line for line in rows[1:] if int(line.split()[0]) < PROBE_START]
+    for frame in range(PROBE_START, end):
+        phase = (frame - PROBE_START) % 48
+        stick = 75 if phase < 12 else -55 if 24 <= phase < 32 else 0
+        for player, pad, x in ((1, "gamepad", stick), (2, "pro", -stick)):
+            button = "a" if 12 + player <= phase < 16 + player else "none"
+            lines.append(f"{frame} {player} {pad} {button} {x} 0 0 0 0 0")
+    return "# s4 preview probe only\n" + "\n".join(lines) + "\n"
 
 
 def fixture_script(end: int) -> str:
@@ -142,6 +171,18 @@ def run(args, folder):
     if script is None:
         script = folder / "fixture-input.txt"
         script.write_text(fixture_script(end), encoding="ascii")
+    elif not synthetic:
+        with script.open(encoding="utf-8-sig") as f:
+            if f.readline().strip() == "# s4 preview probe only":
+                raise Failed("generated probe is for profiling. Re-run --preview-probe with GamePad-Pro.txt")
+        rows = preview_records(script)
+        if args.preview_probe:
+            if rows is None:
+                raise Failed("preview probe requires the reviewed GamePad-Pro.txt from 17b258d")
+            script = folder / "probe-input.txt"
+            script.write_text(probe_script(rows, args.start, end), encoding="ascii")
+        elif rows and end > 3190:
+            raise Failed("preview pauses at 3190. Use --preview-probe or supply a longer playable route")
     archive = ["--game", args.archive] if args.archive else []
     traces = [folder / f"straight-{i}.txt" for i in range(2)]
 
@@ -178,6 +219,8 @@ def run(args, folder):
               "straight_processes": 2, "straight_rows_each": end - args.start,
               "first_confirmed": args.start, "last_confirmed": args.start + args.frames - 1,
               **parse_trial(output, args.frames)}
+    if args.preview_probe:
+        report["diagnostic"] = "Short preview input probe only. No match or performance approval."
     text = json.dumps(report, indent=2, allow_nan=False)
     (folder / "result.json").write_text(text + "\n", encoding="utf-8")
     print(text)
@@ -185,8 +228,10 @@ def run(args, folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--frames", type=int, default=10000, help="confirmed frames, excluding the lookahead")
-    parser.add_argument("--from-frame", dest="start", type=int, default=32)
+    parser.add_argument("--frames", type=int, help="confirmations excluding lookahead (10000, preview 120)")
+    parser.add_argument("--from-frame", dest="start", type=int, help="first confirmation (32, preview 3000)")
+    parser.add_argument("--preview-probe", action="store_true",
+                        help="short external diagnostic using the 17b258d GamePad-Pro route")
     parser.add_argument("--time", dest="ticks", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=7200, help="seconds per independent process")
     parser.add_argument("--script", type=Path)
@@ -195,6 +240,12 @@ def main():
     parser.add_argument("--bin-dir", type=Path)
     parser.add_argument("--evidence", type=Path, help="new private directory, otherwise temporary")
     args = parser.parse_args()
+    if args.preview_probe and not (args.image and args.archive and args.evidence):
+        parser.error("preview probe requires an external image, archive and fresh evidence directory")
+    if args.frames is None:
+        args.frames = PROBE_COUNT if args.preview_probe else 10000
+    if args.start is None:
+        args.start = PROBE_START if args.preview_probe else 32
     if not (1 <= args.frames <= 100000 and 0 <= args.start <= 100000000 - args.frames - DEPTH + 1
             and 0 <= args.ticks < 2**64 and args.timeout > 0):
         parser.error("invalid range or timeout")

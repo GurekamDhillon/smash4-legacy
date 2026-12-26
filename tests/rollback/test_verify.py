@@ -1,13 +1,55 @@
 """Regression tests using the built fixture only. Run python tests/rollback/test_verify.py -v."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import hashlib
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import verify
+
+
+class PreviewTests(unittest.TestCase):
+    rows = ["s4 input script 1", "0 1 gamepad none 0 0 0 0 0 0", "0 2 pro none 0 0 0 0 0 0",
+            "3190 1 gamepad plus 0 0 0 0 0 0"]
+
+    def test_preview_preserves_preroll_and_covers_both_controllers(self):
+        end = verify.PROBE_START + verify.PROBE_COUNT + verify.DEPTH - 1
+        tag, *lines = verify.probe_script(self.rows, verify.PROBE_START, end).splitlines()
+        self.assertEqual(tag, "# s4 preview probe only")
+        self.assertEqual(lines[:3], self.rows[:3])
+        self.assertEqual(len(lines[3:]), 2 * 126)
+        for i in range(126):
+            first, second = [line.split() for line in lines[3 + i * 2:5 + i * 2]]
+            self.assertEqual(first[:3], [str(3000 + i), "1", "gamepad"])
+            self.assertEqual(second[:3], [str(3000 + i), "2", "pro"])
+            self.assertEqual(int(first[4]), -int(second[4]))
+            self.assertNotIn("plus", first + second)
+        for start, end in [(2999, 3126), (3000, 3162), (3000, 13006)]:
+            with self.assertRaises(verify.Failed):
+                verify.probe_script(self.rows, start, end)
+
+    def test_preview_identity_and_pause_guard(self):
+        digest = hashlib.sha256("\n".join(self.rows).encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as td, patch.object(verify, "PREVIEW_ID", digest):
+            source = Path(td) / "input.txt"
+            source.write_bytes("\r\n".join(x + "  # comment" for x in self.rows).encode())
+            self.assertEqual(verify.preview_records(source), self.rows)
+            args = argparse.Namespace(start=3000, frames=10000, image="image", script=source,
+                                      bin_dir=Path(td), preview_probe=False)
+            with self.assertRaisesRegex(verify.Failed, "pauses at 3190"):
+                verify.run(args, Path(td))
+            source.write_text(verify.probe_script(self.rows, 3000, 3126))
+            with self.assertRaisesRegex(verify.Failed, "for profiling"):
+                verify.run(args, Path(td))
+            source.write_text("\n".join(self.rows[:-1]))
+            args.preview_probe = True
+            with self.assertRaisesRegex(verify.Failed, "reviewed"):
+                verify.run(args, Path(td))
 
 
 class EvidenceTests(unittest.TestCase):

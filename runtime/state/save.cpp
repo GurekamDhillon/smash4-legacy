@@ -22,15 +22,33 @@ static std::deque<Save> saves;
 static std::vector<Save> spare;                    // their memory is used again
 static int limit = 16;
 
-template <typename F> static void each_dirty(F f) {
-  static_assert(ppc::PAGE_COUNT % 8 == 0);
-  for (uint32_t i = 0; i < ppc::PAGE_COUNT; i += 8) {
-    uint64_t any; std::memcpy(&any, ppc::g_dirty + i, 8);
+// Skip empty cache lines without changing the dirty flags on hash-only reads.
+// The final partial group holds the three small per-core memories.
+template <bool hashing, typename F> static void visit_pages(F f) {
+  constexpr uint32_t width = 64;
+  uint32_t i = 0;
+  for (; i + width <= ppc::PAGE_COUNT; i += width) {
+    uint64_t any = 0;
+    for (uint32_t j = 0; j < width; j += 8) {
+      uint64_t bits;
+      std::memcpy(&bits, ppc::g_dirty + i + j, 8);
+      any |= bits;
+      if constexpr (hashing) {
+        std::memcpy(&bits, used + i + j, 8);
+        any |= bits;
+      }
+    }
     if (!any) continue;
-    for (uint32_t p = i; p < i + 8; ++p) if (ppc::g_dirty[p]) f(p);
-    std::memset(ppc::g_dirty + i, 0, 8);
+    for (uint32_t p = i; p < i + width; ++p)
+      if (ppc::g_dirty[p] || (hashing && used[p])) f(p);
+    if constexpr (!hashing) std::memset(ppc::g_dirty + i, 0, width);
+  }
+  for (; i < ppc::PAGE_COUNT; ++i) {
+    if (ppc::g_dirty[i] || (hashing && used[i])) f(i);
+    if constexpr (!hashing) ppc::g_dirty[i] = 0;
   }
 }
+template <typename F> static void each_dirty(F f) { visit_pages<false>(f); }
 
 bool init() {
   if (!ppc::g_memory) {
@@ -143,15 +161,14 @@ bool load(uint64_t frame) {
 
 uint64_t hash_memory() {
   uint64_t h = 0;
-  for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p) {
-    if (!used[p] && !ppc::g_dirty[p]) continue;
+  visit_pages<true>([&](uint32_t p) {
     uint64_t v[4] = {1, 2, 3, 4}, any = 0;
     const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
     for (uint32_t i = 0; i < PAGE; i += 32)
       for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; v[k] = (v[k] ^ x) * 0xFF51AFD7ED558CCDull; v[k] ^= v[k] >> 32; }
-    if (!any) continue;                            // a page of zeros is the same as an untouched one
+    if (!any) return;                              // a page of zeros is the same as an untouched one
     for (uint64_t x : v) { h = (h ^ x ^ p) * 0xC4CEB9FE1A85EC53ull; h ^= h >> 29; }
-  }
+  });
   return h;
 }
 }  // namespace state
