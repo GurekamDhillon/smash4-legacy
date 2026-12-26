@@ -63,8 +63,43 @@ The verified controller bridge is `driver::step` → `os::set_pad` →
 `VPADRead`, `KPADReadEx` or `HPADRead`. These functions expose controller
 samples. They do not expose fighter actions or collision results. The
 production guest still needs a verified per-fighter state reader, an
-eligible action callback and a fighter-specific tint sink. The address
+eligible action callback and visible model ownership. The address
 used by the test belongs solely to the project's synthetic guest.
+
+## Confirmed software flashes
+
+[LandingFlash](landing_flash.h) consumes the same packed 0xRRGGBBAA words
+as `gfx::Scanout::Image`. Record `adapter.picture()` with the **original**
+image and its visibility plane after each successful simulation tick.
+Keep each screen's image and plane together until confirmation. The token
+is valid only for this adapter's lifetime. A corrected prediction gets
+a different local ID even when the completed frame number is unchanged.
+IDs stay out of the guest and the network protocol.
+
+Supply one `FighterPixel` per visible pixel, in row-major order. Owner 0
+or 1 selects the visible fighter model. Coverage 255 is full coverage.
+HUD, shadows, other effects and uncovered background have owner 255.
+The producer must resolve occlusion and model ownership first. The
+present GX2 command stream has no verified fighter labels. Without
+these labels pass an empty plane and the original image is returned.
+
+```cpp
+const auto* view = painter.present(adapter, token, confirmed, original, coverage);
+```
+
+Here `confirmed` counts completed frames. Use the match's confirmed frame
+or the completed offline frame. A null result rejects a stale, unconfirmed
+or invalid picture. A tinted result belongs to the painter until the
+next call. Use separate painters if both screens need persistent outputs.
+Never feed a tinted result back into the sink. Repeated draws from the
+original sample the same simulation age without deepening the color.
+
+The RGB calculation follows Melee Unlocked `port/runtime/gx/gx_shader.cpp`.
+Multiply each normalized channel by its tint, add 35% of the tint, then
+blend from the original channel using the current flash amount scaled by
+coverage. Clamp to RGBA8 and preserve alpha. Transparent pixels are skipped.
+The mask is an explicit software coverage approximation for antialiased
+edges. It does not recover individual layers from a flattened image.
 
 ## Reproduce the checks
 
@@ -85,4 +120,8 @@ The guest consumes those values in movement, graphics and audio. The test
 compares a raw 32-frame run to Vanilla, verifies Legacy changes memory
 and graphics, then checks all four hashes on every frame of a corrected
 Legacy run against a straight run. It also tests guest exit and recovery.
+In a fresh memory arena, the test uses the verified fixture `work` buffer
+for a synthetic RGBA8 screen copy. Both TV and GamePad scanouts pass the
+pixel tests, including corrected predictions, expiration, independent
+ownership, partial coverage, hidden pixels and unchanged guest memory.
 The fixture has no real aerial animations, combat collisions or player models.

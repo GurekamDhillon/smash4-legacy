@@ -16,7 +16,8 @@ timer and tint while preserving the selected mode.
 
 Read `flash()` as often as needed when drawing the fighter. The four floats
 give the target RGB and mix amount. A zero amount leaves the fighter unchanged.
-The caller assigns the tint to the correct fighter and decides visibility for
+The [software presentation sink](RUNTIME.md#confirmed-software-flashes)
+uses explicit visible fighter coverage. The caller decides visibility for
 spectators and remote clients. This helper owns no draw calls or game hooks.
 
 ## Reference behavior
@@ -69,5 +70,6 @@ if ($LASTEXITCODE -eq 0) { & .\build\compat-check\l_cancel_mu.exe }
 The standalone run passed 3,191 checks, including all 256 raw trigger values
 per side through the adapter and wire codec. The differential run passed 300
 additional comparisons of all four tint components across five aerials, five
-input ages and twelve ticks each. In-game landing eligibility, actor assignment
-and visible compositing still require a running match.
+input ages and twelve ticks each. The separate adapter checks exercise TV and
+GamePad compositing on synthetic pixels. In-game landing eligibility, actor
+assignment and the final appearance still require a running match.
