@@ -1,0 +1,284 @@
+"""A fully synthetic evidence folder. No game assets or live decisions.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+import contextlib
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import audit
+
+REV = "a" * 40
+OTHER = "b" * 40
+NEW = "synthetic"
+SLOTS = [f"s{n}" for n in range(10)]
+CODES = sorted(audit.VETERANS | {NEW})
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+
+
+def report():
+    return {"schema": "s4-motion-1", "scope": "extended", "candidate": REV,
+            "accepted": False, "fighters": {code: {"moves": 2, "move_ids": ["first", "second"],
+                                                 "movement": 24, "differences": 0, "frames": 1560}
+                                           for code in CODES}}
+
+
+def results():
+    return {key: {"status": "passed", "revision": REV, "build": "dummy",
+                  "scope": "real-match", "runs": {"test": {"frames": 42, "differences": 0}}}
+            for key in audit.PLATFORMS}
+
+
+def records():
+    return {"revision": REV, "open_defects": [],
+            "checks": {key: {"checked": 1, "failed": 0, "record": "dummy"} for key in audit.REVIEWS}}
+
+
+def dummy_decisions(identity):
+    return {key: {**identity, "by": "Hero", "action": key, "decision": "approved",
+                  "record": "fictional unittest " + key} for key in ("pilot_playtest", "release")}
+
+
+def inventory():
+    return {"schema": "s4-catalog-1", "targets": ["windows-x64"], "regressions": ["test"],
+            "fighters": {key: {"moves": ["first", "second"], "costumes": SLOTS.copy()} for key in CODES},
+            "stages": {"test": ["alt"]}}
+
+
+def trace(platform):
+    lines = ["s4 frame log 1", "revision " + REV, "build dummy", "platform " + audit.LABELS[platform],
+             "start_memory 0000000000000000", "script 0000000000000001", "start_time 0",
+             "from 2", "frames 44", "system_functions_missing 0", "frame pictures memory threads drawn heard"]
+    lines += [f"{i} {i+1}" + f" {i:016X}" * 4 for i in range(2, 44)]
+    return ("\n".join(lines) + "\ncomplete\n").encode()
+
+
+def materialize(root):
+    for code in CODES:
+        for slot in SLOTS:
+            target = root / "fighters" / code / slot
+            target.mkdir(parents=True)
+            for kind in audit.PARTS:
+                (target / (kind + ".bin")).write_bytes(f"test {code} {slot} {kind}".encode())
+    for variant in ("legal", "alt"):
+        target = root / "stages" / "test" / variant
+        target.mkdir(parents=True)
+        for kind in audit.GEOMETRY:
+            (target / (kind + ".bin")).write_bytes(("test " + kind).encode())
+    for name in ("LICENSE", "NOTES.md"):
+        (root / name).write_bytes(b"test only")
+    (root / "CREDITS.md").write_bytes(b"test Melee Unlocked doldecomp/melee Dolphin Cemu")
+    write(root / "motion.json", report())
+    write(root / "platforms.json", results())
+    write(root / "reviews.json", records())
+    for platform in audit.PLATFORMS:
+        folder = root / "traces" / platform
+        folder.mkdir(parents=True)
+        for i in (0, 1):
+            (folder / f"test-{i}.txt").write_bytes(trace(platform))
+
+
+class Matrix(unittest.TestCase):
+    def test_full_mock_scope(self):
+        self.assertEqual(audit.motion(report(), inventory(), REV), 48)
+        self.assertEqual(audit.platforms(results(), inventory(), REV), 4)
+        audit.reviews(records(), REV)
+
+    def test_catalog_incomplete(self):
+        for key in (*audit.PILOTS, NEW, next(iter(audit.VETERANS - audit.PILOTS))):
+            doc = inventory()
+            del doc["fighters"][key]
+            with self.assertRaises(audit.Invalid):
+                audit.catalog(json.dumps(doc).encode())
+
+    def test_case_alias_and_missing_slots(self):
+        for slots in (SLOTS[:-1], SLOTS + ["S0"], SLOTS + [".."], SLOTS + ["aux"], SLOTS + ["d:x"]):
+            doc = inventory()
+            doc["fighters"][NEW]["costumes"] = slots
+            with self.assertRaises(audit.Invalid):
+                audit.catalog(json.dumps(doc).encode())
+
+    def test_json_does_not_hide_an_earlier_failure(self):
+        for data in (b'{"field":1,"field":0}', b'{"test":NaN}', b'{"n":Infinity}', b'{"n":', b"\xff"):
+            with self.assertRaises(audit.Invalid):
+                audit.strict(data, "data")
+
+    def test_motion_excludes_stale_or_inert_rows(self):
+        for field, value in (("scope", "pilots"), ("accepted", True), ("candidate", OTHER)):
+            with self.assertRaises(audit.Invalid):
+                audit.motion({**report(), field: value}, inventory(), REV)
+        for key, val in (("moves", True), ("move_ids", ["first", "extra"]), ("movement", 23),
+                         ("frames", 0), ("frames", 1561), ("frames", 2600),
+                         ("differences", 1), ("differences", False)):
+            d = report()
+            d["fighters"][NEW][key] = val
+            with self.assertRaises(audit.Invalid):
+                audit.motion(d, inventory(), REV)
+        d = report()
+        del d["fighters"][NEW]
+        with self.assertRaises(audit.Invalid):
+            audit.motion(d, inventory(), REV)
+
+    def test_all_platforms_accounted_for(self):
+        d = results()
+        del d["ios-arm64"]
+        with self.assertRaises(audit.Invalid):
+            audit.platforms(d, inventory(), REV)
+        pending = {"status": "untested", "reason": "test", "revision": REV}
+        d["ios-arm64"] = pending
+        self.assertEqual(audit.platforms(d, inventory(), REV), 3)
+        d["windows-x64"] = pending
+        with self.assertRaises(audit.Invalid):
+            audit.platforms(d, inventory(), REV)
+
+    def test_platform_identity_and_regressions(self):
+        for key, val in (("revision", OTHER), ("scope", "synthetic"), ("runs", {}), ("status", "failed"),
+                         ("runs", {"test": {"frames": 10, "differences": 1}})):
+            d = results()
+            d["linux-x64"][key] = val
+            with self.assertRaises(audit.Invalid):
+                audit.platforms(d, inventory(), REV)
+
+    def test_defects_and_stale_reviews(self):
+        d = records()
+        d["checks"]["licenses"]["failed"] = 1
+        for row in (d, {**records(), "open_defects": ["x"]}, {**records(), "revision": OTHER}):
+            with self.assertRaises(audit.Invalid):
+                audit.reviews(row, REV)
+
+
+class PrivateFolder(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.root = Path(temp.name) / "private"
+        cls.catalog = Path(temp.name) / "catalog.json"
+        write(cls.catalog, inventory())
+        materialize(cls.root)
+        cls.counts, cls.identity = audit.inspect(cls.root, cls.catalog, REV)
+        cls.args = ["--catalog", str(cls.catalog), "--candidate", str(cls.root), "--revision", REV]
+        write(cls.root / "candidate.json", {"schema": "s4-candidate-1", **cls.identity})
+        write(cls.root / "decisions.json", dummy_decisions(cls.identity))
+
+    def replace(self, path, value):
+        self.addCleanup(path.write_bytes, path.read_bytes())
+        path.write_bytes(value)
+
+    def cli(self, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = audit.main([*self.args, *extra])
+        self.assertNotIn(str(self.root), out.getvalue())
+        return code, json.loads(out.getvalue())
+
+    def test_consistency_is_not_release_authority(self):
+        code, result = self.cli()
+        self.assertEqual(code, 0)
+        self.assertFalse(result["release_authorized"])
+        self.assertNotIn("sha256", str(result))
+        self.assertEqual(result["counts"], {"pilots": 6, "veterans": 23, "newcomers": 1, "costumes": 240,
+                                            "alternates": 1, "legal_stages": 1, "moves": 48,
+                                            "tested_platforms": 4, "untested_platforms": 0, "compared_frames": 168})
+
+    def test_repeated_difference_and_platform_difference(self):
+        folder = self.root / "traces/windows-x64"
+        changed = trace("windows-x64").replace(b"5 6 0000000000000005", b"5 6 0000000000000004")
+        for i in (0, 1):
+            self.replace(folder / f"test-{i}.txt", changed)
+            with self.assertRaisesRegex(audit.Invalid, "first disagreement at frame 5 in memory"):
+                audit.traces(self.root, results(), inventory(), REV, hashlib.sha256())
+
+    def test_stale_and_truncated_traces(self):
+        path = self.root / "traces/linux-x64/test-0.txt"
+        data = trace("linux-x64")
+        self.addCleanup(path.write_bytes, data)
+        for bad in (data[:-12], data.replace(REV.encode(), OTHER.encode()), trace("mac-arm64"),
+                    data.replace(b"build dummy", b"build unknown"), data.replace(b"frames 44", b"frames 43")):
+            path.write_bytes(bad)
+            with self.assertRaises(audit.Invalid):
+                audit.traces(self.root, results(), inventory(), REV, hashlib.sha256())
+
+    def test_measure_cannot_approve(self):
+        self.replace(self.root / "decisions.json", b"{}")
+        code, result = self.cli("--measure")
+        self.assertEqual((code, result["status"], result["identity"]), (0, "identity_only", self.identity))
+        self.assertFalse(result["release_authorized"])
+        self.assertEqual(self.cli()[0], 1)
+
+    def test_distinct_explicit_decisions(self):
+        target = self.root / "decisions.json"
+        self.addCleanup(target.write_bytes, target.read_bytes())
+        for key, value in (("action", "pilot_playtest"), ("by", "other"), ("record", ""),
+                           ("decision", "denied"), ("revision", OTHER), ("content_sha256", "x")):
+            d = dummy_decisions(self.identity)
+            d["release"][key] = value
+            write(target, d)
+            with self.assertRaises(audit.Invalid):
+                audit.decisions(self.root, self.identity)
+        write(target, {**dummy_decisions(self.identity), "pilot_playtest": None})
+        with self.assertRaises(audit.Invalid):
+            audit.decisions(self.root, self.identity)
+
+    def test_evidence_changes_invalidate_decisions(self):
+        self.replace(self.root / "NOTES.md", b"other")
+        code, result = self.cli()
+        self.assertEqual(code, 1)
+        self.assertIn("stale", result["error"])
+
+    def test_swapped_icons_after_measurement(self):
+        base = self.root / "fighters" / NEW
+        a, b = base / "s0/stock.bin", base / "s1/stock.bin"
+        initial = a.read_bytes()
+        self.replace(a, b.read_bytes())
+        self.replace(b, initial)
+        self.assertEqual(self.cli()[0], 1)
+
+    def test_duplicate_data_and_private_errors(self):
+        first = sorted(CODES)[0]
+        base = self.root / "fighters" / first
+        self.replace(base / "s1/portrait.bin", (base / "s0/portrait.bin").read_bytes())
+        code, result = self.cli()
+        self.assertEqual(code, 1)
+        self.assertNotIn("fighters/", result["error"])
+        self.assertIn("s1/portrait.bin", self.cli("--details")[1]["error"])
+
+    def test_empty_stock(self):
+        self.replace(self.root / "fighters" / sorted(CODES)[0] / "s0/stock.bin", b"")
+        with self.assertRaises(audit.Invalid):
+            audit.content(self.root, inventory())
+
+    def test_extra_component(self):
+        target = self.root / "fighters" / sorted(CODES)[0] / "s0/stock.other"
+        target.write_bytes(b"dummy")
+        self.addCleanup(target.unlink)
+        with self.assertRaises(audit.Invalid):
+            audit.content(self.root, inventory())
+
+    def test_each_stage_surface(self):
+        for kind in audit.GEOMETRY:
+            path = self.root / "stages/test/alt" / (kind + ".bin")
+            initial = path.read_bytes()
+            try:
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(audit.Invalid, "stage geometry differs"):
+                    audit.content(self.root, inventory())
+            finally:
+                path.write_bytes(initial)
+
+    def test_omitted_fighter_folder(self):
+        d = copy.deepcopy(inventory())
+        d["fighters"]["Another"] = d["fighters"][NEW]
+        with self.assertRaisesRegex(audit.Invalid, "missing catalog item"):
+            audit.content(self.root, d)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -70,6 +70,9 @@ def main():
     run("devices", BINS / ("device_contract" + EXT))
     run("parameters", py, HERE / "parameter_test.py", BINS / ("parameter_contract" + EXT))
     run("response", BINS / ("response_contract" + EXT), IMAGE)
+    run("motion-python", py, "tests/game/test_motion.py", "-v")
+    run("motion-driver", py, "tests/game/motion.py", "fixture", BINS / ("motion_contract" + EXT), IMAGE)
+    run("release", py, "tests/release/test_audit.py", "-v")
     run("peers", py, HERE / "peers.py", "--frames", "600", "--report", dest / "peers.json", timeout=3600)
     run("rewinds", py, HERE / "verify.py", "--evidence", dest / "trial", timeout=7200)
     run("profile", py, HERE / "profile_replay.py", "--trial", dest / "trial",
