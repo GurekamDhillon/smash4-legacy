@@ -134,7 +134,6 @@ public:
     const auto& d = packet.draw;
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
-    if (b.alpha_to_mask) return fail("alpha to mask");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     if (b.polygon >> 11 & 7) return fail("polygon offset");
 
@@ -187,7 +186,7 @@ public:
     // Pictures drawn since the last barrier are finished before they are read
     bool wait = false;
     for (auto* s : sampled) if (s && s->drawn) wait = true;
-    const bool same = drawing_ && !wait && !stale_ && color == attached_ && to.srgb == attached_srgb_ && depth == attached_depth_;
+    const bool same = drawing_ && !to.clear_mask && !wait && !stale_ && color == attached_ && to.srgb == attached_srgb_ && depth == attached_depth_;
     if (!same) {
       end_drawing();
       barrier();
@@ -197,7 +196,8 @@ public:
         at[i] = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         if (!color[i]) continue;
         at[i].imageView = to.srgb[i] ? color[i]->srgb : color[i]->view; at[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        at[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; at[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        at[i].loadOp = (to.clear_mask >> i & 1) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        at[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         count = i + 1;
       }
       VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -396,7 +396,13 @@ private:
     for (auto& i : retired_) destroy(i);
     retired_.clear();
     ++clock_;
-    if (textures_.size() > 2000) std::erase_if(textures_, [&](auto& t) { if (t.second.used + 60 > clock_) return false; destroy(t.second); return true; });
+    // A changing full-size texture can consume gigabytes before 2000 entries.
+    // The submission fence has completed. Keep recently reused images.
+    if (textures_.size() > 96) std::erase_if(textures_, [&](auto& t) {
+      if (t.second.used + 4 > clock_) return false;
+      destroy(t.second);
+      return true;
+    });
     return begin() || fail("the graphics card stopped answering");
   }
   uint32_t place(const void* data, size_t bytes, size_t align = 4) {
@@ -559,7 +565,7 @@ private:
 
   bool texture(const DrawPacket& packet, unsigned slot, unsigned sampler, bool compared, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
     latte::Sampler s;
-    if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory)) return fail(s.fault);
+    if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory, to.preview)) return fail(s.fault);
     const auto& top = s.levels_[0];
     const VkFormat format = compared && s.format_ == color::R32F ? VK_FORMAT_D32_SFLOAT : compared && s.format_ == color::R16 ? VK_FORMAT_D16_UNORM : format_of(s.format_);
     if (!format || (compared && !(format == VK_FORMAT_D32_SFLOAT || format == VK_FORMAT_D16_UNORM))) return fail("depth comparison with this format");
@@ -666,14 +672,14 @@ private:
     if (!v || !p) return fail("invalid shader descriptor");
     to.count = word(p + 0x10);
     const unsigned outputs = word(v + 0x0C);
-    if (to.count > 8 || outputs > 10 || (word(p + 0x08) & 0x78100) || (word(p + 0x0C) & 0x1000101)) return fail("unsupported pixel input configuration");
+    if (to.count > to.parameter.size() || outputs > 10 || (word(p + 0x08) & 0x78100) || (word(p + 0x0C) & 0x1000101)) return fail("unsupported pixel input configuration");
     for (unsigned i = 0; i < to.count; ++i) {
       const uint32_t input = word(p + 0x14 + i * 4);
       if (input & ~0x1FFFu) return fail("unsupported interpolation mode");
       to.how[i] = input >> 10 & 1 ? 1 : input >> 12 & 1 ? 2 : 0;
       if (to.how[i] == 1 && packet.draw.shape != 4 && packet.draw.shape != 6) return fail("flat color in fans or quads");
       bool matched = false;
-      for (unsigned j = 0; j < std::min(8u, outputs * 4) && !matched; ++j)
+      for (unsigned j = 0; j < std::min(16u, outputs * 4) && !matched; ++j)
         if ((input & 255) == (word(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8) & 255)) { to.parameter[i] = uint8_t(j); matched = true; }
       if (!matched) return fail("unmatched pixel semantic");
     }
@@ -724,7 +730,7 @@ private:
     const auto& b = packet.bindings;
     struct Key {
       uint64_t vertex, pixel;
-      uint32_t formats[8], depth, control, polygon, clamp, blend[8], masks;
+      uint32_t formats[8], depth, control, polygon, clamp, coverage, blend[8], masks;
     } key;
     std::memset(static_cast<void*>(&key), 0, sizeof key);
     key.vertex = vertex.id; key.pixel = pixel.id;
@@ -744,6 +750,7 @@ private:
     if (b.depth_control & 1 && !b.stencil_masks_set) { fail("stencil masks never set"); return VK_NULL_HANDLE; }
     key.masks = b.channel_masks; key.polygon = b.polygon & 7;
     if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
+    key.coverage = b.alpha_to_mask;
     key.clamp = b.clip >> 26 & 1;
     if (depth) { key.depth = depth->format; key.control = b.depth_control; }
     auto& out = pipelines_[mix(5, &key, sizeof key)];
@@ -762,6 +769,7 @@ private:
     raster.cullMode = (key.polygon & 1 ? VK_CULL_MODE_FRONT_BIT : 0u) | (key.polygon & 2 ? VK_CULL_MODE_BACK_BIT : 0u);
     raster.frontFace = key.polygon & 4 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    samples.alphaToCoverageEnable = key.coverage;
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo tests{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     const uint32_t c = key.control;

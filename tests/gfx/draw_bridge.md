@@ -123,7 +123,7 @@ comparison.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
 loops counted by a loop constant, subroutines, 3D, cube and array textures,
-texel loads and gathers, polygon offset, alpha to mask, dual-source blending
+texel loads and gathers, polygon offset, dual-source blending
 and logic operations.
 
 ## Drawing on the graphics card
@@ -131,6 +131,20 @@ and logic operations.
 `vulkan_draw.cpp` does the same work with Vulkan 1.3. `latte_spirv.h` translates
 the shaders. `Scanout` still decides which surface is where, and fetches pixels
 from the card only when somebody needs their bytes.
+
+The Vulkan path supports up to 16 interpolated parameters and uses
+alpha-to-coverage with a single sample. The CPU rasterizer still rejects
+alpha-to-mask. Both vertex execution paths recognize indexed uniform fetches
+inside a texture clause. Stream exports write all enabled component lanes
+even when the spacing between burst entries is one word.
+
+The diagnostic renderer in keep-going mode uses unsigned storage for signed
+normalized RGBA8 and RGB10A2 targets and their matching texture views.
+It skips a full-screen blend between signed surfaces to prevent highlights
+from accumulating to white. Lighting and postprocessing can differ as a result.
+Strict checks still reject unsupported signed formats. The texture cache
+starts pruning at 97 entries after a completed submission. Images used in
+the most recent four submissions stay resident.
 
 ```
 python tests/gfx/aperture.py --card
@@ -142,11 +156,35 @@ allowed. The second runs random programs through the interpreter and the card
 and compares all 32 bits of the registers they leave. The SPIR-V was also
 checked with the official validator, `spirv-val`.
 
-Tried so far on Linux with a software driver (llvmpipe) and made-up data only.
-Not tried: a real graphics card, Windows, a real frame, or a comparison with
-Cemu. Known to be slow: every draw copies its vertices, streamed vertices are
-still made on the CPU, and depth used as a texture goes through memory.
+Tested on Linux with llvmpipe and on Windows x64 with an Intel UHD 630.
+Windows checks include a scripted game from the owner's complete USA
+archive. No Cemu comparison has been established. Every draw copies its
+vertices, stream output still runs on the CPU, and depth used as a texture
+goes through memory.
 
 To see the game, add `--draw card --pictures 1500,2940` to `headless`, or use
 `tools/card_check.py`. There, what cannot be drawn is left out and counted by
 name instead of ending the picture.
+
+## Windows match diagnostics
+
+From a Visual Studio x64 developer shell, with the existing private boot
+build and the path to your own archive in WUA, run either command.
+
+```powershell
+python tools/card_check.py private/complete "$env:WUA" --frames 3650 --pictures 1500,1900,2760,2940,3000,3050,3100,3160,3230,3435,3520,3649
+python tools/card_check.py private/complete "$env:WUA" --timed-match --sample-only
+```
+
+The first draws every frame from boot. The second simulates 12,101 frames
+with the same inputs through frame 3649, resumes after the second pause and
+adds controller inputs for both players. It draws only each requested frame
+and the two immediately preceding frames. Intermediate graphics state can
+be missing. Omit `--sample-only` to draw continuously. The diagnostic uses
+4 MiB host stacks and does not open a window or read input devices.
+
+Review the private images. In particular check the selection grid, both
+fighters, the platform edges and the camera after unpausing. A matching
+frame log covers the simulation and graphics commands, not rendered pixels.
+Use `--before` with an earlier log of the same script for comparison.
+Do not treat sparse timings as continuous rendering performance.

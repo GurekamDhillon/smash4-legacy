@@ -36,6 +36,10 @@ public:
     if (!wanted_.empty()) std::filesystem::create_directories("pictures");
     return true;
   }
+  bool near_sample(uint64_t frame) const {
+    const auto next = wanted_.lower_bound(frame);
+    return next != wanted_.end() && *next - frame <= 2;
+  }
   void command(const uint32_t* words, size_t count) {
     const auto start = std::chrono::steady_clock::now();
     bridge_->submit(words, count);
