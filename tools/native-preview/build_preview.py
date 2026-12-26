@@ -1,0 +1,51 @@
+"""Rebuild the isolated diagnostic in an existing local Windows boot build."""
+from pathlib import Path
+import subprocess
+import sys
+import re
+import os
+
+src=Path(__file__).resolve().parent
+if len(sys.argv)!=2:
+    raise SystemExit('Supply a configured local build directory, e.g. private/complete')
+work=Path(sys.argv[1]).resolve()
+repo=Path.cwd()
+if not work.is_relative_to((repo/'private').resolve()) or not (work/'.s4-build-owner').is_file():
+    raise SystemExit("Use a private build folder created by tools/build_game.py")
+import tempfile
+import shutil
+
+sources = {'local_files.cpp': 'os/files.cpp', 'local_gx2.cpp': 'os/gx2.cpp', 'local_stack.cpp': 'sched/scheduler.cpp', 'draw_bridge.h': 'gfx/draw_bridge.h', 'draw_probe.h': 'gfx/draw_probe.h', 'latte.h': 'gfx/latte.h', 'scanout.h': 'gfx/scanout.h', 'latte_raster.h': 'gfx/latte_raster.h', 'latte_sampler.h': 'gfx/latte_sampler.h', 'latte_shader.h': 'gfx/latte_shader.h'}
+with tempfile.TemporaryDirectory(dir=work) as folder:
+    staging = Path(folder)
+    for name, original in sources.items():
+        data = (repo / 'runtime' / original).read_text(encoding='utf8')
+        (staging / name).write_text(data.rstrip() + '\n', encoding='utf8', newline='\n')
+    subprocess.run(['git', 'apply', '--no-index', str(src / 'preview.patch')], cwd=staging, check=True)
+    for name in ['preview.cpp', 'bmp.h', 'mesh.h']:
+        shutil.copyfile(src / name, staging / name)
+    src = work / 'preview-src'
+    shutil.copytree(staging, src, dirs_exist_ok=True)
+
+b=work/'build/game'
+s=(b/'build.ninja').read_text(encoding='utf8')
+for fn,name in [('os/files','local_files'),('os/gx2','local_gx2'),('sched/scheduler','local_stack'),('driver/headless','preview')]:
+    source='runtime/'+fn+'.cpp'
+    path=(src/(name+'.cpp')).as_posix().replace(':','$:').replace(' ','$ ')
+    rule=re.compile(r'(?m)^(build [^\n]+?\.obj: CXX_COMPILER[^ ]+) [^\n]*?'+re.escape(source)+r' (\|\|[^\n]+)$')
+    s,n=rule.subn(lambda m:m[1]+' '+path+' '+m[2],s)
+    if n!=1:raise SystemExit('Expected a single Ninja compile rule for '+source)
+    s=s.replace(source+'.obj',source+'.cpu-preview.obj')
+lines=s.splitlines()
+for i,line in enumerate(lines):
+    if line.startswith('build ') and '.cpu-preview.obj:' in line:
+        for j in range(i+1,i+9):
+            if lines[j].startswith('  INCLUDES ='):
+                lines[j]+=' -I"'+repo.as_posix()+'" -I"'+(repo/'runtime/gfx').as_posix()+'"'
+                break
+        else:raise SystemExit("Missing include path rule")
+s='\n'.join(lines)+'\n'
+for ext in ['exe','pdb','lib']:
+    s=s.replace('headless.'+ext,'cpu-preview.'+ext)
+(b/'cpu-preview.ninja').write_text(s,encoding='utf8')
+subprocess.run(['ninja','-f','cpu-preview.ninja','-j2','cpu-preview.exe'],cwd=b,check=True)

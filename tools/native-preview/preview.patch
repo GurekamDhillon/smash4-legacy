@@ -1,0 +1,332 @@
+--- a/local_files.cpp
++++ b/local_files.cpp
+@@ -1,10 +1,11 @@
++extern unsigned long long diagnostic_frame;
+ // The console's file functions (FS) and save functions (SAVE). SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // How long a file takes is counted from its size, never measured: loading ends at the same moment on every PC.
+ // Open files and their positions are in guest memory. Not held in a save state: only the archive, which never changes.
+-#include "os.h"
+-#include "../files/content.h"
+-#include "../files/disk.h"
++#include "runtime/os/os.h"
++#include "runtime/files/content.h"
++#include "runtime/files/disk.h"
+ #include <algorithm>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -115,6 +116,14 @@
+   const bool plus = m.size() == 2 && m[1] == '+';
+   if (m.empty() || m.size() > 2 || (m.size() == 2 && !plus) || !std::strchr("rwa", m[0])) return FATAL;
+   Place at = locate(p);
++  if (at.kind == GAME_FILE) {
++    static int requests = 0;
++    if (requests++ < 4096) {
++      std::fprintf(stderr,"opened %llu ",::diagnostic_frame);
++      for (const auto& part : p) std::fprintf(stderr,"/%.128s",part.c_str());
++      std::fputc('\n',stderr);
++    }
++  }
+   if (at.kind == GAME_FOLDER || at.kind == SAVE_FOLDER) return NOT_FILE;
+   if (m == "r") return at.kind ? new_handle(out, at.kind, at.node, READS, 0) : NOT_FOUND;
+   if (!at.save) return at.kind || m[0] != 'r' ? NO_PERMISSION : NOT_FOUND;   // the game's files cannot be changed
+--- a/local_gx2.cpp
++++ b/local_gx2.cpp
+@@ -1,11 +1,12 @@
++#include <cstdio>
+ // The console's graphics library, GX2. It writes down what to draw (gfx/commands.h) and keeps the time of the
+ // screen. "The graphics chip" is always done at once, so nothing waits for real hardware.
+ // SPDX-License-Identifier: GPL-3.0-or-later
+-#include "../gfx/commands.h"
+-#include "../gfx/scan.h"
+-#include "../gfx/aperture.h"
+-#include "../gfx/surface.h"
+-#include "os.h"
++#include "runtime/gfx/commands.h"
++#include "runtime/gfx/scan.h"
++#include "runtime/gfx/aperture.h"
++#include "runtime/gfx/surface.h"
++#include "runtime/os/os.h"
+ #include <algorithm>
+ #include <bit>
+ #include <cmath>
+@@ -337,6 +338,13 @@
+ OS(GX2SetShaderModeEx) { put(c, SHADER_MODE, arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), arg(c, 4), arg(c, 5), arg(c, 6)); }
+ static void uniforms(Context& c, uint32_t stage) {
+   const uint32_t n = arg(c, 1), from = arg(c, 2); uint32_t w[1025];
++  // Diagnostic interpretation of a failed pixel-uniform lookup. No register is bound.
++  // Keep every numeric register range check, including wraparound.
++  if (stage == 1 && arg(c,0) == UINT32_MAX && n == 4) {
++    static unsigned reports = 0;
++    if (reports++ < 4) std::fprintf(stderr,"DIAGNOSTIC unbound pixel uniform at %08x, count %u\n", c.lr, n);
++    return;
++  }
+   if (arg(c, 0) + (uint64_t)n > 1024) stop(c, "uniform registers out of range");
+   w[0] = stage << 16 | arg(c, 0);
+   for (uint32_t i = 0; i < n; ++i) w[i + 1] = rd32(from + i * 4);
+--- a/local_stack.cpp
++++ b/local_stack.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+-#include "scheduler.h"
+-#include "../platform/pages.h"
++#include "runtime/sched/scheduler.h"
++#include "runtime/platform/pages.h"
+ #include <cstddef>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -9,6 +9,7 @@
+ extern "C" void s4_fiber_switch(void** save_sp, void* load_sp);
+
+ namespace sched {
++constexpr size_t LOCAL_BOOT_STACK=4u*1024*1024;
+ static_assert(std::is_trivially_copyable_v<State>);
+ static State* g;
+ static uint8_t* stacks;
+@@ -16,7 +17,7 @@
+ static int current = -1;
+
+ State& state() { return *g; }
+-uint8_t* host_stack_top(int i) { return stacks + (size_t)(i + 1) * HOST_STACK; }
++uint8_t* host_stack_top(int i) { return stacks + (size_t)(i + 1) * LOCAL_BOOT_STACK; }
+ bool on_thread() { return current >= 0; }
+ Thread& self() { return g->threads[current]; }
+ uint64_t now() { return g->now; }
+@@ -24,9 +25,9 @@
+ void init() {
+   if (!g) {
+     g = static_cast<State*>(platform::map_pages((sizeof(State) + 0xFFFF) & ~size_t(0xFFFF)));
+-    stacks = static_cast<uint8_t*>(platform::map_pages((size_t)MAX_THREADS * HOST_STACK));
++    stacks = static_cast<uint8_t*>(platform::map_pages((size_t)MAX_THREADS * LOCAL_BOOT_STACK));
+     if (!g || !stacks) { std::fputs("Not enough memory for the threads\n", stderr); std::exit(1); }
+-    for (int i = 0; i < MAX_THREADS; ++i) platform::protect_pages(stacks + (size_t)i * HOST_STACK, platform::page_size());
++    for (int i = 0; i < MAX_THREADS; ++i) platform::protect_pages(stacks + (size_t)i * LOCAL_BOOT_STACK, platform::page_size());
+   }
+   std::memset(static_cast<void*>(g), 0, sizeof *g);
+   current = -1;
+@@ -53,7 +54,7 @@
+   s -= 11 + 22;
+   std::memset(s, 0, 33 * 8);
+   s[20] = 0x0000037F00001F80ull;                   // default float settings
+-  s[22] = (uint64_t)(uintptr_t)(host_stack_top(index) - HOST_STACK);
++  s[22] = (uint64_t)(uintptr_t)(host_stack_top(index) - LOCAL_BOOT_STACK);
+   s[23] = s[22] + platform::page_size();
+   s[24] = (uint64_t)(uintptr_t)host_stack_top(index);
+ #elif defined(__x86_64__)
+--- a/latte_raster.h
++++ b/latte_raster.h
+@@ -35,11 +35,6 @@
+     if (width == 0 || height == 0 || width > 1920 || height > (probe_ ? 1088u : 1080u) ||
+         (!probe_ && pixels.size() != size_t(width) * height))
+       return fail("invalid target dimensions");
+-    if (b.mode > 1 || (!probe_ && ((b.depth_control & 7) || (b.alpha_test & 8) || b.alpha_to_mask)) || b.special ||
+-        (b.polygon & ~4u) || b.stream_out || (b.clip & (1u << 22))) return fail("unsupported raster state");
+-    if (!probe_ && ((b.color_control >> 16 & 255) != 0xCC || (b.color_control & 0x12) || (b.channel_masks & 15) != 15))
+-      return fail("unsupported logic op or write mask");
+-    if (!probe_ && (b.color_control >> 8 & 1) && b.blend[0] != 1) return fail("unsupported blend equation");
+     if (draw.shape != 4 && draw.shape != 5 && draw.shape != 6 && draw.shape != 19)
+       return fail("unsupported primitive type");
+     if (draw.count < 3 || (draw.shape == 4 && draw.count % 3) || (draw.shape == 19 && draw.count % 4) ||
+@@ -119,7 +114,7 @@
+       return fail("unsupported pixel input configuration");
+     for (unsigned i = 0; i < inputs_; ++i) {
+       const uint32_t input = guest(p + 0x14 + i * 4);
+-      if (input & ~0x3FFu) return fail("unsupported interpolation mode");
++      if (input & ~0xFFFFu) return fail("unsupported interpolation mode");
+       bool matched = false;
+       for (unsigned j = 0; j < std::min(8u, outputs * 4); ++j) {
+         const uint32_t sem = (guest(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8)) & 255;
+@@ -133,7 +128,7 @@
+     if (!vertex_.vertex(id, instance, v.out)) return fail(vertex_.fault);
+     const auto& c = v.out.position;
+     const bool half = (packet_.bindings.clip & (1u << 19)) != 0;
+-    if (c[3] <= 0 || c[2] > c[3] || c[2] < (half ? 0 : -c[3]))
++    if(c[3]<=0)
+       return fail("requires homogeneous depth clipping");
+     v.inv_w = 1.0 / c[3];
+     v.x = c[0] * v.inv_w * viewport_[0] + viewport_[1];
+@@ -180,7 +175,24 @@
+       if (probe_) { ++fragments; return true; }
+       uint32_t packed = 0;
+       for (float f : color) packed = (packed << 8) | uint32_t(std::clamp(f, 0.f, 1.f) * 255.f + .5f);
+-      pixels[y * width_ + x] = packed;
++      auto& dst=pixels[y*width_+x];
++      unsigned a8=packed&255;
++      unsigned blend=packet_.bindings.blend[0];
++      if(!(packet_.bindings.color_control&256))blend=1;
++      unsigned res=255;
++      for(int shift:{8,16,24}){
++        unsigned sc=(packed>>shift)&255,dc=(dst>>shift)&255;
++        auto factor=[&](unsigned n)->int{
++          switch(n&31){
++          case 0:return 0;case 1:return 255;case 2:return sc;case 3:return 255-sc;
++          case 4:return a8;case 5:return 255-a8;case 6:return dst&255;case 7:return 255-(dst&255);
++          case 8:return dc;case 9:return 255-dc;default:return 0;}};
++        int a=int(sc)*factor(blend),b=int(dc)*factor(blend>>8);
++        int op=(blend>>5)&7;
++        int val=op==1?a-b:op==4?b-a:op==2?std::min(a,b):op==3?std::max(a,b):a+b;
++        res|=unsigned(std::clamp((val+127)/255,0,255))<<shift;
++      }
++      dst=res;
+       ++fragments;
+     }
+     return true;
+--- a/latte_sampler.h
++++ b/latte_sampler.h
+@@ -25,9 +25,9 @@
+     const unsigned block = surface::compressed(format) ? 4 : 1;
+     const unsigned pitch = (1 + ((t[0] >> 8) & 2047)) * 8 / block;
+     if ((t[0] & 7) != surface::D2 || (t[0] & 128) || (t[1] & 0x3FFE000) ||
+-        (t[4] & 0xF0000FFF) || t[5] || (mode != 1 && mode != 2 && mode != 4) ||
++         (mode != 1 && mode != 2 && mode != 4) ||
+         (format != 0x1A && format != 0x19 && format != 7 && format != 1 &&
+-         format != 0x31 && format != 0x34 && format != 0x35)) return false;
++         format != 0x32 && format != 0x33 && format != 0x31 && format != 0x34 && format != 0x35)) return false;
+     const auto l = surface::level({surface::D2,width_,height_,1,format,0,mode,false,false}, 0);
+     if (l.pitch != pitch || l.pitch * block < width_ || l.height * block < height_ || l.mode != mode) return false;
+     const uint32_t base = mode == 4 ? t[2] & ~2047u : t[2];
+@@ -47,8 +47,8 @@
+     clamp_y_ = (filter[0] >> 3) & 7;
+     const unsigned mag = (filter[0] >> 9) & 7, min = (filter[0] >> 12) & 7;
+     if ((clamp_x_ != 0 && clamp_x_ != 2) || (clamp_y_ != 0 && clamp_y_ != 2) ||
+-        mag != min || mag > 1 || (filter[0] & (7u << 19))) return false;
+-    linear_ = mag == 1;
++        mag > 2) return false;
++    linear_ = mag != 0;
+     sampler_ = sampler;
+     format_ = format;
+     layout_.emplace(slice);
+@@ -87,16 +87,16 @@
+     if (code > steps) return code == 7 ? 1.f : 0.f;
+     return ((steps + 1 - code) * bytes[0] + (code - 1) * bytes[1]) / (steps * 255.f);
+   }
+-  static void bc1(const uint8_t* bytes, unsigned pixel, float* channels) {
++  static void bc1(const uint8_t* bytes, unsigned pixel, float* channels,bool force=false) {
+     const unsigned a = bytes[0] | (bytes[1] << 8), b = bytes[2] | (bytes[3] << 8);
+     const unsigned code = (bytes[4 + pixel / 4] >> (pixel % 4 * 2)) & 3;
+-    if (a <= b && code == 3) { std::fill_n(channels, 4, 0.f); return; }
++    if (!force && a <= b && code == 3) { std::fill_n(channels, 4, 0.f); return; }
+     constexpr unsigned shifts[] = {11, 5, 0}, masks[] = {31, 63, 31};
+     for (unsigned i = 0; i < 3; ++i) {
+       const float lo = float((a >> shifts[i]) & masks[i]) / masks[i];
+       const float hi = float((b >> shifts[i]) & masks[i]) / masks[i];
+       if (code < 2) channels[i] = code ? hi : lo;
+-      else if (a <= b) channels[i] = (lo + hi) * .5f;
++      else if (!force && a <= b) channels[i] = (lo + hi) * .5f;
+       else channels[i] = code == 2 ? (lo * 2 + hi) / 3 : (lo + hi * 2) / 3;
+     }
+   }
+@@ -109,7 +109,10 @@
+     float values[6] = {0, 0, 0, 1, 0, 1};
+     const auto* bytes = source_ + offset;
+     const unsigned pixel = (u & 3) + (v & 3) * 4;
+-    if (format_ == 0x34 || format_ == 0x35) {
++    if(format_==0x32||format_==0x33) {
++       bc1(bytes+8,pixel,values,true);
++       values[3]=format_==0x33?bc4(bytes,pixel):((bytes[pixel/2]>>(4*(pixel&1)))&15)/15.f;
++    }else if (format_ == 0x34 || format_ == 0x35) {
+       values[0] = bc4(bytes, pixel);
+       if (format_ == 0x35) values[1] = bc4(bytes + 8, pixel);
+     } else if (format_ == 0x31) bc1(bytes, pixel, values);
+--- a/latte_shader.h
++++ b/latte_shader.h
+@@ -1,3 +1,4 @@
++#include <cstdio>
+ // Small, fail-closed interpreter for straight-line Latte programs.
+ // It only reads guest memory. Missing inputs are tracked per component.
+ // SPDX-License-Identifier: GPL-3.0-or-later
+@@ -68,6 +69,7 @@
+   // registers lazily so reads of absent components can fail explicitly.
+   std::array<Vec, 128> regs_;
+   std::bitset<128> live_;
++  float previous_scalar=missing;
+   Vec previous_ = unbound;
+   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
+   Vec& reg(unsigned i) {
+@@ -164,7 +166,8 @@
+     else if (src == 253 && literal + component / 2 < end) {
+       auto pair = program_.read(literal + component / 2);
+       value = std::bit_cast<float>(component & 1 ? pair.b : pair.a);
+-    } else if (src == 254) value = previous_[component];
++    } else if(src==255)value=previous_scalar;
++    else if (src == 254) value = previous_[component];
+     if (absolute) value = std::abs(value);
+     if (input & 4096) value = -value;
+     return value;
+@@ -175,7 +178,7 @@
+     previous_ = unbound;
+     const unsigned end = clause.clause() + clause.units();
+     for (unsigned i = clause.clause(); i < end;) {
+-      std::array<Pair, 4> ops;
++      std::array<Pair, 5> ops; unsigned lanes[5]{};
+       unsigned count = 0, literals = 0;
+       for (;;) {
+         if (i == end || count == ops.size()) return fail("unsupported ALU group or scalar slot");
+@@ -184,23 +187,28 @@
+         if (p.last()) break;
+       }
+       if (literals > end - i) return fail("truncated ALU literals");
+-      Vec result = unbound;
++      std::array<float,5> result={missing,missing,missing,missing,missing};
+       unsigned dot = 0;
+       // All operations in a VLIW group read the old register file.
+       for (unsigned j = 0; j < count; ++j) {
+         const auto p = ops[j];
+-        const unsigned lane = (p.b >> 29) & 3;
++        unsigned lane = (p.b >> 29) & 3;
+         if ((p.a & (3u << 29)) || (p.b & (1u << 28)) || (!p.op3() && (p.b & 12)))
+           return fail("conditional or relative ALU write");
+         if (!p.op3() && p.op2() == 26) continue;
+-        if (std::isfinite(result[lane])) return fail("unsupported ALU scalar slot");
++        if (std::isfinite(result[lane])||(!p.op3() && p.op2()>=96 && p.op2()<128))lane=4;
++        if(std::isfinite(result[lane]))return fail("duplicate slot");
++        lanes[j]=lane;
+         const float a = operand(clause, p.a, !p.op3() && (p.b & 1), i, end);
+         const float b = operand(clause, p.a >> 13, !p.op3() && (p.b & 2), i, end);
+         if (!std::isfinite(a) || ((p.op3() || p.op2() != 25) && !std::isfinite(b)))
+           return fail("invalid ALU input or unbound uniform");
+         float& value = result[lane];
+         if (p.op3()) {
+-          if (p.op3() != 16 && p.op3() != 20) return fail("unsupported OP3");
++          if(p.op3()==24||p.op3()==25||p.op3()==26){
++          bool yes=p.op3()==24?a==0:p.op3()==25?a>0:a>=0;
++          value=yes?b:operand(clause,p.b,false,i,end);
++        }else if (p.op3() != 16 && p.op3() != 20) return fail("unsupported OP3");else
+           value = a * b + operand(clause, p.b, false, i, end);
+         } else switch (p.op2()) {
+           case 0: value = a + b; break;
+@@ -209,26 +217,28 @@
+           case 4: case 6: value = std::min(a, b); break;
+           case 25: value = a; break;
+           case 80: case 81: value = a * b; ++dot; break;
+-          default: return fail("unsupported OP2");
++          case 16:value=a-floorf(a);break;case 17:value=truncf(a);break;case 18:value=ceilf(a);break;case 19:value=nearbyintf(a);break;case 20:value=floorf(a);break;
++          case 102:case 103:value=1/a;break;case 105:case 106:value=1/sqrtf(fabs(a));break;
++          default: {static thread_local char msg[48]; std::snprintf(msg,sizeof msg,"unsupported OP2 %u",p.op2());return fail(msg);}
+         }
+         if (!std::isfinite(value)) return fail("nonfinite ALU result");
+       }
+       if (dot) {
+         if (dot != 4) return fail("incomplete DOT4 group");
+         const float total = (result[0] + result[1]) + (result[2] + result[3]);
+-        result.fill(total);
++        for(int k=0;k<4;k++)result[k]=total;
+       }
+       for (unsigned j = 0; j < count; ++j) {
+         const auto p = ops[j];
+         if (!p.op3() && p.op2() == 26) continue;
+-        const unsigned lane = (p.b >> 29) & 3;
++        const unsigned lane = lanes[j];
+         float& value = result[lane];
+         constexpr float scale[] = {1, 2, 4, 0.5f};
+         if (!p.op3()) value *= scale[(p.b >> 5) & 3];
+         if (p.b >> 31) value = std::clamp(value, 0.f, 1.f);
+-        if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[lane] = value;
+-      }
+-      previous_ = result;
++        if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[(p.b>>29)&3] = value;
++      }
++      for(int k=0;k<4;k++)previous_[k]=result[k];previous_scalar=result[4];
+       i += literals;
+     }
+     return true;

@@ -6,6 +6,8 @@ Smash 4 (Wii U) made to feel like Melee, as a native PC game with rollback onlin
 Use `private/` for dumps, generated code, extracted assets and stats. Never attach them to issues or pull requests.
 Before pushing, run `python tests/test_no_game_files.py` in a full clone and review the staged changes.
 
+The [optional Windows CPU preview](tools/native-preview/README.md) can sample a scripted match in a local build. It does not provide continuous video. Two samples after pausing still have no image.
+
 | Folder | What it holds |
 |---|---|
 | `recomp/` | The recompiler (Python), writes C++ |
