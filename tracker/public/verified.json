@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T08:09:07.603Z",
+  "updated": "2026-12-26T08:10:30.323Z",
   "results": {
     "update-check": {
       "state": "pass",
@@ -939,6 +939,18 @@
       "id": "vulkan-output",
       "name": "147 draw packets inspected",
       "note": "Five of 12 shader pairs produced a vertex position. All 30 checked screen sources were empty. A visible match remains unverified."
+    },
+    {
+      "at": "2026-12-26T08:10:30.323Z",
+      "id": "direct-handshake",
+      "name": "Both launcher input modes passed on loopback",
+      "note": "After correcting the peer setup race, all 16 checks passed. Both profiles matched offline state and confirmed output after corrections. Both peers rejected unsupported images and stalled games."
+    },
+    {
+      "at": "2026-12-26T08:10:30.323Z",
+      "id": "vulkan-output",
+      "name": "CPU draw and shader tests passed",
+      "note": "279 draw bridge checks and 26 shader checks passed on synthetic data. The full game still needs visible output."
     }
   ]
 }
