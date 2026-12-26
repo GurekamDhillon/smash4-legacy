@@ -22,6 +22,21 @@ void advance() {
 void checkpoints(const char* image) {
     constexpr auto limit = MOST_CAPTURES;
     require(start(image, {}), "boot");
+    // Two fixture-only scratch pages. Overwrite one twice, then dirty a
+    // different page only on replacement. Both need the original undo data.
+    constexpr uint32_t a = 0x10040000, b = 0x10042000;
+    os::wr32(a, 11);
+    os::wr32(b, 22);
+    capture();
+    advance();
+    os::wr32(a, 33);
+    capture();
+    os::wr32(a, 44);
+    os::wr32(b, 55);
+    capture();
+    os::wr32(a, 66);
+    require(restore(1) && os::rd32(a) == 44 && os::rd32(b) == 55, "replacement lost new values");
+    require(restore(0) && os::rd32(a) == 11 && os::rd32(b) == 22, "replacement damaged predecessor");
     for (int i = 0; i < 20; ++i) advance();
     const auto first = frame();
     Hashes expected[limit + 1];
