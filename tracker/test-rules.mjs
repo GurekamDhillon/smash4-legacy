@@ -7,8 +7,8 @@ import { fingerprint, score } from './public/rules.mjs'
 const criteria = course.stages.flatMap(stage => stage.checks)
 const ids = criteria.map(c => c.id)
 const fighters = course.stages.find(s => s.id === 'roster').checks.filter(c => c.id.startsWith('fighter-'))
-assert.equal(criteria.length, 273)
-assert.equal(new Set(ids).size, 273)
+assert.equal(criteria.length, 282)
+assert.equal(new Set(ids).size, 282)
 assert.equal(fighters.length, 58)
 assert.equal(new Set(fighters.map(f => f.name)).size, 58)
 const digest = await fingerprint(course)
@@ -29,7 +29,7 @@ const early = { provisional: 240, corrected: true }
 const metrics = {
   'generated-compile': { files: 1525, compiled: 1525, errors: 0, linked: true },
   'import-coverage': { requested: 841, resolved: 841, missing: 0 },
-  'first-match': playable, 'match-input': playable, 'repeat-match': playable,
+  'vanilla-match': playable, 'legacy-match': playable, 'first-match': playable, 'match-input': playable, 'repeat-match': playable,
   'rewind-windows': trial, 'rewind-linux': trial, 'rewind-match': trial,
   'rollback-budget': { ...trial, maxMs: 11.99, misses: 0 },
   'simulated-delay': { ...pair, delays: [0, 40, 80, 120] },
@@ -37,6 +37,8 @@ const metrics = {
   'simulated-loss': { ...pair, drops: 8, duplicates: 5, reordered: 2 },
   'early-input-off': { ...pair, provisional: 0 },
   'early-input-fixture': { ...pair, ...early },
+  'vanilla-direct': { corrections: 12, rematches: 1, stock: true, differences: 0 },
+  'legacy-direct': { corrections: 12, rematches: 1, stock: false, differences: 0 },
   'live-rollback': { corrections: 5, differences: 0 },
   'live-subframe': { ...early, gainMs: 0.75 },
   'roster-catalog': { fighters: 58, minOutfits: 10, missing: 0 }
@@ -61,7 +63,7 @@ const run = rows => score(course, { ...empty, results: rows }, digest)
 const complete = { ...empty, results }
 const passed = run(results)
 assert.equal(passed.percent, 100)
-assert.equal(passed.totals.pass, 273)
+assert.equal(passed.totals.pass, 282)
 assert.deepEqual(passed.checks.map(c => c.id), ids)
 assert.ok(passed.checks.every(c => c.evidence.revision === revision))
 
@@ -79,7 +81,7 @@ function wrong(id, changes) {
 
 const start = run({})
 assert.equal(start.percent, 0)
-assert.equal(start.totals.pending, 273)
+assert.equal(start.totals.pending, 282)
 const partial = {
   'first-match': { ...results['first-match'], state: 'active' },
   'live-subframe': { ...results['live-subframe'], state: 'blocked' },
@@ -188,6 +190,10 @@ for (const id of Object.keys(draft)) {
   const stale = { ...results, [id]: { ...results[id], revision: previous } }
   assert.throws(() => run(stale), /Sign-off/, 'Signed across revisions for ' + id)
 }
+wrong('vanilla-direct', {stock:false})
+wrong('legacy-direct', {stock:true})
+wrong('vanilla-direct', {rematches:0})
+wrong('legacy-direct', {corrections:0})
 for (const state of ['pending', 'active', 'failed', 'blocked']) {
   assert.throws(() => run({ ...results, 'live-rollback': { ...results['live-rollback'], state } }), /Sign-off/)
 }
@@ -225,5 +231,5 @@ short.stages[7].checks.pop()
 const shortened = await fingerprint(short)
 assert.throws(() => score(short, { ...empty, course: shortened }, shortened), /Incomplete release criteria/)
 assert.equal(run(results).percent, 100)
-console.log('PASS scoring across 273 checks and 58 fighters, ' + refused +
-            ' invalid pass records refused, 272 omissions and 272 stale builds blocked')
+console.log('PASS scoring across 282 checks and 58 fighters, ' + refused +
+            ' invalid pass records refused, 281 omissions and 281 stale builds blocked')

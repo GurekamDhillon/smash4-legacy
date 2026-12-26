@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "course": "3a9652416a4734d38fa55930d4c1b1d849ff78c591d49d5c71c7fbc7716b58cb",
-  "updated": "2026-12-26T06:35:55.683Z",
+  "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
+  "updated": "2026-12-26T06:58:22.612Z",
   "results": {
     "update-check": {
       "state": "pass",
@@ -721,6 +721,61 @@
       "state": "active",
       "at": "2026-12-26T06:35:55.683Z",
       "note": "Automatic is the default. Test a fresh profile in a match, including autocancel and stock resets."
+    },
+    "launcher-profiles": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:58:22.603Z",
+      "revision": "8513754bb3a003e3da84fd0f88d501c01cfad9e8",
+      "proof": "tests/test_launcher_profiles.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Eight headless tests covered the Legacy default, separate Vanilla settings, independent saves and reports, path checks and invalid endpoints. Both launcher profiles passed their local rollback command. No window or rendered match was tested."
+    },
+    "profile-sync": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:58:22.612Z",
+      "revision": "94516c3b22349ddf5641c7c82dc8fef9bd91edf0",
+      "proof": "tests/session/pair.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Each profile passed 720 synthetic player frames over 0, 40, 80 and 120 ms, a rematch and early input disabled. Mixed-mode peers refused before frame one. Vanilla had zero Legacy actions.",
+      "metrics": {
+        "frames": 720,
+        "players": 2,
+        "desyncs": 0
+      }
+    },
+    "base-preflight": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:58:22.612Z",
+      "revision": "50040240be8283722a40a0a0df3fde2eab099d41",
+      "proof": "tools/base_readiness.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Eight layout tests passed. The bounded check found the US v304 update, a DLC v96 folder and four loose archives. The complete US base title was absent from those directories."
+    },
+    "direct-handshake": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:58:22.612Z",
+      "revision": "358cce57913ae10b0a53d26d049ef4a51361fd4e",
+      "proof": "tests/launcher_connect.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Two native processes confirmed the same private invite in Legacy and Vanilla on loopback. Mixed profiles and incorrect invites were rejected. This check disconnects before gameplay."
+    },
+    "build-reuse": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:58:22.612Z",
+      "revision": "24901d59d3cb4cdf489cd143b76409370349de34",
+      "proof": "tests/test_recomp_cache.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Eight cache tests and 14 build checks passed. The small synthetic guest regenerated after a same-size mutation. Verified reuse skipped generation only, with compilation and replay checks retained."
     }
   },
   "events": [
@@ -807,6 +862,30 @@
       "name": "Melee defensive inputs tested in isolation",
       "note": "25,940 trajectory checks and 5,522 crouch and displacement checks passed in each of two builds. Real match comparison remains open.",
       "at": "2026-12-26T06:35:55.683Z"
+    },
+    {
+      "id": "base-preflight",
+      "name": "US base still needed",
+      "note": "The available update and four loose archives support diagnostic startup only. A file check can now flag this before a build.",
+      "at": "2026-12-26T06:58:22.612Z"
+    },
+    {
+      "id": "build-reuse",
+      "name": "Faster repeat builds and traces",
+      "note": "Verified repeat builds can skip regeneration. The quick 380-frame trace compares 282 records instead of 1,520. Full validation is unchanged.",
+      "at": "2026-12-26T06:58:22.612Z"
+    },
+    {
+      "id": "launcher-profiles",
+      "name": "Legacy and Vanilla are separate",
+      "note": "Legacy is selected on startup. Vanilla has its own settings and save directory and skips Legacy actions in rollback tests.",
+      "at": "2026-12-26T06:58:22.612Z"
+    },
+    {
+      "id": "direct-handshake",
+      "name": "Direct peer setup tested locally",
+      "note": "Matching mode and invite pairs acknowledged each other. Mixed modes failed before gameplay. Remote matches remain open.",
+      "at": "2026-12-26T06:58:22.612Z"
     }
   ]
 }

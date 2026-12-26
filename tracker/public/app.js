@@ -2,6 +2,7 @@ import {score,labels,kinds,fingerprint,git} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
 import {defense} from './defense.js'
+import {blockers} from './blockers.js'
 import icons from './icons.js'
 const $=s=>document.querySelector(s)
 const $$=s=>Array.from(document.querySelectorAll(s))
@@ -149,7 +150,12 @@ function route(resetScroll=true){
   }
   if(c)detail(c)
   else if(popup.open)popup.close()
-  if(slug==='gallery')$('#gallery').scrollIntoView()
+  if(slug==='blockers'){
+    const target=$('#bottlenecks details[data-key="'+(args.get('gate')||'first-match').replace(/[^a-z0-9-]/g,'')+'"]')||$('#bottlenecks details')
+    if(target)target.open=true
+    $('#blockers').scrollIntoView()
+  }
+  else if(slug==='gallery')$('#gallery').scrollIntoView()
   else if(resetScroll&&!c)window.scrollTo(0,0)
 }
 function close(){
@@ -217,6 +223,7 @@ async function get(url) {
 }
 function render(report) {
   board=score(course,report,digest)
+  blockers(board,labels,icon)
   latest=report
   overview()
   activity()

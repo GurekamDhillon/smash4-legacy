@@ -70,6 +70,18 @@
           "name": "Project rules",
           "test": "Check the candidate against the fixed platform, physics, control and visual decisions. Record Hero’s approval for any proposed change before adopting it.",
           "kind": "approval"
+        },
+        {
+          "id": "launcher-profiles",
+          "name": "Legacy and Vanilla launcher choices",
+          "kind": "fixture",
+          "test": "Open a fresh launcher. Check that Legacy is selected by default, Vanilla is a separate choice and each mode has its own settings, saves and reports. Reject unknown profiles and shared paths."
+        },
+        {
+          "id": "base-preflight",
+          "name": "Base file preflight",
+          "kind": "fixture",
+          "test": "Classify an incomplete install without scanning whole drives. Check update-only, DLC-only, mismatched region, loose archives, empty files and full candidate layouts against the input checks."
         }
       ]
     },
@@ -167,6 +179,12 @@
           "name": "Native startup",
           "test": "Start the linked program on a supported host using the owner’s local data. Confirm execution reaches the game’s own startup path without an emulator or missing dispatch target.",
           "kind": "device"
+        },
+        {
+          "id": "build-reuse",
+          "name": "Repeat build cache",
+          "kind": "fixture",
+          "test": "A matching verified program, generator and output set can skip regeneration. Change the program, generator or an output and require a fresh run. Keep compiler dependency checks enabled."
         }
       ]
     },
@@ -318,6 +336,18 @@
           "name": "Clear and copy readback",
           "test": "Check tiled color surfaces, direct clears, explicit copies, TV and GamePad slots, malformed sources and refusal after unsupported draws.",
           "kind": "fixture"
+        },
+        {
+          "id": "vanilla-match",
+          "name": "Vanilla stock comparison",
+          "kind": "match",
+          "test": "Start the unmodified Wii U rules from the launcher. Compare real movement, DI, hitstun, L-cancel behavior, menus and costumes against the same unmodified input replay. Repeat after launching Legacy."
+        },
+        {
+          "id": "legacy-match",
+          "name": "Legacy launch and return",
+          "kind": "match",
+          "test": "Launch the default profile and reach an interactive match. Verify Legacy rules and menus, then switch profiles, check independent save state and repeat without residual hooks."
         }
       ]
     },
@@ -524,6 +554,30 @@
           "name": "Live defensive input correction",
           "test": "Change a stick during hitlag on an early sample. Replay the confirmed launch, shifts, crouch, landing lag, tint and tech result on two independent clients. Require zero desyncs.",
           "kind": "network"
+        },
+        {
+          "id": "profile-sync",
+          "name": "Profile handshake and rollback",
+          "kind": "fixture",
+          "test": "Require two native peers to agree on mode before frame one. Reject mixed modes and unknown IDs. Run a same-mode rematch with rollback on both modes. Vanilla must have no Legacy actions."
+        },
+        {
+          "id": "direct-handshake",
+          "name": "Direct Connect preflight",
+          "kind": "fixture",
+          "test": "Connect launcher peers with an invite and explicit endpoint on loopback in both modes. Reject wrong invites and mixed modes. Do not grant match credit for a handshake."
+        },
+        {
+          "id": "vanilla-direct",
+          "name": "Vanilla Direct Connect rollback",
+          "kind": "network",
+          "test": "Play a stock-rules match and rematch from two independent machines. Verify corrections, identical confirmed state, no Legacy actions and no profile leakage after returning to the launcher."
+        },
+        {
+          "id": "legacy-direct",
+          "name": "Legacy Direct Connect rollback",
+          "kind": "network",
+          "test": "Launch two Legacy peers from separate machines. Check corrections and subframe changes through a real match and rematch with matching movement profiles."
         }
       ]
     },

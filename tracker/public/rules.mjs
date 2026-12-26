@@ -4,7 +4,7 @@ export const kinds = {fixture:'Simulation',source:'Source check',reference:'Refe
 export const stages = ['setup','native','match','rollback','online','motion','combat','roster','style','release']
 export const git = 'https://github.com/seiiimy/smash4-legacy'
 // Re-pin only after reviewing the full roster, mechanics and evidence requirements.
-const reviewedDigest = '3a9652416a4734d38fa55930d4c1b1d849ff78c591d49d5c71c7fbc7716b58cb'
+const reviewedDigest = '052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea'
 let reviewedText
 const localReferences = new Set(['disc-stats','global-rules','parameter-table'])
 const sha = x => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x)
@@ -25,7 +25,7 @@ function qualifies(c,r) {
   if(c.kind==='network' && (m.independent!==true || m.players!==2 || !count(m.frames) || m.desyncs!==0))return false
   if(c.id.startsWith('fighter-') && c.id!=='fighter-select' && (m.outfits<10 || !count(m.outfits,10) || m.icons!==m.outfits || m.portraits!==m.outfits || !count(m.moves) || m.failures!==0))return false
   switch(c.id){
-    case 'first-match':case 'match-input':case 'repeat-match':
+    case 'vanilla-match':case 'legacy-match':case 'first-match':case 'match-input':case 'repeat-match':
       return m.playable===true && count(m.inputs) && count(m.frames) && count(m.pictures) && (c.id!=='repeat-match'|| (count(m.runs,2)&&m.differences===0))
     case 'generated-compile':return m.linked===true && count(m.files) && m.compiled===m.files && m.errors===0
     case 'import-coverage':return count(m.requested) && m.resolved===m.requested && m.missing===0
@@ -36,6 +36,7 @@ function qualifies(c,r) {
     case 'simulated-loss':return count(m.drops) && count(m.duplicates) && count(m.reordered) && m.desyncs===0 && m.players===2 && count(m.frames)
     case 'early-input-off':return m.provisional===0 && count(m.frames) && m.desyncs===0
     case 'early-input-fixture':case 'live-subframe':return count(m.provisional) && count(m.frames) && m.desyncs===0 && m.corrected===true && (c.id!=='live-subframe'||(Number.isFinite(m.gainMs)&&m.gainMs>0))
+    case 'vanilla-direct':case 'legacy-direct':return count(m.corrections)&&count(m.rematches)&&m.stock===(c.id==='vanilla-direct')&&m.differences===0
     case 'live-rollback':return count(m.corrections) && m.differences===0
     default:if(/^online-\d+ms$/.test(c.id))return m.delayMs===Number(c.id.slice(7,-2))
       return true
@@ -71,7 +72,7 @@ export function score(course,report,expected) {
   if(Object.keys(report.results).some(k=>!seen.has(k)))throw Error('Unknown test ID')
   if(report.events.some(v=>!validDate(v.at)||!str(v.name)||!str(v.note)||!seen.has(v.id)))throw Error('Invalid milestone')
   const finish=checks.find(c=>c.id==='release-approval')
-  if(!finish || checks.length!==273)throw Error('Incomplete release criteria')
+  if(!finish || checks.length!==282)throw Error('Incomplete release criteria')
   if(expected!==reviewedDigest || JSON.stringify(course)!==reviewedText)throw Error('Unreviewed course')
   if(finish.state==='pass' && checks.some(c=>c.state!=='pass'|| c.evidence.revision!==finish.evidence.revision || Date.parse(c.evidence.at)>Date.parse(finish.evidence.at)))throw Error('Sign-off requires all checks on the same reviewed candidate')
   const totals=Object.fromEntries(Object.keys(labels).map(k=>[k,checks.filter(c=>c.state===k).length]))

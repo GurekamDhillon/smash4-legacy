@@ -1,6 +1,6 @@
 # Smash 4 Legacy tracker
 
-[Public progress](https://smash4-legacy.pages.dev/) · [DI lab](https://smash4-legacy.pages.dev/#defense) · [Test list](https://smash4-legacy.pages.dev/#tests)
+[Public progress](https://smash4-legacy.pages.dev/) · [Major blockers](https://smash4-legacy.pages.dev/#blockers) · [DI lab](https://smash4-legacy.pages.dev/#defense) · [Test list](https://smash4-legacy.pages.dev/#tests)
 
 Use a current Node.js with npm. From this folder run `npm install`, `npm run build` and `npm test`. The build bundles Three.js and copies its license. The animated track loads near the viewport. Reduced motion and machines without WebGL get keyboard-accessible checkpoint links. A manual pause persists across visits.
 
