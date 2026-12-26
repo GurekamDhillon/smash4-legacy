@@ -68,6 +68,7 @@ def main():
     run("training", BINS / ("training_contract" + EXT), IMAGE)
     run("presentation", BINS / ("presentation_contract" + EXT), IMAGE)
     run("devices", BINS / ("device_contract" + EXT))
+    run("parameters", py, HERE / "parameter_test.py", BINS / ("parameter_contract" + EXT))
     run("peers", py, HERE / "peers.py", "--frames", "600", "--report", dest / "peers.json", timeout=3600)
     run("rewinds", py, HERE / "verify.py", "--evidence", dest / "trial", timeout=7200)
     report = json.loads((dest / "trial/result.json").read_text(encoding="utf-8"))

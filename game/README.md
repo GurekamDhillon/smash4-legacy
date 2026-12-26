@@ -23,3 +23,27 @@ Keep online sessions, audio devices and external saves outside this runner.
 
 Run training_contract against the generated driver fixture to exercise these
 interfaces. Fighter integration, timing comparisons and playtest remain open.
+
+## Private parameter import
+
+Use tools/melee_stats.py to produce the ignored private/stats.json from a
+local reference. Run the following from the root with a fresh output path.
+
+```text
+python game/prepare.py private/stats.json private/parameters.txt
+build/driver-fixture/out/parameter_contract.exe private/parameters.txt
+```
+
+The bridge checks exactly 23 rows using the extractor's own field names.
+The seven section 9 rules must match. Binary32 words pass to the native
+reader as decimal integers, preserving fractional values. A failed import
+leaves the old table in place. Keep the generated text and JSON private.
+Neither belongs in a patch. The automated suite uses synthetic numbers.
+
+parameters.h covers scalar launch and dodge rules, ordinary unmodified
+ground takeoff and automatic half landing lag. The takeoff calculation uses
+the unit multiplier case of ftCo_Jump.c in reference revision d8afcc7f2.
+It preserves the current horizontal velocity before adding the stick term
+and applying the speed limit. Fractional lag stays fractional until the
+game's action boundary. Damage, directional influence, terrain, move windows
+and per-fighter exceptions need their own comparisons.
