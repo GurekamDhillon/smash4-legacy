@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T08:10:30.323Z",
+  "updated": "2026-12-26T21:06:28.928Z",
   "results": {
     "update-check": {
       "state": "pass",
@@ -534,8 +534,8 @@
     },
     "first-match": {
       "state": "blocked",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The complete base title and a working renderer are still required. At 2,400 frames the game submitted draws, but all 4,314 inspected screen sources were blank."
+      "at": "2026-12-26T21:06:27.928Z",
+      "note": "Seimy reports Luigi vs. Meta Knight at frame 2,940 with the timer advancing through 3,160. Hero still needs the full base archive to reproduce it. The standard build needs a playable stock, results and a rematch."
     },
     "rollback-budget": {
       "state": "active",
@@ -594,13 +594,13 @@
     },
     "menu-boot": {
       "state": "active",
-      "at": "2026-12-26T06:35:55.683Z",
-      "note": "Startup reached 2,400 frames and 2,157 swaps. All 4,314 TV and GamePad sources were blank. A visible menu still needs rendering."
+      "at": "2026-12-26T21:06:24.928Z",
+      "note": "Seimy reports the menu at frame 1,500 and selection at 1,900 with scripted inputs on the full USA archive. Controller navigation on the standard build still needs testing."
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-26T08:09:07.603Z",
-      "note": "Five of 12 shader pairs produced a vertex position. All 30 checked screen sources were empty. A visible match remains unverified."
+      "at": "2026-12-26T21:06:26.928Z",
+      "note": "Merge 1e98f08 includes the Vulkan renderer and scripted capture tool. The CPU preview used a separate path. Continuous GPU output, visual accuracy and stable 60 fps remain unverified."
     },
     "main-menu": {
       "state": "active",
@@ -781,6 +781,11 @@
       "review": "Checked against test output",
       "environment": "simulation",
       "note": "Eight cache tests and 14 build checks passed. The small synthetic guest regenerated after a same-size mutation. Verified reuse skipped generation only, with compilation and replay checks retained."
+    },
+    "repeat-match": {
+      "state": "active",
+      "at": "2026-12-26T21:06:25.928Z",
+      "note": "Seimy compared 3,650 frame records from two scripted Windows runs. The published sample table at 17b258d shows eight identical images out of ten. Both paused samples were blank. The camera fix needs a fresh comparison."
     }
   },
   "events": [
@@ -951,6 +956,36 @@
       "id": "vulkan-output",
       "name": "CPU draw and shader tests passed",
       "note": "279 draw bridge checks and 26 shader checks passed on synthetic data. The full game still needs visible output."
+    },
+    {
+      "at": "2026-12-26T21:06:24.928Z",
+      "id": "menu-boot",
+      "name": "Seimy reached selection in the CPU preview",
+      "note": "Seimy reports the menu at frame 1,500 and selection at 1,900 with scripted inputs on the full USA archive. Controller navigation on the standard build still needs testing."
+    },
+    {
+      "at": "2026-12-26T21:06:25.928Z",
+      "id": "repeat-match",
+      "name": "Seimy reported two matching runs",
+      "note": "Seimy compared 3,650 frame records from two scripted Windows runs. The published sample table at 17b258d shows eight identical images out of ten. Both paused samples were blank. The camera fix needs a fresh comparison."
+    },
+    {
+      "at": "2026-12-26T21:06:26.928Z",
+      "id": "vulkan-output",
+      "name": "Vulkan renderer merged into main",
+      "note": "Merge 1e98f08 includes the Vulkan renderer and scripted capture tool. The CPU preview used a separate path. Continuous GPU output, visual accuracy and stable 60 fps remain unverified."
+    },
+    {
+      "at": "2026-12-26T21:06:27.928Z",
+      "id": "first-match",
+      "name": "Seimy reached GO twice in the preview",
+      "note": "Seimy reports Luigi vs. Meta Knight at frame 2,940 with the timer advancing through 3,160. Hero still needs the full base archive to reproduce it. The standard build needs a playable stock, results and a rematch."
+    },
+    {
+      "at": "2026-12-26T21:06:28.928Z",
+      "id": "first-match",
+      "name": "Seimy’s progress update · 44% reported",
+      "note": "The written handoff proposes 21 of 50 points (42%), including four diagnostic boot points under review. The later 44% update has no itemized breakdown. The 42% applies to her half. Project verification counts passed checks only."
     }
   ]
 }
