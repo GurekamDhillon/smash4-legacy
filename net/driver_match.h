@@ -6,6 +6,7 @@
 #include "rollback_session.h"
 #include "../host/confirmed_audio.h"
 #include "../game/controls.h"
+#include <optional>
 
 namespace s4net {
 struct Completed {
@@ -37,17 +38,24 @@ class DriverMatch {
     };
     // A correction can replay seven frames and add one new frame. Retain
     // their predecessor as well, including edges already consumed in it.
-    std::array<ControlFrame, horizon + 2> controls{};
+    // Vanilla hands the canonical pads straight to the stock guest. No Legacy
+    // edge tracking, automatic landing reduction or gameplay callbacks run.
+    std::optional<std::array<ControlFrame, horizon + 2>> controls;
     uint32_t last_check = 0;
     int submitted = 0, advertised = 0;
     bool ready = false;
 public:
     DriverMatch(mu_net::RollbackSession& session, int local_slot) : session(session), peer(local_slot) {}
     bool start() {
-        if (ready || session.state() != mu_net::SessionState::Ready || driver::frame() ||
-            session.descriptor().input_delay != 0 || !audio.install()) return false;
+        if (ready || session.state() != mu_net::SessionState::Ready || driver::frame()) return false;
         const auto& d = session.descriptor();
-        auto& base = controls[0];
+        if (!mu_net::validate(d, nullptr) || d.input_delay != 0 || !audio.install()) return false;
+        if (d.profile == mu_net::GameplayProfile::Vanilla) {
+            controls.reset();
+            ready = true;
+            return true;
+        }
+        auto& base = controls.emplace()[0];
         base.number = 0;
         for (int i = 0; i < driver::PLAYERS; ++i) {
             if (!base.state.buttons[i].configure(d.action_buffer[i])) return false;
@@ -98,9 +106,12 @@ public:
         if (pad) ++submitted;
         uint32_t applied = 0;
         auto begin = [&](int n, const driver::Pads& pads) {
-            const auto& before = controls[(n - 1) % controls.size()];
-            if (!ready || before.number != n - 1 || !audio.begin(n)) { ready = false; return; }
-            auto& current = controls[n % controls.size()];
+            if (!ready || !audio.begin(n)) { ready = false; return; }
+            if (!controls) return;
+            auto& history = *controls;
+            const auto& before = history[(n - 1) % history.size()];
+            if (before.number != n - 1) { ready = false; return; }
+            auto& current = history[n % history.size()];
             current.number = n;
             current.state = before.state;
             current.state.push(pads, hitlag(n));

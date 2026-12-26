@@ -11,7 +11,7 @@ namespace mu_net {
 // no fallback between versions inside one session.
 // Provisional S4 application ID. Eight packed S4 bytes have a different
 // meaning than eight Melee bytes. Refuse a legacy session before any input.
-constexpr uint16_t kProtocolVersion = 0x5303;
+constexpr uint16_t kProtocolVersion = 0x5304;
 constexpr char kPadSchema[] = "s4-pad1/";
 // The revision inside version 1. It never changes a layout or a rule of game 1, so it is not in the
 // handshake: a peer says it in INFO, and a peer that says nothing is revision 0. Revision 1 adds
@@ -20,7 +20,7 @@ constexpr char kPadSchema[] = "s4-pad1/";
 // sender has not committed yet, sent only to a peer of revision 2 or later and used by the receiver
 // for prediction alone.
 constexpr uint8_t kProtocolMinor = 2;
-constexpr uint16_t kDescriptorFormat = 3;   // adds a per-slot manual L-cancel mask
+constexpr uint16_t kDescriptorFormat = 4;   // explicit gameplay profile, independent of route
 // Wire frame numbers of game k of a session start at (k - 1) x kGameFrameSpan, so an input message
 // still in flight from a finished game can never be read as a frame of the next one.
 constexpr int32_t kGameFrameSpan = 1 << 24;
@@ -40,6 +40,8 @@ enum class Route : uint8_t {
   P2PDirect = 1,     // a known peer: invitation, endpoint or LAN
   P2PUnranked = 2,   // found through the launcher's DHT lobby
 };
+
+enum class GameplayProfile : uint8_t { Legacy = 0, Vanilla = 1 };
 
 enum FeatureBits : uint32_t {
   // Reserved for provisional sub-frame input (SAMPLE messages). Always 0 for now: a descriptor
@@ -66,6 +68,7 @@ struct SessionDescriptor {
   std::string build_id;        // the build both sides run, at most kMaxBuildIdBytes
   Bytes32 content_hash{};      // game content both sides load (disc and gameplay mods)
   uint32_t rules_profile = 0;  // id of the rule set; 0 = the project's default singles rules
+  GameplayProfile profile = GameplayProfile::Legacy;
   Bytes16 match_id{};          // chosen by whoever proposed the match
   PlayerSlot players[kMaxSlots];
   uint16_t stage = 0x1F;

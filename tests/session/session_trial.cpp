@@ -57,11 +57,14 @@ struct Trial {
     const int slot, frames, games;
     const char* image;
     const std::string mode;
+    const GameplayProfile profile;
 
-    Trial(int ms, int slot, int frames, int games, const char* image, const char* mode)
-        : network(ms), slot(slot), frames(frames), games(games), image(image), mode(mode) {}
+    Trial(int ms, int slot, int frames, int games, const char* image, const char* mode, GameplayProfile profile)
+        : network(ms), slot(slot), frames(frames), games(games), image(image), mode(mode), profile(profile) {}
 
-    bool setup_fault() const { return mode == "mismatch" || mode == "lcancel_mismatch"; }
+    bool setup_fault() const {
+        return mode == "mismatch" || mode == "lcancel_mismatch" || mode == "profile_mismatch";
+    }
     uint8_t manual_mask() const {
         if (mode == "lcancel_mismatch") return uint8_t(1u << slot);
         if (mode == "noearly" || network.delay_us == 120000) return 2;
@@ -93,15 +96,21 @@ struct Trial {
         d.players[0].present = d.players[1].present = true;
         d.players[0].name = "A";
         d.players[1].name = "B";
-        d.action_buffer[0] = mode == "mismatch" ? uint8_t(slot) : 3;
-        d.action_buffer[1] = 10;
-        d.cancel_switches = 21;
-        need(d.manual_l_cancel == 0, "manual timing enabled by default");
-        d.manual_l_cancel = manual_mask();
+        need(d.profile == GameplayProfile::Legacy && d.manual_l_cancel == 0, "unexpected rules default");
+        d.profile = profile;
+        if (mode == "profile_mismatch") {
+            // Change only the profile. Both descriptors have zero assists.
+            d.profile = slot == 0 ? GameplayProfile::Legacy : GameplayProfile::Vanilla;
+        } else if (profile == GameplayProfile::Legacy) {
+            d.action_buffer[0] = mode == "mismatch" ? uint8_t(slot) : 3;
+            d.action_buffer[1] = 10;
+            d.cancel_switches = 21;
+            d.manual_l_cancel = manual_mask();
+        }
         need(from_hex(content.data(), content.size(), d.content_hash.data(), d.content_hash.size()) &&
              from_hex(match.data(), match.size(), d.match_id.data(), d.match_id.size()), "content or match id");
         auto other = d;
-        other.protocol_version = 0x5302;
+        other.protocol_version = 0x5303;
         need(!validate(other, nullptr), "old protocol accepted");
         other = d;
         other.build_id = "legacy";
@@ -113,15 +122,30 @@ struct Trial {
         other.cancel_switches = 32;
         need(!validate(other, nullptr), "reserved switch accepted");
         std::vector<uint8_t> canonical;
+        auto stock = d;
+        stock.profile = GameplayProfile::Vanilla;
+        stock.action_buffer[0] = stock.action_buffer[1] = stock.cancel_switches = stock.manual_l_cancel = 0;
+        need(validate(stock, nullptr), "stock settings refused");
+        for (int fault = 0; fault < 5; ++fault) {
+            auto bad = stock;
+            if (fault < 2) bad.action_buffer[fault] = 1;
+            if (fault == 2) bad.cancel_switches = 1;
+            if (fault == 3) bad.manual_l_cancel = 1;
+            if (fault == 4) bad.profile = GameplayProfile(2);
+            serialize(bad, canonical);
+            need(!validate(bad, nullptr) && !parse(canonical.data(), canonical.size(), other),
+                 "unknown profile or assisted Vanilla accepted");
+        }
         other = d;
         other.manual_l_cancel = 4;
         serialize(other, canonical);
         need(!validate(other, nullptr) && !parse(canonical.data(), canonical.size(), other), "reserved timing bit");
         serialize(d, canonical);
         need(parse(canonical.data(), canonical.size(), other) && validate(other, nullptr) &&
-             other.action_buffer[1] == 10 && other.action_buffer[0] == d.action_buffer[0] &&
-             other.cancel_switches == 21 && other.manual_l_cancel == d.manual_l_cancel, "settings round trip");
-        canonical[4] = 2;
+             other.action_buffer[1] == d.action_buffer[1] && other.action_buffer[0] == d.action_buffer[0] &&
+             other.cancel_switches == d.cancel_switches && other.manual_l_cancel == d.manual_l_cancel &&
+             other.profile == d.profile, "settings round trip");
+        canonical[4] = 3;
         need(!parse(canonical.data(), canonical.size(), other), "prior descriptor format accepted");
         std::string why;
         need(network.socket.open(0, &why, true), "loopback bind " + why);
@@ -142,7 +166,9 @@ struct Trial {
         callbacks.now_us = micros;
         session.configure(callbacks, opts);
         need(session.start(d, slot, network), "session start");
-        std::printf("PORT %u %s\n", unsigned(network.socket.local_port()), S4_REVISION);
+        std::printf("PORT %u %s %s %04x %u\n", unsigned(network.socket.local_port()), S4_REVISION,
+                    profile == GameplayProfile::Legacy ? "legacy" : "vanilla",
+                    unsigned(kProtocolVersion), unsigned(kDescriptorFormat));
         std::fflush(stdout);
         until([&] { return session.state() == SessionState::Failed ||
                            (session.state() == SessionState::Ready &&
@@ -150,7 +176,7 @@ struct Trial {
         if (setup_fault()) {
             need(session.state() == SessionState::Failed && session.failure_text().find("match setup") != std::string::npos,
                  "wrong setup not explicitly rejected: " + session.failure_text());
-            refused(mode == "lcancel_mismatch" ? "lcancel" : "setup");
+            refused(mode == "profile_mismatch" ? "profile" : mode == "lcancel_mismatch" ? "lcancel" : "setup");
         } else {
             need(session.state() == SessionState::Ready, "handshake");
         }
@@ -183,6 +209,8 @@ struct Trial {
     }
 
     void play(int game) {
+        need(session.descriptor().profile == profile, "profile changed before play or rematch");
+        const bool legacy = profile == GameplayProfile::Legacy;
         need(driver::start(image, {}), "driver start");
         if (mode == "desync" && slot == 1) os::wr32(0x10040000, 0x42); // fixture scratch page
         s4net::DriverMatch match(session, slot);
@@ -190,16 +218,21 @@ struct Trial {
         const auto start = Clock::now();
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
+        uint64_t advance_us = 0, rewind_us = 0, stalled_us = 0, max_advance = 0, max_late = 0;
+        int late_ticks = 0, late_stalls = 0;
         gameplay::ButtonBuffer linear;
         gameplay::LCancel linear_landing;
-        linear_landing.configure((manual_mask() & (1u << slot)) != 0);
-        need(linear.configure(slot ? 10 : 3), "local press setup");
+        if (legacy) {
+            linear_landing.configure((manual_mask() & (1u << slot)) != 0);
+            need(linear.configure(slot ? 10 : 3), "local press setup");
+        }
         auto consume = [](int n, gameplay::ButtonBuffer& buttons) -> uint32_t {
             gameplay::Press press;
             if (n % 4 != 0 || !buttons.take(os::PAD_A | os::PAD_B | os::PAD_X, press)) return 0;
             return press.buttons | (press.age << 4);
         };
         auto actions = [&](int n, gameplay::Controls& state) {
+            need(legacy, "Legacy action callback ran in Vanilla");
             const auto& s = state.switches;
             need(s.jump_grab && !s.jump_up_smash && s.glide_toss && !s.teeter_cancel && s.taunt_cancel &&
                  state.buttons[0].frames() == 3 && state.buttons[1].frames() == 10, "negotiated controls");
@@ -213,25 +246,35 @@ struct Trial {
         };
         auto confirmed = [&](const s4net::Completed& f) {
             need(f.number == ++count, "nonconsecutive release");
-            const auto pad = script.at(f.number - 1).player[slot];
-            linear.push(pad);
-            linear_landing.push(pad, hitlag(f.number)[slot]);
-            need(consume(f.number, linear) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
-            need(landing_sample(f.number, linear_landing) == ((f.actions >> (16 + slot * 8)) & 255),
-                 "landing history diverged");
+            if (legacy) {
+                const auto pad = script.at(f.number - 1).player[slot];
+                linear.push(pad);
+                linear_landing.push(pad, hitlag(f.number)[slot]);
+                need(consume(f.number, linear) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
+                need(landing_sample(f.number, linear_landing) == ((f.actions >> (16 + slot * 8)) & 255),
+                     "landing history diverged");
+            } else {
+                need(!f.actions, "Legacy action leaked into Vanilla");
+            }
             auto h = f.hashes;
             std::printf("H %d %d %u %016llX %016llX %016llX %016llX %08X\n", game, f.number - 1,
                         f.pictures, (unsigned long long)h.memory, (unsigned long long)h.threads,
                         (unsigned long long)h.drawn, (unsigned long long)h.heard, f.actions);
         };
         auto muted = [&](sound::Device d, const int16_t*) { ++sound[d]; };
+        auto get_hitlag = [&](int n) {
+            need(legacy, "Legacy hitlag callback ran in Vanilla");
+            return hitlag(n);
+        };
         while (match.local() < frames || !match.synced()) {
             need(Clock::now() < start + 30s + std::chrono::milliseconds(50 * frames), "match timeout");
             std::this_thread::sleep_until(deadline);
             int n = match.local();
             bool commit = n < frames && match.can_sample();
             os::Pad current = script.at(n).player[slot];
-            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions, hitlag)) {
+            const auto before = match.counts();
+            const auto begin = Clock::now();
+            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions, get_hitlag)) {
                 auto c = session.counters();
                 if (mode == "desync" && c.desync && c.checksum_mismatches) {
                     refused("state");
@@ -239,6 +282,15 @@ struct Trial {
                 }
                 need(false, "exchange at " + std::to_string(n) + " " + session.failure_text());
             }
+            const uint64_t cost = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - begin).count();
+            const uint64_t late = std::chrono::duration_cast<std::chrono::microseconds>(begin - deadline).count();
+            const bool stalled = match.counts().stalls != before.stalls;
+            advance_us += cost;
+            if (match.counts().rewinds != before.rewinds) rewind_us += cost;
+            if (stalled) stalled_us += cost;
+            if (late * 60 >= 1001000) { ++late_ticks; late_stalls += stalled; }
+            max_advance = std::max(max_advance, cost);
+            max_late = std::max(max_late, late);
             deadline = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
             std::this_thread::sleep_until(deadline - 10ms);
             session.tick();
@@ -252,6 +304,7 @@ struct Trial {
             std::this_thread::sleep_until(deadline - 4ms);
             session.tick();
         }
+        const uint64_t elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
         need(mode != "desync", "injected divergence missed");
         need(count == frames && sound[0] == sound[1] && sound[0] >= 5 * count, "incomplete playback");
         // Fixture result. Nothing is written to any online outbox.
@@ -275,9 +328,13 @@ struct Trial {
              !result.desync && !result.disconnected && c.checksums_compared && !c.checksum_mismatches &&
              !c.messages_malformed && !c.packets_rejected && !c.transport.conflicts && !c.transport.gaps &&
              (mode == "noearly" ? !c.transport.samples_received : c.transport.samples_received > 0), "session counters");
-        std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %s %s\n", game, count, r.rewinds, r.replayed,
+        std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %d %llu %llu %llu %llu %llu %d %d %llu %s %s\n",
+                    game, count, r.rewinds, r.replayed,
                     r.largest, r.stalls, r.early, (unsigned long long)c.checksums_compared,
                     (unsigned long long)c.transport.samples_received, c.ping_us, sound[0],
+                    ticks, (unsigned long long)elapsed_us, (unsigned long long)advance_us,
+                    (unsigned long long)rewind_us, (unsigned long long)stalled_us, (unsigned long long)max_advance,
+                    late_ticks, late_stalls, (unsigned long long)max_late,
                     to_hex(result.transcript_digest.data(), 32).c_str(), to_hex(result.match_id.data(), 16).c_str());
         std::fflush(stdout);
         if (game < games) need(session.begin_next_game(), "rematch");
@@ -286,12 +343,15 @@ struct Trial {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 11) return 2;
+    if (argc != 11 && argc != 12) return 2;
+    const std::string profile = argc == 12 ? argv[11] : "legacy";
+    if (profile != "legacy" && profile != "vanilla") return 2;
     int slot = std::atoi(argv[3]), port = std::atoi(argv[4]), delay = std::atoi(argv[5]);
     int frames = std::atoi(argv[6]), games = std::atoi(argv[7]);
     if (slot < 0 || slot > 1 || port < 0 || port > 65535 || (slot == 0) != (port == 0) ||
         delay < 0 || delay > 120 || frames < 16 || frames > 10000 || games < 1 || games > 5) return 2;
-    Trial trial(delay, slot, frames, games, argv[1], argv[8]);
+    Trial trial(delay, slot, frames, games, argv[1], argv[8],
+                profile == "legacy" ? GameplayProfile::Legacy : GameplayProfile::Vanilla);
     std::string why;
     need(trial.script.read(argv[2], why) && !trial.script.changes.empty(), "input script");
     for (const auto& c : trial.script.changes) need(c.player == slot, "remote data in local script");
