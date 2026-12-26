@@ -41,7 +41,9 @@ leaves the old table in place. Keep the generated text and JSON private.
 Neither belongs in a patch. The automated suite uses synthetic numbers.
 
 parameters.h covers scalar launch and dodge rules, ordinary unmodified
-ground takeoff and automatic half landing lag. The takeoff calculation uses
+ground takeoff and default automatic half landing lag. [Landing profiles](L-CANCEL.md)
+cover the optional manual setting. [Defense](DEFENSE.md) describes how the
+separate crouch, shift and DI helpers should connect. The takeoff calculation uses
 the unit multiplier case of ftCo_Jump.c in reference revision d8afcc7f2.
 It preserves the current horizontal velocity before adding the stick term
 and applying the speed limit. Fractional lag stays fractional until the

@@ -114,7 +114,7 @@ We are making Smash 4 feel like Melee, the way Legacy TE did it for Brawl, as a 
 Smash 4 (Wii U) treated the way Project M and Legacy TE treated Brawl:
 
 - **It feels like Melee**, with the real Melee numbers and moves, not approximations.
-- **It is easy to pick up.** Landing lag is cut automatically, with no L-cancel button.
+- **It is easy to pick up.** Landing lag is cut automatically by default. Each player can opt into manual timing.
 - **It looks like Smash 4**, only cleaner. Same menus, new colors and lots of skins.
 - **It is a native PC game** with online as good as Melee Unlocked's.
 
@@ -125,19 +125,19 @@ It has two parts:
 
 ## 2. Decisions that are final
 
-Hero decided these. Do not change them without asking him.
+Hero decided these. The [December 26 owner update](VISION.md) records the newer landing, crouch and presentation decisions and the defense proposal for playtesting.
 
 | Topic | Decision |
 |---|---|
 | PC base | Our own static recomp. **Not** a fork of Smash4PC. |
 | Language | **C++, built with Clang.** We tested Rust on a whole game and it tied. |
 | Gameplay | Exact Melee physics, and full Melee movesets for characters who were in Melee |
-| L-cancel | Automatic, always |
-| Crouch cancel | Not in the game |
+| L-cancel | Automatic by default. Per-player manual option with Melee Unlocked green success and red miss feedback. |
+| Crouch cancel | Keep Melee pre-hit crouching. Check ASDI-down separately. |
 | Input buffer | 0 frames by default, adjustable from 0 to 10 per player |
 | Online | Rollback plus Melee Unlocked's early inputs (subframe rollback) |
 | Must keep | Wavebounce, B-reverse, RAR, DACUS, run momentum, perfect pivots |
-| Menu style | Close to the original Smash 4 menus, in Legacy TE's blue and teal. **No 4XM logo or style.** |
+| Menu style | Legacy TE across the full UI, including options, accessibility, stages and outfits. Keep the familiar Wii U flow. No 4XM branding. |
 | Portraits | **Retexture the original art. Never re-render from 3D models.** |
 | 4XM | Take ideas only: training tools, stage layouts, extra mechanics. Copy no files. |
 | Platforms | Windows, Linux, Mac and iOS, planned for from the start |
@@ -321,7 +321,7 @@ Keep the layout, the flow and the icon shapes. Change the colors, backgrounds, f
 | Air dodge | Speed 3.1, multiplied by 0.9 each frame |
 | Air dodge landing lag | 10 frames |
 | Shield health | 60 |
-| Aerial landing lag | Half of the value in `stats.json`, always |
+| Aerial landing lag | Half on automatic or manual success. Full lag on a manual miss. Leave genuine autocancel landings alone. |
 
 **Remove from Smash 4:** rage, escaping hitstun early, ledge trumping (use Melee ledge hogging), the bonus for fresh moves, and air dodges you can act out of.
 
