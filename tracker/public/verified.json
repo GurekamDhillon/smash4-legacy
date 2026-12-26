@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T21:13:40.960Z",
+  "updated": "2026-12-26T21:25:04.722Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -540,8 +540,8 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The synthetic Windows trial exceeded the 12 ms limit 9 times in 10,000 attempts. The target requires a real match under budget every time."
+      "at": "2026-12-26T21:25:04.722Z",
+      "note": "In a low-priority synthetic run, 10,000 seven-frame rewinds matched with zero differences. Seven windows took at least 12 ms. The strict timing target failed. Real-match timing remains open."
     },
     "input-buffer": {
       "state": "active",
@@ -987,6 +987,12 @@
       "id": "first-match",
       "name": "Seimy’s progress update · 44% reported",
       "note": "The written handoff proposes 21 of 50 points (42%), including four diagnostic boot points under review. The later 44% update has no itemized breakdown. The 42% applies to her half. Project verification counts passed checks only."
+    },
+    {
+      "id": "rollback-budget",
+      "at": "2026-12-26T21:25:04.722Z",
+      "name": "Rollback timing audit caught seven misses",
+      "note": "In a low-priority synthetic run, 10,000 seven-frame rewinds matched with zero differences. Seven windows took at least 12 ms. The strict timing target failed. Real-match timing remains open."
     }
   ]
 }

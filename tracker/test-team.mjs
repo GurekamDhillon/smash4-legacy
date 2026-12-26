@@ -10,6 +10,11 @@ const blank={checks:b.checks.map(x=>({...x,state:'pending'}))}
 assert.equal(teamScore(blank).percent,0)
 assert.equal(teamScore(blank,{},44).percent,22)
 assert.equal(teamScore(blank,{},999).percent,0)
+const menu=blank.checks.find(c=>c.id==='menu-navigation')
+menu.state='active'
+assert.equal(teamScore(blank,{[menu.id]:70}).people[2].points,0.7)
+assert.equal(teamScore(blank,{[menu.id]:71}).people[2].points,0.2)
+menu.state='pending'
 for(const x of blank.checks){
   x.state='pass'
   assert.equal(teamScore(blank).people.filter(v=>v.raw>0).length,1,x.id)

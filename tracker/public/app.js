@@ -66,8 +66,8 @@ function tests(){
     return `<section><div class="test-top" style="color:${tint[i]}">${icon(s.id)}<h3>${escape(s.name)}</h3><strong>${rows.filter(c=>c.state==='pass').length} / ${rows.length} verified</strong></div>${rows.map(c=>`<button class="check" data-id="${c.id}"><span><strong>${escape(c.name)}</strong><small>${escape(c.test)}</small></span><span class="kind">${kinds[c.kind]}</span>${tag(c.state)}${icon('arrow')}</button>`).join('')}</section>`
   }).join('')||'<p class="empty">No matching tests. Try another term or clear the filters.</p>'
 }
+const people=['Hero88go','Seimy','Peace']
 function activity(){
-  const people=['Hero88go','Seimy']
   const items=[
     ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
     ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[c.author,c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
@@ -83,12 +83,12 @@ function activity(){
   if($('#teamOpen'))$('#teamOpen').onclick=team
 }
 function team(){
-  modal('<div class="cap">'+icon('online')+' Relay Duo</div><h2 id="detail-title">Team activity</h2>'+
-    (access?['Hero88go','Seimy'].map((who,i)=>{
+  modal('<div class="cap">'+icon('online')+' Relay</div><h2 id="detail-title">Team activity</h2>'+
+    (access?people.map((who,i)=>{
       const r=rows.find(r=>r.who===i)
       return '<h3>'+who+'</h3><p>'+(r?date(r.at)+' · '+escape(r.topics.join(', ')||'Snapshot received'):'No new snapshot in the past 24 hours.')+'</p>'
     }).join('')+'<button class="action" id="teamevents">Open the private timeline →</button><button class="action" id="remove">Disconnect this tab</button>':
-    '<p>The estimate includes project signals from both team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
+    '<p>The estimate includes project signals from all three team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
   if(access){
     $('#remove').onclick=()=>{sessionStorage.removeItem(scoped);rows=[];access=false;overview();activity();close()}
     $('#teamevents').onclick=()=>{close();location.hash='activity';$('#feeds [data-view="relay"]').click()}
@@ -112,7 +112,7 @@ async function loadRows(view){
     const res=await fetch('/api/team',{headers:{Authorization:'Bearer '+view},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
     if(!res.ok)return false
     const data=await res.json()
-    rows=data.rows.filter(r=>r.at>Date.now()-86400000&&[0,1].includes(r.who))
+    rows=data.rows.filter(r=>r.at>Date.now()-86400000&&Number.isInteger(r.who)&&r.who>=0&&r.who<people.length)
     access=true
   } catch {}
   return access

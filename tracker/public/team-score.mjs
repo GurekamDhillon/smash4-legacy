@@ -19,7 +19,7 @@ export function teamScore(board,signals={},reported=null){
     for(const c of checks){
       if(!c||!open.delete(c.id))throw Error('Duplicate or unknown project check')
       const value=signals?.[c.id]
-      earned+=c.state==='pass'?1:c.state==='active'?(Number.isInteger(value)&&value>=25&&value<=60?value:25)/100:0
+      earned+=c.state==='pass'?1:c.state==='active'?(Number.isInteger(value)&&value>=25&&value<=70?value:25)/100:0
     }
     return weight*earned/checks.length
   }
