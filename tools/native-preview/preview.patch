@@ -50,20 +50,6 @@
  #include <algorithm>
  #include <bit>
  #include <cmath>
-@@ -337,6 +338,13 @@
- OS(GX2SetShaderModeEx) { put(c, SHADER_MODE, arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), arg(c, 4), arg(c, 5), arg(c, 6)); }
- static void uniforms(Context& c, uint32_t stage) {
-   const uint32_t n = arg(c, 1), from = arg(c, 2); uint32_t w[1025];
-+  // Diagnostic interpretation of a failed pixel-uniform lookup. No register is bound.
-+  // Keep every numeric register range check, including wraparound.
-+  if (stage == 1 && arg(c,0) == UINT32_MAX && n == 4) {
-+    static unsigned reports = 0;
-+    if (reports++ < 4) std::fprintf(stderr,"DIAGNOSTIC unbound pixel uniform at %08x, count %u\n", c.lr, n);
-+    return;
-+  }
-   if (arg(c, 0) + (uint64_t)n > 1024) stop(c, "uniform registers out of range");
-   w[0] = stage << 16 | arg(c, 0);
-   for (uint32_t i = 0; i < n; ++i) w[i + 1] = rd32(from + i * 4);
 --- a/local_stack.cpp
 +++ b/local_stack.cpp
 @@ -1,6 +1,6 @@
