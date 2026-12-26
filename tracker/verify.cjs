@@ -16,6 +16,16 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
  try{
   for(const [w,h] of [[1440,1000],[390,844],[320,720],[800,960]]){
    const page=await browser.newPage({viewport:{width:w,height:h},reducedMotion:'reduce'})
+   // Count submissions to the actual circuit canvas. A screenshot also
+   // includes hovering links and focus rings, which can change while paused.
+   await page.addInitScript(()=>{
+    window.circuitDraws=0
+    const gl=WebGL2RenderingContext.prototype, draw=gl.drawElementsInstanced
+    gl.drawElementsInstanced=function(...args){
+     if(this.canvas.closest('#course-view'))window.circuitDraws++
+     return draw.apply(this,args)
+    }
+   })
    page.setDefaultTimeout(18000)
    let broken=false,failures=[]
    page.on('pageerror',err=>failures.push(String(err)))
@@ -49,9 +59,9 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     await page.locator('#motion-toggle').click()
     await page.locator('#course-view.rendered canvas').waitFor({timeout:36000})
     await page.waitForFunction(()=>document.querySelector('#stops a').style.transform.length>0)
-    const before=await page.locator('#course-view canvas').screenshot()
-    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))))
-    assert.notDeepEqual(await page.locator('#course-view canvas').screenshot(),before,'track must move')
+    const draws=()=>page.evaluate(()=>window.circuitDraws)
+    const before=await draws()
+    await page.waitForFunction(start=>window.circuitDraws>start+4,before)
     await page.locator('#stops a').nth(5).focus()
     assert.equal(await page.locator('#pit-cap').textContent(),'CP 06 / 10')
     assert.equal(await page.locator('#pit-name').innerText(),'Movement')
@@ -63,8 +73,15 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
         return l.left>=box.left&&l.right<=box.right
       })
     }),'viewport clips a stop at '+w)
-    const stopped=await page.locator('#course-view canvas').screenshot()
-    assert.deepEqual(await page.locator('#course-view canvas').screenshot(),stopped,'track must pause')
+    assert.equal(await page.locator('#motion-toggle').getAttribute('aria-pressed'),'false')
+    const stopped=await draws()
+    await page.evaluate(()=>new Promise(done=>{
+     let n=0
+     function frame(){if(++n===10)done();else requestAnimationFrame(frame)}
+     requestAnimationFrame(frame)
+    }))
+    assert.equal(await draws(),stopped,'track must pause')
+    console.log('PASS WebGL motion and pause',w,stopped,'draws')
     await page.locator('#arena').screenshot({path:path.join(out,(live?'live-':'local-')+w+'-arena.png')})
     await page.locator('#stops a').nth(5).click()
     await page.getByText(plan.stages[5].checks.length+' of '+total+' checks',{exact:true}).waitFor()
