@@ -11,6 +11,9 @@ import tempfile
 def main():
     root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--draws", action="store_true", help="exercise the draw bridge and synthetic bindings")
+    mode.add_argument("--shader", action="store_true", help="exercise the straight-line Latte interpreter")
     parser.add_argument("--fixture", type=Path, default=root / "build/driver-fixture/out",
                         help="Ninja Release fixture compiled with S4_CHECK_RETURNS")
     args = parser.parse_args()
@@ -22,15 +25,17 @@ def main():
         paths = sorted((out / "CMakeFiles" / f"{component}.dir").rglob("*.obj"))
         if not paths:
             parser.error(f"missing {component} fixture objects")
-        objects.extend(p for p in paths if p.name != "gx2.cpp.obj")
+        objects.extend(p for p in paths if args.shader or p.name != "gx2.cpp.obj")
     native = [out / name for name in ("fiber_switch.obj", "content.lib", "zstd_reader.lib")]
     if not all(p.is_file() for p in native):
         parser.error("missing fixture libraries")
     with tempfile.TemporaryDirectory() as folder:
         exe = Path(folder) / "aperture.exe"
+        source = ["tests/gfx/latte.cpp"] if args.shader else [
+            "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
         subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",
                         "-ffp-contract=off", "-fno-strict-aliasing", "-I", "runtime/ppc", "-fuse-ld=lld-link",
-                        "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp", *objects, *native,
+                        *source, *objects, *native,
                         "-lshell32", "-o", exe], cwd=root, check=True)
         subprocess.run([exe], check=True, timeout=120)
 

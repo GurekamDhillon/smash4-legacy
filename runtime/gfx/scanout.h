@@ -1,9 +1,10 @@
-// CPU readback for direct and explicit RGBA8 screen copies. Runs on the
+// CPU rendering and readback for direct and explicit RGBA8 screen copies. Runs on the
 // submitting thread. This component never writes to guest memory.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "aperture.h"
 #include "commands.h"
+#include "latte_raster.h"
 #include "scan.h"
 #include "surface.h"
 #include "../ppc/ppc.h"
@@ -38,6 +39,16 @@ public:
         front_ = std::move(pending_);
         pending_ = {};
         return true;
+      case INVALIDATE:
+        if (count != 4) return reject();
+        // A subsequent read will observe fresh guest bytes directly. A
+        // write overlapping a target we own would require synchronization.
+        for (const auto& f : fills_) {
+          if (f.source.address && (!w[1] || !w[2] ||
+              (uint64_t(w[1]) < uint64_t(f.source.address) + f.source.bytes() &&
+               uint64_t(f.source.address) < uint64_t(w[1]) + w[2]))) return reject();
+        }
+        return true;
       case FLUSH: case DEFAULTS: case CLEAR_DEPTH: case CONTEXT: return true;
       // State alone cannot affect a full-target clear or screen copy.
       // Reject all other actions, including draws and nested display lists.
@@ -53,6 +64,42 @@ public:
     return out.rgba.empty() ? nullptr : &out;
   }
 
+  // The bridge supplies the complete state after expanding display lists.
+  // Only a known clear establishes a renderer-owned target. An unsupported
+  // operation invalidates all output, including any partial raster writes.
+  bool draw(const DrawPacket& packet) {
+    if (!valid_) return false;
+    const auto& targets = packet.bindings.color;
+    const auto& target = targets[0];
+    if (packet.draw.issue != DrawIssue::ShaderExecution) return block(explain(packet.draw.issue));
+    for (size_t i = 1; i < targets.size(); ++i)
+      if (targets[i].address) return block("multiple color attachments");
+    if (!target.address || target.view || ((target.info >> 2) & 63) != 0x1A ||
+        (target.info & ((15u << 12) | (3u << 16) | (3u << 18)))) return block("unsupported color target");
+    for (auto& f : fills_) {
+      const auto& s = f.source;
+      if (!s.address) continue;
+      const bool swizzled = surface::macro_tiled(s.mode) && (s.swizzle & 0xFF0000);
+      if ((s.address ^ (swizzled ? s.swizzle & 65535 : 0)) != target.address) continue;
+      const unsigned pitch = ((target.size & 1023) + 1) * 8;
+      const unsigned tiles = ((target.size >> 10) & 0xFFFFF) + 1;
+      const unsigned mode = (target.info >> 8) & 15;
+      if (pitch != s.pitch || tiles * 64 != s.pitch * s.rows || mode != (s.mode & 15))
+        return block("draw target differs from the clear");
+      if (f.pixels.empty()) f.pixels.assign(s.width * s.height, f.color);
+      latte::Raster raster(packet);
+      latte::Sampler::Targets ranges{};
+      for (size_t i = 0; i < fills_.size(); ++i)
+        ranges[i] = {fills_[i].source.address, fills_[i].source.bytes()};
+      if (!raster.submit(f.pixels, s.width, s.height, ranges)) return block(raster.fault);
+      fragments_ += raster.fragments;
+      return true;
+    }
+    return block("draw target has no matching clear");
+  }
+  const char* render_error() const { return error_; }
+  uint64_t fragments() const { return fragments_; }
+
 private:
   struct Source {
     uint32_t address, width, height, pitch, mode, swizzle, rows;
@@ -63,10 +110,13 @@ private:
              uint64_t(b.address) < uint64_t(address) + bytes();
     }
   };
-  struct Fill { Source source; uint32_t color; };
+  struct Fill { Source source; uint32_t color; std::vector<uint32_t> pixels; };
   std::array<Image, 2> pending_{}, front_{};
   std::array<Fill, 4> fills_{};  // bounded cache of full-target clears
   bool valid_ = true;
+  const char* error_ = nullptr;
+  uint64_t fragments_ = 0;
+  bool block(const char* reason) { error_ = reason; return reject(); }
   bool reject() { valid_ = false; return false; }
   static uint32_t read(const uint8_t* p) {
     uint32_t word;
@@ -95,12 +145,12 @@ private:
     }
     Fill* slot = nullptr;
     for (auto& f : fills_) {
-      if (f.source == s) { f.color = color; return true; }
+      if (f.source == s) { f.color = color; f.pixels.clear(); return true; }
       if (!f.source.address) slot = &f;
       else if (s.overlaps(f.source)) return false;
     }
     if (!slot) return false;
-    *slot = {s, color};
+    *slot = {s, color, {}};
     return true;
   }
   bool queue(const uint32_t* w) {
@@ -118,7 +168,8 @@ private:
     out.width = s.width; out.height = s.height;
     for (const auto& f : fills_) if (f.source.address && s.overlaps(f.source)) {
       if (!(s == f.source)) return false;
-      out.rgba.assign(s.width * s.height, f.color);
+      if (f.pixels.empty()) out.rgba.assign(s.width * s.height, f.color);
+      else out.rgba = f.pixels;
       return true;
     }
     // Snapshot when the copy is submitted. The guest can reuse its source

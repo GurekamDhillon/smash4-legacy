@@ -11,11 +11,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
 #include "graphics_probe.h"
+#include "../gfx/draw_probe.h"
 #include "game.h"
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
@@ -62,9 +64,11 @@ static const char* platform() {
 }
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
 static driver::GraphicsProbe graphics;
+static std::unique_ptr<gfx::DrawProbe> draw_probe;
 static decltype(gfx::sink) hash_commands;
 static void inspect(const uint32_t* w, size_t n) {
   hash_commands(w, n);
+  if (draw_probe) draw_probe->submit(w, n);
   if (n && (w[0] & 0xFF000000) == gfx::MARK && (w[0] & 4095) + 1 == n)
     graphics.command(w[0] >> 12 & 4095, w + 1, (uint32_t)n - 1);
 }
@@ -76,10 +80,12 @@ int main(int argc, char** argv) {
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   os::Options options;
+  bool inspect_draws = false;
   const std::vector<std::string> args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
     if (k == "--probe-update-only") { options.probe_update_only = true; --i; continue; }
+    if (k == "--probe-draws") { inspect_draws = true; --i; continue; }
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
     bool ok = v != nullptr;
     if (!ok) {}
@@ -99,6 +105,7 @@ int main(int argc, char** argv) {
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
   if (options.partial_archives && !options.probe_update_only) { std::fputs("--probe-base-files requires --probe-update-only\n", stderr); return 2; }
+  if (inspect_draws && !options.probe_update_only) { std::fputs("--probe-draws requires --probe-update-only\n", stderr); return 2; }
   if (options.probe_update_only) {
     if (!options.game) { std::fputs("a partial boot probe requires --game\n", stderr); return 2; }
     std::fputs("DIAGNOSTIC: incomplete base title. Excluded from gameplay and replay acceptance.\n", stderr);
@@ -112,6 +119,7 @@ int main(int argc, char** argv) {
   os::print = messages;
   if (!driver::start(image, options)) return 1;
   hash_commands = gfx::sink;
+  if (inspect_draws) draw_probe = std::make_unique<gfx::DrawProbe>();
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
@@ -154,6 +162,7 @@ int main(int argc, char** argv) {
   const bool written = !std::ferror(log);
   if (std::fclose(log) || !written) { std::fputs("the log could not be written\n", stderr); return 1; }
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  if (draw_probe) draw_probe->report();
   std::fprintf(stderr, "\n%llu frames in %.1f s, %u pictures asked for\n", (unsigned long long)frames, seconds, driver::pictures());
   return different ? 1 : 0;
 }
