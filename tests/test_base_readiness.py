@@ -1,0 +1,173 @@
+"""Synthetic extracted titles only. Run python tests/test_base_readiness.py."""
+import contextlib
+import hashlib
+import io
+import json
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import base_readiness as preflight  # noqa: E402
+
+
+PROGRAM = b"synthetic test program"
+
+
+def title(path, kind, version, identity=None):
+    code = path / "code"
+    code.mkdir(parents=True)
+    identity = identity or preflight.TITLE_IDS[kind].lower()
+    (code / "app.xml").write_text(
+        f'<app><title_id type="hexBinary">{identity}</title_id>'
+        f'<title_version type="hexBinary">{version:04x}</title_version></app>',
+        encoding="utf-8")
+    for name in preflight.EXPECTED[kind]:
+        if name.endswith("/"):
+            (path / name).mkdir(exist_ok=True, parents=True)
+        else:
+            (path / name).write_bytes(PROGRAM if name.endswith(".rpx") else b"synthetic")
+    return path
+
+
+class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.dump = root / "private-user-folder"
+        self.update = title(self.dump / "title-a", "update", 304)
+        self.loose = root / "archives"
+        self.loose.mkdir()
+        for name in preflight.ARCHIVES:
+            (self.loose / name).write_bytes(b"synthetic archive")
+        expected = patch.object(preflight.check_smash4_dump, "KNOWN", hashlib.sha1(PROGRAM).hexdigest())
+        expected.start()
+        self.addCleanup(expected.stop)
+
+    def run_cli(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = preflight.main(["--game", str(self.dump), "--probe-base-files", str(self.loose)])
+        text = output.getvalue()
+        for forbidden in ("private-user-folder", "title-a", str(self.loose), PROGRAM.decode()):
+            self.assertNotIn(forbidden, text)
+        report = json.loads(text)
+        self.assertFalse(report["complete_content_verified"])
+        return result, report
+
+    def test_probe_is_never_a_complete_title(self):
+        title(self.dump / "title-b", "dlc", 96)
+        result, report = self.run_cli()
+        self.assertEqual(result, 1)
+        self.assertEqual(report["route"], "partial_probe_only")
+        self.assertEqual(report["titles"]["dlc"]["version"], 96)
+        self.assertEqual(report["titles"]["update"]["version"], 304)
+        self.assertTrue(report["titles"]["update"]["rpx_matches_target"])
+        self.assertEqual(report["loose_archives"]["present"], 4)
+        self.assertIn("code/app.xml", report["titles"]["base"]["missing_or_invalid"])
+        self.assertIn("content/movie/", report["titles"]["base"]["missing_or_invalid"])
+        self.assertEqual(preflight.inspect(self.update, self.loose)["route"], "partial_probe_only")
+        self.assertEqual(preflight.inspect(self.update)["route"], "blocked")
+
+    def test_candidate_without_dlc_or_loose_archives(self):
+        base = title(self.dump / "base", "base", 16)
+        result, report = self.run_cli()
+        self.assertEqual(result, 0)
+        self.assertEqual(report["route"], "layout_candidate")
+        self.assertEqual(preflight.inspect(self.dump)["route"], "layout_candidate")
+        # Neither an update directory nor loose archives can stand in for the base.
+        (self.update / "content/movie").mkdir()
+        (base / "content/movie").rmdir()
+        (base / "content/dt00").write_bytes(b"")
+        result, report = self.run_cli()
+        self.assertEqual(result, 1)
+        self.assertEqual(report["route"], "blocked")
+        self.assertEqual(report["titles"]["base"]["missing_or_invalid"], ["content/dt00", "content/movie/"])
+
+    def test_no_content_or_media_payload_reads(self):
+        base = title(self.dump / "base", "base", 16)
+        (base / "content/movie/unused.bin").write_bytes(b"never read")
+        read_paths = []
+        original = Path.open
+
+        def audit(path, *args, **kwargs):
+            read_paths.append(path)
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", audit):
+            self.assertEqual(preflight.inspect(self.dump, self.loose)["route"], "layout_candidate")
+        self.assertCountEqual(read_paths, [base / "code/app.xml", self.update / "code/app.xml",
+                                           self.update / "code/cross_f.rpx"])
+
+    def test_wrong_region_display_name_and_deeper_paths(self):
+        title(self.dump / preflight.TITLE_IDS["base"], "base", 16, "0005000012345678")
+        title(self.dump / "nested" / "deeper", "base", 16)
+        _, report = self.run_cli()
+        self.assertEqual(report["route"], "blocked")
+        self.assertEqual(report["titles"]["base"]["matching_titles"], 0)
+        self.assertEqual(preflight.inspect(self.dump / "not-found")["route"], "blocked")
+        self.assertEqual(preflight.inspect(self.loose / "dt00")["route"], "blocked")
+
+    def test_multiple_titles_are_ambiguous(self):
+        title(self.dump / "base", "base", 16)
+        title(self.dump / "other", "update", 304)
+        _, report = self.run_cli()
+        self.assertEqual(report["route"], "blocked")
+        self.assertIn("Multiple update titles in the same directory", report["issues"])
+        self.assertFalse(report["titles"]["update"]["rpx_matches_target"])
+
+    def test_missing_or_invalid_loose_file(self):
+        (self.loose / "dt00").write_bytes(b"")
+        (self.loose / "ls").unlink()
+        (self.loose / "resource").unlink()
+        (self.loose / "resource").mkdir()
+        result, report = self.run_cli()
+        self.assertEqual(result, 1)
+        self.assertEqual(report["route"], "blocked")
+        self.assertEqual(report["loose_archives"]["missing_or_invalid"], ["dt00", "ls", "resource"])
+
+    def test_update_identity_version_digest_and_patch(self):
+        app = self.update / "code/app.xml"
+        xml = app.read_text()
+        for malformed in (
+            xml.replace("0130", "0304"), xml.replace("0130", "zzz"), xml.replace("0130", "012f"),
+            xml.replace("</app>", "<title_id>0005000e10144f00</title_id></app>"),
+            xml.replace("0005000e10144f00", "0005000e12345678"), "<app>",
+            "<!DOCTYPE app>" + xml, xml + " " * 65536,
+        ):
+            with self.subTest(data=malformed[:45]):
+                app.write_text(malformed)
+                self.assertEqual(preflight.inspect(self.dump, self.loose)["route"], "blocked")
+        app.write_text(xml)
+        exe = self.update / "code/cross_f.rpx"
+        exe.write_bytes(b"wrong")
+        self.assertEqual(preflight.inspect(self.dump, self.loose)["route"], "blocked")
+        exe.write_bytes(PROGRAM)
+        (self.update / "content/patch/resource").unlink()
+        _, report = self.run_cli()
+        self.assertEqual(report["route"], "blocked")
+        self.assertEqual(report["titles"]["update"]["missing_or_invalid"], ["content/patch/resource"])
+
+    def test_links_and_oversize_files_rejected_without_opening(self):
+        # Mock the metadata so no symlink privilege or huge file is needed.
+        class Info:
+            st_file_attributes = 0
+            st_mode = stat.S_IFREG
+            st_size = 2**32
+
+        with patch.object(Path, "lstat", return_value=Info):
+            self.assertFalse(preflight._plain(self.dump, False))
+            Info.st_size = 8
+            Info.st_file_attributes = stat.FILE_ATTRIBUTE_REPARSE_POINT
+            self.assertFalse(preflight._plain(self.dump, False))
+            Info.st_file_attributes = 0
+            Info.st_mode = stat.S_IFLNK
+            self.assertFalse(preflight._plain(self.dump, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

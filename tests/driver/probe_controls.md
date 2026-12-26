@@ -9,10 +9,24 @@ another local build that records its full source revision.
 ```text
 python tests/driver/test_probe_controls.py -v
 python tests/driver/probe_controls.py --game "<extracted update folder>" --probe-base-files "<partial archive folder>"
+python tests/driver/probe_controls.py --game "<extracted update folder>" --probe-base-files "<partial archive folder>" --quick
+python tests/driver/probe_controls.py --review private/controls-<run>
 ```
 
-The first command runs synthetic checks. The second starts four low-priority
-headless processes in sequence. All four use a virtual GamePad and a second
+Use `--quick` for an exploratory change to the input path. This runs one idle
+process and one with taps. Both start at frame zero. Memory hashing starts
+one frame before the first tap so there is a common baseline. At 380 frames
+and tap 240 this records 282 rows across two processes. The full check logs
+1,520 rows across four processes. Quick mode leaves independent repeatability
+and rewind results null. Use the default mode for those checks.
+
+Use `--review` by itself to recheck a prior local run. It reads the scripts,
+diagnostic traces and graphics totals and compares them with the saved result.
+It leaves the files untouched and reports historical evidence only. No game
+process starts and the current build remains untested.
+
+The first command runs synthetic checks. The default live check starts four
+low-priority headless processes in sequence. All four use a virtual GamePad and a second
 idle GameCube controller. No physical device or save folder is opened. Use
 `--pad gamecube` or `--pad pro` to change the first player in all four runs.
 
@@ -31,7 +45,8 @@ The script creates a fresh ignored `private/controls-*` directory with the
 input files, diagnostic traces, stderr logs and a structured result. Logs may
 contain private paths. Leave them local.
 
-Exit 0 indicates repeatable idle traces and a command or audio hash change.
+Exit 0 indicates a command or audio hash change and all checks required by
+the selected mode. Only full mode verifies idle repeatability and rewind.
 Exit 3 means the checks completed without such a change. Other failures stop
 the check. A change in guest memory alone can come from the controller state
 itself. The report always leaves gameplay and replay acceptance false.

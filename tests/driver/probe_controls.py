@@ -1,6 +1,7 @@
 """Check virtual controller response on a partial local title. No gameplay acceptance.
 
     python tests/driver/probe_controls.py --game <update-folder> --probe-base-files <archive-folder>
+    python tests/driver/probe_controls.py --review private/controls-<run>
 
 Requires a local headless build in private/full. See probe_controls.md.
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -13,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = ROOT / "private"
@@ -74,7 +76,7 @@ def script(kind, tap, frames):
     return "\n".join(lines) + "\n"
 
 
-def trace(path, frames, restores):
+def trace(path, frames, restores, start=0):
     lines = path.read_text("ascii").splitlines()
     if lines[:2] != ["diagnostic incomplete base title", "s4 frame log 1"]:
         raise Failed("missing incomplete-title diagnostic marker")
@@ -90,15 +92,16 @@ def trace(path, frames, restores):
         raise Failed("build lacks a full source revision")
     if any(not re.fullmatch("[0-9A-F]{16}", meta[name]) for name in ("script", "start_memory")):
         raise Failed("invalid script or start-memory identifier")
-    if (meta["frames"], meta["from"], meta["start_time"]) != (str(frames), "0", "0"):
+    if not 0 <= start < frames or (meta["frames"], meta["from"], meta["start_time"]) != (str(frames), str(start), "0"):
         raise Failed("unexpected frame range or time")
     if not re.fullmatch("[0-9]{1,8}", meta["system_functions_missing"]):
         raise Failed("invalid import count")
     footer = ([f"restores {restores} different 0"] if restores else []) + ["complete"]
-    if lines[12 + frames:] != footer:
+    end = 12 + frames - start
+    if lines[end:] != footer:
         raise Failed("incomplete trace or rewind mismatch")
     rows = []
-    for n, line in enumerate(lines[12:12 + frames]):
+    for n, line in enumerate(lines[12:end], start):
         if not ROW.fullmatch(line) or not line.startswith(f"{n} "):
             raise Failed(f"invalid trace at frame {n}")
         row = line.split()
@@ -123,24 +126,42 @@ def graphics(log, frames):
 
 
 def compare(idle, repeat, rewind, tapped, tap):
-    meta, rows, totals = idle
     for name, other in (("second idle run", repeat), ("rewind", rewind)):
         if other != idle:
             raise Failed(f"{name} differs from the first idle run")
+    return compare_inputs(idle, tapped, tap, quick=False)
+
+
+def compare_inputs(idle, tapped, tap, quick):
+    meta, rows, totals = idle
     alternate, changed, second = tapped
     if any(meta[k] != alternate[k] for k in HEADERS if k != "script") or len(rows) != len(changed):
         raise Failed("input runs differ in their build, timeline or initial state")
-    if meta["script"] == alternate["script"] or rows[:tap] != changed[:tap]:
+    start = int(meta["from"])
+    if start != (tap - 1 if quick else 0) or not 0 < tap - start < len(rows):
+        raise Failed("missing baseline before first button press")
+    if meta["script"] == alternate["script"] or rows[:tap - start] != changed[:tap - start]:
         raise Failed("scripts are identical or diverged before the first button press")
     result = {}
     for index, field in enumerate(FIELDS[1:], 1):
-        affected = [i for i, (a, b) in enumerate(zip(rows, changed)) if a[index] != b[index]]
+        affected = [i for i, (a, b) in enumerate(zip(rows, changed), start) if a[index] != b[index]]
         result[field] = {"frames": len(affected), "first": affected[0] if affected else None}
-    return {"revision": meta["revision"], "frames_per_run": len(rows), "first_tap": tap,
+    return {"revision": meta["revision"], "frames_per_run": int(meta["frames"]), "first_tap": tap,
+            "mode": "quick" if quick else "full", "first_hashed_frame": start, "rows_per_run": len(rows),
             "system_functions_missing": int(meta["system_functions_missing"]),
-            "idle_pair_equal": True, "rewind_equal": True, "changed": result,
+            "idle_pair_equal": None if quick else True, "rewind_equal": None if quick else True, "changed": result,
             "command_or_audio_change": bool(result["drawn"]["frames"] or result["heard"]["frames"]),
             "idle_gx2": totals, "tapped_gx2": second}
+
+
+def labels(quick):
+    return ("idle-1", "tapped") if quick else ("idle-1", "idle-2", "rewind", "tapped")
+
+
+def report_for(trials, pad, tap, restores, quick):
+    summary = compare_inputs(*trials, tap, quick=True) if quick else compare(*trials, tap)
+    return {"scope": "incomplete-title diagnostic", "gameplay_accepted": False, "replay_accepted": False,
+            "pad": pad, "seven_frame_restores": restores, **summary}
 
 
 def run(args):
@@ -151,34 +172,85 @@ def run(args):
     for name, tap in (("idle", None), ("tap", args.tap)):
         (folder / (name + ".txt")).write_text(script(args.pad, tap, args.frames), "ascii")
     trials = []
-    for label in ("idle-1", "idle-2", "rewind", "tapped"):
+    quick = args.quick
+    start = args.tap - 1 if quick else 0
+    restores = 0 if quick else args.frames // args.every
+    durations = {}
+    for label in labels(quick):
         print("Checking " + label, file=sys.stderr, flush=True)
         record, log = folder / (label + ".trace"), folder / (label + ".log")
         argv = [exe, "--image", os.path.relpath(image, folder), "--game", game, "--probe-update-only",
                 *extra, "--script", "tap.txt" if label == "tapped" else "idle.txt",
                 "--frames", str(args.frames), "--log", record.name]
-        restores = 0
+        if start:
+            # The guest still boots from frame zero. Only expensive memory
+            # hashes before the immediate control sample are skipped.
+            argv.extend(["--from", str(start)])
         if label == "rewind":
-            restores = args.frames // args.every
             argv.extend(["--check-restore", str(args.every)])
+        t0 = time.monotonic()
         with log.open("xb") as out:
             done = subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                   env={**os.environ, "S4_TRACE_MISSING": "1"}, timeout=args.timeout, **options)
         if done.returncode:
             raise Failed(f"{label} exited with code {done.returncode}")
-        trials.append((*trace(record, args.frames, restores), graphics(log, args.frames)))
-    report = {"scope": "incomplete-title diagnostic", "gameplay_accepted": False, "replay_accepted": False,
-              "pad": args.pad, "seven_frame_restores": args.frames // args.every,
-              **compare(*trials, args.tap)}
+        durations[label] = round(time.monotonic() - t0, 3)
+        trials.append((*trace(record, args.frames, restores if label == "rewind" else 0, start),
+                       graphics(log, args.frames)))
+    report = report_for(trials, args.pad, args.tap, restores, quick)
+    report["process_seconds"] = durations
     summary = json.dumps(report, indent=2)
     (folder / "result.json").write_text(summary + "\n", "ascii")
     print(summary)
     return 0 if report["command_or_audio_change"] else 3
 
 
+def review(folder):
+    """Recompute an old diagnostic from the raw traces. Never launch a binary or rewrite evidence."""
+    folder = plain(folder, True)
+    if folder.parent != plain(PRIVATE, True) or not re.fullmatch(r"controls-[\w-]+", folder.name):
+        raise Failed("expected a private controls run directory")
+
+    def evidence(name, limit):
+        file = plain(folder / name)
+        if file.stat().st_nlink != 1 or file.stat().st_size > limit:
+            raise Failed("linked or oversized diagnostic evidence")
+        return file
+
+    saved = json.loads(evidence("result.json", 32768).read_text("ascii"))
+    if not isinstance(saved, dict) or saved.get("mode", "full") not in ("full", "quick"):
+        raise Failed("invalid historical diagnostic")
+    frames, tap, restores, pad = (saved.get(k) for k in ("frames_per_run", "first_tap", "seven_frame_restores", "pad"))
+    quick = saved.get("mode") == "quick"
+    if (any(type(n) is not int for n in (frames, tap, restores)) or not 0 < tap <= frames - 9 <= 9991 or
+            pad not in ("gamepad", "gamecube", "pro") or
+            (restores != 0 if quick else not 0 < restores <= frames // 7)):
+        raise Failed("invalid historical diagnostic settings")
+    for name, press in (("idle", None), ("tap", tap)):
+        if evidence(name + ".txt", 32768).read_text("ascii") != script(pad, press, frames):
+            raise Failed("stored input script differs from the requested diagnostic")
+    start = tap - 1 if quick else 0
+    trials = []
+    for label in labels(quick):
+        record = evidence(label + ".trace", 2 * 1024 * 1024)
+        log = evidence(label + ".log", 4 * 1024 * 1024)
+        trials.append((*trace(record, frames, restores if label == "rewind" else 0, start), graphics(log, frames)))
+    computed = report_for(trials, pad, tap, restores, quick)
+    # The original full-mode reports predate these three descriptive fields.
+    if "mode" not in saved:
+        saved = {"mode": "full", "first_hashed_frame": 0, "rows_per_run": frames, **saved}
+    if any(json.dumps(saved.get(k), sort_keys=True) != json.dumps(v, sort_keys=True) or k not in saved
+           for k, v in computed.items()):
+        raise Failed("stored result and recomputed traces disagree")
+    return {"historical_only": True, "processes_launched": 0, "current_build_checked": False, **computed}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--game", type=Path)
+    source.add_argument("--review", type=Path, help="recheck historical logs only, without running the game")
+    parser.add_argument("--quick", action="store_true", help="two input runs without repeat or restore checks")
     parser.add_argument("--probe-base-files", type=Path)
     parser.add_argument("--build", type=Path, default=PRIVATE / "full")
     parser.add_argument("--frames", type=int, default=420)
@@ -187,9 +259,16 @@ if __name__ == "__main__":
     parser.add_argument("--pad", choices=["gamepad", "gamecube", "pro"], default="gamepad")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
-    if not (7 <= args.every <= args.frames <= 10000 and 0 < args.tap <= args.frames - 9 and 0 < args.timeout <= 3600):
+    if args.review and len(sys.argv) != (2 if sys.argv[1].startswith("--review=") else 3):
+        parser.error("--review reads an existing run and takes no build or run settings")
+    if not ((args.quick or 7 <= args.every <= args.frames) and args.frames <= 10000 and
+            0 < args.tap <= args.frames - 9 and 0 < args.timeout <= 3600):
         parser.error("invalid frame count, tap, restore interval or timeout")
     try:
+        if args.review:
+            historical = review(args.review)
+            print(json.dumps(historical, indent=2))
+            sys.exit(0 if historical["command_or_audio_change"] else 3)
         sys.exit(run(args))
     except Failed as exc:
         sys.exit("Stopped diagnostic. " + str(exc))
