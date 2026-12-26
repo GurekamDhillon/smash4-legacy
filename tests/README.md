@@ -13,6 +13,8 @@ No game file is needed for any of these.
 | `tests\windows\run.bat os` | Runs synthetic display, controller and storage tests. Checks the save tree twice |
 | `tests/oracle/run.sh <dolphin source> 3000` | Every instruction gives the same bits as Dolphin's interpreter |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
+| `python tests/driver/fixture.py` | Builds the small made-up game and `headless`, on Windows or Linux, and compares two runs. **Start here to write rollback tests** |
+| `tests/driver/run.sh` | The frame-by-frame driver, input scripts, and one command from a made-up `.wua` to two equal runs |
 | `tests/sched/run.sh [frames]` | The scheduler keeps its rules, runs always go the same way, and rollback changes nothing |
 
 The last three need Linux, or WSL on Windows, with clang, python3, libfmt-dev, gcc-powerpc-linux-gnu and qemu-user.

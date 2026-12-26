@@ -1,7 +1,7 @@
 # Task 6: boot without a picture
 
 **Status: started early, with Seimy's OK, while Task 5 waits to be compiled. The scheduler, save states and the
-first 387 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
+first 457 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
 match.**
 
 ## What is written
@@ -15,6 +15,8 @@ match.**
 | System functions: threads, locks, alarms, time, heaps, block copies, messages, start and end | `runtime/os/` |
 | Files of the game, read from the `.wua` without unpacking it | `runtime/files/content.*` |
 | Save data: a small disk in guest memory, copied to a folder on the PC | `runtime/files/disk.*` |
+| Frame-by-frame driver, input scripts, headless program | `runtime/driver/` |
+| Sound | `runtime/os/sound.cpp`, `runtime/sound/output.h` |
 | Graphics calls, and layouts of pictures in memory | `runtime/os/gx2.cpp`, `runtime/gfx/` |
 | Controllers, `proc_ui` | `runtime/os/pads.cpp` |
 | Function table, MEM1 and the foreground bucket | `runtime/ppc/dispatch.cpp` |
@@ -81,7 +83,7 @@ All decoded and their generated C++ compiled. No real-match data was used.
 
 ## System functions
 
-The game imports 841 things from 27 modules. **387 are written:** 168 of `coreinit` (194), 156 of
+The game imports 841 things from 27 modules. **457 are written:** all of `snd_core` (59) and `snd_user` (11), 168 of `coreinit` (194), 156 of
 `gx2` (158), 28 of `padscore` (30), 11 of `nn_save` (12), and all of `vpad`, `proc_ui` and `nn_hpad`. One that is
 missing stops the program and prints its name. Some do nothing on purpose, such as rumble and picture scaling.
 
@@ -152,6 +154,17 @@ The comparison found two mistakes of ours in color buffers, both fixed.
 - New data comes 200 times a second. That rate, and a stick counting as a button from half way, are our choices.
 - No rumble, touch screen, motion or Wii Remotes.
 
+## Sound
+
+- 96 voices, mixed every 3 ms of counted time: ADPCM, 16-bit and 8-bit samples, speed, volume, filters, aux buses.
+  The result goes to `sound::sink`. Nothing plays it yet.
+- **The mix is part of the game's state and always happens, also when frames are played again.** The game gets the
+  samples back for its own effects, so skipping it would make a rollback differ. Its cost with real music is not measured.
+- 4,636 checks pass, and going back 7 frames on each of 1,000 gives 0 differences. Of 18 faults added on purpose the
+  test missed 4 at first; three are now caught. The fourth only changes the order in which voices are added.
+- Behavior follows Cemu. Not known, so approximate: the console's low-pass resampling filters (linear here) and
+  `snd_user` volumes for the GamePad (same rule as the TV). Output is always stereo. No Wii Remote sound.
+
 Choices to check when the game runs: `proc_ui` runs its exit callbacks on one core; the game is told there is no GPU
 time to measure, so it should not lower its resolution; libraries such as `erreula` answer "not found"; the size of the main heap is
 everything after the game's data, which is more than on the console.
@@ -168,5 +181,9 @@ everything after the game's data, which is more than on the console.
 
 ## Next in Task 6
 
-Sound (`snd_core`, `snd_user`), `zlib125`, and network modules that answer "not available". Then the first try to boot,
-on a PC that has the game.
+384 functions are missing. 315 belong to network, account and online services that will mostly answer "not available".
+The rest: `zlib125` (11), `h264` (13), `mic` (8), 26 of `coreinit`, and 11 others. A missing one stops the program with its name.
+
+`python tools/build_game.py --game <your .wua>` then does the rest on a PC that has the game: it compiles everything
+(Task 5's last proof), plays the same input twice, compares every frame and writes `private/evidence/report.txt`.
+It has run only on made-up games.
