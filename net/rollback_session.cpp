@@ -17,7 +17,12 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <iconv.h>
+#include <bit>
+#endif
 
 namespace mu_net {
 namespace {
@@ -51,20 +56,43 @@ void put32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)
 void game_text(const std::string& utf8, int max_chars, uint8_t* out, size_t out_size) {
   std::memset(out, 0, out_size);
   if (utf8.empty() || out_size < 2) return;
-  wchar_t wide[512];
+#ifdef _WIN32
+  using Unit = wchar_t;
+  Unit wide[512];
   int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)std::min<size_t>(utf8.size(), 480), wide, 512);
+#else
+  // Only the legacy menu bridge uses this encoding. Driver pads and the
+  // session descriptor continue to travel as typed bytes and UTF-8.
+  using Unit = char16_t;
+  Unit wide[512];
+  constexpr auto local = std::endian::native == std::endian::little ? "UTF-16LE" : "UTF-16BE";
+  auto convert = [](const char* to, const char* from, const void* src, size_t size, void* dest, size_t bytes) {
+    auto cd = iconv_open(to, from);
+    if (cd == (iconv_t)-1) return 0;
+    char* in = const_cast<char*>(static_cast<const char*>(src));
+    char* ptr = static_cast<char*>(dest);
+    auto result = iconv(cd, &in, &size, &ptr, &bytes);
+    iconv_close(cd);
+    return result == size_t(-1) ? 0 : int(ptr - static_cast<char*>(dest));
+  };
+  int n = convert(local, "UTF-8", utf8.data(), std::min<size_t>(utf8.size(), 480), wide, sizeof wide) / 2;
+#endif
   if (n <= 0) return;
   if (n > max_chars) n = max_chars;
   if (n > 0 && wide[n - 1] >= 0xD800 && wide[n - 1] <= 0xDBFF) --n;   // never half a surrogate pair
   for (int i = 0; i < n; ++i) {
-    wchar_t& c = wide[i];
+    Unit& c = wide[i];
     const bool alnum = (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
     if (c == L'"') c = 0x201D;
     else if (c == L'\'') c = 0x2019;
-    else if (c > 0x20 && c < 0x7F && !alnum) c = (wchar_t)(c + 0xFEE0);
+    else if (c > 0x20 && c < 0x7F && !alnum) c = Unit(c + 0xFEE0);
   }
   char sj[1100];
+#ifdef _WIN32
   const int m = WideCharToMultiByte(932, 0, wide, n, sj, (int)sizeof sj, nullptr, nullptr);
+#else
+  const int m = convert("SHIFT_JIS", local, wide, 2 * n, sj, sizeof sj);
+#endif
   if (m <= 0) return;
   const size_t room = std::min<size_t>((size_t)m, out_size - 1);
   size_t k = 0;

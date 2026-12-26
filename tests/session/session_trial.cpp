@@ -125,7 +125,7 @@ struct Trial {
         callbacks.now_us = micros;
         session.configure(callbacks, opts);
         need(session.start(d, slot, network), "session start");
-        std::printf("PORT %u\n", unsigned(network.socket.local_port()));
+        std::printf("PORT %u %s\n", unsigned(network.socket.local_port()), S4_REVISION);
         std::fflush(stdout);
         until([&] { return session.state() == SessionState::Failed ||
                            (session.state() == SessionState::Ready &&

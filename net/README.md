@@ -12,7 +12,7 @@ trust rules as the original with the new controller fields. See `../tests/rollba
 descriptor tag S4SD and build prefix `s4-pad1/`. It never sends an old game command
 to interpret the new pads. The host supplies exactly one pad or a heartbeat per tick.
 The matcher precludes hidden setup delay, caps prediction at seven and releases
-audio only after confirmation. The separate Windows session test in
+audio only after confirmation. The separate native session test in
 `tests/session/` links installed ENet and Monocypher libraries and exercises actual
 sessions. The provisional identifiers still need agreement before a public connection.
 Descriptor format 2 includes a 0–10 press window for each player and five

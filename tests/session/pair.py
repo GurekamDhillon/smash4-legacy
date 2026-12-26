@@ -43,14 +43,14 @@ def terminal(child):
     return "".join(records)
 
 
-def open_pair(paths, delay, count, games, mode):
+def open_pair(paths, delay, count, games, mode, revision, bins=OUT):
     token = secrets.token_hex(16)
     content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
     with ExitStack() as stack:
         children, port = [], 0
         control = mode in ("mismatch", "desync")
         for slot, path in enumerate(paths):
-            p = subprocess.Popen([OUT / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
+            p = subprocess.Popen([bins / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
                                   str(delay), str(count), str(games), mode, content, token],
                                  stdin=subprocess.PIPE if control else subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="ascii")
@@ -61,8 +61,8 @@ def open_pair(paths, delay, count, games, mode):
             timer.start()
             stack.callback(timer.cancel)
             line = p.stdout.readline().strip()
-            if not re.fullmatch(r"PORT [0-9]+", line):
-                raise Failed(f"slot {slot} did not bind on localhost: {p.stderr.read()[-300:]}")
+            if not re.fullmatch(r"PORT [0-9]+ [0-9a-f]{40}", line) or line.split()[2] != revision:
+                raise Failed(f"slot {slot} did not bind on the tested headless revision")
             port = int(line.split()[1])
             if not 1 <= port <= 65535:
                 raise Failed("invalid ephemeral port")
@@ -109,15 +109,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--bin-dir", type=Path, default=OUT, help="folder with session_trial")
+    ap.add_argument("--headless-dir", type=Path, help="folder with the reference headless program")
     args = ap.parse_args()
     if not 60 <= args.frames <= 10000 or args.report.exists():
         ap.error("use a new report and 60 to 10000 frames")
     runs = []
     with tempfile.TemporaryDirectory() as tmp:
-        paths, meta, expected = scripts(Path(tmp), args.frames, OUT / "driver")
+        paths, meta, expected = scripts(Path(tmp), args.frames, args.headless_dir or args.bin_dir / "driver")
         for ms, games, mode in [(0, 1, "mismatch"), (0, 1, "desync"), (0, 1, "play"),
                                  (40, 1, "play"), (80, 2, "play"), (120, 1, "play"), (80, 1, "noearly")]:
-            logs = open_pair(paths, ms, args.frames, games, mode)
+            logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir)
             if mode in ("mismatch", "desync"):
                 expected_msg = "REFUSED " + ("setup" if mode == "mismatch" else "state")
                 if not all(lines and lines[-1] == expected_msg for lines in logs):
@@ -139,7 +141,8 @@ def main():
                       f"rewinds {a['rewinds']}/{b['rewinds']}, depth {a['max_depth']}/{b['max_depth']}", flush=True)
     with args.report.open("x", encoding="utf-8") as f:
         json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
-                   "revision": meta["revision"], "task10_accepted": False, "runs": runs}, f, indent=2)
+                   "revision": meta["revision"], "platform": meta["platform"],
+                   "task10_accepted": False, "runs": runs}, f, indent=2)
         f.write("\n")
 
 
