@@ -3,6 +3,8 @@
 #include "../platform/pages.h"
 #include "../sched/scheduler.h"
 #include <deque>
+#include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace state {
@@ -83,12 +85,22 @@ static void load_threads(const std::vector<uint8_t>& in) {
 }
 
 void save(uint64_t frame) {
+  // Replacing the most recent frame must preserve both the history length
+  // and the original undo data for its predecessor. New writes can touch
+  // pages already recorded in that delta and pages first dirtied now.
+  const bool replacing = !saves.empty() && saves.back().frame == frame;
+  if (replacing) {
+    spare.push_back(std::move(saves.back()));
+    saves.pop_back();
+  }
   Save* last = saves.empty() ? nullptr : &saves.back();
-  if (last) { last->pages.clear(); last->old.clear(); }
+  std::optional<std::unordered_set<uint32_t>> recorded;
+  if (last && replacing) recorded.emplace(last->pages.begin(), last->pages.end());
+  if (last && !replacing) { last->pages.clear(); last->old.clear(); }
   stats.pages_saved = 0;
   each_dirty([&](uint32_t p) {
     const size_t at = (size_t)p * PAGE;
-    if (last) {
+    if (last && (!recorded || !recorded->count(p))) {
       last->pages.push_back(p);
       last->old.insert(last->old.end(), shadow + at, shadow + at + PAGE);
     }
