@@ -1,0 +1,135 @@
+"""Regression checks in disposable repositories with invented data only."""
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class PrivacyCheck(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name)
+        (self.repo / "tests").mkdir()
+        self.check = self.repo / "tests/test_no_game_files.py"
+        shutil.copyfile(ROOT / "tests/test_no_game_files.py", self.check)
+        shutil.copyfile(ROOT / ".gitignore", self.repo / ".gitignore")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "baseline")
+        self.file = self.repo / "example.bin"
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
+                       cwd=self.repo, check=True, capture_output=True)
+
+    def expect(self, code, message):
+        result = subprocess.run([sys.executable, str(self.check)], cwd=self.repo,
+                                capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, code, output)
+        self.assertIn(message, output)
+
+    def test_clean(self):
+        self.expect(0, "OK:")
+
+    def stage_layout(self):
+        layers = self.repo / "mod/menus/layers"
+        layers.mkdir(parents=True)
+        layout = layers / "layout.json"
+        layout.write_text(json.dumps({"assets": {"demo": {
+            "a": {"file": "layers/local.png", "in_repo": False},
+            "b": {"file": "layers/public.png"}
+        }}}), encoding="utf-8")
+        self.git("add", "mod")
+        return layers
+
+    def test_public_layer_and_untracked_private_layer(self):
+        layers = self.stage_layout()
+        (layers / "local.png").write_bytes(b"local only")
+        (layers / "public.png").write_bytes(b"public")
+        self.git("add", "mod/menus/layers/public.png")
+        self.expect(0, "OK:")
+
+    def test_private_layer_in_index(self):
+        layers = self.stage_layout()
+        (layers / "LOCAL.png").write_bytes(b"synthetic")
+        self.git("add", "-f", "mod/menus/layers/LOCAL.png")
+        self.expect(1, "private menu layer in git")
+
+    def test_deleted_manifest_does_not_clear_exclusion(self):
+        layers = self.stage_layout()
+        self.git("commit", "-qm", "add layout")
+        self.git("rm", "--cached", "mod/menus/layers/layout.json")
+        (layers / "local.png").write_bytes(b"synthetic")
+        self.git("add", "-f", "mod/menus/layers/local.png")
+        self.expect(1, "private menu layer in git")
+
+    def test_unreadable_manifest(self):
+        layers = self.stage_layout()
+        (layers / "layout.json").write_bytes(b"not json")
+        self.git("add", "mod")
+        self.expect(2, "invalid menu layout")
+
+    def test_staged_then_rewritten(self):
+        self.file.write_bytes(b"NTWU synthetic")
+        self.git("add", "example.bin")
+        self.file.write_bytes(b"clean")
+        self.expect(1, "Wii U texture")
+
+    def test_deleted_from_history_tip(self):
+        self.file.write_bytes(b"\x7fELF synthetic")
+        self.git("add", "example.bin")
+        self.git("commit", "-qm", "synthetic marker")
+        self.git("rm", "-q", "example.bin")
+        self.git("commit", "-qm", "delete")
+        self.expect(1, "ELF/RPX")
+
+    def test_forced_private_name(self):
+        (self.repo / "private").mkdir()
+        (self.repo / "private/test file.txt").write_bytes(b"hello")
+        self.git("add", "-f", "private/test file.txt")
+        self.expect(1, "must not be in git")
+
+    def test_generated_code(self):
+        (self.repo / "generated").mkdir()
+        (self.repo / "generated/test.cpp").write_bytes(b"hello")
+        self.git("add", "-f", "generated/test.cpp")
+        self.expect(1, "must not be in git")
+
+    def test_missing_ignore(self):
+        (self.repo / ".gitignore").write_bytes(b"")
+        self.git("add", ".gitignore")
+        self.expect(1, "not ignored by git")
+
+    def test_unstaged_marker(self):
+        self.file.write_bytes(b"clean")
+        self.git("add", "example.bin")
+        self.file.write_bytes(b"NTP3 synthetic")
+        self.expect(1, "Wii U texture")
+
+    def test_ignore_only_fixed_locally(self):
+        ignore = self.repo / ".gitignore"
+        ignore.write_bytes(b"")
+        self.git("add", ".gitignore")
+        shutil.copyfile(ROOT / ".gitignore", ignore)
+        self.expect(1, "unstaged .gitignore")
+
+    def test_oversize(self):
+        self.file.write_bytes(b"x" * (10 * 1024 * 1024 + 1))
+        self.git("add", "example.bin")
+        self.expect(2, "larger than 10 MB")
+
+    def test_missing_history(self):
+        self.git("checkout", "--orphan", "empty")
+        self.expect(2, "Audit incomplete")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,11 +7,21 @@
 *.rpl
 *.iso
 *.rvz
+*.gcm
+*.dat
 *.nut
 *.nus3bank
 stats.json
 resultado-*.txt
 /generated/
+
+# Private menu layers identified in mod/menus/layers/layout.json
+/mod/menus/layers/main-menu/notices-button.png
+/mod/menus/layers/main-menu/smash-button-selected.png
+/mod/menus/layers/main-menu/smash-tour-button.png
+/mod/menus/layers/main-menu/games-button.png
+/mod/menus/layers/main-menu/challenges-button.png
+/mod/menus/layers/main-menu/3ds-button.png
 
 # Builds
 /build/
