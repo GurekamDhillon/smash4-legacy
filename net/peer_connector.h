@@ -66,6 +66,9 @@ class PeerConnector : public Link {
   // limit passes: the two games do not share a start time, so each simply punches for its whole
   // window. A dial that the network library gives up on (about 15 s) is started again.
   bool connect(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error);
+  // Opt-in direct mode. One named peer, no neighbouring ports, no datagrams
+  // from other endpoints. Must follow a fresh open().
+  bool connect_exact(const Endpoint& peer, uint64_t now_us, std::string* error);
   void set_limit_us(uint64_t limit) { limit_us_ = limit; }
   // Lines for the host's log: the paths that come up, the one chosen, and what was heard when none
   // did. Called from poll() and pin_path(), on the caller's thread. They name IP addresses.
@@ -97,6 +100,7 @@ class PeerConnector : public Link {
   void close() override;
 
  private:
+  bool connect_impl(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error, bool exact);
   struct Impl;
   Impl* impl_;
   bool loopback_only_ = false;

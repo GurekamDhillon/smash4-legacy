@@ -121,6 +121,7 @@ struct PeerConnector::Impl {
   ENetAddress predicted[kMaxPredicted];
   int predicted_count = 0;
   bool public_candidate = false;
+  bool exact = false;
   int pinned = -1;    // the path the session chose
   int current = -1;   // the path of the packet being delivered
   uint64_t started_us = 0, deadline_us = 0, next_punch_us = 0;
@@ -136,8 +137,12 @@ struct PeerConnector::Impl {
   static inline thread_local Impl* receiving = nullptr;
   static int ENET_CALLBACK on_datagram(ENetHost* from_host, ENetEvent*) {
     Impl* impl = receiving;
-    if (impl && impl->host == from_host) impl->note(from_host->receivedAddress);
-    return 0;   // never consumed: ENet reads it as before (and drops the one-byte punch itself)
+    if (impl && impl->host == from_host) {
+      // Consume other sources before ENet can open a path or send any reply.
+      if (impl->exact && impl->candidate_of(from_host->receivedAddress) < 0) return 1;
+      impl->note(from_host->receivedAddress);
+    }
+    return 0;
   }
 
   void log(const char* fmt, ...) {
@@ -254,11 +259,24 @@ bool PeerConnector::open(uint16_t local_port, std::string* error, bool loopback_
 }
 
 bool PeerConnector::connect(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error) {
+  return connect_impl(candidates, now_us, error, false);
+}
+
+bool PeerConnector::connect_exact(const Endpoint& peer, uint64_t now_us, std::string* error) {
+  if (state_ != ConnectState::Idle) {
+    if (error) *error = "Direct mode requires a fresh socket";
+    return false;
+  }
+  return connect_impl({peer}, now_us, error, true);
+}
+
+bool PeerConnector::connect_impl(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error, bool exact) {
   auto fail = [&](ConnectFailure f) { state_ = ConnectState::Failed; failure_ = f; if (error) *error = failure_text(); return false; };
   if (!impl_->host) return fail(ConnectFailure::Bind);
   if ((int)candidates.size() > kMaxCandidates) return fail(ConnectFailure::TooMany);
   impl_->candidate_count = 0;
   impl_->predicted_count = 0;
+  impl_->exact = exact;
   impl_->public_candidate = false;
   for (const auto& c : candidates) {
     ENetAddress address;
@@ -268,7 +286,7 @@ bool PeerConnector::connect(const std::vector<Endpoint>& candidates, uint64_t no
     if (ip_is_public(host_order(address.host))) impl_->public_candidate = true;
     impl_->candidates[impl_->candidate_count++] = address;
   }
-  for (const auto& p : predicted_endpoints(candidates)) {
+  if (!exact) for (const auto& p : predicted_endpoints(candidates)) {
     ENetAddress address;
     if (impl_->predicted_count >= kMaxPredicted || !parse_ipv4(p.address, address.host)) break;
     address.port = p.port;
@@ -527,6 +545,7 @@ void PeerConnector::close() {
   }
   impl_->inbox.clear();
   impl_->pinned = impl_->current = -1;
+  impl_->exact = false;
   impl_->candidate_count = 0;
   impl_->predicted_count = 0;
   impl_->public_candidate = false;

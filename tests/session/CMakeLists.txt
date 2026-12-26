@@ -54,3 +54,8 @@ target_link_libraries(session_trial PRIVATE s4_net content)
 if(WIN32)
   target_link_libraries(session_trial PRIVATE shell32)
 endif()
+
+# A pre-match check only. No game objects, image or renderer are linked.
+add_executable(s4_direct EXCLUDE_FROM_ALL "${root}/launcher/direct.cpp")
+target_compile_definitions(s4_direct PRIVATE S4_REVISION="${S4_REVISION}")
+target_link_libraries(s4_direct PRIVATE s4_net s4_mono)
