@@ -2,16 +2,13 @@
 // The fighter and outfit each port has picked. See docs/presentation/OUTFITS.md.
 // Feed it committed pads, never predicted ones. A pick saves the tag's outfit, and a rewind cannot undo that.
 #pragma once
+#include "menu.h"
 #include "menu_pads.h"
-#include "../../net/session_types.h"
 #include <algorithm>
 #include <optional>
-#include <string>
 #include <utility>
-#include <vector>
 
 namespace presentation {
-using Profile = mu_net::GameplayProfile;
 enum class Team { None, Red, Blue, Green };
 
 // One catalog slot and its three files, which are only ever handed out together. All four
@@ -35,7 +32,6 @@ struct Catalog {
     virtual void save(const std::string& tag, const std::string& fighter, const std::string& outfit) = 0;
 };
 
-enum class Event { None, Preview, Confirm, Cancel, Back };
 using Events = std::array<Event, PORTS>;
 
 struct View {
@@ -62,16 +58,6 @@ class OutfitSelect {
     Catalog* catalog = nullptr;               // null unless a Legacy screen is open
     std::vector<Fighter> fighters;
     std::array<Port, PORTS> ports{};
-
-    template<class T> static int find(const std::vector<T>& list, const std::string& id) {
-        for (int i = 0; i < int(list.size()); ++i) if (list[i].id == id) return i;
-        return -1;
-    }
-    template<class T> static bool distinct(const std::vector<T>& list) {
-        for (int i = 0; i < int(list.size()); ++i)
-            if (list[i].id.empty() || find(list, list[i].id) != i) return false;
-        return true;
-    }
 
     // As in Melee, two players of one fighter never share an outfit outside team battles.
     bool taken(int port, const Port& p, int outfit) const {
@@ -111,7 +97,7 @@ class OutfitSelect {
     bool restore(int port, Port& p) const {
         if (!p.tag.empty()) {
             const auto& f = fighters[p.fighter];
-            const int own = find(f.outfits, catalog->saved(p.tag, f.id));
+            const int own = find_id(f.outfits, catalog->saved(p.tag, f.id));
             if (own >= 0 && wear(port, p, own)) return true;
         }
         return settle(port, p);
@@ -212,8 +198,8 @@ public:
         if (profile == Profile::Legacy) {
             next.catalog = &source;
             next.fighters = source.fighters();
-            if (!distinct(next.fighters)) return false;
-            for (const auto& f : next.fighters) if (!distinct(f.outfits)) return false;
+            if (!distinct_ids(next.fighters)) return false;
+            for (const auto& f : next.fighters) if (!distinct_ids(f.outfits)) return false;
             for (int i = 0; i < PORTS; ++i) {
                 next.ports[i].fighter = -1;   // so that the first one counts as the next
                 if (!next.move(i, next.ports[i], 1)) return false;
@@ -233,11 +219,11 @@ public:
     // A cursor that passes over other fighters does not disturb a confirmed pick.
     bool choose(int port, const std::string& fighter, const std::string& outfit = "") {
         return change(port, [&](Port& p) {
-            const int f = find(fighters, fighter);
+            const int f = find_id(fighters, fighter);
             if (f < 0 || p.confirmed) return false;
             if (outfit.empty()) return f == p.fighter || focus(port, p, f);
             p.fighter = f;
-            const int o = find(fighters[f].outfits, outfit);
+            const int o = find_id(fighters[f].outfits, outfit);
             if (o < 0 || !wear(port, p, o)) return false;
             p.chosen = true;
             return true;
