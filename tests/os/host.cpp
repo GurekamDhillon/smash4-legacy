@@ -4,6 +4,7 @@
 #include "../../runtime/os/os.h"
 #include "../../runtime/files/disk.h"
 #include "../../runtime/state/save.h"
+#include "../../runtime/gfx/commands.h"
 #include "game.h"
 #include <cstdio>
 #include <cstdlib>
@@ -14,13 +15,22 @@ static void keep(const char* s, size_t n) { out.append(s, n); }
 static uint32_t pads, canvas;
 static uint64_t frame_end(uint64_t start, uint64_t f) { return start + (f + 1) * sched::TICKS_PER_SECOND * 1001 / 60000; }
 static uint32_t script(uint32_t f, uint32_t p) { uint32_t v = (f / 6 + 1) * 2654435761u ^ (p + 1) * 40503u; v ^= v >> 15; return v * 0x2C1B3C6Du >> 8; }
+// What would be drawn is not in the game's memory, so it gets a hash of its own
+static uint64_t drawn;
+static void draw(const uint32_t* w, size_t n) { for (size_t i = 0; i < n; ++i) { drawn = (drawn ^ w[i]) * 0x100000001B3ull; drawn ^= drawn >> 31; } }
+static os::Pad pad_from(os::PadKind k, uint32_t v) {
+  os::Pad p{k, v & 0x1FFFF, (float)(int)(v >> 8 & 63) / 32 - 1, (float)(int)(v >> 14 & 63) / 32 - 1, (float)(int)(v >> 20 & 63) / 32 - 1, 0, (float)(v >> 26 & 7) / 7, 0};
+  return p;
+}
 struct Hash { uint64_t m, t; bool operator==(const Hash&) const = default; };
 static Hash play(uint64_t start, uint32_t f, uint32_t a, uint32_t b) {
-  os::wr32(pads, a); os::wr32(pads + 4, b); sched::run(frame_end(start, f));
+  os::wr32(pads, a); os::wr32(pads + 4, b);
+  os::set_pad(0, pad_from(os::PadKind::GameCube, a)); os::set_pad(1, pad_from(b & 0x700000 ? os::PadKind::Pro : os::PadKind::None, b)); drawn = 0;
+  sched::run(frame_end(start, f));
   // The memory hash skips pages nobody marked as written, so blocks written only by memset are also read directly
   uint64_t h = 0; const uint8_t* p = ppc::span(canvas, 120000, false);
   for (int i = 0; i < 120000; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
-  return {state::hash_memory() ^ h, sched::hash()};
+  return {state::hash_memory() ^ h ^ drawn, sched::hash()};
 }
 int main(int argc, char** argv) {
   if (argc < 7) return 2;
@@ -28,11 +38,14 @@ int main(int argc, char** argv) {
   os::Options options{123456789012345ull, argc > 8 ? argv[7] : nullptr, argc > 8 ? argv[8] : nullptr};
   std::string problem;
   const uint32_t n = (uint32_t)atoi(argv[2]); pads = (uint32_t)strtoul(argv[3], nullptr, 16); const uint32_t quit = (uint32_t)strtoul(argv[4], nullptr, 16); canvas = (uint32_t)strtoul(argv[5], nullptr, 16);
-  os::print = keep;
+  os::print = keep; gfx::sink = draw;
   std::vector<Hash> truth; uint64_t different = 0;
   for (int pass = 0; pass < 2; ++pass) {
     out.clear();
     if (!os::boot(argv[1], options)) { puts("could not start"); return 2; }
+    os::set_pad(0, {os::PadKind::GameCube, os::PAD_A | os::PAD_ZR | os::PAD_PLUS, 1, -0.5f, 0, 1, 0.5f, 1});
+    os::set_pad(1, {os::PadKind::Pro, os::PAD_B | os::PAD_MINUS, 0.25f, 0, -0.75f, 0});
+    os::set_pad(2, {os::PadKind::GamePad, os::PAD_X | os::PAD_L});
     while (out.find(" bad\n") == std::string::npos) { sched::run(sched::now() + 1000000); if (sched::now() > sched::TICKS_PER_SECOND * 600) { fputs(out.c_str(), stdout); puts("BAD never finished"); return 1; } }
     const uint64_t start = sched::now();
     if (!pass) { for (uint32_t f = 0; f < n; ++f) truth.push_back(play(start, f, script(f, 0), script(f, 1))); }

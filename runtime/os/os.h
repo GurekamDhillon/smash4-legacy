@@ -31,12 +31,14 @@ constexpr uint32_t FILE_LOCKS = OS_AREA + 0x5000, FILE_LOCK_IDS = OS_AREA + 0x70
 constexpr uint32_t THREAD_STEP = 0x800;
 constexpr uint32_t FILE_THREAD = OS_AREA + 0x4800;       // runs file commands that do not wait
 constexpr uint32_t FS_STATE = OS_AREA + 0x10000;
+constexpr uint32_t GX2_STATE = OS_AREA + 0x20000, SCREEN_THREAD = OS_AREA + 0x21000;
+constexpr uint32_t PAD_STATE = OS_AREA + 0x22000, PAD_THREAD = OS_AREA + 0x24000;
 constexpr uint32_t ACCOUNT = 0x80000001;                 // the one player account's number, as in a folder name
 constexpr uint32_t STACKS = 0x00200000, STACK_STEP = 0x00100000;
 
 struct Entry { const char* name; ppc::Fn fn; };
 struct Module { const char* name; const Entry* list; int count; };
-extern const Module threads_module, memory_module, system_module, files_module, saves_module;
+extern const Module threads_module, memory_module, system_module, files_module, saves_module, gx2_module, vpad_module, padscore_module, hpad_module, proc_ui_module;
 
 // ---- for writing them: arguments and results where the console puts them ----
 inline uint32_t arg(Context& c, int n) { return c.r[3 + n]; }
@@ -67,6 +69,8 @@ void init_memory(Context& c);
 void init_threads(Context& c);
 void init_system(Context& c);
 void init_files(Context& c);
+void init_gx2(Context& c);
+void init_pads(Context& c);
 uint32_t variable(const char* name);                     // where the game expects one of the system's variables, or 0
 bool make_thread(Context& c, uint32_t t, uint32_t entry, uint32_t argc, uint32_t argv, uint32_t stack, uint32_t size, int priority, uint32_t attr);
 
@@ -76,10 +80,24 @@ struct Options {
   const char* game = nullptr;                            // the .wua
   const char* saves = nullptr;                           // folder for save data. Without it nothing is kept. See disk::store
 };
+// ---- controllers: the host sets them between runs, and nothing else reads real devices ----
+enum class PadKind : uint32_t { None, GamePad, Pro, GameCube };
+enum PadButton : uint32_t { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_L = 16, PAD_R = 32, PAD_ZL = 64, PAD_ZR = 128, PAD_PLUS = 256, PAD_MINUS = 512, PAD_HOME = 1024,
+  PAD_UP = 2048, PAD_DOWN = 4096, PAD_LEFT = 8192, PAD_RIGHT = 16384, PAD_STICK_L = 32768, PAD_STICK_R = 65536 };
+struct Pad {                                             // a GameCube Z is PAD_ZR, its Start is PAD_PLUS
+  PadKind kind = PadKind::None;
+  uint32_t buttons = 0;
+  float left_x = 0, left_y = 0, right_x = 0, right_y = 0;   // -1 to 1, up and right are positive
+  float left_trigger = 0, right_trigger = 0;             // 0 to 1, GameCube only
+};
+constexpr int MAX_PADS = 8;
+void set_pad(int number, const Pad& pad);                // the number is also the console's channel
+
 extern void (*file_note)(const char* what, const char* path, int result);   // told about file commands that fail
 bool boot(const char* image, const Options& options);    // everything ready; sched::run() then plays it
 int bind();                                              // returns how many functions are not written yet
 extern void (*print)(const char*, size_t);               // the game's messages. nullptr: dropped, as when playing a frame again
 bool written(const char* module, const char* name);
+ppc::Fn function(const char* module, const char* name);  // nullptr: not written. For tests
 bool finished(uint32_t* code);                           // the game called exit()
 }  // namespace os
