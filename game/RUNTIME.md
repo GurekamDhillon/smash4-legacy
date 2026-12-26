@@ -66,6 +66,36 @@ production guest still needs a verified per-fighter state reader, an
 eligible action callback and visible model ownership. The address
 used by the test belongs solely to the project's synthetic guest.
 
+## Check private body motion identities
+
+[aerial_bindings.py](aerial_bindings.py) checks the existing private
+`szerosuit` export against the supplied update. It reads two local folders,
+prints aggregate counts and writes nothing. The reference root must contain
+`references/source-contracts-update`, `references/source-params-update`
+and the original `reports` folder with its `source-ticks/1` manifest.
+
+```powershell
+python -B game/aerial_bindings.py "<update>/content/patch" "<reference root>"
+python -B -m unittest discover -s tests/game -p test_aerial_bindings.py
+```
+
+The check compares both saved resource indexes against the update, verifies
+the five input report digests and compares every row of the big-endian
+body motion table with its export. Each aerial needs a unique original body
+name, matching lowercase CRC32, matching action parameters and a body attack
+script. Weapon scripts can share the same CRC. A landing motion may lack its
+own gameplay script. The check examines the package listing and does not
+independently extract the scripts or verify their contents against the package.
+
+For offline traces, `inspect(patch, reference).match_body(actor, table_digest,
+attack, landing)` accepts only this fighter, the corresponding body table
+SHA-256 and a matching pair of motion **indices**. It returns the same
+direction names as `gameplay::Aerial`. These indices are local to that table.
+Folder counts do not establish a playable roster. The caller still needs
+verified player and stock ownership, a lagged landing entry for that fighter
+and the observed tick before populating `FighterEvents::landing`. Neither an
+input edge nor an interpreted script timer supplies those facts.
+
 ## Confirmed software flashes
 
 [LandingFlash](landing_flash.h) consumes the same packed 0xRRGGBBAA words
