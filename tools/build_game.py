@@ -1,16 +1,19 @@
-"""From the player's own .wua to the game running without a picture, in one command. Everything stays on this PC.
+"""Build a local program or replay from a .wua or extracted titles. Everything stays on this PC.
 
     python tools/build_game.py --game "D:/games/Smash 4.wua"                 # all steps; carries on where it left off
+    python tools/build_game.py --game "D:/games/extracted" --boot-build     # matching base and update folders
+    python tools/build_game.py --rpx "D:/update/code/cross_f.rpx" --build-only
     python tools/build_game.py --game ... --script input.txt --frames 3600   # with another input script
     python tools/build_game.py --clean                                       # deletes what this made, nothing else
 
-Steps: take cross_f.rpx out of the .wua, check it is the right version, turn it into C++, compile it, play the same
-input twice and compare every frame. The result goes to private/evidence/report.txt: counts and hashes, no game data.
+The tool checks the program version, generates C++ and compiles it. A replay needs the complete game
+and compares two runs frame by frame. The private report goes to private/evidence/report.txt.
 It uses no network and no window, and runs at low priority. Needs Clang, CMake and Ninja on PATH.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -18,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -73,7 +77,7 @@ def git(*args):
         return ""
 
 
-def compare(a, b, expected=None):
+def compare(a, b, expected=None, revision=None):
     """None if both logs are complete and the same, otherwise what is wrong."""
     x, y = (p.read_text("ascii").splitlines() for p in (a, b))
     for n, (p, q) in enumerate(zip(x, y)):
@@ -89,6 +93,8 @@ def compare(a, b, expected=None):
         return "both runs stopped at the same place: " + (x[-1] if x else "nothing written")
     if len(x) < 13 or x[0] != "s4 frame log 1" or x[10] != "frame pictures memory threads drawn heard":
         return "missing or incorrect frame log header"
+    if revision is not None and x[1] != "revision " + revision:
+        return "frame log comes from a different revision"
     if not re.fullmatch(r"from [0-9]{1,9}", x[7]) or not re.fullmatch(r"frames [0-9]{1,9}", x[8]):
         return "missing frame range"
     start, end = int(x[7].split()[1]), int(x[8].split()[1])
@@ -113,7 +119,8 @@ def ownership(folder, paths, clean):
             raise Failed("an output path redirects outside its expected location")
     token = "s4-build-v1\n" + str(folder) + "\n"
     if marker.exists():
-        if not marker.is_file() or marker.read_text("utf-8") != token:
+        if not marker.is_file() or not re.fullmatch(re.escape(token) + r"(?:extracted [0-9a-f]{40}\n)?",
+                                                    marker.read_text("utf-8")):
             raise Failed("this folder does not match its build marker")
     elif clean:
         raise Failed("no build ownership marker here, refusing cleanup")
@@ -123,9 +130,77 @@ def ownership(folder, paths, clean):
     return marker
 
 
+def protect_inputs(folder, paths, args):
+    """Reject overlap before creating the marker or opening a log, even on cleanup."""
+    managed = [*paths, folder / "logs", folder / ".s4-build-owner"]
+    reports = folder / "evidence"
+    targets = [reports / name for name in ("input.txt", "idle.txt", "report.txt")]
+    targets.extend(folder / "logs" / (name + ".txt")
+                   for name in ("tools", "wua", "recomp", "configure", "compile", "run1", "run2"))
+    for path in [*managed, *targets]:
+        if path.is_symlink() or path.resolve() != path or (path.is_file() and path.stat().st_nlink > 1):
+            raise Failed("a managed output is linked or redirected")
+        directory = path in (folder / "generated", folder / "build", folder / "logs")
+        if path.exists() and not (path.is_dir() if directory else path.is_file()):
+            raise Failed("a managed output has the wrong file type")
+    for source in (args.game, args.rpx, args.script):
+        if source is None:
+            continue
+        path = source.resolve()
+        for output in [*managed, *targets]:
+            if source is args.script and path == output == reports / "input.txt":
+                continue                                 # already in place and never overwritten
+            if path == output or output in path.parents or path in output.parents:
+                raise Failed("input overlaps a managed output, use a separate --folder")
+
+
+def program(args, folder, common, report):
+    """An RPX is read in place. For complete inputs use the same overlay as the runtime."""
+    def check(path):
+        digest = hashlib.sha1(path.read_bytes()).hexdigest()
+        report["Program sha1"] = digest
+        if digest != check_smash4_dump.KNOWN and not args.other_file:
+            raise Failed("program is not update v304 (USA), sha1 " + digest)
+        return digest
+
+    if args.rpx:
+        check(args.rpx)
+        return args.rpx.resolve()
+    tools = folder / "build/tools"
+    logs = folder / "logs"
+    if run(["cmake", "-S", ROOT, "-B", tools, *common], logs / "tools.txt") or run(
+            ["cmake", "--build", tools, "--target", "wua_get"], logs / "tools.txt"):
+        raise Failed("the small tools do not compile:\n" + tail(logs / "tools.txt"))
+    rpx = folder / "dumps/cross_f.rpx"
+    rpx.parent.mkdir(exist_ok=True)
+    # wua_get opens its destination for truncation. Always give it an empty
+    # private work directory and a short ASCII output name on Windows.
+    with tempfile.TemporaryDirectory(dir=folder) as temporary:
+        if run([tools / ("wua_get" + EXE), args.game.resolve(), "code/cross_f.rpx", rpx.name],
+               logs / "wua.txt", cwd=temporary):
+            raise Failed(tail(logs / "wua.txt"))
+        staged = pathlib.Path(temporary) / rpx.name
+        digest = check(staged)
+        if rpx.exists():
+            if not rpx.is_file() or hashlib.sha1(rpx.read_bytes()).hexdigest() != digest:
+                raise Failed("existing program differs, use a separate --folder")
+        else:
+            with staged.open("rb") as source, rpx.open("xb") as destination:
+                shutil.copyfileobj(source, destination)
+            # A standalone --rpx build never owns a cached dump. Record what
+            # we actually extracted so cleanup cannot delete a later original.
+            marker = folder / ".s4-build-owner"
+            if marker.exists() and len(marker.read_text("utf-8").splitlines()) == 2:
+                with marker.open("a", encoding="utf-8") as out:
+                    out.write("extracted " + digest + "\n")
+    return rpx
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", type=pathlib.Path, help="your .wua")
+    ap.add_argument("--game", type=pathlib.Path, help="your .wua or extracted base and update directory")
+    ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
+    ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
     ap.add_argument("--script", type=pathlib.Path, help="what the players press; without it, nothing")
     ap.add_argument("--frames", type=int, default=3600)
     ap.add_argument("--from-frame", type=int, default=0, help="write hashes only from this frame on")
@@ -138,18 +213,30 @@ def main():
     args = ap.parse_args()
     p = args.folder.resolve()
     made = [p / "generated", p / "build", p / "dumps/cross_f.rpx", p / "evidence/run1.txt", p / "evidence/run2.txt"]
+    if args.rpx and (not args.build_only or args.game):
+        raise Failed("--rpx requires --build-only and cannot be combined with --game")
+    protect_inputs(p, made, args)
     if args.clean:
         marker = ownership(p, made, True)
+        extracted = p / "dumps/cross_f.rpx"
+        if extracted.is_file():
+            digest = hashlib.sha1(extracted.read_bytes()).hexdigest()
+            if marker.read_text("utf-8").splitlines()[-1] != "extracted " + digest:
+                made.remove(extracted)
+                print("Kept the existing RPX because its origin could not be verified.")
         for f in made:
             if f.is_dir():
                 shutil.rmtree(f)
             elif f.exists():
                 f.unlink()
         marker.unlink()
-        print("deleted: generated code, build and frame logs. Your .wua and the report are untouched")
+        print("Removed managed build outputs. Inputs and report kept.")
         return 0
-    if not args.game or not args.game.is_file():
-        raise Failed("say where your .wua is: --game <file>")
+    if args.rpx:
+        if not args.rpx.is_file():
+            raise Failed("no such RPX file")
+    elif not args.game or not (args.game.is_file() or args.game.is_dir()):
+        raise Failed("supply --game with a .wua or extracted game folder")
     if args.script and not args.script.is_file():
         raise Failed("no such input script")
     p.mkdir(parents=True, exist_ok=True)
@@ -162,9 +249,12 @@ def main():
             raise Failed("%s is not on PATH. See docs/TASK-4.md" % tool)
     ownership(p, made, False)
     jobs = args.jobs or max(1, min((os.cpu_count() or 2) - 1, int(memory_gb() / 1.5)))
-    revision = (git("rev-parse", "--short", "HEAD") or "unknown") + ("-changed" if git("status", "--porcelain", "--untracked-files=no") else "")
+    revision = (git("rev-parse", "HEAD") or "unknown") + ("-changed" if git("status", "--porcelain", "--untracked-files=no") else "")
     report = {"Date": datetime.date.today().isoformat(), "Revision": revision, "Platform": sys.platform, "Jobs": jobs}
     report["Scope"] = "other file" if args.other_file else "target update"
+    report["Input"] = "RPX only" if args.rpx else "extracted titles" if args.game.is_dir() else "archive"
+    report["Generated code"] = "boot build (-O0)" if args.boot_build else "optimized"
+    report["Return checks"] = "off" if args.fast else "on"
     report["Check"] = "build only" if args.build_only else ("scripted replay" if args.script else "idle replay")
     complete = False
     logs = p / "logs"
@@ -176,16 +266,7 @@ def main():
         t = time.time()
         build = p / "build"
         common = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
-        if run(["cmake", "-S", ROOT, "-B", build / "tools", *common], logs / "tools.txt") or run(["cmake", "--build", build / "tools"], logs / "tools.txt"):
-            raise Failed("the small tools do not compile:\n" + tail(logs / "tools.txt"))
-        rpx = p / "dumps/cross_f.rpx"
-        rpx.parent.mkdir(exist_ok=True)
-        if run([build / "tools" / ("wua_get" + EXE), args.game.resolve(), "code/cross_f.rpx", rpx], logs / "wua.txt"):
-            raise Failed(tail(logs / "wua.txt"))
-        import hashlib
-        report["Program sha1"] = hashlib.sha1(rpx.read_bytes()).hexdigest()
-        if report["Program sha1"] != check_smash4_dump.KNOWN and not args.other_file:
-            raise Failed("the .wua does not hold update v304 (USA): sha1 " + report["Program sha1"])
+        rpx = program(args, p, common, report)
         step("1. program found and checked", t)
 
         t = time.time()
@@ -196,11 +277,14 @@ def main():
             report["Generated " + k] = facts.get(k)
         if code:
             raise Failed("the recompiler did not finish cleanly:\n" + tail(logs / "recomp.txt"))
+        if facts.get("sha1") != report["Program sha1"]:
+            raise Failed("recompiler report does not match the checked program")
         step("2. turned into C++", t)
 
         t = time.time()
         game = build / "game"
         if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
+                "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))
         # Only link the requested game. Each fixture program would link a
@@ -241,7 +325,7 @@ def main():
         done = [line.split() for line in a.read_text("ascii").splitlines() if line[:1].isdigit()]
         report["Frames completed"] = int(done[-1][0]) + 1 if done else 0
         report["Pictures shown by the game"] = int(done[-1][1]) if done else 0
-        wrong = compare(a, b, (args.from_frame, args.frames))
+        wrong = compare(a, b, (args.from_frame, args.frames), revision)
         step("4. played twice", t)
         if any(codes) or wrong:
             last = tail(logs / "run1.txt", 40)

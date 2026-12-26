@@ -74,6 +74,15 @@ int main(int argc, char** argv) {
   uint32_t code = 0;
   for (int i = 0; i < 1000 && !os::finished(&code); ++i) sched::run(sched::now() + 1000000);
   if (options.saves && !disk::store(problem)) { printf("BAD saves not kept: %s\n", problem.c_str()); return 1; }
+  if (options.saves) {
+    // A later boot without a save folder must detach the old destination.
+    // Check two flush counts without ever attempting a write on failure.
+    if (!os::boot(argv[1], {}) || disk::pending()) { puts("BAD save folder survived restart"); return 1; }
+    ppc::Context scratch{};
+    disk::flushed(scratch, disk::ROOT);
+    if (disk::pending()) { puts("BAD guest flush touched the previous save session"); return 1; }
+    puts("ok save folder detached on restart");
+  }
   fputs(out.c_str(), stdout);
   const bool pass = compared == n && different == 0;
   printf("%s ended with code %u\n%s going back 7 frames: %llu compared, %llu different\n",
