@@ -43,7 +43,7 @@ static ppc::Fn find(const char* module, const char* name) {
 }
 ppc::Fn function(const char* module, const char* name) { return find(module, name); }
 bool written(const char* module, const char* name) { return find(module, name) != nullptr; }
-uint32_t native(ppc::Fn fn) {                            // numbered in the order of first use, the same in every run
+uint32_t native(ppc::Fn fn) {                            // registration order determines the guest address
   static std::vector<ppc::Fn> known;
   size_t i = 0;
   while (i < known.size() && known[i] != fn) ++i;
@@ -113,6 +113,10 @@ bool boot(const char* image, const Options& options) {
   init_gx2(host);
   init_pads(host);
   init_network(host);
+  // This host table survives restore. A speculative constructor must never
+  // change the addresses exposed by a later, unrelated sound or service call.
+  register_sound_callbacks();
+  register_online_callbacks();
   std::string problem;
   if ((options.game && !content::open(options.game, problem)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
   const char name[] = "cross_f.rpx";

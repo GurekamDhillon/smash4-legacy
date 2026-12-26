@@ -75,6 +75,8 @@ void init_files(Context& c);
 void init_gx2(Context& c);
 void init_pads(Context& c);
 void init_network(Context& c);
+void register_sound_callbacks();
+void register_online_callbacks();
 uint32_t variable(const char* name);                     // where the game expects one of the system's variables, or 0
 bool make_thread(Context& c, uint32_t t, uint32_t entry, uint32_t argc, uint32_t argv, uint32_t stack, uint32_t size, int priority, uint32_t attr);
 

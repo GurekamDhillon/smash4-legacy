@@ -427,4 +427,10 @@ static const Entry boss_list[] = {
   {"__ct__Q4_2nn4boss9datastore13DataStoreDataFv", NsData}, {"__dt__Q4_2nn4boss9datastore13DataStoreDataFv", destroy}, {"Initialize__Q4_2nn4boss9datastore13DataStoreDataFRCQ3_2nn4boss7StoragePCc", NsDataInitialize},
   {"GetAttributes__Q4_2nn4boss9datastore13DataStoreDataCFPQ4_2nn4boss9datastore14DataAttributes", no_file}};
 const Module boss_module = {"nn_boss", boss_list, sizeof boss_list / sizeof *boss_list};
+void register_online_callbacks() {
+  native(destroy);
+  native(storage_dt);
+  native(before_register);
+  native(after_register);
+}
 }  // namespace os
