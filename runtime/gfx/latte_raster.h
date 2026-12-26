@@ -8,22 +8,25 @@
 
 namespace gfx::latte {
 // The renderer's own depth and stencil, never guest memory. Kinds are the chip's: 1 is D16, 3 is D24S8,
-// 6 is D32F, 7 is D32F with stencil. Values are kept as words that sort like the depths they stand for.
+// 6 is D32F, 7 is D32F with stencil. 2, 4 and 5 are D24 without stencil and the two with a small float. Values are kept as words that sort like the depths they stand for.
 struct ColorTarget {
   std::vector<uint64_t>* pixels = nullptr;      // whole rows of the surface, padding included
   unsigned pitch = 0, rows = 0, format = 0;
-  bool srgb = false;
+  bool srgb = false, sign = false;
 };
 struct DepthTarget {
   unsigned kind = 0, width = 0, height = 0;
   std::vector<uint32_t> depth;
   std::vector<uint8_t> stencil;
-  static bool known(unsigned kind) { return kind == 1 || kind == 3 || kind == 6 || kind == 7; }
-  bool has_stencil() const { return kind == 3 || kind == 7; }
+  static bool known(unsigned kind) { return kind && kind < 8; }
+  static bool has_stencil(unsigned kind) { return kind == 3 || kind == 5 || kind == 7; }
+  bool has_stencil() const { return has_stencil(kind); }
+  static unsigned bytes(unsigned kind) { return kind == 1 ? 2 : kind == 7 ? 8 : 4; }
   uint32_t encode(double z) const {
     z = std::clamp(z, 0.0, 1.0);
     if (kind == 1) return uint32_t(z * 65535.0 + .5);
-    if (kind == 3) return uint32_t(z * 16777215.0 + .5);
+    if (kind == 2 || kind == 3) return uint32_t(z * 16777215.0 + .5);
+    if (kind == 4 || kind == 5) return color::narrow_depth(float(z));
     return std::bit_cast<uint32_t>(float(z) + 0.f);
   }
 };
@@ -143,8 +146,8 @@ private:
   Shader vertex_, pixel_;
   unsigned width_ = 0, height_ = 0, left_ = 0, top_ = 0, right_ = 0, bottom_ = 0;
   unsigned inputs_ = 0;
-  std::array<unsigned, 8> semantic_{};
-  std::array<unsigned, 8> how_{};              // 1: from the first corner only, 2: without perspective
+  std::array<unsigned, 16> semantic_{};
+  std::array<unsigned, 16> how_{};             // 1: from the first corner only, 2: without perspective
   std::array<float, 4> viewport_{};
   std::array<float, 2> range_{};                // depth scale and offset
   Targets targets_;
@@ -240,18 +243,20 @@ private:
     if ((control & 6) == 6) depth_->depth[at] = value;
     return true;
   }
-  // A new pixel value for one target. Blending happens on linear colors, limited to 0..1 unless the format is a float.
+  // A new pixel value for one target. Blending happens on linear colors, limited to what the format holds unless it is a float.
   uint64_t merged(unsigned target, uint64_t old, Vec src) const {
     const auto& t = targets_.color[target];
     const auto& b = packet_.bindings;
     const unsigned channels = b.channel_masks >> (4 * target) & 15;
     Vec out = src;
     if (blends(target)) {
-      Vec dst = color::unpack(t.format, old), fixed;
+      const bool limited = !color::is_float(t.format);
+      const float lowest = t.sign ? -1.f : 0.f;
+      Vec dst = color::unpack(t.format, old, t.sign), fixed;
       if (t.srgb) for (unsigned i = 0; i < 3; ++i) dst[i] = color::to_linear(dst[i]);
       for (unsigned i = 0; i < 4; ++i) {
         fixed[i] = std::bit_cast<float>(b.blend_color[i]);
-        if (!color::is_float(t.format)) { src[i] = std::clamp(src[i], 0.f, 1.f); fixed[i] = std::clamp(fixed[i], 0.f, 1.f); }
+        if (limited) { src[i] = std::clamp(src[i], lowest, 1.f); fixed[i] = std::clamp(fixed[i], lowest, 1.f); }
       }
       const uint32_t w = b.blend[target];
       for (unsigned i = 0; i < 4; ++i) {
@@ -275,7 +280,8 @@ private:
             default: return 1 - fixed[3];
           }
         };
-        const float a = src[i] * weight(w >> at & 31), c = dst[i] * weight(w >> (at + 8) & 31);
+        auto share = [&](unsigned f) { return limited ? std::min(weight(f), 1.f) : weight(f); };
+        const float a = src[i] * share(w >> at & 31), c = dst[i] * share(w >> (at + 8) & 31);
         switch (w >> (at + 5) & 7) {
           case 0: out[i] = a + c; break;
           case 1: out[i] = a - c; break;
@@ -287,7 +293,7 @@ private:
     }
     if (t.srgb) for (unsigned i = 0; i < 3; ++i) out[i] = color::to_srgb(std::clamp(out[i], 0.f, 1.f));
     const uint64_t bits = color::channel_bits(t.format, channels);
-    return (color::pack(t.format, out) & bits) | (old & ~bits);
+    return (color::pack(t.format, out, t.sign) & bits) | (old & ~bits);
   }
 
   bool link() {
@@ -297,7 +303,7 @@ private:
     if (!v || !p) return fail("invalid shader descriptor");
     inputs_ = guest(p + 0x10);
     const unsigned outputs = guest(v + 0x0C);
-    if (inputs_ > 8 || outputs > 10 || (guest(p + 0x08) & 0x78100) || (guest(p + 0x0C) & 0x1000101))
+    if (inputs_ > semantic_.size() || outputs > 10 || (guest(p + 0x08) & 0x78100) || (guest(p + 0x0C) & 0x1000101))
       return fail("unsupported pixel input configuration");
     for (unsigned i = 0; i < inputs_; ++i) {
       const uint32_t input = guest(p + 0x14 + i * 4);
@@ -306,7 +312,7 @@ private:
       how_[i] = input >> 10 & 1 ? 1 : input >> 12 & 1 ? 2 : 0;
       if (how_[i] == 1 && packet_.draw.shape != 4 && packet_.draw.shape != 6) return fail("flat color in fans or quads");
       bool matched = false;
-      for (unsigned j = 0; j < std::min(8u, outputs * 4); ++j) {
+      for (unsigned j = 0; j < std::min(16u, outputs * 4); ++j) {
         const uint32_t sem = (guest(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8)) & 255;
         if ((input & 255) == sem) { semantic_[i] = j; matched = true; break; }
       }
@@ -386,7 +392,7 @@ private:
     const unsigned candidates = (x1 - x0) * (y1 - y0);
     if (candidates > budget_) return fail("draw exceeded fragment budget");
     budget_ -= candidates;
-    std::array<Vec, 8> inputs;
+    std::array<Vec, 16> inputs;
     inputs.fill(unbound);
     double ea = 0, eb = 0, ec = 0;
     auto place = [&](int x, int y) {

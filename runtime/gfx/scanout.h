@@ -41,19 +41,20 @@ struct ColorSurface {
   bool dirty = false;
   std::vector<uint64_t> pixels;
   CardCopy card;
-  uint64_t written_frame = 0;
+  std::vector<uint64_t> seen;                    // a sum of the game's own bytes for each page, from when we took over
 };
-struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0; uint64_t used = 0; bool dirty = false; latte::DepthTarget pixels; CardCopy card; };
+struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0, swizzle = 0; uint64_t used = 0; bool dirty = false; latte::DepthTarget pixels; CardCopy card; };
+constexpr size_t color_surfaces = 20, depth_surfaces = 8;
 struct CardDraw {
   std::array<ColorSurface*, 8> color{};
-  std::array<bool, 8> srgb{};
+  std::array<bool, 8> srgb{}, sign{};
   DepthSurface* depth = nullptr;
   const latte::Sampler::Targets* textures = nullptr;
-  std::array<ColorSurface, 20>* surfaces = nullptr;
+  std::array<ColorSurface, color_surfaces>* surfaces = nullptr;
+  std::array<DepthSurface, depth_surfaces>* depths = nullptr;
   const GpuMemory* memory = nullptr;
-  bool preview = false;
-  unsigned clear_mask = 0;
 };
+struct StreamTarget { uint32_t address = 0, stride = 0; bool ready = false; };   // ready: the game set a buffer with room for it
 class Card {
 public:
   virtual ~Card() = default;
@@ -62,6 +63,21 @@ public:
   virtual bool read(ColorSurface& c) = 0;        // the card's pixels into ours
   virtual bool read(DepthSurface& d) = 0;
   virtual void drop(uint64_t id) = 0;            // the surface is gone
+  // Whether a texture can be the depth buffer itself.
+  virtual bool can_sample(const DepthSurface&) const { return false; }
+  // Whole pictures from one surface to another without leaving the card. False: do it here.
+  virtual bool copy(ColorSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
+  virtual bool copy(DepthSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
+  // Works out streamed vertices and leaves them on the card. written: the buffers it wrote. False: do it here.
+  virtual bool stream(const DrawPacket&, GpuMemory&, const std::array<StreamTarget, 4>&, const std::vector<uint32_t>&, unsigned&) { return false; }
+  virtual bool fetch(uint32_t, uint32_t, uint8_t*) { return false; }
+  // A finished picture for the screen. It stays on the card until somebody wants to look at it here. 0: cannot.
+  virtual uint64_t keep_screen(ColorSurface&, uint32_t, uint32_t) { return 0; }
+  virtual bool read_screen(uint64_t, std::vector<uint32_t>&) { return false; }
+  virtual void drop_screen(uint64_t) {}
+  virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
+  virtual void next_frame() {}
+  virtual std::string report() const { return {}; }
 };
 
 class Scanout {
@@ -75,7 +91,7 @@ public:
   Scanout() = default;
   Scanout(const Scanout&) = delete;
   Scanout& operator=(const Scanout&) = delete;
-  ~Scanout() { for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
+  ~Scanout() { for (auto* set : {&pending_, &front_}) for (auto& s : *set) forget(s); for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
   // Visible source pixels before screen scaling, packed as 0xRRGGBBAA.
   struct Image { uint32_t width = 0, height = 0; std::vector<uint32_t> rgba; };
 
@@ -101,17 +117,22 @@ public:
       case TO_SCREEN: return (count == 10 && queue(w)) || reject();
       case SWAP:
         if (count != 1) return reject();
-        ++frame_id_;
+        for (auto& s : front_) forget(s);
         front_ = std::move(pending_);
         pending_ = {};
+        if (card) card->next_frame();
         return true;
       case INVALIDATE:
         if (count != 4) return reject();
-        // Flushing the chip's own color or depth caches (bits 4 and 5, without the CPU's bit 6) changes nothing:
-        // games do it between drawing a picture and using it as a texture. Flushing all of memory names no surface.
-        if (((w[0] & 0x30) && !(w[0] & 0x40)) || !w[1] || w[2] >= 0x40000000) return true;
-        // The game wrote over a surface we hold. What it wrote and what it left alone cannot be told apart here.
-        for (const auto& c : colors_) if (c.s.address && touches(w[1], w[2], c.s.address, c.s.bytes())) return reject();
+        if (card && (w[0] & 0x42)) card->touched(w[1], w[2]);
+        // Without the processor's bit 6 the game only empties caches of the chip. That changes nothing: it is done
+        // between drawing a picture and using it as a texture. Flushing all of memory names no surface.
+        if (!(w[0] & 0x40) || !w[1] || w[2] >= 0x40000000) return true;
+        // If the game really wrote over a surface we hold, what it wrote and what it left alone cannot be told apart here.
+        for (const auto& c : colors_) if (c.s.address && touches(w[1], w[2], c.s.address, c.s.bytes()) && !same_bytes(c, w[1], w[2])) {
+          error_ = "the game wrote over a surface that was drawn";
+          return reject();
+        }
         return true;
       case STREAM_BUFFER: return (count == 3 && stream_buffer(w)) || reject();
       case STREAM_CONTEXT: return (count == 4 && stream_context(w)) || reject();
@@ -131,9 +152,20 @@ public:
 
   const Image* presented(uint32_t target) const {
     if (!valid_ || (target != 1 && target != 4)) return nullptr;
-    const auto& out = front_[target == 4];
-    return out.rgba.empty() ? nullptr : &out;
+    auto& out = front_[target == 4];
+    if (out.card) {
+      if (!card || !card->read_screen(out.card, out.image.rgba)) out.image.rgba.clear();
+      card->drop_screen(out.card);
+      out.card = 0;
+      ++read_back_["a picture for the screen"];
+    }
+    return out.image.rgba.empty() ? nullptr : &out.image;
   }
+  // How often pixels had to come back from the card, and for what. Each time the processor waits for the card.
+  const std::map<std::string, uint64_t>& read_back() const { return read_back_; }
+  uint64_t vertices_back() const { return memory_.settled(); }
+  // Vertex streams the card could not do, and why. The processor did them.
+  const std::map<std::string, uint64_t>& streams_here() const { return streams_here_; }
 
   // The bridge supplies the complete state after expanding display lists. An unsupported
   // operation invalidates all output, including any partial raster writes.
@@ -178,17 +210,13 @@ private:
     for (size_t i = 0; i < b.color.size(); ++i) {
       const auto& t = b.color[i];
       if (!t.address || !(b.channel_masks >> (4 * i) & 15) || (b.color_control & 16)) continue;
-      const unsigned format = t.info >> 2 & 63, number = t.info >> 12 & 15, mode = t.info >> 8 & 15;
-      // Only the diagnostic preview approximates signed normalized surfaces
-      // with unsigned storage. Preserve strict rejection for accuracy tests.
-      const bool approx = card && keep_going && number == 1 && (format == color::RGBA8 || format == color::RGB10A2);
-      if (t.view || !color::bytes(format) || (t.info >> 16 & 15) || (!approx && number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u)))
+      const unsigned format = t.info >> 2 & 63, number = t.info >> 12 & 15, mode = t.info >> 8 & 15, slice = t.view & 2047;
+      const bool sign = number == 1 && color::can_sign(format);
+      if ((t.view & ~0xFFE7FFu) || (t.view >> 13) != slice) return block("color target with several slices");
+      if (!color::bytes(format) || (t.info >> 16 & 15) || (!sign && number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u)))
         return block("unsupported color target");
-      // A new preview target will be cleared below. Its old storage may
-      // still refer to an unreadable depth surface from an earlier scene.
-      if (!(color[i] = target(from_registers(t.address, t.size, mode, format), !approx)))
-        return block("color target layout or memory");
-      targets.color[i] = {&color[i]->pixels, color[i]->s.pitch, color[i]->s.rows, format, number == 6};
+      if (!(color[i] = target(from_registers(t.address, t.size, mode, format, slice)))) return block("color target layout or memory");
+      targets.color[i] = {&color[i]->pixels, color[i]->s.pitch, color[i]->s.rows, format, number == 6, sign};
     }
     Depth* depth = nullptr;
     if (b.depth_control & 3) {
@@ -202,7 +230,7 @@ private:
     if (depth && !depth->address) return block("depth and color targets share memory");
     if (!depth && std::none_of(color.begin(), color.end(), [](auto* c) { return c != nullptr; })) return true;   // no effect
 
-    std::array<latte::Sampler::Picture, colors> pictures;
+    std::array<latte::Sampler::Picture, colors + depths> pictures;
     latte::Sampler::Targets ranges{};
     static_assert(colors + depths <= std::tuple_size_v<latte::Sampler::Targets>);
     for (size_t i = 0; i < colors_.size(); ++i) {
@@ -212,30 +240,21 @@ private:
       pictures[i] = {c.pixels.data(), c.s.base(), c.s.pitch, c.s.rows, c.s.format, c.s.mode, i + 1};
       ranges[i] = {c.s.address, c.s.bytes(), drawn ? nullptr : &pictures[i], !c.dirty && !drawn};
     }
-    for (size_t i = 0; i < depths_.size(); ++i) if (depths_[i].address)
-      ranges[colors + i] = {depths_[i].address, depths_[i].bytes, nullptr, !depths_[i].dirty && &depths_[i] != depth};
+    // Looking at the depth buffer in use is fine as long as this draw does not change it.
+    const bool changes = (b.depth_control & 6) == 6 || ((b.depth_control & 1) && ((b.stencil_masks[0] | b.stencil_masks[1]) >> 16 & 255));
+    for (size_t i = 0; i < depths_.size(); ++i) if (const auto& d = depths_[i]; d.address) {
+      const bool drawn = &d == depth && changes, picture = card && !drawn && card->can_sample(d);
+      if (picture) pictures[colors + i] = {nullptr, d.address | d.swizzle << 8, d.pixels.width, d.pixels.height, depth_format(d.pixels.kind), d.mode, colors + i + 1, true};
+      ranges[colors + i] = {d.address, d.bytes, picture ? &pictures[colors + i] : nullptr, !d.dirty && !drawn};
+    }
     targets.textures = &ranges;
     targets.memory = &memory_;
     if (card) {
-      CardDraw to{color, {}, depth, &ranges, &colors_, &memory_, keep_going};
-      // The unsigned preview cannot preserve negative contributions from
-      // this full-screen composite. Repeated blends would saturate to white.
-      const bool signed_source = (b.stages[1].textures[0][4] & 255) == 0x55;
-      const bool signed_target = ((b.color[0].info >> 12) & 15) == 1;
-      const bool over = (b.blend[0] & 0x1fff) == 0x501;
-      if (keep_going && signed_source && signed_target && over &&
-          packet.draw.shape == 6 && packet.draw.count == 3)
-        return block("signed full-screen composite");
-      for (unsigned i = 0; i < color.size(); ++i) {
-        to.srgb[i] = targets.color[i].srgb;
-        // In preview mode an unsupported background pass may leave an
-        // old scene behind. Only reset a signed attachment on first use.
-        if (keep_going && color[i] && ((b.color[i].info >> 12) & 15) == 1 &&
-            color[i]->written_frame != frame_id_) to.clear_mask |= 1u << i;
-      }
+      CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_};
+      for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
       if (!card->draw(packet, to)) return block(card->fault());
-      for (auto* c : color) if (c) { c->written_frame = frame_id_; c->dirty = true; c->card.newer = true; c->card.stale = false; }
-      if (depth) { depth->dirty = true; depth->card.newer = true; depth->card.stale = false; }
+      for (auto* c : color) if (c) { c->dirty = true; c->card.newer = true; c->card.stale = false; }
+      if (depth && changes) { depth->dirty = true; depth->card.newer = true; depth->card.stale = false; }
       return true;
     }
     latte::Raster raster(packet);
@@ -250,18 +269,21 @@ private:
   using Color = ColorSurface;
   using Depth = DepthSurface;
   struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
-  static constexpr size_t colors = 20, depths = 8;
+  static constexpr size_t colors = color_surfaces, depths = depth_surfaces;
+  struct Shown { Image image; uint64_t card = 0; };                    // card: it is still there, under this number
   std::array<Color, colors> colors_{};
-  uint64_t frame_id_ = 1;
   std::array<Depth, depths> depths_{};
   std::array<Stream, 4> streams_{};
   std::map<uint32_t, uint32_t> saved_;           // stream structure -> how far it had been filled
   GpuMemory memory_;
-  std::array<Image, 2> pending_{}, front_{};
+  std::array<Shown, 2> pending_{};
+  mutable std::array<Shown, 2> front_{};
+  mutable std::map<std::string, uint64_t> read_back_;
+  void forget(Shown& s) const { if (card && s.card) card->drop_screen(s.card); s = {}; }
   bool valid_ = true;
   const char* error_ = nullptr;
   uint32_t command_ = 0;
-  std::map<std::string, uint64_t> left_out_;
+  std::map<std::string, uint64_t> left_out_, streams_here_;
   uint64_t draws_left_out_ = 0, fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0;
   std::vector<uint8_t> scratch_, tiled_;
 
@@ -281,27 +303,55 @@ private:
   }
 
   // ---- surfaces ----
-  static Surface from_registers(uint32_t base, uint32_t size, uint32_t mode, uint32_t format) {
+  static Surface from_registers(uint32_t base, uint32_t size, uint32_t mode, uint32_t format, uint32_t slice = 0) {
     const uint32_t pitch = ((size & 1023) + 1) * 8, tiles = (size >> 10 & 0xFFFFF) + 1;
     const bool macro = surface::macro_tiled(mode);
-    return {macro ? base & ~2047u : base, pitch, uint32_t(uint64_t(tiles) * 64 / pitch), mode, macro ? base >> 8 & 7 : 0, format};
+    Surface s{macro ? base & ~2047u : base, pitch, uint32_t(uint64_t(tiles) * 64 / pitch), mode, macro ? base >> 8 & 7 : 0, format};
+    if (slice) {                                                       // one side of a cube, for example
+      if (macro) s.swizzle = (s.swizzle + slice * (mode < 12 ? 2 : 1)) & 7;
+      s.address += slice * s.bytes();
+    }
+    return s;
+  }
+  // The texture format that reads the numbers of a depth buffer.
+  static uint32_t depth_format(uint32_t kind) { return kind == 1 ? color::R16 : kind == 6 ? color::R32F : kind == 7 ? color::D32FS8 : color::D24S8; }
+  // Sums of the game's bytes, page by page. They tell later whether the game wrote there.
+  static uint64_t sum(const uint8_t* p, uint32_t n) {
+    uint64_t h = n;
+    for (; n >= 8; p += 8, n -= 8) { uint64_t v; std::memcpy(&v, p, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ull; h ^= h >> 32; }
+    for (; n; ++p, --n) h = (h ^ *p) * 0x100000001B3ull;
+    return h;
+  }
+  static void look(ColorSurface& c) {
+    const uint32_t n = c.s.bytes();
+    c.seen.clear();
+    if (const auto* p = ppc::span(c.s.address, n, false)) for (uint32_t at = 0; at < n; at += 4096) c.seen.push_back(sum(p + at, std::min(4096u, n - at)));
+  }
+  static bool same_bytes(const ColorSurface& c, uint32_t at, uint32_t bytes) {
+    const uint32_t n = c.s.bytes(), from = at > c.s.address ? (at - c.s.address) & ~4095u : 0, until = uint32_t(std::min<uint64_t>(n, uint64_t(at) + bytes - c.s.address));
+    const auto* p = ppc::span(c.s.address, n, false);
+    if (!p) return false;
+    for (uint32_t k = from; k < until; k += 4096) if (k / 4096 >= c.seen.size() || c.seen[k / 4096] != sum(p + k, std::min(4096u, n - k))) return false;
+    return true;
   }
   // Our pixels, up to date.
-  template <typename T> bool sync(T& t) {
+  template <typename T> bool sync(T& t, const char* why) {
     if (!t.card.newer) return true;
     if (!card || !card->read(t)) return false;
+    ++read_back_[why];
     t.card.newer = false; t.card.stale = false;
     return true;
   }
-  template <typename T> void changed(T& t) {
-    if constexpr (requires { t.written_frame; }) t.written_frame = frame_id_;
-    t.dirty = true; t.card.stale = true; t.card.newer = false;
+  template <typename T> void changed(T& t) { t.dirty = true; t.card.stale = true; t.card.newer = false; }
+  bool into_memory(uint32_t at, const uint8_t* bytes, uint32_t count) {
+    if (card) card->touched(at, count);
+    return memory_.write(at, bytes, count);
   }
   template <typename T> void let_go(T& t) { if (card && t.card.id) card->drop(t.card.id); t = {}; }
   // Puts a color surface back into memory in the console's layout.
   bool store(Color& c) {
     if (!c.dirty) return true;
-    if (!sync(c)) return false;
+    if (!sync(c, "a color picture used in another form")) return false;
     const aperture::Slice slice = c.s.slice();
     const aperture::Addressing layout(slice);
     tiled_.resize(slice.size());
@@ -311,24 +361,27 @@ private:
       for (uint32_t i = 0; i < slice.bytes; ++i) tiled_[at + i] = uint8_t(v >> (8 * i));
     }
     c.dirty = false;
-    return memory_.write(c.s.address, tiled_.data(), (uint32_t)slice.size());
+    look(c);
+    return into_memory(c.s.address, tiled_.data(), (uint32_t)slice.size());
   }
-  // Depth goes back for the kinds that a texture can read. The others cannot be read as bytes until drawn over.
+  // Depth goes back as the chip writes it: 24 bits with the stencil above them, or a float with the stencil in a second word.
   bool store(Depth& d) {
     if (!d.dirty) return true;
     d.dirty = false;
     const auto& p = d.pixels;
-    if ((p.kind == 1 || p.kind == 6) && !sync(d)) return false;
-    if ((p.kind != 1 && p.kind != 6) || p.depth.empty()) return memory_.lose(d.address, d.bytes);
-    const aperture::Slice slice{p.width, p.height, p.kind == 1 ? 2u : 4u, d.mode, 0, 0, 1, 0};
+    if (!sync(d, "a depth buffer used in another form")) return false;
+    if (p.depth.empty()) return memory_.lose(d.address, d.bytes);
+    const aperture::Slice slice{p.width, p.height, latte::DepthTarget::bytes(p.kind), d.mode, 0, d.swizzle, 1, 0};
     if (!slice.valid()) return memory_.lose(d.address, d.bytes);
     const aperture::Addressing layout(slice);
     tiled_.resize(slice.size());
     for (uint32_t y = 0; y < p.height; ++y) for (uint32_t x = 0; x < p.width; ++x) {
-      const uint32_t v = p.depth[size_t(y) * p.width + x], at = layout.offset(x, y);
+      const size_t n = size_t(y) * p.width + x;
+      const uint32_t at = layout.offset(x, y);
+      const uint64_t mark = p.stencil.empty() ? 0 : p.stencil[n], v = p.depth[n] | (p.kind == 7 ? mark << 32 : mark << 24);
       for (uint32_t i = 0; i < slice.bytes; ++i) tiled_[at + i] = uint8_t(v >> (8 * i));
     }
-    return memory_.write(d.address, tiled_.data(), (uint32_t)slice.size());
+    return into_memory(d.address, tiled_.data(), (uint32_t)slice.size());
   }
   // Another use of this memory: whatever we hold there goes back, and is let go unless it is only being looked at.
   bool release(uint32_t at, uint32_t bytes, bool forget = true) {
@@ -355,6 +408,7 @@ private:
     if (contents && !load(s, slot->pixels)) return nullptr;
     if (!contents) slot->pixels.assign(size_t(s.pitch) * s.rows, 0);
     slot->s = s; slot->used = clock_;
+    look(*slot);
     return slot;
   }
   bool load(const Surface& s, std::vector<uint64_t>& pixels) {
@@ -375,22 +429,29 @@ private:
   Depth* depth_target(uint32_t address, uint32_t size, uint32_t mode, uint32_t kind, bool contents = true) {
     for (auto& d : depths_) if (d.address && d.address == address && d.size == size && d.mode == mode && d.pixels.kind == kind) { d.used = clock_; return &d; }
     const uint32_t pitch = ((size & 1023) + 1) * 8, rows = uint32_t(uint64_t((size >> 10 & 0xFFFFF) + 1) * 64 / pitch);
-    const uint32_t each = kind == 1 ? 2 : kind == 7 ? 8 : 4, bytes = pitch * rows * each;
+    const uint32_t each = latte::DepthTarget::bytes(kind), bytes = pitch * rows * each;
     if (!address || !rows || rows > 8192 || pitch > 8192 || !ppc::span(address, bytes, false) || !release(address, bytes)) return nullptr;
     std::vector<uint32_t> depth;
+    std::vector<uint8_t> stencil;
     if (contents) {
-      // Memory nobody drew to yet. Only plain depth can be read from bytes.
       const aperture::Slice slice{pitch, rows, each, mode, 0, 0, 1, 0};
-      const auto* old = (kind == 1 || kind == 6) && slice.valid() ? memory_.read(address, bytes, scratch_) : nullptr;
+      const auto* old = slice.valid() ? memory_.read(address, bytes, scratch_) : nullptr;
       if (!old) return nullptr;
       const aperture::Addressing layout(slice);
       depth.resize(size_t(pitch) * rows);
+      if (latte::DepthTarget::has_stencil(kind)) stencil.resize(depth.size());
       for (uint32_t y = 0; y < rows; ++y) for (uint32_t x = 0; x < pitch; ++x) {
         const uint32_t at = layout.offset(x, y);
-        uint32_t v = 0;
-        for (uint32_t i = 0; i < each; ++i) v |= uint32_t(old[at + i]) << (8 * i);
-        if (kind == 6 && v > 0x3F800000) return nullptr;             // not a depth between 0 and 1
-        depth[size_t(y) * pitch + x] = v;
+        const size_t n = size_t(y) * pitch + x;
+        uint64_t v = 0;
+        for (uint32_t i = 0; i < each; ++i) v |= uint64_t(old[at + i]) << (8 * i);
+        if (!stencil.empty()) stencil[n] = uint8_t(v >> (kind == 7 ? 32 : 24));
+        uint32_t z = uint32_t(v);
+        if (kind >= 2 && kind <= 5) z &= 0xFFFFFF;
+        if (kind == 4 || kind == 5) z = std::min(z, 0xF00000u);
+        // Whatever was here before need not be a depth. A graphics card only takes 0 to 1.
+        if (kind >= 6 && z > 0x3F800000) z = z >> 31 || z > 0x7F800000 ? 0 : 0x3F800000;
+        depth[n] = z;
       }
     }
     Depth* slot = nullptr;
@@ -402,20 +463,27 @@ private:
     let_go(*slot);
     slot->address = address; slot->bytes = bytes; slot->size = size; slot->mode = mode; slot->used = clock_;
     slot->pixels.kind = kind; slot->pixels.width = pitch; slot->pixels.height = rows;
-    slot->pixels.depth = std::move(depth);
+    slot->pixels.depth = std::move(depth); slot->pixels.stencil = std::move(stencil);
     return slot;
   }
   // A texture may look at a surface we hold. Unless it is exactly that surface, it reads it through memory.
   void expose(const std::array<uint32_t, 7>& t) {
     if (!t[2]) return;
     const uint32_t format = t[1] >> 26, block = surface::compressed(format) ? 4 : 1;
-    const uint32_t columns = (1 + (t[0] >> 8 & 2047)) * 8 / block, rows = ((1 + (t[1] & 8191)) + 63) / block + 64;
-    const uint32_t bytes = uint32_t(std::min<uint64_t>(uint64_t(columns) * rows * surface::bits(format) / 8, 1u << 28));
+    const uint32_t pitch = (1 + (t[0] >> 8 & 2047)) * 8, columns = pitch / block, rows = ((1 + (t[1] & 8191)) + 63) / block + 64;
+    const uint32_t mode = t[0] >> 3 & 15, faces = latte::Sampler::is_cube(t) ? 8 : 1;
+    const uint32_t bytes = uint32_t(std::min<uint64_t>(uint64_t(columns) * rows * surface::bits(format) / 8 * faces, 1u << 28));
+    const bool plain = !(t[5] & 15) && faces == 1;
     for (const uint32_t at : {t[2] & ~2047u, (t[5] & 15) ? t[3] & ~2047u : 0u}) {
       if (!at) continue;
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes()) &&
-          !(c.s.base() == t[2] && c.s.format == format && c.s.mode == (t[0] >> 3 & 15) && !(t[5] & 15))) store(c);
-      for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) store(d);
+          !(plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.format == format && c.s.mode == mode)) store(c);
+      for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) {
+        // The runtime does not pass on the bank and pipe bits of a depth buffer. The texture knows them.
+        const bool same = plain && (t[0] & 128) && d.address == at && d.pixels.width == pitch && d.mode == mode && depth_format(d.pixels.kind) == format;
+        if (same && surface::macro_tiled(mode)) d.swizzle = t[2] >> 8 & 7;
+        if (!same || !card || !card->can_sample(d)) store(d);
+      }
     }
   }
 
@@ -440,7 +508,8 @@ private:
     Surface s;
     if (!d || read(d + 0x74) || read(d + 0x78) || read(d + 0x7C) != 1 || !describe(s, d)) return false;
     const uint32_t type = read(d + 20) >> 8 & 15;
-    if (type != (color::is_float(s.format) ? 8u : type == 4 ? 4u : 0u)) return false;
+    const bool sign = type == 2 && color::can_sign(s.format);
+    if (!sign && type != (color::is_float(s.format) ? 8u : type == 4 ? 4u : 0u)) return false;
     latte::Vec value;
     for (unsigned i = 0; i < 4; ++i) {
       value[i] = std::bit_cast<float>(channels[i]);
@@ -451,7 +520,7 @@ private:
     ++clock_;
     Color* c = target(s, false);
     if (!c) return false;
-    std::fill(c->pixels.begin(), c->pixels.end(), color::pack(s.format, value));
+    std::fill(c->pixels.begin(), c->pixels.end(), color::pack(s.format, value, sign));
     changed(*c);
     return true;
   }
@@ -460,7 +529,7 @@ private:
     const auto* d = flat(address, 0x80);
     if (!d) return true;
     const uint32_t format = read(d + 20), image = read(d + 36);
-    const uint32_t kind = format == 5 ? 1 : format == 0x11 ? 3 : format == 0x80E ? 6 : format == 0x81C ? 7 : 0;
+    const uint32_t kind = format == 5 ? 1 : format == 0x11 ? 3 : format == 0x811 ? 5 : format == 0x80E ? 6 : format == 0x81C ? 7 : 0;
     const surface::Shape shape{surface::D2, read(d + 4), read(d + 8), 1, format, 0, read(d + 48), false, false};
     const bool plain = kind && image && !(image & 255) && !read(d + 0x74) && !read(d + 0x78) && read(d + 0x7C) == 1 && shape.width &&
                        shape.width <= 8192 && shape.height && shape.height <= 8192 && shape.mode && shape.mode < 16;
@@ -474,7 +543,7 @@ private:
     Depth* slot = depth_target(image, size_word(l.pitch, l.height), shape.mode, kind, false);
     if (!slot) return true;
     const size_t n = size_t(l.pitch) * l.height;
-    if (which != 3 && !sync(*slot)) return false;
+    if (which != 3 && slot->pixels.has_stencil() && !sync(*slot, "clearing only depth or only stencil")) return false;
     if (which & 1) slot->pixels.depth.assign(n, slot->pixels.encode(z));
     if ((which & 2) && slot->pixels.has_stencil()) slot->pixels.stencil.assign(n, (uint8_t)stencil);
     changed(*slot);
@@ -490,9 +559,15 @@ private:
     ++clock_;
     const uint32_t width = read(from + 4), height = read(from + 8);
     std::vector<uint64_t> pixels;
+    if (card) for (auto& from : colors_) if (from.s == a) {
+      Color* c = target(b);
+      auto* again = c ? held(a) : nullptr;                             // making room may have put the source aside
+      if (again && card->copy(*again, *c, width, height)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+      break;
+    }
     if (!contents(a, pixels)) { error_ = "copy source is not readable"; return false; }
     Color* c = target(b);
-    if (!c || !sync(*c)) { error_ = "copy destination layout or memory"; return false; }
+    if (!c || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
     for (uint32_t y = 0; y < height; ++y) std::copy_n(&pixels[size_t(y) * a.pitch], width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
     return true;
@@ -507,16 +582,19 @@ private:
     const auto l = surface::level(shape, 0);
     ++clock_;
     Depth* d = depth_target(read(from + 36), size_word(l.pitch, l.height), shape.mode, b.format == color::R16 ? 1 : 6);
-    if (!d || !sync(*d) || touches(d->address, d->bytes, b.address, b.bytes())) { error_ = "depth copy source"; return false; }
+    if (!d || touches(d->address, d->bytes, b.address, b.bytes())) { error_ = "depth copy source"; return false; }
     Color* c = target(b);
-    if (!c || !sync(*c)) { error_ = "copy destination layout or memory"; return false; }
+    if (c && card && card->copy(*d, *c, shape.width, shape.height)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+    if (!sync(*d, "copying a depth buffer")) { error_ = "depth copy source"; return false; }
+    if (!c || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
     for (uint32_t y = 0; y < shape.height; ++y) std::copy_n(&d->pixels.depth[size_t(y) * d->pixels.width], shape.width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
     return true;
   }
+  Color* held(const Surface& s) { for (auto& c : colors_) if (c.s == s) return &c; return nullptr; }
   // What a surface holds now, without making it a target.
   bool contents(const Surface& s, std::vector<uint64_t>& pixels) {
-    for (auto& c : colors_) if (c.s == s) { if (!sync(c)) return false; pixels = c.pixels; return true; }
+    if (auto* c = held(s)) { if (!sync(*c, "looking at a whole picture")) return false; pixels = c->pixels; return true; }
     return release(s.address, s.bytes(), false) && load(s, pixels);
   }
   bool queue(const uint32_t* w) {
@@ -532,10 +610,13 @@ private:
     if (w[6] || (w[7] != 0x1A && w[7] != 0x41A) || w[1] > 1920 || w[2] > 1080 || !describe(s, w[0], w[1], w[2], w[3], w[4], w[5], w[7])) return false;
     // Snapshot when the copy is submitted. The guest can reuse its source
     // before the next swap. Never return row or tile padding as pixels.
+    auto& shown = pending_[target == 4];
+    forget(shown);
+    auto& out = shown.image;
+    out.width = w[1]; out.height = w[2];
+    if (auto* c = held(s); c && card && c->card.newer && (shown.card = card->keep_screen(*c, w[1], w[2]))) return true;
     std::vector<uint64_t> pixels;
     if (!contents(s, pixels)) return false;
-    auto& out = pending_[target == 4];
-    out.width = w[1]; out.height = w[2];
     out.rgba.resize(size_t(out.width) * out.height);
     for (uint32_t y = 0; y < out.height; ++y) for (uint32_t x = 0; x < out.width; ++x)
       out.rgba[size_t(y) * out.width + x] = ppc::swapped(uint32_t(pixels[size_t(y) * s.pitch + x]));
@@ -580,6 +661,36 @@ private:
     for (unsigned i = 0; i < 4; ++i) stride[i] = read(d + 0x114 + 4 * i);
     const uint64_t total = uint64_t(draw.count) * draw.instances;
     if (total > 1048576 || (draw.shape == 4 && draw.count % 3)) return block("stream output batch");
+    if (card) {
+      std::array<StreamTarget, 4> to;
+      for (unsigned i = 0; i < 4; ++i) {
+        const auto& s = streams_[i];
+        to[i] = {s.address + s.offset, stride[i], s.address && s.known && stride[i] && s.offset + total * stride[i] <= s.bytes};
+      }
+      std::vector<uint32_t> corners;
+      if (draw.indexed) {
+        const unsigned width = draw.index_format & 1 ? 4 : 2;
+        const auto* p = ppc::span(draw.indices, draw.count * width, false);
+        if (!p) return block("unmapped index");
+        corners.resize(draw.count);
+        for (uint32_t i = 0; i < draw.count; ++i) {
+          uint32_t index = 0;
+          for (unsigned j = 0; j < width; ++j) index = index << 8 | p[size_t(i) * width + (draw.index_format < 2 ? width - 1 - j : j)];
+          if (b.restart_set && index == b.restart) return block("restart inside primitive list");
+          corners[i] = draw.first + index;
+        }
+      }
+      for (unsigned i = 0; i < 4; ++i) if (to[i].ready && !release(to[i].address, uint32_t(total * stride[i]))) to[i].ready = false;
+      unsigned written = 0;
+      memory_.card = card;
+      memory_.fetch = [](void* c, uint32_t at, uint32_t bytes, uint8_t* out) { return static_cast<Card*>(c)->fetch(at, bytes, out); };
+      if (card->stream(packet, memory_, to, corners, written)) {
+        for (unsigned i = 0; i < 4; ++i) if (written >> i & 1) { card->touched(to[i].address, uint32_t(total * stride[i])); streams_[i].offset += uint32_t(total * stride[i]); }
+        streamed_ += total;
+        return true;
+      }
+      ++streams_here_[card->fault()];
+    }
     latte::Shader shader(packet, 0);
     shader.memory = &memory_;
     shader.streams_only = true;
@@ -619,7 +730,7 @@ private:
     }
     for (unsigned i = 0; i < 4; ++i) if (touched >> i & 1) {
       auto& s = streams_[i];
-      if (!release(s.address + s.offset, (uint32_t)bytes[i].size()) || !memory_.write(s.address + s.offset, bytes[i].data(), (uint32_t)bytes[i].size()))
+      if (!release(s.address + s.offset, (uint32_t)bytes[i].size()) || !into_memory(s.address + s.offset, bytes[i].data(), (uint32_t)bytes[i].size()))
         return block("stream buffer memory");
       s.offset += (uint32_t)bytes[i].size();
     }

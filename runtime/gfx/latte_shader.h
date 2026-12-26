@@ -41,7 +41,7 @@ inline const char* unsupported(bool three, unsigned op) {
 
 struct Output {
   Vec position = unbound;
-  std::array<Vec, 8> parameters;
+  std::array<Vec, 16> parameters;
   Output() { parameters.fill(unbound); }
 };
 // Words a vertex shader sends to a stream buffer instead of the screen.
@@ -81,7 +81,7 @@ public:
   bool streams_only = false;                    // nothing goes to the screen, so a position is not needed
   // True with killed set: the shader dropped this pixel and there is no color.
   bool killed = false;
-  bool pixel(const std::array<Vec, 8>& inputs, Vec& color, unsigned wanted = 1) {
+  bool pixel(const std::array<Vec, 16>& inputs, Vec& color, unsigned wanted = 1) {
     if (stage_ != 1) return fail("wrong pixel shader stage");
     Output out;
     live_.reset(); fault = nullptr; killed = false; address_set_ = 0; exported = 0; coordinates.count = 0;
@@ -347,9 +347,9 @@ private:
           case 57: value = word(std::min(ua, ub)); break;
           case 58: case 59: case 60: case 61: value = truth(compare(op - 58, ia, ib)); break;
           case 62: case 63: value = truth(compare(op - 61, ua, ub)); break;
-          case 80: case 81: case 83:
+          case 80: case 81: case 82: case 83:
             if (unit[j] == 4 || (reduce && reduction != op)) return fail("mixed four-part ALU operation");
-            value = op == 83 ? a : a * b; reduction = op; ++reduce; break;
+            value = op >= 82 ? a : a * b; reduction = op; ++reduce; break;
           case 97: value = std::exp2(a); break;
           case 98: value = limited(std::log2(a), most); break;
           case 99: value = std::log2(a); break;
@@ -390,7 +390,15 @@ private:
         if (integer_output(op) ? (p.b & 0x60) || p.b >> 31 : op != 25 && !std::isfinite(value))
           return fail(integer_output(op) ? "float change on an integer" : "nonfinite ALU result");
       }
-      if (reduce) {
+      if (reduce && reduction == 82) {
+        // The operands are the direction as zzxy and yxzz. Results: t, s, twice the longest part, face.
+        if (reduce != 4) return fail("incomplete four-part ALU operation");
+        const float x = result[2], y = result[3], z = result[0];
+        unsigned face;
+        Sampler::project(x, y, z, result[1], result[0], result[2], face);
+        result[3] = float(face);
+        if (!std::isfinite(result[2])) return fail("nonfinite ALU result");
+      } else if (reduce) {
         if (reduce != 4) return fail("incomplete four-part ALU operation");
         const float total = reduction == 83 ? std::max(std::max(result[0], result[1]), std::max(result[2], result[3]))
                                             : (result[0] + result[1]) + (result[2] + result[3]);
@@ -511,8 +519,9 @@ private:
           lod = std::log2(std::max(std::max(size(beside->at[n]), size(below->at[n])), 1e-8f));
         }
       }
+      const float side = texture.cube() ? select(src, (select_word >> 26) & 7) : 0.f;
       Vec rgba;
-      if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr))
+      if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr, side))
         return fail("invalid texture coordinates");
       auto& dst = reg(op.b & 127);
       for (unsigned k = 0; k < 4; ++k) {

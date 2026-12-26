@@ -4,6 +4,9 @@
 // Each cache line of 32 bytes remembers what the guest had there at that moment. The console's processor writes whole
 // lines back, so once the game changes any byte of a line, the game's whole line counts again. Nobody has to tell us.
 // Only a line written again with exactly its old bytes goes unnoticed.
+//
+// Vertices that a graphics card streamed out can stay on the card: `hold` notes where. They become bytes here only when
+// somebody needs them as bytes.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "../ppc/ppc.h"
@@ -18,22 +21,56 @@
 namespace gfx {
 class GpuMemory {
 public:
-  bool write(uint32_t at, const uint8_t* bytes, uint32_t count) {
+  // Fetches held bytes from the card: its own offset and how many.
+  using Fetch = bool (*)(void* card, uint32_t offset, uint32_t bytes, uint8_t* to);
+  Fetch fetch = nullptr;
+  void* card = nullptr;
+  uint64_t settled() const { return settled_; }  // how often held bytes had to come back
+
+  bool hold(uint32_t at, uint32_t count, uint32_t offset) {
+    const auto* now = at && count ? ppc::span(at, count, false) : nullptr;
+    if (!now || !replace(at, count)) return false;
+    held_.push_back({at, count, offset, {now, now + count}});
+    return true;
+  }
+  // Where the card has all of these bytes, or false. Not when the game has written there since.
+  bool on_card(uint32_t at, uint32_t count, uint32_t& offset) const {
+    for (const auto& h : held_) if (at >= h.at && uint64_t(at) + count <= uint64_t(h.at) + h.count) {
+      const auto* now = ppc::span(at, count, false);
+      if (!now || std::memcmp(now, &h.seen[at - h.at], count)) return false;
+      offset = h.offset + (at - h.at);
+      return true;
+    }
+    return false;
+  }
+  bool holds(uint32_t at, uint32_t count) const {
+    for (const auto& h : held_) if (at < uint64_t(h.at) + h.count && h.at < uint64_t(at) + count) return true;
+    return false;
+  }
+  // Held bytes in this range become ordinary ones.
+  bool settle(uint32_t at, uint32_t count) const { return settle([&](const Held& h) { return at < uint64_t(h.at) + h.count && h.at < uint64_t(at) + count; }); }
+  // The card wants this part of its own buffer back.
+  bool vacate(uint32_t offset, uint32_t count) const { return settle([&](const Held& h) { return offset < uint64_t(h.offset) + h.count && h.offset < uint64_t(offset) + count; }); }
+
+  bool write(uint32_t at, const uint8_t* bytes, uint32_t count) { return replace(at, count) && write_bytes(at, bytes, count); }
+private:
+  bool write_bytes(uint32_t at, const uint8_t* bytes, uint32_t count) const {
     return each(at, count, [&](Page& page, uint32_t from, uint32_t n, uint32_t done) {
       std::memcpy(&page.ours[from], bytes + done, n);
       for (uint32_t i = 0; i < n; ++i) { page.valid.set(from + i); page.lost.reset(from + i); }
     });
   }
+public:
   // The chip wrote here in a form we cannot express as bytes. Reading it is refused until something replaces it.
   bool lose(uint32_t at, uint32_t count) {
-    return each(at, count, [&](Page& page, uint32_t from, uint32_t n, uint32_t) {
+    return replace(at, count) && each(at, count, [&](Page& page, uint32_t from, uint32_t n, uint32_t) {
       for (uint32_t i = 0; i < n; ++i) { page.valid.reset(from + i); page.lost.set(from + i); }
     });
   }
   // The bytes as the chip sees them, or nullptr. Points into guest memory when nothing of ours is there.
   const uint8_t* read(uint32_t at, uint32_t count, std::vector<uint8_t>& copy) const {
     const uint8_t* guest = at && count ? ppc::span(at, count, false) : nullptr;
-    if (!guest) return nullptr;
+    if (!guest || (!held_.empty() && !settle(at, count))) return nullptr;
     const uint32_t last = (at + count - 1) >> 12;
     auto page = pages_.lower_bound(at >> 12);
     if (page == pages_.end() || page->first > last) return guest;
@@ -56,12 +93,39 @@ public:
     }
     return copy.data();
   }
-  void clear() { pages_.clear(); }
+  void clear() { pages_.clear(); held_.clear(); }
 
 private:
   struct Page { std::array<uint8_t, 4096> ours, seen; std::bitset<4096> valid, lost; std::bitset<128> lines; };
-  std::map<uint32_t, Page> pages_;
-  template <typename F> bool each(uint32_t at, uint32_t count, F use) {
+  struct Held { uint32_t at, count, offset; std::vector<uint8_t> seen; };
+  // Reading may turn held bytes into ordinary ones. What the chip sees does not change by that.
+  mutable std::map<uint32_t, Page> pages_;
+  mutable std::vector<Held> held_;
+  mutable uint64_t settled_ = 0;
+  // Something new covers this range. What it covers whole is forgotten, the rest has to be fetched first.
+  bool replace(uint32_t at, uint32_t count) {
+    std::erase_if(held_, [&](const Held& h) { return h.at >= at && uint64_t(h.at) + h.count <= uint64_t(at) + count; });
+    return held_.empty() || settle(at, count);
+  }
+  template <typename F> bool settle(F which) const {
+    for (size_t i = 0; i < held_.size();) {
+      if (!which(held_[i])) { ++i; continue; }
+      const Held h = std::move(held_[i]);
+      held_.erase(held_.begin() + (ptrdiff_t)i);
+      std::vector<uint8_t> bytes(h.count);
+      ++settled_;
+      const auto* now = ppc::span(h.at, h.count, false);
+      if (!now || !fetch || !fetch(card, h.offset, h.count, bytes.data())) return false;
+      // Lines the game wrote since then are the game's
+      for (uint32_t from = 0; from < h.count;) {
+        const uint32_t until = std::min(h.count, ((h.at + from) / 32 + 1) * 32 - h.at);
+        if (!std::memcmp(now + from, &h.seen[from], until - from) && !write_bytes(h.at + from, &bytes[from], until - from)) return false;
+        from = until;
+      }
+    }
+    return true;
+  }
+  template <typename F> bool each(uint32_t at, uint32_t count, F use) const {
     if (!count) return true;
     if (!at || !ppc::span(at, count, false)) return false;
     for (uint32_t done = 0; done < count;) {
