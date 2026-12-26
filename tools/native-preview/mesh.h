@@ -6,6 +6,15 @@ vector<float> zmem(width*height,1e10f);
 struct Skin{DrawPacket::Buffer buf,palette; unsigned count;};
 vector<Skin> skins;
 int step=4;
+// Why draws were left out of the requested frame. Counts only.
+map<string,int> reasons;
+bool skip(const char* why){++reasons[why?why:"no reason given"];return false;}
+// The last row of a camera matrix is its view direction, so its length is 1 whatever way the camera points.
+// Asking for that row to be (0,0,-1) only accepts a camera that looks straight ahead: the pause camera does not.
+bool perspective(const Mat& m){
+ for(float f:m.v)if(!isfinite(f))return false;
+ return fabs(sqrtf(m.v[3]*m.v[3]+m.v[7]*m.v[7]+m.v[11]*m.v[11])-1)<=.01f;
+}
 bool mesh(DrawPacket&p,int i){
  auto& b=p.bindings;auto& d=p.draw;
  if(d.shape==1&&d.inputs[0].bytes&&b.stream_out){
@@ -17,24 +26,26 @@ bool mesh(DrawPacket&p,int i){
    if(!a)return false;memcpy(m.v,a,64);return true;
  };
  Mat model,clip;
- if(!matrix(2,model)||!matrix(3,clip)||fabs(clip.v[11]+1)>.01||fabs(clip.v[15])<2)return false;
- if(d.inputs[0].location||d.inputs[0].bytes<12)return false;
+ if(!matrix(2,model)||!matrix(3,clip))return skip("mesh: no model or camera matrix");
+ if(!perspective(clip))return skip("mesh: not a perspective camera");
+ if(fabs(clip.v[15])<2)return skip("mesh: world origin next to the camera");
+ if(d.inputs[0].location||d.inputs[0].bytes<12)return skip("mesh: first input is not a position");
  auto bf=b.buffers[d.inputs[0].slot];auto pal=s.blocks[13];
  const DrawPacket::Attribute* uv=nullptr;
  for(auto& a:d.inputs)if(a.location==2&&a.bytes>=4)uv=&a;
- if(!uv)return false;
+ if(!uv)return skip("mesh: no texture coordinates");
  if(bf.stride==64){
    bool ok=false;
    for(auto& sk:skins)if(sk.count==d.max_vertex+1){bf=sk.buf;pal=sk.palette;ok=true;break;}
-   if(!ok)return false;
+   if(!ok)return skip("mesh: no streamed skin with this vertex count");
  }
- if(bf.stride<12||bf.stride>128)return false;
+ if(bf.stride<12||bf.stride>128)return skip("mesh: vertex stride");
  auto attr=b.buffers[uv->slot];
  auto &px=b.stages[1];
  Sampler sampler;
  bool textured=sampler.prepare(px,0,0,{});
  auto ptr=ppc::span(bf.address,(d.max_vertex+1)*bf.stride,false);
- if(!ptr||!attr.stride)return false;
+ if(!ptr||!attr.stride)return skip("mesh: vertices outside memory");
  vector<V> vv(d.max_vertex+1);
  for(unsigned j=0;j<vv.size();++j){
    const auto a=ptr+j*bf.stride;

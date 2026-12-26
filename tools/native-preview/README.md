@@ -28,12 +28,20 @@ The executable writes BMP files to `screens` in the current directory. Compare i
 
 ## Scope for review
 
-Eight samples produced an image in this test. Frames 3230 and 3520 after a Plus input at 3190 yielded zero nonblack pixels. These are failed samples. The viewer labels the frame it is showing and leaves the last successful capture on screen. There is no continuous real-time output. The next issue to investigate is the changed camera and UI state following pause. The single-frame observer does not yet preserve earlier offscreen passes or GPU surface history.
+Eight samples produced an image in this test. Frames 3230 and 3520 after a Plus input at 3190 yielded zero nonblack pixels. These are failed samples. The viewer labels the frame it is showing and leaves the last successful capture on screen. There is no continuous real-time output. Both fall in paused stretches. The mesh path only accepted a camera looking straight ahead, within about 8 degrees, and the pause camera is tilted. `mesh.h` now accepts any perspective camera. `tests/preview/run.py` checks this with synthetic cameras. It still has to be confirmed on the game with the command below. The single-frame observer does not yet preserve earlier offscreen passes or GPU surface history.
 
 - The CPU observer forwards commands to the existing hash sink. It observes the previous frame for bindings, clears its own image and depth buffer, and renders requested frames from draw packets on the guest thread. It never writes pixels to guest memory. The original TV and GamePad memory counters still report zeros.
 - The preview extends the existing shader interpreter, texture decoding, alpha blending and CPU geometry path. It uses observed vertex layouts, matrix slots and bone weights. Matching streamed buffers by vertex count is heuristic. The preview uses simplified lighting and fixed projection assumptions. It skips unsupported passes, including some full-screen effects. Missing textures can appear gray. It cannot establish Cemu fidelity, continuous playback, 60 fps, low latency or rollback acceptance.
 - The diagnostic still treats a four-word pixel uniform at the unbound location as having no destination. It reserves 4 MiB for each host fiber instead of 512 KiB. Retest both changes independently before merging. The alternate Ninja file leaves the ordinary headless executable alone.
 - This preview is for trusted local builds. Keep it isolated while reviewing shader bounds, stream bindings and save-state compatibility. No online or hardware controller acceptance is claimed. The original source license applies.
+
+## Checking the pause
+
+~~~powershell
+python tools/native-preview/check_pause.py private/complete "$env:WUA"
+~~~
+
+It rebuilds the preview, plays the two scripts side by side in the background, and samples paused and unpaused frames in both. For every sample it prints how many draws were left out and why. Frames 2940 and 3160 must stay equal to earlier pictures. Results stay in `private/pause-check-*`.
 
 ## Comparing runs
 
@@ -43,4 +51,4 @@ From two fresh private directories, use absolute paths to the executable, image 
 python tools/native-preview/verify_native.py private/run-a private/run-b
 ~~~
 
-The comparison checks reproducibility and lists missing images even if both runs agree. samples.csv records the original observations.
+The comparison checks reproducibility and lists missing images even if both runs agree. samples.csv records the original observations, before the camera change. New runs should show a picture at 3230 and 3520.
