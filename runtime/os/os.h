@@ -42,6 +42,7 @@ struct Entry { const char* name; ppc::Fn fn; };
 struct Module { const char* name; const Entry* list; int count; };
 extern const Module threads_module, memory_module, system_module, files_module, saves_module, gx2_module, vpad_module, padscore_module, hpad_module, proc_ui_module, sound_module, mixer_module;
 extern const Module act_module, ac_module, aoc_module, fp_module, ndm_module, nfp_module, temp_module, uds_module, sockets_module, curl_module, olv_module, boss_module;
+extern const Module zlib_module, dmae_module, mic_module, sysapp_module, misc_module, h264_module;
 
 // ---- for writing them: arguments and results where the console puts them ----
 inline uint32_t arg(Context& c, int n) { return c.r[3 + n]; }
