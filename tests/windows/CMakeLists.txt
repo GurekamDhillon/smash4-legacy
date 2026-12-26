@@ -44,7 +44,7 @@ if(CHECK_SCHEDULER)
     add_library(system_test STATIC
       "${rt}/os/threads.cpp" "${rt}/os/memory.cpp" "${rt}/os/system.cpp"
       "${rt}/os/files.cpp" "${rt}/os/gx2.cpp" "${rt}/os/pads.cpp"
-      "${rt}/os/sound.cpp" "${rt}/os/network.cpp" "${rt}/os/online.cpp"
+      "${rt}/os/sound.cpp" "${rt}/os/network.cpp" "${rt}/os/online.cpp" "${rt}/os/misc.cpp"
       "${rt}/gfx/surface.cpp" "${rt}/files/content.cpp" "${rt}/files/disk.cpp"
       "${rt}/../third_party/zstd/zstddeclib.c")
     target_link_libraries(system_test PUBLIC scheduler)
@@ -55,6 +55,11 @@ if(CHECK_SCHEDULER)
       add_executable(${case}_check "${sched}/../os/host.cpp" "${rt}/os/os.cpp" ${fixture_sources})
       target_include_directories(${case}_check PRIVATE "${gen}")
       target_link_libraries(${case}_check PRIVATE system_test)
+      if(case STREQUAL "screen")
+        add_executable(video_check "${sched}/../os/video_contract.cpp" "${rt}/os/os.cpp" ${fixture_sources})
+        target_include_directories(video_check PRIVATE "${gen}")
+        target_link_libraries(video_check PRIVATE system_test)
+      endif()
     endforeach()
   endif()
 endif()

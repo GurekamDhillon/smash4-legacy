@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/windows"))
 import rollback as windows
 
-CASES = ("network", "online", "sound", "system")
+CASES = ("network", "online", "sound", "system", "compat")
 
 
 def run(case, frames):

@@ -1,4 +1,4 @@
-// The game's own files, read straight from the .wua (a ZArchive: 64 KB blocks packed with zstd).
+// Read the player's .wua (a ZArchive) or extracted title folders.
 // Nothing is unpacked to disk. The update's files go over the base game's. Names ignore case.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
@@ -13,7 +13,7 @@ struct Node {
   uint32_t first, count;            // a folder's entries, sorted by name
   uint64_t offset, size;            // a file, in the unpacked archive
 };
-bool open(const char* path, std::string& problem);   // the same archive always gives the same numbers for nodes
+bool open(const char* path, std::string& problem, bool probe_update_only = false);
 void close();
 int find(int folder, const std::string& name);       // -1: not there. Node 0 holds content, code and meta
 const Node& node(int i);

@@ -1,6 +1,8 @@
 #!/bin/sh
 # System functions. Linux, or WSL on Windows.
 #     tests/os/run.sh [frames]
+# Set S4_ZLIB_SOURCE to an existing zlib source directory for the independent
+# compression comparison. The runtime's own implementation is in misc.cpp.
 # sound_guest.c: voices, mixing and the 3 ms clock. screen_guest.c: the screen's clock, display lists and controllers.
 # network_guest.c: the account, and everything that finds the console offline. online_guest.c: Miiverse and
 # background downloads without a network.
@@ -10,7 +12,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); b=$root/build/os; rm -rf "$b"; mkdir -p "$b"; n=${1:-1000}
 flags="-DS4_BLOCKS_KEPT=5 -O2 -ffp-contract=off -fno-strict-aliasing -Wno-unused-label -I$root/runtime/ppc"
 r=$root/runtime
-run="$r/ppc/ppc_runtime.cpp $r/ppc/dispatch.cpp $r/sched/scheduler.cpp $r/sched/sync.cpp $r/state/save.cpp $r/platform/pages.cpp $r/os/os.cpp $r/os/threads.cpp $r/os/memory.cpp $r/os/system.cpp $r/os/files.cpp $r/os/gx2.cpp $r/os/pads.cpp $r/os/sound.cpp $r/os/network.cpp $r/os/online.cpp $r/gfx/surface.cpp $r/files/content.cpp $r/files/disk.cpp $r/sched/fiber_switch.S"
+run="$r/ppc/ppc_runtime.cpp $r/ppc/dispatch.cpp $r/sched/scheduler.cpp $r/sched/sync.cpp $r/state/save.cpp $r/platform/pages.cpp $r/os/os.cpp $r/os/threads.cpp $r/os/memory.cpp $r/os/system.cpp $r/os/files.cpp $r/os/gx2.cpp $r/os/pads.cpp $r/os/sound.cpp $r/os/network.cpp $r/os/online.cpp $r/os/misc.cpp $r/gfx/surface.cpp $r/files/content.cpp $r/files/disk.cpp $r/sched/fiber_switch.S"
 gcc="powerpc-linux-gnu-gcc -mcpu=750 -mhard-float -fno-pic -fno-pie -fno-stack-protector -fno-jump-tables -fno-asynchronous-unwind-tables -ffp-contract=fast -fno-builtin -w -D_GNU_SOURCE"
 zstd=$root/third_party/zstd/zstddeclib.c
 clang -O2 -c "$zstd" -o "$b/zstd.o"
@@ -50,6 +52,12 @@ echo "PASS accounts and network"; cat "$b/network/output.txt"
 build online online_guest.c -O2
 check online
 echo "PASS Miiverse and background downloads"; cat "$b/online/output.txt"
+build compat compat_guest.c -O2
+check compat
+echo "PASS peripheral and save compatibility"; cat "$b/compat/output.txt"
+if [ -n "${S4_ZLIB_SOURCE:-}" ]; then
+  sh "$here/zlib_diff.sh" "$S4_ZLIB_SOURCE" "${S4_ZLIB_ROUNDS:-3000}"
+fi
 build screen screen_guest.c -O2
 check screen
 echo "PASS screen and controllers"; cat "$b/screen/output.txt"
@@ -72,7 +80,7 @@ arm=no; win=no
 if command -v aarch64-linux-gnu-g++ > /dev/null && command -v qemu-aarch64 > /dev/null; then arm=yes; clang --target=aarch64-linux-gnu -O2 -c "$zstd" -o "$b/zstd-arm.o"; fi
 if command -v x86_64-w64-mingw32-g++-posix > /dev/null && command -v wine > /dev/null; then win=yes; x86_64-w64-mingw32-gcc-posix -O2 -c "$zstd" -o "$b/zstd-win.o"; mkdir -p "$b/wine"; fi
 wine_="env -i PATH=$PATH HOME=$b/wine WINEDEBUG=-all WINEPREFIX=$b/wine/p wine"
-for k in system-O2 screen sound network online files; do
+for k in system-O2 screen sound network online compat files; do
   d=$b/$k; g=$d/gen; at=$(cat "$d/at")
   more() { [ $k = files ] && { rm -rf "$b/saves-$1"; echo "$2$b/game.wua $2$b/saves-$1"; } || true; }
   "$d/run" "$g/image.bin" "$n" $at hashes $(more a "") > "$d/a.txt"

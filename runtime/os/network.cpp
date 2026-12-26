@@ -125,6 +125,11 @@ OS(IsApplicationConnected) { if (arg(c, 0)) wr8(c, arg(c, 0), 0); ret(c, 0); }
 OS(no_address) { if (arg(c, 0)) wr32(arg(c, 0), 0); ret(c, NOT_CONNECTED); }
 
 // ---- nn_aoc: downloadable content is not read from the .wua yet, so there is none ----
+// A debug preference (void). There is no physical console storage to select.
+OS(AOC_DebugRealDeviceAccess) { (void)c; }
+// No console ACP service here. Never pass through an input buffer as a
+// wrapped or verified record. Return ACP_RESULT_UNSUPPORTED and write nothing.
+OS(acp_unsupported) { ret(c, (uint32_t)-1800); }
 OS(AOC_CalculateWorkBufferSize) { const uint32_t n = arg(c, 0); ret(c, 0x80 + (n < 256 ? n : 256) * 0x61); }
 OS(AOC_ListTitle) { wr32(arg(c, 0), 0); ret(c, 0); }
 OS(AOC_OpenTitle) { wr8(c, arg(c, 0), 0); ret(c, ~0u); }                                     // Guess: the number. Nothing is listed, so nothing can be opened
@@ -330,7 +335,8 @@ static const Entry act[] = {{"AcquireNexServiceToken__Q2_2nn3actFP26ACTNexAuthen
 static const Entry ac[] = {{"Close__Q2_2nn2acFv", nothing_ok}, {"ConnectAsync__Q2_2nn2acFv", nothing_ok}, {"Finalize__Q2_2nn2acFv", nothing}, {"GetAssignedAddress__Q2_2nn2acFPUl", no_address},
   {"GetAssignedSubnet__Q2_2nn2acFPUl", no_address}, {"GetConnectStatus__Q2_2nn2acFPQ3_2nn2ac6Status", GetConnectStatus}, {"GetLastErrorCode__Q2_2nn2acFPUi", GetLastErrorCode},
   {"Initialize__Q2_2nn2acFv", nothing_ok}, {"IsApplicationConnected__Q2_2nn2acFPb", IsApplicationConnected}};
-static const Entry aoc[] = {E(AOC_CalculateWorkBufferSize), {"AOC_CloseTitle", nothing_ok}, E(AOC_GetPurchaseInfo), {"AOC_Initialize", nothing_ok}, E(AOC_ListTitle), E(AOC_OpenTitle)};
+static const Entry acp[] = {{"ACPMiiWrap", acp_unsupported}, {"ACPMiiUnwrap", acp_unsupported}};
+static const Entry aoc[] = {E(AOC_CalculateWorkBufferSize), {"AOC_CloseTitle", nothing_ok}, E(AOC_DebugRealDeviceAccess), E(AOC_GetPurchaseInfo), {"AOC_Initialize", nothing_ok}, E(AOC_ListTitle), E(AOC_OpenTitle)};
 static const Entry fp[] = {{"AddBlackListAsync__Q2_2nn2fpFUiPFQ2_2nn6ResultPv_vPv", AddBlackListAsync}, {"AddFriendRequestAsync__Q2_2nn2fpFUiUcPCwT2T3PFQ2_2nn6ResultPv_vPv", AddFriendRequestAsync},
   {"AddRecentPlayRecord__Q2_2nn2fpFPCQ3_2nn2fp16RecentPlayRecordUi", fp_ok}, {"Finalize__Q2_2nn2fpFv", FpFinalize}, {"GetBlackList__Q2_2nn2fpFPUiT1UiT3", fp_list}, {"GetFriendList__Q2_2nn2fpFPUiT1UiT3", fp_list},
   {"GetFriendMii__Q2_2nn2fpFP12FFLStoreDataPCUiUi", GetFriendMii}, {"GetFriendPresence__Q2_2nn2fpFPQ3_2nn2fp14FriendPresencePCUiUi", GetFriendPresence},
@@ -365,6 +371,7 @@ static const Entry curl[] = {E(curl_easy_cleanup), E(curl_easy_pause), E(curl_ea
   E(mw_curl_easy_init)};
 const Module act_module = {"nn_act", act, sizeof act / sizeof *act};
 const Module ac_module = {"nn_ac", ac, sizeof ac / sizeof *ac};
+const Module acp_module = {"nn_acp", acp, sizeof acp / sizeof *acp};
 const Module aoc_module = {"nn_aoc", aoc, sizeof aoc / sizeof *aoc};
 const Module fp_module = {"nn_fp", fp, sizeof fp / sizeof *fp};
 const Module ndm_module = {"nn_ndm", ndm, sizeof ndm / sizeof *ndm};

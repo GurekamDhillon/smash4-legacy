@@ -159,6 +159,40 @@ OS(WPADGetInfoAsync) {                                   // sensor, speaker, acc
 OS(WPADControlSpeaker) { later(c, arg(c, 2), arg(c, 0), ~0u); ret(c, ~0u); }              // no Wii Remote, so no speaker
 OS(no_remote) { ret(c, ~0u); }
 OS(WPADCanSendStreamData) { ret(c, 0); }
+OS(WBCSetupCalibration) { ret(c, 0); }                   // no Balance Board, calibration did not start
+
+// Wii Remote speaker codec. The speaker itself stays disconnected. Wut's
+// WENCParams is an opaque 32-byte record. Keep our continuation state in
+// the guest so that restoring a frame also restores the encoder.
+OS(WENCGetEncodeData) {
+  const uint32_t state = arg(c, 0), mode = arg(c, 1), samples = arg(c, 2), count = arg(c, 3), out = arg(c, 4);
+  if (!state || mode > 1 || !samples || !out || !count || state > 0xFFFFFFE0u ||
+      samples + uint64_t(count) * 2 > 0x100000000ull || out + (uint64_t(count) + 1) / 2 > 0x100000000ull) {
+    ret(c, 0); return;
+  }
+  int predictor = 0, step = 127;
+  if (mode) {
+    predictor = (int32_t)rd32(state); step = (int32_t)rd32(state + 4);
+    if (predictor < -32768 || predictor > 32767 || step < 127 || step > 24576) { ret(c, 0); return; }
+  }
+  // Yamaha ADPCM. Quantize against the current step, then make the same
+  // prediction the remote decoder will. The earlier sample occupies the high nibble.
+  constexpr int scale[] = {230, 230, 230, 230, 307, 409, 512, 614};
+  uint8_t pair = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const int delta = (int16_t)ppc::ld16(c, ppc::g_memory, samples + i * 2) - predictor;
+    const int level = std::min(7, (delta < 0 ? -delta : delta) * 4 / step);
+    const int advance = (level * 2 + 1) * step / 8;
+    predictor = std::clamp(predictor + (delta < 0 ? -advance : advance), -32768, 32767);
+    step = std::clamp(step * scale[level] / 256, 127, 24576);
+    const uint8_t code = uint8_t(level | (delta < 0 ? 8 : 0));
+    if (i & 1) pair |= code; else pair = uint8_t(code << 4);
+    if ((i & 1) || i + 1 == count) ppc::st8(c, ppc::g_memory, out + i / 2, pair);
+  }
+  wr32(state, (uint32_t)predictor); wr32(state + 4, (uint32_t)step);
+  if (!mode) fill(c, state + 8, 0, 24);
+  ret(c, count);
+}
 
 // ---- GameCube adapter ----
 OS(HPADRead) {
@@ -214,6 +248,7 @@ void init_pads(Context& c) {
 static const Entry vpad[] = {E(VPADInit), E(VPADRead), E(VPADSetBtnRepeat), E(VPADControlMotor), {"VPADStopMotor", nothing}, {"VPADEnableStickCrossClamp", nothing}, {"VPADSetAccParam", nothing},
   E(VPADGetLcdMode), E(VPADGetTVMenuStatus), E(VPADGetTPCalibratedPoint)};
 static const Entry padscore[] = {E(KPADInit), {"KPADInitEx", KPADInit}, E(KPADReadEx), E(KPADSetMaxControllers), E(KPADSetBtnRepeat), E(KPADSetConnectCallback), E(KPADSetSamplingCallback), E(WPADProbe),
+  E(WBCSetupCalibration), E(WENCGetEncodeData),
   E(WPADGetInfoAsync), E(WPADControlSpeaker), {"WPADSendStreamData", no_remote}, E(WPADCanSendStreamData), {"WPADInit", nothing}, {"WPADDisconnect", nothing}, {"WPADControlMotor", nothing},
   {"WPADEnableURCC", nothing}, {"WPADRegisterAllocator", nothing}, {"WPADSetExtensionCallback", nothing_ok}, {"KPADDisableDPD", nothing}, {"KPADEnableStickCrossClamp", nothing}, {"KPADReset", nothing},
   {"KPADSetAccParam", nothing}, {"KPADSetControlDpdCallback", nothing}, {"KPADSetControlMplsCallback", nothing}, {"KPADSetDistParam", nothing}, {"KPADSetFSStickClamp", nothing}, {"KPADSetHoriParam", nothing}, {"KPADSetPosParam", nothing}};

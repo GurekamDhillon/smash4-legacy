@@ -62,12 +62,16 @@ static const char* platform() {
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   os::Options options;
   const std::vector<std::string> args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
+    if (k == "--probe-update-only") { options.probe_update_only = true; --i; continue; }
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
     bool ok = v != nullptr;
     if (!ok) {}
@@ -85,6 +89,10 @@ int main(int argc, char** argv) {
   }
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
+  if (options.probe_update_only) {
+    if (!options.game) { std::fputs("a partial boot probe requires --game\n", stderr); return 2; }
+    std::fputs("DIAGNOSTIC: update only, no base game. Not a gameplay or replay result.\n", stderr);
+  }
   driver::Script script;
   std::string problem;
   if (!script.read(script_path, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
@@ -92,6 +100,7 @@ int main(int argc, char** argv) {
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+  if (options.probe_update_only) std::fputs("diagnostic update only\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
   std::fprintf(log, "s4 frame log 1\nrevision %s\nbuild %s\nplatform %s\nstart_memory %016llX\nscript %016llX\nstart_time %llu\nfrom %llu\nframes %llu\nsystem_functions_missing %d\nframe pictures memory threads drawn heard\n", S4_REVISION, S4_BUILD, platform(),

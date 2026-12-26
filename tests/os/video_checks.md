@@ -1,0 +1,77 @@
+# Video and compression service checks
+
+The Windows OS test library now includes the pending misc.cpp module.
+It implements zlib125 in guest memory. Its only external compression
+reference is the separate test program. The host runtime does not link a
+second copy of zlib.
+
+## Reproduce with an x64 Windows developer shell
+
+Use the project prerequisites for the existing screen and files fixtures.
+The video comparison also needs an installed FFmpeg containing libx264.
+Run from the repository root.
+
+~~~powershell
+python tests/windows/rollback.py prepare-os
+cmake -S tests/windows -B build/windows-os -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DCHECK_SCHEDULER=ON -DCHECK_OS=ON
+cmake --build build/windows-os --target video_check --parallel 1
+python tests/os/video_fixture.py build/windows-os/video_check.exe
+~~~
+
+The generated screen program supplies the engine link symbols. The test
+initializes clean guest memory and invokes the registered OS functions
+directly. It opens no game, display, sound device or network connection.
+Two original YUV patterns produce an IDR followed by a dependent P frame.
+The Microsoft decoder's active NV12 bytes are compared with FFmpeg's own
+decoder and the test also checks row guards, callbacks, user data and a
+double timestamp. A restore must reproduce the dependent picture and
+the entire guest memory hash. Bad ranges, a truncated SPS and a missing
+stream must fail without a frame.
+
+For a negative control, configure a separate prepared test build with
+-DCMAKE_CXX_FLAGS=-DS4_NO_MF_VIDEO. Use the same script with --unavailable.
+Even a valid stream must then produce a generic decoder error, no callback
+and no guest mutation. Use that control only on the intentionally disabled
+build.
+
+## Interface and current limits
+
+The call signatures follow the [wut decoder declarations](https://github.com/devkitPro/wut/blob/master/include/h264/decode.h).
+In particular the user-memory setter takes a pointer to the guest pointer.
+The callback descriptor contains a pointer to an array of result pointers.
+The [wut stream definitions](https://github.com/devkitPro/wut/blob/master/include/h264/stream.h)
+supply the offsets and error codes.
+
+The [Windows Media Foundation software decoder](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder)
+accepts Annex B input. The implementation requests NV12 without a graphics
+device manager. It supports one complete progressive picture per call
+starting at an IDR containing SPS and PPS. Each picture is output immediately
+with coded dimensions and a pitch rounded to 256 bytes. The buffered mode
+flag is stored. Delayed output, B-frame display reordering, cropping,
+interlaced inputs, VUI metadata, framing split across submissions and exact
+console status conventions still need verification. No full movie or
+throughput claim follows from the synthetic checks.
+
+To keep rollback independent of host decoder state, each call reconstructs
+the current group from compressed input saved in the guest work buffer.
+The group is limited by that buffer, 16 MiB and 256 packets. Decoding cost
+grows with group length. All native objects are gone before guest callback
+execution. On hosts without this backend, execution returns a decoder error
+without publishing pixels. Successful import resolution alone cannot prove
+that playback works.
+
+## Compression
+
+The video contract also exercises split inflation, the all-ones output
+capacity sentinel, invalid window bits, allocation callbacks, free and
+restore. For a broader comparison on Linux, run the existing independent
+test against a local zlib source tree.
+
+~~~sh
+sh tests/os/zlib_diff.sh /path/to/zlib 3000
+~~~
+
+Alternatively set S4_ZLIB_SOURCE and optionally S4_ZLIB_ROUNDS when running
+tests/os/run.sh. The compatibility guest is included in that script.
+Keep the functional error count and the number of nonidentical compressed
+streams separate. Correct decompression does not establish byte identity.

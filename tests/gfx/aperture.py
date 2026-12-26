@@ -1,0 +1,39 @@
+"""Relink only the GX2 source and its test with existing Windows fixture objects.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", type=Path, default=root / "build/driver-fixture/out",
+                        help="Ninja Release fixture compiled with S4_CHECK_RETURNS")
+    args = parser.parse_args()
+    out = args.fixture.resolve()
+    if sys.platform != "win32":
+        parser.error("this relink helper expects Windows x64, Clang and a Visual Studio developer shell")
+    objects = []
+    for component in ("engine", "game_code"):
+        paths = sorted((out / "CMakeFiles" / f"{component}.dir").rglob("*.obj"))
+        if not paths:
+            parser.error(f"missing {component} fixture objects")
+        objects.extend(p for p in paths if p.name != "gx2.cpp.obj")
+    native = [out / name for name in ("fiber_switch.obj", "content.lib", "zstd_reader.lib")]
+    if not all(p.is_file() for p in native):
+        parser.error("missing fixture libraries")
+    with tempfile.TemporaryDirectory() as folder:
+        exe = Path(folder) / "aperture.exe"
+        subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",
+                        "-ffp-contract=off", "-fno-strict-aliasing", "-I", "runtime/ppc", "-fuse-ld=lld-link",
+                        "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp", *objects, *native,
+                        "-lshell32", "-o", exe], cwd=root, check=True)
+        subprocess.run([exe], check=True, timeout=120)
+
+
+if __name__ == "__main__":
+    main()

@@ -113,7 +113,7 @@ static int open_file(Context& c, const Parts& p, const std::string& mode, uint32
     const int n = disk::create(c, (uint32_t)at.parent, at.leaf, disk::FILE_);
     if (n < 0) return FULL;
     at.node = (uint32_t)n;
-  } else if (m[0] == 'w') disk::resize(c, at.node, 0);
+  } else if (m[0] == 'w' && !disk::resize(c, at.node, 0)) return FULL;
   const bool append = m[0] == 'a';
   return new_handle(out, SAVE_FILE, at.node, WRITES | (append ? APPENDS : 0) | (plus || m[0] == 'w' ? READS : 0), append ? disk::size(at.node) : 0);
 }
@@ -144,8 +144,8 @@ static int remove(Context& c, const Parts& p) {
   if (!at.save || at.node == disk::ROOT) return NO_PERMISSION;
   if (is_open(at.node)) return IN_USE;
   if (at.kind == SAVE_FOLDER && disk::next(at.node, 0) >= 0) return EXISTS;          // not empty
-  disk::remove(c, at.node);
-  return OK;
+  if (at.kind == SAVE_FOLDER && at.parent == disk::ROOT) return NO_PERMISSION;
+  return disk::remove(c, at.node) ? OK : FULL;
 }
 static int free_space(const Parts& p, uint32_t out) {
   const Place at = locate(p);
@@ -185,7 +185,7 @@ static int write_file(Context& c, const uint32_t* a, uint32_t handle, const uint
   const uint32_t node = rd32(h + H_NODE), n = transfer_bytes(a), size = disk::size(node);
   const uint32_t at = rd32(h + H_MODE) & APPENDS ? size : pos ? *pos : rd32(h + H_POS);
   if (n) {
-    if (at > disk::SIZE || (at + n > size && !disk::resize(c, node, at + n))) return FULL;
+    if (at > disk::SIZE || !disk::resize(c, node, std::max(size, at + n))) return FULL;
     copy(c, disk::data(node) + at, a[2], n);
   }
   wr32(h + H_POS, at + n);
@@ -272,8 +272,9 @@ OS(FSRename) {
     if (!disk::good_name(to.leaf)) return FATAL;
     if (is_open(from.node)) return IN_USE;
     if (from.kind == SAVE_FOLDER && q.size() > p.size() && std::equal(p.begin(), p.end(), q.begin(), content::same_name)) return NO_PERMISSION;   // into itself
-    disk::move(c, from.node, (uint32_t)to.parent, to.leaf);
-    return OK;
+    if ((from.kind == SAVE_FOLDER && from.parent == disk::ROOT) ||
+        disk::quota((uint32_t)from.parent) != disk::quota((uint32_t)to.parent)) return NO_PERMISSION;
+    return disk::move(c, from.node, (uint32_t)to.parent, to.leaf) ? OK : FULL;
   }));
 }
 static int close_file(uint32_t handle, bool folder) { const uint32_t h = slot_of(handle, folder); if (!h) return FATAL; wr32(h, H_FREE_); return OK; }
@@ -318,7 +319,15 @@ OS(FSReadFile) { const Regs a = regs(c); ret(c, (uint32_t)command(a[0], ticks_fo
 OS(FSReadFileWithPos) { const Regs a = regs(c); ret(c, (uint32_t)command(a[0], ticks_for(will_read(a.v, a[6], &a.v[5])), [&] { return read_file(c, a.v, a[6], &a.v[5]); })); }
 OS(FSWriteFile) { const Regs a = regs(c); ret(c, (uint32_t)command(a[0], ticks_for(transfer_bytes(a.v)), [&] { return write_file(c, a.v, a[5], nullptr); })); }
 OS(FSWriteFileWithPos) { const Regs a = regs(c); ret(c, (uint32_t)command(a[0], ticks_for(transfer_bytes(a.v)), [&] { return write_file(c, a.v, a[6], &a.v[5]); })); }
-OS(FSFlushQuota) { const Regs a = regs(c); ret(c, (uint32_t)command(a[0], COMMAND_TICKS, [&]() -> int { disk::flushed(); return OK; })); }
+OS(FSFlushQuota) {
+  const Regs a = regs(c);
+  ret(c, (uint32_t)on_path(c, a, "flush quota", [&](const Parts& p) -> int {
+    const Place at = locate(p);
+    if (!at.kind) return NOT_FOUND;
+    if (!at.save) return NO_PERMISSION;
+    disk::flushed(c, disk::quota(at.node)); return OK;
+  }));
+}
 
 // ---- commands that do not wait: a thread of ours runs them in order and then tells the game ----
 enum : uint32_t { OP_OPEN = 1, OP_CLOSE = 2 };
@@ -387,6 +396,26 @@ OS(SAVEOpenDir) { const Regs a = regs(c); ret(c, (uint32_t)on_save(c, a, "open f
 OS(SAVEGetStat) { const Regs a = regs(c); ret(c, (uint32_t)on_save(c, a, "look at", [&](const Parts& p) { return stat(c, p, a[4]); })); }
 OS(SAVEMakeDir) { const Regs a = regs(c); ret(c, (uint32_t)on_save(c, a, "make folder", [&](const Parts& p) { return make_folder(c, p); })); }
 OS(SAVERemove) { const Regs a = regs(c); ret(c, (uint32_t)on_save(c, a, "delete", [&](const Parts& p) { return remove(c, p); })); }
+static void save_quota(Context& c, bool revert) {
+  Regs a = regs(c);
+  a.v[3] = 0;                                            // argument four is an error mask, not a path
+  ret(c, (uint32_t)on_save(c, a, revert ? "roll back quota" : "flush quota", [&](const Parts& p) -> int {
+    const Place at = locate(p);
+    if (at.kind != SAVE_FOLDER) return NOT_FOUND;
+    if (revert) {
+      // A restored node can have a different identity. Never leave a live
+      // handle pointing at it or at a removed node.
+      for (uint32_t i = 0; i < MAX_HANDLES; ++i) {
+        const uint32_t h = HANDLES + i * HANDLE_STEP, kind = rd32(h);
+        if ((kind == SAVE_FILE || kind == SAVE_FOLDER) && disk::quota(rd32(h + H_NODE)) == at.node) return IN_USE;
+      }
+      disk::rollback(c, at.node);
+    } else disk::flushed(c, at.node);
+    return OK;
+  }));
+}
+OS(SAVEFlushQuota) { save_quota(c, false); }
+OS(SAVERollbackQuota) { save_quota(c, true); }
 OS(SAVEGetFreeSpaceSize) {
   Regs a = regs(c); const uint32_t out = a[3]; a.v[3] = 0;
   ret(c, (uint32_t)on_save(c, a, "free space", [&](const Parts& p) { return free_space(p, out); }));
@@ -415,7 +444,7 @@ static const Entry list[] = {E(FSInit), E(FSShutdown), E(FSAddClient), E(FSDelCl
   E(FSGetFreeSpaceSize), E(FSRename), E(FSCloseFile), E(FSCloseDir), E(FSReadDir), E(FSGetStatFile), E(FSSetPosFile), E(FSReadFile), E(FSReadFileWithPos), E(FSWriteFile),
   E(FSWriteFileWithPos), E(FSFlushQuota), E(FSOpenFileAsync), E(FSCloseFileAsync)};
 static const Entry saves[] = {E(SAVEInit), E(SAVEInitSaveDir), E(SAVEOpenFile), E(SAVEOpenDir), E(SAVEGetStat), E(SAVEMakeDir), E(SAVERemove), E(SAVEGetFreeSpaceSize),
-  {"SAVEFlushQuota", FSFlushQuota}, E(SAVEGetSharedDataTitlePath), E(SAVEGetSharedSaveDataPath)};
+  E(SAVEFlushQuota), E(SAVERollbackQuota), E(SAVEGetSharedDataTitlePath), E(SAVEGetSharedSaveDataPath)};
 const Module files_module = {"coreinit", list, sizeof list / sizeof *list};
 const Module saves_module = {"nn_save", saves, sizeof saves / sizeof *saves};
 }  // namespace os

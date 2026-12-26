@@ -84,7 +84,8 @@ template <typename T> static T* part(Context& c, uint32_t at, uint32_t count = 1
 static uint32_t reach(uint32_t at, uint32_t n) {         // how many of these bytes exist: games may pass a size with no meaning
   if (ppc::span(at, n, false)) return n;
   uint32_t lo = 0, hi = n;
-  while (lo < hi) { const uint32_t mid = lo + (hi - lo + 1) / 2; if (ppc::span(at, mid, false)) lo = mid; else hi = mid - 1; }
+  // Upper midpoint without overflowing when a caller passes UINT32_MAX.
+  while (lo < hi) { const uint32_t mid = hi - (hi - lo) / 2; if (ppc::span(at, mid, false)) lo = mid; else hi = mid - 1; }
   return lo;
 }
 static bool wrong_version(uint32_t text, uint32_t size) { Context none{}; return !text || ppc::ld8(none, ppc::g_memory, text) != '1' || size != STREAM_SIZE; }
@@ -770,6 +771,7 @@ OS(deflateInit2_) {
   if (!z) { ret(c, (uint32_t)Z_STREAM_ERROR); return; }
   wr32(z + MSG, 0);
   if (level == -1) level = 6;
+  if (bits < -15) { ret(c, (uint32_t)Z_STREAM_ERROR); return; }
   if (bits < 0) { wrap = 0; bits = -bits; } else if (bits > 15) { wrap = 2; bits -= 16; }
   if (memory < 1 || memory > 9 || method != 8 || bits < 8 || bits > 15 || level < 0 || level > 9 || strategy > FIXED || (bits == 8 && wrap != 1)) { ret(c, (uint32_t)Z_STREAM_ERROR); return; }
   if (bits == 8) bits = 9;
@@ -923,33 +925,54 @@ static const Entry core[] = {E(FSAppendFile), {"FSMount", no_drive}, {"FSUnmount
   {"OSSavesDone_ReadyToRelease", nothing},               // answers a request to go to the background: never made
   E(OSReadRegister16), E(OSWriteRegister16), E(__OSReadRegister32Ex), E(__OSWriteRegister32Ex)};
 const Module misc_module = {"coreinit", core, sizeof core / sizeof *core};
+} // namespace os
 
-// ---- h264: video. All but the decoder itself: H264DECExecute is left out, so a video stops the program with its name ----
-// The work memory starts with {bytes, their length, time (double), output function, output per frame, the game's word}
-constexpr uint32_t H_BAD_STREAM = 0x01000000, H_BAD_PARAM = 0x01010000;
+// Keep the Windows SDK macros out of the compressor above.
+#include "video_mf.h"
+namespace os {
+
+// ---- h264. Guest layout follows devkitPro/wut include/h264/{decode,stream}.h.
+// The work block owns the input descriptor, callback arguments and a replayable
+// history of compressed access units. No host address survives a guest call.
+constexpr uint32_t H_BAD_STREAM = 0x01000000, H_BAD_PARAM = 0x01010000, H_NO_SPACE = 0x01020000;
+constexpr uint32_t H_HEADER = 0x100, H_MAGIC = 0x53345631, H_MAX = 16u << 20;
+static bool video_range(uint32_t p, uint32_t n) {
+  return p && n && uint64_t(p) + n <= UINT32_MAX && ppc::span(p, n, false);
+}
 OS(H264DECMemoryRequirement) {                           // profile, level, width, height, result
   const uint32_t profile = arg(c, 0), level = arg(c, 1), w = arg(c, 2), h = arg(c, 3), out = arg(c, 4);
-  if (w < 32 || h < 32 || w > 2800 || h > 1408 || !out || level >= 52 || (profile != 66 && profile != 77 && profile != 100)) { ret(c, H_BAD_PARAM); return; }
+  if (w < 32 || h < 32 || w > 2800 || h > 1408 || !video_range(out, 4) || level >= 52) { ret(c, H_BAD_PARAM); return; }
+  if (profile != 66 && profile != 77 && profile != 100) { ret(c, 0x01080000); return; }
   constexpr uint32_t STEPS[][2] = {{10, 0x18C}, {11, 0x384}, {20, 0x948}, {21, 0x1290}, {30, 0x1FA4}, {31, 0x4650}, {32, 0x5000}, {41, 0x8000}, {42, 0x8800}, {50, 0x1AF40}, {51, 0x2D000}};   // up to this level, KB
   for (const auto& s : STEPS) if (level <= s[0]) { wr32(out, (s[1] << 10) + 0x447); break; }
   ret(c, 0);
 }
 struct Stream {                                          // the bits of a header, without the bytes that keep it from looking like a start
   Context& c; uint32_t at, end; uint32_t zeros = 0, value = 0, left = 0;
+  bool valid = true;
   uint32_t bit() {
     if (!left) {
-      if (at >= end) return 0;
+      if (at >= end) { valid = false; return 0; }
       value = ppc::ld8(c, ppc::g_memory, at++);
-      if (zeros >= 2 && value == 3) { zeros = 0; if (at >= end) return 0; value = ppc::ld8(c, ppc::g_memory, at++); }
+      if (zeros >= 2 && value == 3) { zeros = 0; if (at >= end) { valid = false; return 0; } value = ppc::ld8(c, ppc::g_memory, at++); }
       zeros = value ? 0 : zeros + 1; left = 8;
     }
     return value >> --left & 1;
   }
   uint32_t bits(int n) { uint32_t v = 0; while (n--) v = v << 1 | bit(); return v; }
-  uint32_t number() { int n = 0; while (n < 32 && !bit()) { if (at >= end && !left) return 0; ++n; } return n >= 32 ? ~0u : (uint32_t)((1ull << n) - 1 + bits(n)); }   // Exp-Golomb
+  uint32_t number() {                                    // unsigned Exp-Golomb
+    int n = 0;
+    while (!bit()) if (!valid || ++n >= 32) { valid = false; return 0; }
+    return (uint32_t)((1ull << n) - 1 + bits(n));
+  }
   int32_t with_sign() { const uint32_t v = number(); return v & 1 ? (int32_t)(v / 2 + 1) : -(int32_t)(v / 2); }
 };
 static bool picture_size(Stream s, uint32_t& w, uint32_t& h) {     // from a sequence parameter set
+  // Do not borrow missing bits from the following access unit.
+  const auto* raw = ppc::span(s.at, s.end - s.at, false);
+  for (uint32_t i = 2; i < s.end - s.at; ++i) {
+    if (raw[i] == 1 && !raw[i - 1] && !raw[i - 2]) { s.end = s.at + i - 2; break; }
+  }
   const uint32_t profile = s.bits(8);
   if (profile != 66 && profile != 77 && profile != 100) return false;
   s.bits(16);
@@ -957,19 +980,23 @@ static bool picture_size(Stream s, uint32_t& w, uint32_t& h) {     // from a seq
   if (profile == 100) {
     if (s.number() > 1) return false;
     s.number(); s.number(); s.bit();
-    if (s.bit()) for (int i = 0; i < 8; ++i) if (s.bit()) { int last = 8, next = 8; for (int k = 0; k < (i < 6 ? 16 : 64); ++k) { if (next) next = (last + s.with_sign() + 256) & 255; if (next) last = next; } }
+    if (s.bit()) for (int i = 0; i < 8; ++i) if (s.bit()) { int last = 8, next = 8; for (int k = 0; k < (i < 6 ? 16 : 64); ++k) { if (next) next = (last + (uint32_t)s.with_sign()) & 255; if (next) last = next; } }
   }
   if (s.number() > 12) return false;
   const uint32_t order = s.number();
   if (order > 2 || (order == 0 && s.number() > 12)) return false;
   if (order == 1) { s.bit(); s.number(); s.number(); const uint32_t n = s.number(); if (n > 255) return false; for (uint32_t i = 0; i < n; ++i) s.number(); }
   if (s.number() > 16) return false;
-  s.bit(); w = 16 * (s.number() + 1); h = 16 * (s.number() + 1); if (!s.bit()) h *= 2;
-  return s.at <= s.end && w && h && w <= 0xFFF0 && h <= 0x1FFE0;
+  s.bit();
+  const uint32_t cols = s.number(), rows = s.number(), progressive = s.bit();
+  if (!s.valid || cols >= 4095 || rows >= 4095) return false;
+  w = 16 * (cols + 1); h = (progressive ? 16 : 32) * (rows + 1);
+  return true;
 }
 OS(H264DECGetImageSize) {                                // data, its size, where to start, results
   const uint32_t p = arg(c, 0), out_w = arg(c, 3), out_h = arg(c, 4); const int32_t n = (int32_t)arg(c, 1), from = (int32_t)arg(c, 2);
-  if (!p || n < 4 || from < 0 || !out_w || !out_h || from >= n - 4) { ret(c, H_BAD_PARAM); return; }
+  if (n < 4 || from < 0 || from >= n - 4 || !video_range(p, n) ||
+      !video_range(out_w, 4) || !video_range(out_h, 4)) { ret(c, H_BAD_PARAM); return; }
   const auto at = [&](uint32_t i) { return ppc::ld8(c, ppc::g_memory, p + i); };
   for (uint32_t i = (uint32_t)std::max(from, 2); i + 2 < (uint32_t)n; ++i) {
     if (at(i) != 1 || at(i - 1) || at(i - 2) || (at(i + 1) & 31) != 7) continue;
@@ -979,12 +1006,125 @@ OS(H264DECGetImageSize) {                                // data, its size, wher
   }
   ret(c, H_BAD_STREAM);
 }
-OS(H264DECInitParam) { fill(c, arg(c, 1), 0, 0x20); ret(c, 0); }
-OS(H264DECSetBitstream) { const uint32_t w = arg(c, 0); wr32(w, arg(c, 1)); wr32(w + 4, arg(c, 2)); wr64(w + 8, std::bit_cast<uint64_t>(c.f[1].ps0)); ret(c, 0); }
-OS(H264DECSetParam_FPTR_OUTPUT) { wr32(arg(c, 0) + 16, arg(c, 1)); ret(c, 0); }
-OS(H264DECSetParam_OUTPUT_PER_FRAME) { wr32(arg(c, 0) + 20, arg(c, 1) != 0); ret(c, 0); }
-OS(H264DECSetParam_USER_MEMORY) { wr32(arg(c, 0) + 24, rd32(arg(c, 1))); ret(c, 0); }
-static const Entry h264[] = {{"H264DECCheckMemSegmentation", zero}, E(H264DECMemoryRequirement), E(H264DECGetImageSize), E(H264DECInitParam), E(H264DECSetBitstream), E(H264DECSetParam_FPTR_OUTPUT), E(H264DECSetParam_OUTPUT_PER_FRAME),
-  E(H264DECSetParam_USER_MEMORY), {"H264DECOpen", zero}, {"H264DECClose", zero}, {"H264DECBegin", zero}, {"H264DECEnd", zero}};           // no picture is ever waiting when a video ends
+static bool video_work(uint32_t w) {
+  if (!video_range(w, H_HEADER) || rd32(w + 32) != H_MAGIC) return false;
+  const uint32_t room = rd32(w + 28);
+  return room >= H_HEADER && room <= H_HEADER + H_MAX && video_range(w, room);
+}
+OS(H264DECCheckMemSegmentation) { ret(c, video_range(arg(c, 0), arg(c, 1)) ? 0 : H_BAD_PARAM); }
+OS(H264DECInitParam) {
+  const uint32_t n = arg(c, 0), w = arg(c, 1);
+  if (n > INT32_MAX || !video_range(w, n)) { ret(c, H_BAD_PARAM); return; }
+  if (n < H_HEADER) { ret(c, H_NO_SPACE); return; }
+  fill(c, w, 0, H_HEADER);
+  wr32(w + 28, std::min(n, H_HEADER + H_MAX)); wr32(w + 32, H_MAGIC);
+  ret(c, 0);
+}
+OS(H264DECSetBitstream) {
+  const uint32_t w = arg(c, 0), p = arg(c, 1), n = arg(c, 2);
+  if (!video_work(w) || !video_range(p, n)) { ret(c, H_BAD_PARAM); return; }
+  wr32(w, p); wr32(w + 4, n); wr64(w + 8, std::bit_cast<uint64_t>(c.f[1].ps0)); ret(c, 0);
+}
+OS(H264DECSetParam_FPTR_OUTPUT) {
+  const uint32_t w = arg(c, 0);
+  if (!video_work(w)) { ret(c, H_BAD_PARAM); return; }
+  wr32(w + 16, arg(c, 1)); ret(c, 0);
+}
+OS(H264DECSetParam_OUTPUT_PER_FRAME) {
+  const uint32_t w = arg(c, 0);
+  if (!video_work(w)) { ret(c, H_BAD_PARAM); return; }
+  wr32(w + 20, arg(c, 1) != 0); ret(c, 0);
+}
+OS(H264DECSetParam_USER_MEMORY) {
+  const uint32_t w = arg(c, 0), pp = arg(c, 1);
+  if (!video_work(w) || !video_range(pp, 4)) { ret(c, H_BAD_PARAM); return; }
+  wr32(w + 24, rd32(pp)); ret(c, 0);
+}
+static void video_phase(Context& c, uint32_t next) {
+  const uint32_t w = arg(c, 0);
+  if (!video_work(w) || (next == 2 && rd32(w + 36) != 1)) { ret(c, H_BAD_PARAM); return; }
+  wr32(w + 36, next);
+  wr32(w, 0); wr32(w + 4, 0); wr32(w + 40, 0); wr32(w + 44, 0); wr32(w + 48, 0);
+  ret(c, 0);
+}
+OS(H264DECOpen) { video_phase(c, 1); }
+OS(H264DECBegin) { video_phase(c, 2); }
+OS(H264DECEnd) { video_phase(c, 1); }
+OS(H264DECClose) { video_phase(c, 0); }
+
+static bool overlaps(uint32_t p, uint32_t n, uint32_t q, uint32_t size) {
+  return uint64_t(p) + n > q && uint64_t(q) + size > p;
+}
+// One Annex B access unit per call. Rebuild the decoder from the last
+// self-contained IDR. Replaying a discarded branch must never leave the
+// native codec holding later reference frames. Limit the replay cost.
+static uint32_t video_picture(Context& c, uint32_t w, uint32_t fb) {
+  const uint32_t p = rd32(w), n = rd32(w + 4), room = rd32(w + 28);
+  if (!video_range(p, n) || overlaps(p, n, w, room)) return H_BAD_PARAM;
+  if (uint64_t(n) + 4 > room - H_HEADER) return H_NO_SPACE;
+  const auto* data = ppc::span(p, n, false);
+  bool idr = false, sps = false, pps = false, slice = false;
+  uint32_t width = rd32(w + 44), height = rd32(w + 48);
+  for (uint32_t i = 2; i + 1 < n; ++i) {
+    if (data[i] != 1 || data[i - 1] || data[i - 2]) continue;
+    const uint8_t type = data[i + 1] & 31;
+    if (data[i + 1] & 0x80) return H_BAD_STREAM;
+    if (type == 7) {
+      if (!picture_size(Stream{c, p + i + 2, p + n}, width, height)) return H_BAD_STREAM;
+      sps = true;
+    }
+    if (type == 8) pps = true;
+    if (type == 5) idr = true;
+    if (type == 1 || type == 5) slice = true;
+  }
+  const bool key = idr && sps && pps;
+  const uint32_t used = key ? 0 : rd32(w + 40);
+  if (!slice || (!used && !key) || !width || !height || width > 2800 || height > 1408) return H_BAD_STREAM;
+  if (used > room - H_HEADER - n - 4) return H_NO_SPACE;
+  const uint32_t pitch = (width + 255) & ~255u, rows = height + height / 2;
+  if (!video_range(fb, pitch * rows) || overlaps(fb, pitch * rows, w, room) ||
+      overlaps(fb, pitch * rows, p, n)) return H_BAD_PARAM;
+  std::vector<s4_video::Packet> packets;
+  const uint32_t history = w + H_HEADER;
+  for (uint32_t i = 0; i < used;) {
+    if (used - i < 4 || packets.size() >= 255) return H_BAD_STREAM;
+    const uint32_t size = rd32(history + i);
+    i += 4;
+    if (!size || size > used - i) return H_BAD_STREAM;
+    packets.push_back({ppc::span(history + i, size, false), size});
+    i += size;
+  }
+  packets.push_back({data, n});
+  std::vector<uint8_t> nv12;
+  if (!s4_video::decode(packets, width, height, nv12) || nv12.size() != width * rows) return H_BAD_STREAM;
+
+  // Commit only after the complete picture exists. Mark output and history
+  // as dirty so state::load restores both on the next rollback.
+  wr32(history + used, n);
+  std::memcpy(ppc::span(history + used + 4, n, true), data, n);
+  wr32(w + 40, used + 4 + n); wr32(w + 44, width); wr32(w + 48, height);
+  uint8_t* target = ppc::span(fb, pitch * rows, true);
+  for (uint32_t y = 0; y < rows; ++y) std::memcpy(target + y * pitch, nv12.data() + y * width, width);
+  const uint32_t out = w + 0x40, result = w + 0x50;
+  fill(c, out, 0, 0x10 + 0x78);
+  wr32(out, 1); wr32(out + 4, out + 12); wr32(out + 8, rd32(w + 24)); wr32(out + 12, result);
+  wr64(result + 8, rd64(w + 8)); wr32(result + 16, width); wr32(result + 20, height);
+  wr32(result + 24, pitch); wr32(result + 0x44, fb);
+  wr32(w, 0); wr32(w + 4, 0);
+  return 0;
+}
+OS(H264DECExecute) {
+  const uint32_t w = arg(c, 0), fb = arg(c, 1);
+  if (!video_work(w) || rd32(w + 36) != 2 || !fb) { ret(c, H_BAD_PARAM); return; }
+  const uint32_t fn = rd32(w + 16);
+  if (!fn || !ppc::lookup(fn)) { ret(c, H_BAD_PARAM); return; }
+  const uint32_t result = video_picture(c, w, fb);
+  // All host containers and COM references were destroyed before this
+  // callback, which may suspend the guest and be entered again on restore.
+  if (!result) call_guest(c, fn, w + 0x40);
+  ret(c, result);
+}
+static const Entry h264[] = {E(H264DECCheckMemSegmentation), E(H264DECMemoryRequirement), E(H264DECGetImageSize), E(H264DECInitParam), E(H264DECSetBitstream), E(H264DECSetParam_FPTR_OUTPUT), E(H264DECSetParam_OUTPUT_PER_FRAME),
+  E(H264DECSetParam_USER_MEMORY), E(H264DECOpen), E(H264DECClose), E(H264DECBegin), E(H264DECExecute), E(H264DECEnd)};
 const Module h264_module = {"h264", h264, sizeof h264 / sizeof *h264};
 }  // namespace os

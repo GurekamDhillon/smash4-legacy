@@ -2,6 +2,7 @@
 // screen. "The graphics chip" is always done at once, so nothing waits for real hardware.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../gfx/commands.h"
+#include "../gfx/aperture.h"
 #include "../gfx/surface.h"
 #include "os.h"
 #include <algorithm>
@@ -107,6 +108,124 @@ OS(GX2GetSurfaceMipSliceSize) { const uint32_t s = arg(c, 0); const auto l = sur
 OS(GX2GetSurfaceSwizzleOffset) { const uint32_t s = arg(c, 0), z = rd32(s + S_SWIZZLE); ret(c, surface::macro_tiled(rd32(s + S_MODE)) && arg(c, 1) < (z >> 16 & 0xFF) ? z & 0xFFFF : 0); }
 OS(GX2GetSurfaceSwizzle) { ret(c, rd32(arg(c, 0) + S_SWIZZLE) >> 8 & 0xFF); }
 OS(GX2SetSurfaceSwizzle) { const uint32_t at = arg(c, 0) + S_SWIZZLE; wr32(at, (rd32(at) & ~0xFF00u) | arg(c, 1) << 8); }
+
+// ---- temporary CPU views of a tiled surface ----
+// The foreground heap stops at +0x02800000 (memory.cpp). Use only the
+// system's remaining range. Handles, layout and scratch pixels all rewind.
+namespace views {
+constexpr uint32_t FIRST = ppc::BUCKET_BASE + 0x02800000, LIMIT = ppc::BUCKET_BASE + ppc::BUCKET_SIZE;
+constexpr uint32_t SERIAL = GX2_STATE + 0x200, START = SERIAL + 4, STRIDE = 48, END = START + STRIDE * 32;
+static_assert(END <= SCREEN_THREAD);
+
+static bool allowed(uint32_t p, uint32_t n) {
+  const uint64_t end = uint64_t(p) + n;
+  return p && n && !(p < LIMIT && end > FIRST) && !(p < END && end > GX2_STATE) && ppc::span(p, n, false);
+}
+struct View {
+  uint32_t image, linear;
+  aperture::Slice data;
+  uint32_t bytes() const { return (uint32_t)data.size(); }
+  uint32_t group_bytes() const { return bytes() * data.thickness(); }
+  bool transfer(bool release) const {
+    if (!data.valid() || linear < FIRST || linear >= LIMIT || bytes() > LIMIT - linear ||
+        !allowed(image, group_bytes())) return false;
+    auto* src = ppc::span(image, group_bytes(), release);
+    auto* dst = ppc::span(linear, bytes(), !release);
+    if (!src || !dst) return false;
+    aperture::Addressing(data).transfer(dst, src, release);
+    return true;
+  }
+  void remember(uint32_t slot, uint32_t id) const {
+    const uint32_t fields[] = {id, linear, bytes(), image, data.pitch, data.rows, data.bytes,
+                               data.mode, data.layer, data.swizzle, data.depth, data.endian};
+    static_assert(sizeof fields == STRIDE);
+    for (uint32_t i = 0; i < STRIDE; i += 4) wr32(slot + i, fields[i / 4]);
+  }
+  static View recall(uint32_t p) {
+    return {rd32(p + 12), rd32(p + 4), {rd32(p + 16), rd32(p + 20), rd32(p + 24), rd32(p + 28),
+                                         rd32(p + 32), rd32(p + 36), rd32(p + 40), rd32(p + 44)}};
+  }
+};
+
+static bool describe(View& v, uint32_t base, uint32_t mip, uint32_t layer, uint32_t endian) {
+  if (!allowed(base, S_END)) return false;
+  const auto s = shape_of(base);
+  const uint32_t count = rd32(base + S_MIPS);
+  if (s.dim > surface::D2_ARRAY || !s.width || !s.height || !s.depth || s.width > 16384 || s.height > 16384 ||
+      s.depth > 65535 || !s.mode || s.mode > 16 || rd32(base + S_AA) || (s.format & ~0xF3Fu) ||
+      !surface::bits(s.format) || count > 14 || mip >= count || endian > 3) return false;
+  const auto slices = s.dim == surface::D3 ? std::max(s.depth >> mip, 1u) :
+                      s.dim == surface::CUBE ? std::max(6u, s.depth) :
+                      s.dim == surface::D1_ARRAY || s.dim == surface::D2_ARRAY ? s.depth : 1u;
+  if (layer >= slices) return false;
+  const auto l = surface::level(s, mip);
+  if (!mip && rd32(base + S_PITCH) != l.pitch) return false;
+  v.data = {l.pitch, l.height, l.bits / 8, l.mode, layer, (rd32(base + S_SWIZZLE) >> 8) & 7, s.for_depth, endian};
+  if (!v.data.valid() || v.data.size() > LIMIT - FIRST) return false;
+
+  const uint32_t allocation = rd32(base + (mip ? S_MIP_IMAGE : S_IMAGE));
+  const uint32_t available = rd32(base + (mip ? S_MIP_SIZE : S_SIZE));
+  // mipOffset[0] describes the gap from image to mipmaps. Mip 1
+  // starts at mipmaps even when the two allocations are far apart.
+  const uint32_t offset = mip > 1 ? rd32(base + S_OFFSETS + 4 * (mip - 1)) : 0;
+  if (!allocation || offset > available || l.size > available - offset) return false;
+  const uint64_t delta = uint64_t(layer / v.data.thickness()) * v.group_bytes();
+  const uint64_t address = uint64_t(allocation) + offset + delta;
+  if (delta + v.group_bytes() > l.size || address > UINT32_MAX) return false;
+  v.image = (uint32_t)address;
+  return allowed(v.image, v.group_bytes());
+}
+
+static uint32_t slot_of(uint32_t id) {
+  for (uint32_t slot = START; slot < END; slot += STRIDE) if (rd32(slot) == id) return slot;
+  return 0;
+}
+static uint32_t find_space(uint32_t size) {
+  uint32_t address = FIRST;
+  while (size <= LIMIT - address) {
+    uint32_t next = address;
+    for (uint32_t slot = START; slot < END; slot += STRIDE) {
+      if (!rd32(slot)) continue;
+      const uint32_t p = rd32(slot + 4), n = rd32(slot + 8);
+      if (p < FIRST || p >= LIMIT || !n || n > LIMIT - p) return 0;
+      if (p < address + size && p + n > address) next = std::max(next, (p + n + 4095) & ~4095u);
+    }
+    if (next == address) return address;
+    address = next;
+  }
+  return 0;
+}
+}  // namespace views
+
+OS(GX2AllocateTilingApertureEx) {
+  const uint32_t s = arg(c, 0), mip = arg(c, 1), z = arg(c, 2), endian = arg(c, 3);
+  const uint32_t handle = arg(c, 4), address = arg(c, 5);
+  ret(c, 0);
+  if ((handle | address) & 3 || handle == address || !views::allowed(handle, 4) || !views::allowed(address, 4)) return;
+  views::View v{};
+  const uint32_t slot = views::slot_of(0);
+  if (!slot || !views::describe(v, s, mip, z, endian) || !(v.linear = views::find_space(v.bytes())) || !v.transfer(false)) {
+    wr32(handle, 0);
+    wr32(address, 0);
+    return;
+  }
+  uint32_t id = rd32(views::SERIAL);
+  do { ++id; } while (!id || views::slot_of(id));
+  wr32(views::SERIAL, id);
+  v.remember(slot, id);
+  wr32(handle, id);
+  wr32(address, v.linear);
+}
+OS(GX2FreeTilingAperture) {
+  const uint32_t id = arg(c, 0);
+  ret(c, 0);
+  const uint32_t slot = id ? views::slot_of(id) : 0;
+  if (!slot) return;
+  const auto v = views::View::recall(slot);
+  if (v.bytes() != rd32(slot + 8) || !v.transfer(true)) stop(c, "damaged GX2 tiling aperture");
+  fill(c, slot, 0, views::STRIDE);
+}
+
 // Memory the chip uses to go faster. Ours needs none, so a small amount will do
 OS(small_helper) { wr32(arg(c, 1), 0x1000); wr32(arg(c, 2), 0x100); }
 
@@ -385,7 +504,7 @@ OS(GX2SetDRCConnectCallback) { const uint32_t f = arg(c, 1), slot = arg(c, 0); i
 OS(nothing) { (void)c; }
 
 void init_gx2(Context& c) {
-  fill(c, GX2_STATE, 0, 0x200);
+  fill(c, GX2_STATE, 0, views::END - GX2_STATE);
   if (!make_thread(c, SCREEN_THREAD, native(screen_loop), 0, 0, STACKS + 8 * STACK_STEP, 0x10000, -1, 2)) stop(c, "no room for the screen's thread");
   sched::resume(SCREEN_THREAD);
 }
@@ -396,6 +515,7 @@ static const Entry list[] = {E3(AlphaTest), E3(AlphaToMask), E3(BlendConstantCol
   E3(PointLimits), E3(PolygonControl), E3(PolygonOffset), E3(Scissor), E3(Viewport), E(GX2SetDepthOnlyControl), E(GX2SetCullOnlyControl), E(GX2SetTargetChannelMasks), E(GX2SetRasterizerClipControl),
   E(GX2SetRasterizerClipControlEx), E(GX2SetPrimitiveRestartIndex), E(GX2SetSpecialState), E(GX2SetTessellation), E(GX2SetMinTessellationLevel), E(GX2SetMaxTessellationLevel),
   E(GX2CalcSurfaceSizeAndAlignment), E(GX2GetSurfaceFormatBits), E(GX2SurfaceIsCompressed), E(GX2GetSurfaceMipPitch), E(GX2GetSurfaceMipSliceSize), E(GX2GetSurfaceSwizzleOffset), E(GX2GetSurfaceSwizzle),
+  E(GX2AllocateTilingApertureEx), E(GX2FreeTilingAperture),
   E(GX2SetSurfaceSwizzle), {"GX2CalcDepthBufferHiZInfo", small_helper}, {"GX2CalcColorBufferAuxInfo", small_helper}, E(GX2InitColorBufferRegs), E(GX2InitDepthBufferRegs), E(GX2InitDepthBufferHiZEnable),
   E(GX2SetColorBuffer), E(GX2SetDepthBuffer), E(GX2InitTextureRegs), E(GX2SetVertexTexture), E(GX2SetPixelTexture), E(GX2InitSampler), E(GX2InitSamplerBorderType), E(GX2InitSamplerClamping),
   E(GX2InitSamplerXYFilter), E(GX2InitSamplerZMFilter), E(GX2InitSamplerLOD), E(GX2SetVertexSampler), E(GX2SetPixelSampler), E(GX2SetVertexSamplerBorderColor), E(GX2SetPixelSamplerBorderColor),

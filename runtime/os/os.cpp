@@ -35,7 +35,7 @@ uint32_t call_guest(Context& c, uint32_t fn, uint32_t a, uint32_t b, uint32_t d)
 uint32_t game_data_end() { return game::data_end; }
 
 static const Module* const modules[] = {&threads_module, &memory_module, &system_module, &files_module, &saves_module, &gx2_module, &vpad_module, &padscore_module, &hpad_module, &proc_ui_module, &sound_module, &mixer_module,
-  &act_module, &ac_module, &aoc_module, &fp_module, &ndm_module, &nfp_module, &temp_module, &uds_module, &sockets_module, &curl_module, &olv_module, &boss_module,
+  &act_module, &ac_module, &acp_module, &aoc_module, &fp_module, &ndm_module, &nfp_module, &temp_module, &uds_module, &sockets_module, &curl_module, &olv_module, &boss_module,
   &zlib_module, &dmae_module, &mic_module, &sysapp_module, &misc_module, &h264_module};
 static ppc::Fn find(const char* module, const char* name) {
   for (const Module* m : modules)
@@ -119,7 +119,7 @@ bool boot(const char* image, const Options& options) {
   register_sound_callbacks();
   register_online_callbacks();
   std::string problem;
-  if ((options.game && !content::open(options.game, problem)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
+  if ((options.game && !content::open(options.game, problem, options.probe_update_only)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
   const char name[] = "cross_f.rpx";
   wr32(PROGRAM_ARGS, PROGRAM_ARGS + 8);
   for (uint32_t i = 0; i < sizeof name; ++i) ppc::st8(host, ppc::g_memory, PROGRAM_ARGS + 8 + i, (uint8_t)name[i]);

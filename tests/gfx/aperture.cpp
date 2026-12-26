@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Uses the actual OS registry, native guest memory translations and save engine.
+// A synthetic descriptor and byte patterns suffice. No game or GPU is used.
+#include "../../runtime/gfx/aperture.h"
+#include "../../runtime/gfx/surface.h"
+#include "../../runtime/os/os.h"
+#include "../../runtime/state/save.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#include <vector>
+
+namespace {
+constexpr uint32_t DESC = 0x10010000, IMAGE = 0x11000000, MIPS = 0x12000000, HANDLE = DESC + 256, POINTER = HANDLE + 4;
+using os::rd32;
+using os::wr32;
+int checks;
+void check(bool ok, const char* message) {
+  ++checks;
+  if (ok) return;
+  std::fprintf(stderr, "FAIL aperture check %d: %s\n", checks, message);
+  std::exit(1);
+}
+void call(const char* name, std::initializer_list<uint32_t> args) {
+  ppc::Context c{};
+  auto fn = os::function("gx2", name);
+  check(fn != nullptr, name);
+  int i = 3;
+  for (uint32_t arg : args) c.r[i++] = arg;
+  fn(c, ppc::g_memory);
+}
+void surface_at(uint32_t format, uint32_t mode, uint32_t width, uint32_t height, uint32_t slices = 1,
+                uint32_t mips = 1, uint32_t swizzle = 0, uint32_t use = 1) {
+  const uint32_t desc[] = {slices == 1 ? surface::D2 : surface::D2_ARRAY, width, height, slices, mips, format, 0, use,
+                           0, IMAGE, 0, MIPS, mode, swizzle};
+  std::memset(ppc::span(DESC, 0x74, true), 0, 0x74);
+  for (size_t i = 0; i < std::size(desc); ++i) wr32(DESC + 4 * i, desc[i]);
+  call("GX2CalcSurfaceSizeAndAlignment", {DESC});
+}
+struct Mapping { uint32_t handle, ptr; };
+Mapping open(uint32_t mip = 0, uint32_t layer = 0, uint32_t endian = 0, bool success = true) {
+  wr32(HANDLE, 0xFFFFFFFF);
+  wr32(POINTER, 0xFFFFFFFF);
+  call("GX2AllocateTilingApertureEx", {DESC, mip, layer, endian, HANDLE, POINTER});
+  Mapping m{rd32(HANDLE), rd32(POINTER)};
+  check(success ? m.handle && m.ptr >= ppc::BUCKET_BASE + 0x02800000 && m.ptr < ppc::BUCKET_BASE + ppc::BUCKET_SIZE &&
+                  !(m.ptr % 4096) : !m.handle && !m.ptr, "output pair");
+  return m;
+}
+void close(Mapping m) { call("GX2FreeTilingAperture", {m.handle}); }
+
+void layout() {
+  // Known coordinates for independent microtile, pipe, bank, rotation and
+  // swizzle checks. Do not derive the expected positions with Addressing.
+  surface_at(0x1A, 4, 57, 31, 2);
+  check(rd32(DESC + 60) == 64 && rd32(DESC + 32) == 16384, "pitch and height padding");
+  wr32(IMAGE + 1328, 0x01122334);
+  wr32(IMAGE + 5120, 0x42434445);
+  wr32(IMAGE + 8192 + 512, 0x00112233);
+  auto a = open();
+  auto b = open(0, 1);
+  check(a.ptr != b.ptr && a.handle != b.handle, "independent mappings");
+  check(rd32(a.ptr + (9 * 64 + 20) * 4) == 0x01122334 &&
+        rd32(a.ptr + 16 * 64 * 4) == 0x42434445 && rd32(b.ptr) == 0x00112233, "macro, bank and layer");
+  wr32(a.ptr + 8 * 4, 0x11112222);
+  wr32(a.ptr + 32 * 4, 0x33334444);
+  wr32(b.ptr, 0x55667788);
+  wr32(DESC + 36, IMAGE + 0x20000); // A descriptor is reusable once mapped.
+  close(b);
+  close(a);
+  check(rd32(IMAGE + 0x300) == 0x11112222 && rd32(IMAGE + 0x800) == 0x33334444 &&
+        rd32(IMAGE + 8192 + 512) == 0x55667788, "macro writeback or descriptor lifetime");
+  surface_at(0x1A, 4, 64, 32, 1, 1, 0x300);
+  wr32(IMAGE + 1584, 0x88776655);
+  a = open();
+  check(rd32(a.ptr + (9 * 64 + 20) * 4) == 0x88776655, "pipe and bank swizzle");
+  close(a);
+  surface_at(0x1A, 7, 64, 32, 5);
+  wr32(IMAGE + 4096, 0x39393939);
+  wr32(IMAGE + 32768 + 512, 0x52525252);
+  a = open(0, 2);
+  b = open(0, 4);
+  check(rd32(a.ptr) == 0x39393939 && rd32(b.ptr) == 0x52525252, "thick group address and rotation");
+  close(a);
+  close(b);
+  open(0, 5, 0, false); // padded slices are not layers
+
+  surface_at(0x1A, 2, 13, 7);
+  wr32(IMAGE + 48, 0x12345678);
+  a = open();
+  check(rd32(a.ptr + (rd32(DESC + 60) + 4) * 4) == 0x12345678, "microtile");
+  close(a);
+  surface_at(0x11, 2, 16, 8, 1, 1, 0, 4);
+  wr32(IMAGE + 8, 0xFEDCABCD);
+  a = open();
+  check(rd32(a.ptr + 16 * 4) == 0xFEDCABCD, "depth XY interleave");
+  close(a);
+  surface_at(1, 2, 17, 8);
+  *ppc::span(IMAGE, 1, true) = 95;
+  a = open();
+  check(*ppc::span(a.ptr + 2 * rd32(DESC + 60) + 8, 1, false) == 95, "byte tile aperture");
+  close(a);
+}
+void packed() {
+  surface_at(0x31, 16, 17, 13);
+  check(rd32(DESC + 60) == 5 && rd32(DESC + 32) == 160, "partial BC blocks");
+  wr32(IMAGE + 156, 0xCAFE2211);
+  wr32(IMAGE + 160, 0x5E5E5E5E);
+  auto a = open();
+  check(rd32(a.ptr + 156) == 0xCAFE2211, "last partial block");
+  wr32(a.ptr + 156, 0x72657665);
+  close(a);
+  check(rd32(IMAGE + 156) == 0x72657665 && rd32(IMAGE + 160) == 0x5E5E5E5E, "BC write boundary");
+
+  surface_at(0x1A, 16, 8, 4, 1, 3);
+  check(rd32(DESC + 68) == 32, "mip level two offset");
+  wr32(MIPS, 0x11223344);
+  wr32(MIPS + 32, 0x77665544);
+  auto first = open(1);
+  auto second = open(2);
+  check(rd32(first.ptr) == 0x11223344 && rd32(second.ptr) == 0x77665544, "distinct mips");
+  wr32(second.ptr, 0x99999999);
+  close(second);
+  close(first);
+  check(rd32(MIPS) == 0x11223344 && rd32(MIPS + 32) == 0x99999999, "isolated mip writeback");
+  for (uint32_t order = 0; order < 4; ++order) {
+    constexpr uint32_t expected[] = {0x11223344, 0x22114433, 0x44332211, 0x11223344};
+    constexpr uint32_t result[] = {0x55667788, 0x66558877, 0x88776655, 0x55667788};
+    wr32(IMAGE, 0x11223344);
+    a = open(0, 0, order);
+    check(rd32(a.ptr) == expected[order], "endian read");
+    wr32(a.ptr, 0x55667788);
+    close(a);
+    check(rd32(IMAGE) == result[order], "endian write");
+  }
+}
+void faults() {
+  surface_at(26, 4, 32, 16);
+  open(1, 0, 0, false);
+  open(0, 1, 0, false);
+  open(0, 0, 4, false);
+  for (const auto& field : std::initializer_list<std::array<uint32_t, 2>>{
+       {0, 7}, {4, 0}, {8, UINT32_MAX}, {12, 0}, {16, 15}, {20, 0}, {20, 0x81}, {24, 1},
+       {32, 2047}, {36, 0}, {36, ppc::RAM_SIZE - 4}, {36, UINT32_MAX}, {36, os::GX2_STATE},
+       {36, ppc::BUCKET_BASE + 0x02800000}, {48, 17}, {60, 31}}) {
+    const auto old = rd32(DESC + field[0]);
+    wr32(DESC + field[0], field[1]);
+    open(0, 0, 0, false);
+    wr32(DESC + field[0], old);
+  }
+  surface_at(26, 16, 64, 32, 1, 3);
+  wr32(DESC + 68, UINT32_MAX);
+  open(2, 0, 0, false);
+  wr32(DESC + 68, 128);
+  wr32(DESC + 44, UINT32_MAX - 60);
+  open(2, 0, 0, false);
+  call("GX2AllocateTilingApertureEx", {UINT32_MAX, 0, 0, 0, HANDLE, POINTER});
+  check(!rd32(HANDLE) && !rd32(POINTER), "invalid descriptor");
+  wr32(POINTER, 1234);
+  call("GX2AllocateTilingApertureEx", {DESC, 0, 0, 0, 0, POINTER});
+  check(rd32(POINTER) == 1234, "invalid output pair");
+  surface_at(26, 4, 4096, 4096);
+  open(0, 0, 0, false);
+  surface_at(1, 3, 131, 71, 5);
+  check(rd32(DESC + 60) == 136, "R8 unpaired column profile");
+  open(0, 0, 0, false); // R8 aperture XOR would address the next row.
+  surface_at(26, 4, 32, 16);
+  std::array<Mapping, 32> slots{};
+  for (auto& m : slots) m = open();
+  open(0, 0, 0, false);
+  close(slots[4]);
+  auto replacement = open();
+  check(replacement.ptr == slots[4].ptr && replacement.handle != slots[4].handle, "stale identity");
+  close(slots[4]);
+  open(0, 0, 0, false);
+  slots[4] = replacement;
+  for (auto m : slots) close(m);
+  close({});
+}
+void rewind() {
+  surface_at(26, 4, 64, 32);
+  wr32(IMAGE, 42);
+  state::save(100);
+  auto m = open();
+  wr32(m.ptr, 84);
+  state::save(101);
+  const auto saved = state::hash_memory();
+  wr32(m.ptr, 11);
+  close(m);
+  check(rd32(IMAGE) == 11, "alternate write");
+  state::save(102);
+  check(state::load(101) && state::hash_memory() == saved && rd32(m.ptr) == 84 && rd32(IMAGE) == 42,
+        "restore open mapping");
+  close(m);
+  check(rd32(IMAGE) == 84, "restored handle writeback");
+  check(state::load(100), "rewind allocation");
+  auto replay = open();
+  check(replay.ptr == m.ptr && replay.handle == m.handle && rd32(replay.ptr) == 42, "serial or scratch leak");
+  close(replay);
+}
+void addresses() {
+  using namespace gfx::aperture;
+  unsigned shapes = 0;
+  for (uint32_t mode = 1; mode <= 16; ++mode)
+    for (uint32_t format : {1u, 5u, 26u, 28u, 34u, 49u, 51u}) {
+      surface::Shape s{surface::D2_ARRAY, 139, 71, 5, format, 0, mode, false, false};
+      const auto l = surface::level(s, 0);
+      Slice v{l.pitch, l.height, l.bits / 8, l.mode, 0, 5, 0, 0};
+      if (!v.valid()) std::fprintf(stderr, "unsupported combination mode %u format %u level %u x %u\n",
+                                   mode, format, l.pitch, l.height);
+      check(v.valid(), "legal shape rejected");
+      std::vector<bool> seen(v.size() * v.thickness() / v.bytes);
+      std::vector<uint8_t> source(v.size() * v.thickness()), result(source.size(), 0);
+      std::vector<uint8_t> plane(v.size() + 2, 0x4C);
+      for (unsigned i = 0; i < source.size(); ++i) source[i] = uint8_t((i * 47) ^ (i >> 7) ^ (i >> 13));
+      for (v.layer = 0; v.layer < v.thickness(); ++v.layer) {
+        Addressing a(v);
+        a.transfer(plane.data() + 1, source.data(), false);
+        check(plane.front() == 0x4C && plane.back() == 0x4C, "linear overrun");
+        a.transfer(plane.data() + 1, result.data(), true);
+        for (unsigned y = 0; y < v.rows; ++y) for (unsigned x = 0; x < v.pitch; ++x) {
+          const uint32_t byte = a.offset(x, y);
+          check(byte % v.bytes == 0 && byte / v.bytes < seen.size() && !seen[byte / v.bytes], "bad block permutation");
+          seen[byte / v.bytes] = true;
+        }
+      }
+      check(source == result, "group transfer changed bytes");
+      ++shapes;
+    }
+  std::printf("%u address layouts\n", shapes);
+}
+}  // namespace
+int main() {
+  addresses();
+  check(state::init(), "guest memory");
+  layout();
+  packed();
+  faults();
+  rewind();
+  std::printf("PASS %d GX2 aperture checks\n", checks);
+}
