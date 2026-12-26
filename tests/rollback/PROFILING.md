@@ -54,3 +54,21 @@ requested windows. The report excludes hash values, input data and file paths.
 
 The additional clock samples change the timing workload. Keep this diagnostic
 separate from the original uninstrumented trial and its acceptance decision.
+
+## Short controller diagnostic
+
+Build the input_window target in the same directory as headless. Run
+`input_window IMAGE SCRIPT GAME` with a local image, the GamePad-Pro route
+and a complete archive. For a diagnostic-only partial boot use
+`input_window IMAGE SCRIPT UPDATE_PARENT PARTIAL_ARCHIVES`. The final argument
+selects the four loose archives. Omit both game arguments for the synthetic
+driver fixture with its own two-controller script.
+
+At frames 3000, 3060 and 3120 the tool records a straight seven-step endpoint.
+It goes back, changes one player's left stick for seven steps, restores again
+and times a corrected replay of the original inputs. It repeats for the other
+port. Any correction mismatch in frame, swaps, RAM, threads, drawing or audio
+fails the run. A zero draw_changed is a diagnostic finding, even on exit 0.
+An input-dependent command stream is insufficient to prove visible control
+of a fighter. These six samples cannot replace two independent runs or the
+10,000-window check. Do not use a boot build for performance acceptance.

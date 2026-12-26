@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T23:42:53.427Z",
+  "updated": "2026-12-26T23:46:49.335Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -787,6 +787,11 @@
       "state": "active",
       "at": "2026-12-26T21:06:25.928Z",
       "note": "Seimy compared 3,650 frame records from two scripted Windows runs. The published sample table at 17b258d shows eight identical images out of ten. Both paused samples were blank. The camera fix needs a fresh comparison."
+    },
+    "rewind-match": {
+      "at": "2026-12-26T23:46:49.335Z",
+      "state": "active",
+      "note": "Partial USA v304 boot build at frames 3000, 3060 and 3120. All six deliberate stick changes affected RAM and five changed drawing commands. All six seven-frame corrections matched the original endpoints. Replay took 209–436 ms with unoptimized game code. Visible control and full-match timing remain unverified."
     }
   },
   "events": [
@@ -1017,6 +1022,12 @@
       "name": "T26 joins stage and mode development",
       "at": "2026-12-26T23:42:53.427Z",
       "note": "T26 takes 12 open points from Peace and 3 from Hero. Peace keeps the menu shell, player options and outfits. Four Relay slots are available. Connection status is separate from test credit."
+    },
+    {
+      "id": "rewind-match",
+      "at": "2026-12-26T23:46:49.335Z",
+      "name": "Both controller ports tested on the partial game build",
+      "note": "Partial USA v304 boot build at frames 3000, 3060 and 3120. All six deliberate stick changes affected RAM and five changed drawing commands. All six seven-frame corrections matched the original endpoints. Replay took 209–436 ms with unoptimized game code. Visible control and full-match timing remain unverified."
     }
   ]
 }
