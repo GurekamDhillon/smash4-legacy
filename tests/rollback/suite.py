@@ -65,8 +65,18 @@ def main():
         raise RuntimeError("discarded call changed subsequent frame hashes")
     run("wire", BINS / ("input_contract" + EXT))
     run("host", BINS / ("host_contract" + EXT), IMAGE)
+    run("training", BINS / ("training_contract" + EXT), IMAGE)
+    run("presentation", BINS / ("presentation_contract" + EXT), IMAGE)
+    run("devices", BINS / ("device_contract" + EXT))
+    run("parameters", py, HERE / "parameter_test.py", BINS / ("parameter_contract" + EXT))
+    run("response", BINS / ("response_contract" + EXT), IMAGE)
+    run("motion-python", py, "tests/game/test_motion.py", "-v")
+    run("motion-driver", py, "tests/game/motion.py", "fixture", BINS / ("motion_contract" + EXT), IMAGE)
+    run("release", py, "tests/release/test_audit.py", "-v")
     run("peers", py, HERE / "peers.py", "--frames", "600", "--report", dest / "peers.json", timeout=3600)
     run("rewinds", py, HERE / "verify.py", "--evidence", dest / "trial", timeout=7200)
+    run("profile", py, HERE / "profile_replay.py", "--trial", dest / "trial",
+        "--report", dest / "profile.json", timeout=7200)
     report = json.loads((dest / "trial/result.json").read_text(encoding="utf-8"))
     paired = json.loads((dest / "peers.json").read_text(encoding="utf-8"))
     if (report["headless"]["revision"] != revision or paired["reference"]["revision"] != revision

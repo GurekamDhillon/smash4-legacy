@@ -27,7 +27,7 @@ STATS = ("confirmed", "ack", "rewinds", "replayed", "deepest", "stalls", "early_
          "tv_blocks", "gamepad_blocks")
 
 
-def scripts(folder, frames):
+def scripts(folder, frames, bins=BINS):
     files = [folder / name for name in ("left.txt", "right.txt", "both.txt")]
     rows = [["s4 input script 1"] for _ in files]
     for frame in range(frames):
@@ -44,7 +44,7 @@ def scripts(folder, frames):
     for path, lines in zip(files, rows):
         path.write_text("\n".join(lines) + "\n", encoding="ascii")
     log = folder / "reference.txt"
-    subprocess.run([BINS / ("headless" + EXT), "--image", IMAGE, "--script", files[2],
+    subprocess.run([bins / ("headless" + EXT), "--image", IMAGE, "--script", files[2],
                     "--frames", str(frames), "--log", log], check=True, timeout=600)
     meta, expected = read_trace(log, 0, frames, 0)
     return files[:2], meta, expected

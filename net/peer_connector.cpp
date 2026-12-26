@@ -223,12 +223,14 @@ PeerConnector::~PeerConnector() { close(); delete impl_; }
 
 void PeerConnector::set_log(std::function<void(const char*)> log) { impl_->log_line = std::move(log); }
 
-bool PeerConnector::open(uint16_t local_port, std::string* error) {
+bool PeerConnector::open(uint16_t local_port, std::string* error, bool loopback_only) {
   close();
+  loopback_only_ = loopback_only;
   auto fail = [&](ConnectFailure f) { state_ = ConnectState::Failed; failure_ = f; if (error) *error = failure_text(); return false; };
   if (!enet_ready()) return fail(ConnectFailure::NetworkStart);
   ENetAddress address;
   address.host = ENET_HOST_ANY;
+  if (loopback_only_ && !parse_ipv4("127.0.0.1", address.host)) return fail(ConnectFailure::Bind);
   address.port = local_port;
   impl_->host = enet_host_create(&address, kMaxPaths, kChannelCount, 0, 0);
   if (!impl_->host) return fail(ConnectFailure::Bind);
@@ -260,7 +262,8 @@ bool PeerConnector::connect(const std::vector<Endpoint>& candidates, uint64_t no
   impl_->public_candidate = false;
   for (const auto& c : candidates) {
     ENetAddress address;
-    if (c.port == 0 || !parse_ipv4(c.address, address.host)) return fail(ConnectFailure::BadAddress);
+    if (c.port == 0 || !parse_ipv4(c.address, address.host) ||
+        (loopback_only_ && c.address != "127.0.0.1")) return fail(ConnectFailure::BadAddress);
     address.port = c.port;
     if (ip_is_public(host_order(address.host))) impl_->public_candidate = true;
     impl_->candidates[impl_->candidate_count++] = address;
@@ -494,6 +497,16 @@ void PeerConnector::pin_path() {
       path = Impl::Path();
     }
   }
+}
+
+bool PeerConnector::reliable_pending() const {
+  if (!impl_->host) return false;
+  for (const auto& path : impl_->paths) {
+    ENetPeer* p = path.peer;
+    if (p && path.up && (!enet_list_empty(&p->sentReliableCommands) ||
+                         !enet_list_empty(&p->outgoingReliableCommands))) return true;
+  }
+  return false;
 }
 
 void PeerConnector::flush() {

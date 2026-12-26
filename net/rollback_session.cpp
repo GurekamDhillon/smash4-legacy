@@ -746,16 +746,9 @@ struct RollbackSession::Impl {
       return;
     }
     ++counters.checksum_mismatches;
-    // The same judgment the game makes on these values: the low half may differ by one count
-    // (a value both games round on different sides of); anything more is a real divergence.
-    const int diff = (int)(int16_t)(ours & 0xFFFF) - (int)(int16_t)(theirs & 0xFFFF);
-    if (diff < -1 || diff > 1) {
-      if (!counters.desync) log("DESYNC: checksum mismatch at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
-      counters.desync = true;
-    } else if (!run.risk_logged) {
-      run.risk_logged = true;
-      log("desync risk at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
-    }
+    // These are state fingerprints. No numeric tolerance applies.
+    if (!counters.desync) log("DESYNC: checksum mismatch at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
+    counters.desync = true;
   }
 
   void advance_transcript() {
@@ -863,7 +856,9 @@ struct RollbackSession::Impl {
   void send_sample(int32_t target, const uint8_t* pad) {
     if (state != SessionState::Playing || !opt.early_inputs || !series.peer_info || series.peer_minor < 2) return;
     transport.build_sample(target, pad, message);
-    if (!message.empty()) send_plain(kChannelInput, message, false);
+    // A provisional pad loses its entire head start if it sits in the
+    // ENet queue until the next committed input flushes it.
+    if (!message.empty() && send_plain(kChannelInput, message, false)) link->flush();
   }
 
   void inputs(int32_t frame, int32_t finalized, uint32_t checksum, uint8_t delay, const uint8_t* pad, std::vector<uint8_t>& reply,
@@ -1020,6 +1015,44 @@ bool RollbackSession::start(const SessionDescriptor& descriptor, int local_slot,
 void RollbackSession::tick() {
   std::lock_guard<std::mutex> lock(impl_->mu);
   try { impl_->tick(impl_->now()); } catch (...) {}
+}
+
+bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t confirmed,
+                                      uint32_t check, InputTransport& snapshot) {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  auto& s = *impl_;
+  const auto now = s.now();
+  s.tick(now);
+  if ((s.state != SessionState::Ready && s.state != SessionState::Playing) ||
+      s.run.peer_gone || s.desc.input_delay != 0) return false;
+  auto& t = s.transport;
+  const auto local = t.local_latest();
+  if (confirmed < s.run.floor || confirmed > std::min(local, t.remote_latest()) ||
+      (confirmed > 0) != (check != 0) || frame != local + (pad ? 1 : 0) ||
+      frame - confirmed > kMaxCommitHistory || frame >= kGameFrameSpan ||
+      (!pad && !local) || (pad && !host::pad_wire::valid(pad))) return false;
+  if (!s.run.match_begun) s.begin_match(0, now);
+  if (confirmed) {
+    const auto [it, inserted] = s.checksums.emplace(confirmed, check);
+    if (!inserted && it->second != check) return false;
+    while (s.checksums.size() > kMaxChecksums) s.checksums.erase(s.checksums.begin());
+  }
+  s.run.floor = confirmed;
+  t.set_floor(confirmed);
+  t.set_checksum(confirmed, check);
+  if (pad && !t.commit(frame, pad)) return false;
+  t.drop_samples_through(t.remote_latest());
+  s.advance_transcript();
+  s.compare_checksums();
+  if (t.stats().conflicts || t.stats().gaps || !s.run.transcript_ok) return false;
+  t.build_commit(now, s.message);
+  if (s.message.empty() || !s.send_plain(kChannelInput, s.message, false)) return false;
+  s.link->flush();
+  // Send the final check to the peer even if we were first to see a
+  // disagreement. Never hand a divergent snapshot to the simulation.
+  if (s.counters.desync) return false;
+  snapshot = t;
+  return true;
 }
 
 void RollbackSession::on_inputs(int32_t frame, int32_t finalized, uint32_t finalized_checksum, uint8_t delay,

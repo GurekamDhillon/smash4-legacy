@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     host::ConfirmedAudio audio;
     check(audio.install(), "audio sink");
     int blocks[2] = {};
-    auto begin = [&](int n) { check(audio.begin(n), "audio staging"); };
+    auto begin = [&](int n, const driver::Pads&) { check(audio.begin(n), "audio staging"); };
     s4net::DriverPeer peer(slot);
     mu_net::InputTransport link;
     link.reset(16683);
