@@ -2,6 +2,7 @@
 // Uses the actual OS registry, native guest memory translations and save engine.
 // A synthetic descriptor and byte patterns suffice. No game or GPU is used.
 #include "../../runtime/gfx/aperture.h"
+#include "../../runtime/gfx/scanout.h"
 #include "../../runtime/driver/graphics_probe.h"
 #include "../../runtime/gfx/surface.h"
 #include "../../runtime/os/os.h"
@@ -240,6 +241,68 @@ void scan_buffers() {
   probe.list(DESC, 24, 1);
   check(probe.draws == 1 && probe.swaps == 1 && probe.skipped == 3, "guest byte order in display list");
 }
+void cpu_scanout() {
+  check(state::init(), "fresh scanout stream");
+  constexpr uint32_t base = 0x14000000;
+  static gfx::Scanout out;
+  const auto prior = gfx::sink;
+  gfx::sink = [](const uint32_t* w, size_t n) { check(out.submit(w, n), "accepted scanout packet"); };
+  call("GX2CalcTVSize", {1, 0x1A, 2, HANDLE, POINTER});
+  call("GX2SetTVBuffer", {base, rd32(HANDLE), 1, 0x1A, 2});
+  call("GX2GetCurrentScanBuffer", {1, DESC});
+  check(rd32(DESC + 36) == base, "first scan slot");
+  ppc::Context c{};
+  c.r[3] = DESC; c.f[1].ps0 = 1.0; c.f[3].ps0 = 0.5; c.f[4].ps0 = 1.0;
+  const auto clear = os::function("gx2", "GX2ClearColor");
+  check(clear != nullptr, "clear binding");
+  const auto before = state::hash_memory();
+  clear(c, ppc::g_memory);
+  call("GX2MarkScanBufferCopied", {1});
+  check(!out.presented(1) && state::hash_memory() == before, "deferred clear leaves guest memory untouched");
+
+  // Resolve an explicit, swizzled source for the other screen. Reuse both
+  // the descriptor and the bytes before the swap to test the snapshot.
+  surface_at(0x1A, 4, 57, 31, 1, 1, 0x300);
+  wr32(DESC + 0x78, 0);
+  wr32(IMAGE + 1584, 0x88776655);
+  call("GX2CopyColorBufferToScanBuffer", {DESC, 4});
+  wr32(IMAGE + 1584, 0);
+  wr32(DESC + 36, 0);
+  call("GX2SwapScanBuffers", {});
+  const auto* tv = out.presented(1);
+  const auto* pad = out.presented(4);
+  check(tv && tv->width == 640 && tv->height == 480 && tv->rgba.size() == 640 * 480 &&
+        tv->rgba.front() == 0xFF0080FF && tv->rgba.back() == 0xFF0080FF && !rd32(base), "RGBA8 direct clear");
+  check(pad && pad->width == 57 && pad->height == 31 && pad->rgba.size() == 57 * 31 &&
+        pad->rgba[9 * 57 + 20] == 0x88776655, "explicit scan snapshot, cropped pitch and swizzle");
+  call("GX2GetCurrentScanBuffer", {1, DESC});
+  const auto second = rd32(DESC + 36);
+  check(second != base, "rotated scan slot");
+  wr32(second + 1328, 0xABCDEF12);
+  call("GX2MarkScanBufferCopied", {1});
+  call("GX2SwapScanBuffers", {});
+  tv = out.presented(1);
+  check(tv && tv->rgba[9 * 640 + 20] == 0xABCDEF12 && !out.presented(4), "direct copy without stale GamePad output");
+  gfx::sink = prior;
+
+  const uint32_t draw[] = {gfx::head(gfx::DRAW, 4), 4, 3, 0, 1};
+  const uint32_t mark[] = {gfx::head(gfx::TO_SCREEN, 9), 0, 0, 0, 0, 0, 0, 0, 0, 1};
+  check(!out.submit(draw, 5) && !out.presented(1) && !out.submit(mark, 10), "unresolved draw blocks stale scanout");
+  uint32_t copy[] = {gfx::head(gfx::TO_SCREEN, 9), IMAGE, 13, 7, 13, 16, 0, 0, 0x1A, 4};
+  const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+  wr32(IMAGE + 360, 0x10203040);
+  gfx::Scanout linear;
+  check(linear.submit(copy, 10) && linear.submit(swap, 1) && linear.presented(4) &&
+        linear.presented(4)->rgba.back() == 0x10203040, "packed RGBA8 last pixel");
+  check(!gfx::Scanout{}.submit(copy, 9), "truncated copy");
+  for (auto [index, invalid] : std::array<std::pair<int, uint32_t>, 6>{{
+           {1, UINT32_MAX - 8}, {2, 0}, {4, UINT32_MAX}, {7, 1}, {8, 0x31}, {9, 8}}}) {
+    const auto saved = copy[index];
+    copy[index] = invalid;
+    check(!gfx::Scanout{}.submit(copy, 10), "bad scan source");
+    copy[index] = saved;
+  }
+}
 void addresses() {
   using namespace gfx::aperture;
   unsigned shapes = 0;
@@ -280,5 +343,6 @@ int main() {
   faults();
   rewind();
   scan_buffers();
+  cpu_scanout();
   std::printf("PASS %d GX2 aperture checks\n", checks);
 }
