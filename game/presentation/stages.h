@@ -182,6 +182,12 @@ public:
     }
     // What to load after Confirm. The cursor stays where it was, also on the random entry.
     const StagePick& pick() const { return picked; }
+    // The legal look of every stage in the menu, in its order, for what may follow in friendlies.
+    std::vector<StagePick> offered() const {
+        std::vector<StagePick> list;
+        for (const auto& e : entries) if (!e.hidden) list.push_back({e.id, e.variants[0].id, e.variants[0].preview});
+        return list;
+    }
     // Stages and alternates left out for a missing file or another geometry, for the log.
     const std::vector<std::string>& refused() const { return refusals; }
 };
