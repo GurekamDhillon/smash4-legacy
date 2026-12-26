@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T07:39:54.891Z",
+  "updated": "2026-12-26T08:09:07.603Z",
   "results": {
     "update-check": {
       "state": "pass",
@@ -463,8 +463,8 @@
     },
     "base-content": {
       "state": "active",
-      "at": "2026-12-26T05:55:55.076Z",
-      "note": "Four local base archives have been located. The complete title inventory remains open."
+      "at": "2026-12-26T08:09:07.603Z",
+      "note": "The four Rivals archives are available. The title metadata, base executable, opening movie and menu sound files are still absent at the original location. The update supplies the executable for diagnostics."
     },
     "dlc-content": {
       "state": "active",
@@ -599,8 +599,8 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-26T06:09:22.849Z",
-      "note": "No pixels reached the sampled TV or GamePad buffers. A rendering backend still needs to execute the submitted draw commands."
+      "at": "2026-12-26T08:09:07.603Z",
+      "note": "Five of 12 shader pairs produced a vertex position. All 30 checked screen sources were empty. A visible match remains unverified."
     },
     "main-menu": {
       "state": "active",
@@ -927,6 +927,18 @@
       "name": "Five aerial and landing pairs identified",
       "note": "The private motion table confirmed five pairs for one fighter. Only one landing has a dedicated gameplay script. Live ownership and timing still need verification.",
       "at": "2026-12-26T07:39:54.890Z"
+    },
+    {
+      "at": "2026-12-26T08:09:07.603Z",
+      "id": "base-content",
+      "name": "Base file search narrowed",
+      "note": "The four Rivals archives are available. The title metadata, base executable, opening movie and menu sound files are still absent at the original location. The update supplies the executable for diagnostics."
+    },
+    {
+      "at": "2026-12-26T08:09:07.603Z",
+      "id": "vulkan-output",
+      "name": "147 draw packets inspected",
+      "note": "Five of 12 shader pairs produced a vertex position. All 30 checked screen sources were empty. A visible match remains unverified."
     }
   ]
 }

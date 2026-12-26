@@ -177,6 +177,8 @@ function init(){
     $('.ticks').append(t)
   }
   gallery($('#gallery'),[
+    {src:'/shots/display.png',name:'Display diagnostic',caption:'All 147 draw packets were decoded in a 240-frame startup trace. No visible gameplay pixels reached the displays.',date:'2026-12-26T07:47:48Z'},
+    {src:'/shots/native.png',name:'Native C++ comparison',caption:'Both optimization settings matched 26,624 cases. The linked builds matched for 300 startup frames with partial game data.',date:'2026-12-26T07:39:30Z'},
     {src:'/shots/network.png',name:'Two-player UDP',caption:'Windows test report. Both clients ran a synthetic game at four one-way delays, with an early-input control and a rematch.',date:'2026-12-26T05:47:30Z'},
     {src:'/shots/rewind.png',name:'Rollback timing',caption:'10,000 seven-frame corrections matched. Nine samples reached the 12 ms limit on this test build.',date:'2026-12-26T05:45:00Z'}
   ])

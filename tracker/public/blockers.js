@@ -2,11 +2,11 @@
 // individual evidence states, including the one formal first-match blocker.
 const groups=[
   ['01','Complete base title','base-content',['update-check','base-content','dlc-content'],
-   'The US update and four base archives are enough to trace startup. The full base title is missing from the mounted files.',
-   'Check for US base title 0005000010144F00 alongside v304. The new file check can reject an incomplete layout before starting a build.'],
+   'The Rivals 2 extract supplied dt00, dt01, ls and resource. The US v304 update supplies the executable. The loader still needs a matching base title and its original media.',
+   'Find US base 0005000010144F00 with code/app.xml, code/cross_f.rpx, content/movie and content/sound. The opening movie and menu audio were missing during startup.'],
   ['02','Visible gameplay','first-match',['vulkan-output','menu-boot','first-match','match-input'],
-   'The native run submitted 398,518 draws in 2,400 frames. All 4,314 inspected display sources were empty. Controller input changed the commands.',
-   'Render the first supported draw and compare it with the reference. The quick check uses two runs and 282 records. Keep the four-run comparison for sign-off.'],
+   'The latest 240-frame test read all 147 draw requests. Five of 12 sampled shaders produced vertex positions. All 30 inspected display sources were still empty.',
+   'Finish the missing shader instructions and surface copies. Compare rendered pixels with a reference and verify a playable match with two controllers.'],
   ['03','Online rollback','rollback-budget',['rollback-budget','rewind-match','live-subframe','online-120ms'],
    'Two simulated peers matched offline play after packet loss and rematches. Nine of 10,000 synthetic rewind samples reached or exceeded 12 ms. A live match is still required.',
    'Measure seven-frame replays in a match. Require zero mismatches and every restore under 12 ms. Repeat with early input on two independent machines.'],

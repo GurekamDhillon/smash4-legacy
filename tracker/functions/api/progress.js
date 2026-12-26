@@ -23,7 +23,7 @@ export async function onRequestGet({env}){
   const [hero,main,relay,rows]=await Promise.all([branch('hero/full-build'),branch('main'),
     read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null)])
   const fromRelay=(relay?.data?.commits||[]).filter(c=>/^[a-f0-9]{40}$/.test(c.id)).map(c=>({
-    sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:'main',merge:!!c.merge
+    sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
   }))
   const commits=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
