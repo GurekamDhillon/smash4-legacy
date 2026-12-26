@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "driver.h"
+#include "../gfx/commands.h"
+#include "../state/save.h"
+#include <cstdio>
+#include <deque>
+
+namespace driver {
+static bool started;
+static uint64_t number, drawn;
+struct Capture { uint64_t frame, drawn; };
+static std::deque<Capture> captures;                     // what state:: does not know about each of its saves
+
+static void draw(const uint32_t* w, size_t n) { for (size_t i = 0; i < n; ++i) { drawn = (drawn ^ w[i]) * 0x100000001B3ull; drawn ^= drawn >> 31; } }
+static uint64_t end_of(uint64_t frame) { return (frame + 1) * sched::TICKS_PER_SECOND * 1001 / 60000; }
+
+bool start(const char* image, const os::Options& options) {
+  started = false; number = 0; drawn = 0;
+  captures.clear();
+  gfx::sink = draw;
+  if (!os::boot(image, options)) return false;
+  state::keep(MOST_CAPTURES);
+  for (int i = 0; i < os::MAX_PADS; ++i) os::set_pad(i, {});
+  os::set_pad(PLAYERS, {os::PadKind::GamePad});           // the console always has its GamePad. This one lies on the table
+  return started = true;
+}
+Step step(const Pads& pads) {
+  if (!started) return Step::Not_started;
+  if (os::finished(nullptr)) return Step::Ended;
+  for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
+  drawn = 0;
+  const sched::Ran ran = sched::run(end_of(number));
+  if (os::finished(nullptr)) return Step::Ended;
+  if (ran == sched::Ran::Deadlock) return Step::Stuck;
+  ++number;
+  // Time alone still passes when every thread waits for something that cannot come.
+  for (uint32_t i = 0; i < sched::state().used; ++i) {
+    const sched::Thread& t = sched::state().threads[i];
+    if (!t.suspended && (t.status == sched::Status::Ready || (t.status == sched::Status::Waiting && t.deadline != sched::NEVER))) return Step::Done;
+  }
+  return Step::Stuck;
+}
+uint64_t frame() { return number; }
+uint32_t pictures() { return started ? os::swaps() : 0; }
+Hashes hashes() { return started ? Hashes{state::hash_memory(), sched::hash(), drawn} : Hashes{}; }
+void capture() {
+  if (!started) return;
+  while (!captures.empty() && captures.back().frame >= number) captures.pop_back();
+  state::save(number);
+  captures.push_back({number, drawn});
+  while (captures.size() > MOST_CAPTURES) captures.pop_front();
+}
+bool restore(uint64_t frame) {
+  if (!started) return false;
+  bool found = false;
+  for (const Capture& k : captures) found |= k.frame == frame;
+  if (!found || !state::load(frame)) return false;
+  while (captures.back().frame != frame) captures.pop_back();
+  number = frame; drawn = captures.back().drawn;
+  return true;
+}
+std::string threads() {
+  std::string out;
+  static const char* const names[] = {"free", "ready", "waiting", "done"};
+  for (uint32_t i = 0; started && i < sched::state().used; ++i) {
+    const sched::Thread& t = sched::state().threads[i];
+    if (t.status == sched::Status::Free) continue;
+    char line[256];
+    std::snprintf(line, sizeof line, "thread %08X  %-7s priority %2d cores %X entry %08X  last call returns to %08X", t.handle, names[(int)t.status], t.priority, t.affinity, t.entry, t.c.lr);
+    out += line;
+    if (t.status == sched::Status::Waiting) { std::snprintf(line, sizeof line, "  waits for %08X%s", t.wait_key, t.deadline == sched::NEVER ? "" : " or a time"); out += line; if (t.wait_owner) { std::snprintf(line, sizeof line, " held by %08X", t.wait_owner); out += line; } }
+    if (t.suspended) out += "  suspended";
+    out += '\n';
+  }
+  return out;
+}
+}  // namespace driver

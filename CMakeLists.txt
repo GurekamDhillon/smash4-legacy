@@ -1,0 +1,70 @@
+# The engine, plus the game's code if it has been generated. Needs Clang. See tools/build_game.py, which does it all.
+#
+#   cmake -S . -B private/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+#         -DS4_GENERATED=<folder recomp.py wrote>
+#
+# Without S4_GENERATED it builds only the tools that read the player's own .wua.
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.20)
+project(smash4_legacy LANGUAGES C CXX)
+
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  message(FATAL_ERROR "This project is built with Clang. Pass -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++")
+endif()
+set(S4_GENERATED "" CACHE PATH "Folder written by recomp/recomp.py. Made from the game: keep it in private/")
+set(S4_REVISION "unknown" CACHE STRING "Commit this was built from, for the frame log")
+option(S4_CHECK_RETURNS "Stop at a function that returns to the wrong place. Slower; for finding mistakes" OFF)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(rt "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
+
+# Every player must get the same floats: never fast-math, never fused by the compiler.
+set(exact -O3 -ffp-contract=off -fno-strict-aliasing)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  list(APPEND exact -march=x86-64-v3)
+endif()
+
+add_library(zstd_reader STATIC third_party/zstd/zstddeclib.c)
+add_library(content STATIC "${rt}/files/content.cpp")
+target_link_libraries(content PUBLIC zstd_reader)
+add_executable(wua_get tools/wua_get.cpp)
+target_link_libraries(wua_get PRIVATE content)
+if(WIN32)
+  target_link_libraries(wua_get PRIVATE shell32)
+endif()
+
+if(S4_GENERATED)
+  file(STRINGS "${S4_GENERATED}/sources.txt" generated)
+  list(TRANSFORM generated PREPEND "${S4_GENERATED}/")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${S4_GENERATED}/sources.txt")
+
+  set(fiber "${CMAKE_CURRENT_BINARY_DIR}/fiber_switch${CMAKE_CXX_OUTPUT_EXTENSION}")
+  add_custom_command(OUTPUT "${fiber}"
+    COMMAND "${CMAKE_CXX_COMPILER}" -c "${rt}/sched/fiber_switch.S" -o "${fiber}"
+    DEPENDS "${rt}/sched/fiber_switch.S" VERBATIM)
+  file(GLOB engine CONFIGURE_DEPENDS "${rt}/os/*.cpp" "${rt}/sched/*.cpp" "${rt}/state/*.cpp" "${rt}/platform/*.cpp"
+    "${rt}/ppc/*.cpp" "${rt}/gfx/*.cpp" "${rt}/files/disk.cpp")
+
+  # An object library: a static one of this size is slow to make and serves nothing
+  add_library(game_code OBJECT ${generated})
+  add_executable(headless ${engine} "${fiber}" "${rt}/driver/driver.cpp" "${rt}/driver/script.cpp" "${rt}/driver/headless.cpp"
+    $<TARGET_OBJECTS:game_code>)
+  foreach(t game_code headless)
+    target_include_directories(${t} PRIVATE "${rt}/ppc" "${S4_GENERATED}")
+    target_compile_options(${t} PRIVATE ${exact} -Wno-unused-label)
+    if(S4_CHECK_RETURNS)
+      target_compile_definitions(${t} PRIVATE S4_CHECK_RETURNS)
+    endif()
+  endforeach()
+  string(REPLACE ";" " " shown "${exact}")
+  if(S4_CHECK_RETURNS)
+    string(APPEND shown " -DS4_CHECK_RETURNS")
+  endif()
+  set_source_files_properties("${rt}/driver/headless.cpp" PROPERTIES COMPILE_DEFINITIONS
+    "S4_REVISION=\"${S4_REVISION}\";S4_BUILD=\"clang ${CMAKE_CXX_COMPILER_VERSION} ${shown}\"")
+  target_link_libraries(headless PRIVATE content)
+  if(WIN32)
+    target_link_libraries(headless PRIVATE shell32)
+  endif()
+endif()

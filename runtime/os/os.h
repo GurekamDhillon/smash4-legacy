@@ -100,4 +100,5 @@ extern void (*print)(const char*, size_t);               // the game's messages.
 bool written(const char* module, const char* name);
 ppc::Fn function(const char* module, const char* name);  // nullptr: not written. For tests
 bool finished(uint32_t* code);                           // the game called exit()
+uint32_t swaps();                                        // how many pictures the game has asked to show
 }  // namespace os
