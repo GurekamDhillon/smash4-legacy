@@ -2,7 +2,7 @@
 
     python tools/card_check.py private/complete "<your .wua>"
 
-Needs a build made by tools/build_game.py. Brings it up to date, plays GamePad-Pro.txt once and lists what was drawn, what
+Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. Brings it up to date, plays GamePad-Pro.txt once and lists what was drawn, what
 was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
 earlier frames.txt with --before to check that.
 
