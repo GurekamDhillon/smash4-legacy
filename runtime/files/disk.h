@@ -20,12 +20,16 @@ int next(uint32_t folder, uint32_t from);                  // the folder's first
 int create(ppc::Context& c, uint32_t folder, const std::string& name, uint32_t kind);   // -1: no room
 bool resize(ppc::Context& c, uint32_t node, uint32_t size);     // false: no room. New bytes are zero
 uint32_t data(uint32_t node);                              // guest address of its bytes
-void remove(ppc::Context& c, uint32_t node);
-void move(ppc::Context& c, uint32_t node, uint32_t folder, const std::string& name);
+bool remove(ppc::Context& c, uint32_t node);
+bool move(ppc::Context& c, uint32_t node, uint32_t folder, const std::string& name);
 uint32_t room();
 bool good_name(const std::string& name);                   // can be a file name on every system
 
-void flushed();                                            // the game asked for its writes to be kept
+// Each direct child directory of ROOT is a separate save quota. Call resize
+// before an in-place write too, so the previous data survives until commit.
+uint32_t quota(uint32_t node);
+void flushed(ppc::Context& c, uint32_t folder);
+void rollback(ppc::Context& c, uint32_t folder);
 bool pending();
 bool load(ppc::Context& c, const char* folder, std::string& problem);   // makes the folder if needed
 bool store(std::string& problem);

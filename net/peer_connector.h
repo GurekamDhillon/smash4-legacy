@@ -55,7 +55,7 @@ class PeerConnector : public Link {
   PeerConnector& operator=(const PeerConnector&) = delete;
 
   // Opens the UDP socket. Port 0 lets the system choose; local_port() tells which it chose.
-  bool open(uint16_t local_port, std::string* error);
+  bool open(uint16_t local_port, std::string* error, bool loopback_only = false);
   uint16_t local_port() const { return local_port_; }
   // Starts dialing every candidate at once and accepting connections that arrive on the socket.
   // Both peers call this toward each other at the same time: each side's outgoing packets open
@@ -66,6 +66,9 @@ class PeerConnector : public Link {
   // limit passes: the two games do not share a start time, so each simply punches for its whole
   // window. A dial that the network library gives up on (about 15 s) is started again.
   bool connect(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error);
+  // Opt-in direct mode. One named peer, no neighbouring ports, no datagrams
+  // from other endpoints. Must follow a fresh open().
+  bool connect_exact(const Endpoint& peer, uint64_t now_us, std::string* error);
   void set_limit_us(uint64_t limit) { limit_us_ = limit; }
   // Lines for the host's log: the paths that come up, the one chosen, and what was heard when none
   // did. Called from poll() and pin_path(), on the caller's thread. They name IP addresses.
@@ -82,6 +85,9 @@ class PeerConnector : public Link {
   // guessed port, or one nobody named), and which side dialed it. Empty before one is chosen.
   std::string path_text() const;
   uint64_t packets_refused() const { return refused_; }
+  // Query on the network thread before closing a completed series. Flush
+  // sends packets but does not wait for the other host to acknowledge them.
+  bool reliable_pending() const;
 
   // Link
   bool send(uint8_t channel, const uint8_t* data, size_t size, bool reliable) override;
@@ -94,8 +100,10 @@ class PeerConnector : public Link {
   void close() override;
 
  private:
+  bool connect_impl(const std::vector<Endpoint>& candidates, uint64_t now_us, std::string* error, bool exact);
   struct Impl;
   Impl* impl_;
+  bool loopback_only_ = false;
   uint16_t local_port_ = 0;
   ConnectState state_ = ConnectState::Idle;
   ConnectFailure failure_ = ConnectFailure::None;

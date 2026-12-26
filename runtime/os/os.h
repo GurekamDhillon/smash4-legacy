@@ -41,7 +41,8 @@ constexpr uint32_t STACKS = 0x00200000, STACK_STEP = 0x00100000;
 struct Entry { const char* name; ppc::Fn fn; };
 struct Module { const char* name; const Entry* list; int count; };
 extern const Module threads_module, memory_module, system_module, files_module, saves_module, gx2_module, vpad_module, padscore_module, hpad_module, proc_ui_module, sound_module, mixer_module;
-extern const Module act_module, ac_module, aoc_module, fp_module, ndm_module, nfp_module, temp_module, uds_module, sockets_module, curl_module, olv_module, boss_module;
+extern const Module act_module, ac_module, acp_module, aoc_module, fp_module, ndm_module, nfp_module, temp_module, uds_module, sockets_module, curl_module, olv_module, boss_module;
+extern const Module zlib_module, dmae_module, mic_module, sysapp_module, misc_module, h264_module;
 
 // ---- for writing them: arguments and results where the console puts them ----
 inline uint32_t arg(Context& c, int n) { return c.r[3 + n]; }
@@ -75,14 +76,18 @@ void init_files(Context& c);
 void init_gx2(Context& c);
 void init_pads(Context& c);
 void init_network(Context& c);
+void register_sound_callbacks();
+void register_online_callbacks();
 uint32_t variable(const char* name);                     // where the game expects one of the system's variables, or 0
 bool make_thread(Context& c, uint32_t t, uint32_t entry, uint32_t argc, uint32_t argv, uint32_t stack, uint32_t size, int priority, uint32_t attr);
 
 // ---- starting a game ----
 struct Options {
   uint64_t start_time = 0;                               // ticks since 2000. Online, both players must use the same
-  const char* game = nullptr;                            // the .wua
+  const char* game = nullptr;                            // the .wua or extracted title folder(s)
   const char* saves = nullptr;                           // folder for save data. Without it nothing is kept. See disk::store
+  bool probe_update_only = false;                        // missing base game, for startup diagnostics only
+  const char* partial_archives = nullptr;                 // allowlisted files only, no complete base
 };
 // ---- controllers: the host sets them between runs, and nothing else reads real devices ----
 enum class PadKind : uint32_t { None, GamePad, Pro, GameCube };

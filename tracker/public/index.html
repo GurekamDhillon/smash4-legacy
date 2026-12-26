@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080f20">
+  <meta name="description" content="Follow Smash 4 Legacy from the native engine to tournament play. Open every checkpoint for its test, evidence and result.">
+  <title>Smash 4 Legacy · Road to release</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="preload" as="font" href="/fonts/oxanium.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/manrope.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/legacy.css">
+  <link rel="stylesheet" href="/gallery.css">
+  <link rel="stylesheet" href="/arena.css">
+  <link rel="stylesheet" href="/defense.css">
+  <link rel="stylesheet" href="/blockers.css">
+</head>
+<body>
+<header class="nav"><div class="wrap">
+  <a class="logo" href="#overview"><img width="42" height="42" src="/mark.svg" alt=""><span>SMASH 4 <b>LEGACY</b></span></a>
+  <nav aria-label="Tracker"><a href="#overview" aria-current="page">Overview</a><a href="#gallery">Screenshots</a><a href="#defense">DI lab</a><a href="#tests">All tests</a><a href="#activity">Timeline</a></nav>
+  <button id="sync" title="Check for updates" aria-label="Check for updates"><i></i><span>Syncing</span><b data-i="refresh"></b></button>
+  <a id="source" class="source" title="View source on GitHub" aria-label="View source on GitHub" href="https://github.com/seiiimy/smash4-legacy/tree/hero/full-build" target="_blank" rel="noopener"><b data-i="github"></b></a>
+</div></header>
+<main class="wrap">
+  <div role="status" id="notice" hidden></div>
+  <section id="overview" aria-label="Release progress">
+    <div class="head"><div><p class="cap"><b class="speed">///</b> Project progress</p><h1>Road to release</h1></div>
+    <div class="by"><div><strong>Seimy <span>+</span> Hero88go</strong><small id="age">Checking the latest results</small></div><div class="team" aria-hidden="true"><b>S</b><b>H</b></div></div></div>
+    <div class="hero" id="hero">
+      <div class="keyart" aria-hidden="true">
+        <div class="rays"></div>
+        <img class="fox" alt="" fetchpriority="high" src="https://www.smashbros.com/wiiu-3ds/images/character/fox/main.png">
+        <img class="link" alt="" fetchpriority="high" src="https://www.smashbros.com/wiiu-3ds/images/character/link/main.png">
+        <img class="mario" alt="" fetchpriority="high" src="https://www.smashbros.com/wiiu-3ds/images/character/mario/main.png">
+        <img class="pika" alt="" src="https://www.smashbros.com/wiiu-3ds/images/character/pikachu/main.png">
+      </div>
+      <div class="shade"></div>
+      <div class="measure">
+        <div class="cap"><b data-i="ping"></b> Estimated progress</div>
+        <div class="number" id="meter" role="progressbar" aria-label="Checks verified" aria-valuemin="0" aria-valuemax="100"><span id="major">–</span><small id="minor"></small><em>%</em></div>
+        <p id="score">Reading test results…</p><button class="policy" id="basis">How it’s measured</button>
+      </div>
+      <div id="race" aria-hidden="true">
+        <div id="runner"><span>◆</span></div>
+        <div class="goal"><div></div></div><div class="rail"><div></div></div>
+        <div class="ticks"></div>
+      </div>
+    </div>
+    <div id="summary"></div>
+    <div id="sources"></div>
+    <section id="blockers" hidden>
+      <div class="title"><h2>Major blockers</h2><a href="#tests?status=blocked" class="action">Blocked tests <b data-i="right"></b></a></div>
+      <div id="bottlenecks"></div>
+    </section>
+    <section id="arena" aria-label="Interactive race checkpoints">
+      <div class="arena-top"><h2>Checkpoint circuit</h2><button class="action" id="motion-toggle">Pause motion</button></div>
+      <div id="course-view"><div class="sky"></div><canvas aria-hidden="true"></canvas><div id="stops"></div></div>
+      <div id="pit"><div id="pit-icon"></div><div><small id="pit-cap"></small><strong id="pit-name"></strong></div><span id="pit-score"></span><a class="action" id="pit-link">View tests <b data-i="right"></b></a></div>
+    </section>
+    <section id="gallery"></section>
+    <div class="title"><h2>Live timeline</h2><a href="#activity" class="action">Full timeline <b data-i="right"></b></a></div>
+    <div id="latest"></div>
+    <section id="focus">
+      <div class="title"><h2>Race checkpoints</h2><a class="action" href="#tests">All tests <b data-i="right"></b></a></div>
+      <div id="map"></div>
+    </section>
+    <div class="title"><h2>Multiplayer lab</h2><button class="action" id="online">Open network tests <b data-i="right"></b></button></div>
+    <div id="lab"></div>
+  </section>
+  <section id="defense" hidden></section>
+  <section id="tests" hidden>
+    <div class="head"><div><p class="cap"><b class="speed">///</b> Verification</p><h1>All tests</h1></div><button class="action policy"><b data-i="info"></b> How scoring works</button></div>
+    <div class="tools">
+      <label class="search"><b data-i="search"></b><input id="query" type="search" placeholder="Search by test or mechanic" aria-label="Search checks"></label>
+      <select id="stage" aria-label="Checkpoint"><option value="">All checkpoints</option></select>
+      <select id="status" aria-label="Test status"></select>
+    </div>
+    <div class="results"><strong id="found" role="status"></strong><button id="reset" class="action">Clear filters</button></div>
+    <div id="rows"></div>
+  </section>
+  <section id="activity" hidden>
+    <div class="head"><div><p class="cap"><b class="speed">///</b> Project history</p><h1>Live timeline</h1></div><a href="https://relay-duo.pages.dev/?smash&amp;journal" target="_blank" rel="noreferrer" class="action">Relay timeline ↗</a></div>
+    <div class="tabs" id="feeds"><button data-view="all" aria-pressed="true">Everything</button><button data-view="test">Tests</button><button data-view="github">GitHub</button><button data-view="relay">Relay</button></div>
+    <div id="history"></div>
+  </section>
+  <noscript>JavaScript is required to display and check the live results.</noscript>
+</main>
+<footer class="wrap"><div><b>SMASH 4 LEGACY</b> <span>by Seimy &amp; Hero88go · <a href="https://www.smashbros.com/wiiu-3ds/us/" target="_blank" rel="noreferrer">Fighter art from Nintendo ↗</a></span></div><button class="action policy"><b data-i="info"></b> How scoring works</button></footer>
+<dialog id="details" aria-labelledby="detail-title"><button class="close" aria-label="Close" data-i="close"></button><div id="body"></div></dialog>
+<script type="module" src="/app.js"></script>
+</body></html>

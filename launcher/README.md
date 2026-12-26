@@ -1,0 +1,61 @@
+# Native launcher
+
+Open `Smash4Legacy.pyw` at the repository root with Python 3.12 and Tk, or run `python -m launcher.client`. Run this yourself when you want a window. The command line checks below are headless.
+
+**Legacy** is selected on each normal start. It targets Melee-style movement, defense and landing recovery with the Legacy TE presentation. **Vanilla** selects regular Wii U gameplay with rollback. Its network path sends the stock pad state through without Legacy action, timing, assist, or hitlag callbacks. Both modes agree on the profile before frame one. There is no fallback between them.
+
+The launcher is a development build. It can test native boot, run a local rollback trial, check a peer connection, and synchronize scripted input with a peer. The current player cannot render a retail match.
+
+## Local setup
+
+- The profile paths are `private/launcher/legacy/` and `private/launcher/vanilla/`. Each owns its settings, save input directory and reports. The boot check reads the selected save directory. Game saves are not written by headless startup.
+- Select a complete US WUA or parent folder of matching US base and v304 update. Use the [build directions](../docs/HANDOFF-NATIVE.md) and `private/full` as the build folder. The game location is configured per mode. The common executable and unmodified input dump can be shared. Never modify the original title to install Legacy.
+- Use the [network build instructions](../tests/session/README.md) with the synthetic fixture in `build/driver-fixture/gen`. Configure both peers with the same source revision. If you change revisions, refresh `S4_REVISION` before building. Build the launcher targets alongside the session trial and its offline reference.
+
+```text
+cmake --build build/session --target session_trial headless s4_direct s4_direct_session s4_session_io_test --parallel 1
+```
+
+## Check two peers
+
+Choose the same mode, build and test. One person chooses P1 and the other chooses P2. Each enters their own local UDP port and the other person's IPv4 address and port. Generate a fresh invitation and share it privately for that attempt. The launcher contacts only the specified endpoint. The remote address and invitation stay out of saved settings. Both peers need reachable UDP ports.
+
+- **Check peer** closes the connection after both sides acknowledge setup. It does not load an image or exchange pad inputs.
+- **Run peer simulation** keeps the connection open for 60 frames and a second 60-frame game. By default each peer creates its own temporary input script. The native driver sends provisional samples and committed pads, corrects past predictions, and confirms the final frame and input transcript before each game can pass. Both peers must agree on the build, profile, fixture image and simulation settings. The fixture uses no retail files, live controllers, display or sound device.
+- **Poll synthetic pads** switches the simulation to changing synthetic GameCube and Pro controller reports. Select it on both peers, or add `--synthetic-pads` to both commands below. Each peer samples the upcoming frame at two points before the final input. A replay reuses the original committed input. It never polls a controller again for that frame.
+
+For the same simulation on one computer, start these commands in separate terminals. Supply the same fresh 64-digit hexadecimal invitation at the private prompts. The launcher passes it to each helper through standard input.
+
+```text
+python -m launcher.client --profile legacy --slot 0 --port 51420 --session 127.0.0.1:51421
+python -m launcher.client --profile legacy --slot 1 --port 51421 --session 127.0.0.1:51420
+```
+
+### Automated verification
+
+```text
+build/session/s4_session_io_test
+python tests/launcher_connect.py
+python tests/session/direct_session.py
+```
+
+The first command verifies the controller and presentation interfaces in memory. The last command launches independent loopback peers using temporary ports. It compares every confirmed frame against a separate two-controller offline run, including memory, threads, drawing and sound. It checks both input providers in both modes, a rematch, recovery after measured packet drops and reordering, setup mismatches, malformed input and stalled or exited guests.
+
+Each replay replaces the corresponding pending graphics commands. Only confirmed frames deliver those commands alongside corrected TV and GamePad sound blocks. The consumer checks the order and digests the delivered commands and PCM after passing the samples through memory queues. The test compares that digest to the offline trace. The synthetic guest should request exactly one picture per frame. A clock that advances after the guest stops drawing fails this test.
+
+This output path accepts only the synthetic guest's self-contained alpha-test and swap commands. CMake checks the generated guest against the local fixture and pins its image digest. A matching pair of other images still fails before startup. Retail graphics commands can reference mutable guest resources. A real renderer will need to capture those resources safely before restoring or replacing their frame.
+
+For custom fixture scripts, `s4_direct_session` requires `--session --image FILE --script FILE --frames N --games N`, plus `--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port` and one of `--loopback` or `--direct`. Replace `--script FILE` with `--synthetic-pads` to poll a synthetic controller. Reserve `--direct` for a player initiating a connection to a specific non-loopback peer. The optional `--stress` injects packet faults on loopback only. Use 16 to 10,000 frames and one to five games. Each [script](../runtime/driver/script.h) starts at frame zero and contains strictly increasing changes for its own player only. Slot 0 uses player 1, slot 1 uses player 2. Repeated games reuse that local script.
+
+The helper reads the invitation from redirected standard input. It emits a single JSON receipt with `status=simulated` and `playable=false` only after all games pass. Exit codes distinguish invalid input (2), local setup failure (3), unconfirmed setup (4), driver startup (5), input exchange or guest failure (6), and result disagreement or incomplete verification (7). No result is posted to a service.
+
+### Local rollback diagnostics
+
+**Test local rollback** exercises a mixed-mode rejection followed by a same-mode two-game simulation with 80 ms of artificial delay. To repeat without opening the launcher, use either of the following commands.
+
+```text
+python -m launcher.client --rollback-check
+python -m launcher.client --profile vanilla --rollback-check
+```
+
+Use `--full-check` in place of `--rollback-check` for the complete 300-frame local test matrix. These are simulations. Both launch paths still need a rendered match, a stock comparison, separate save and content checks, real pads and an independent-machine direct match with rollback and rematch.

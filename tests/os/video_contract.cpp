@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Use with video_fixture.py and only the generated synthetic screen guest.
+#include "../../runtime/os/os.h"
+#include "../../runtime/state/save.h"
+#include <array>
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <vector>
+
+namespace {
+constexpr uint32_t work = 0x20000000, input = 0x20200000, pixels = 0x20300000;
+constexpr uint32_t vars = 0x20400000, callback = 0x10040;
+constexpr uint32_t bad = 0x01010000, stream_error = 0x01000000;
+ppc::Context c{};
+int checks = 0;
+void check(bool ok, const char* message) {
+    if (!ok) { std::fprintf(stderr, "FAIL video: %s\n", message); std::exit(1); }
+    ++checks;
+}
+uint32_t invoke(const char* name, std::initializer_list<uint32_t> args, double seconds = 0) {
+    auto fn = os::function("h264", name);
+    check(fn != nullptr, name);
+    int i = 3;
+    for (auto arg : args) c.r[i++] = arg;
+    c.r[1] = vars + 0x10000;
+    c.f[1].ps0 = seconds;
+    fn(c, ppc::g_memory);
+    return c.r[3];
+}
+void receive(ppc::Context& cpu, uint8_t*) {
+    const auto out = cpu.r[3];
+    check(os::rd32(out) == 1 && os::rd32(out + 8) == 0x1234abcd, "callback frame count or user pointer");
+    const auto result = os::rd32(os::rd32(out + 4));
+    check(os::rd32(result + 0x44) == pixels && os::rd32(result + 0x10) == 64 &&
+          os::rd32(result + 0x14) == 48 && os::rd32(result + 0x18) == 256, "NV12 descriptor");
+    os::wr64(vars + 0x20, os::rd64(result + 8));
+    os::wr32(vars + 0x28, os::rd32(vars + 0x28) + 1);
+}
+using Bytes = std::vector<uint8_t>;
+Bytes load(const char* file) {
+    std::ifstream src(file, std::ios::binary);
+    check(src.good(), "fixture path");
+    return Bytes(std::istreambuf_iterator<char>(src), {});
+}
+void upload(const Bytes& bytes) {
+    check(!bytes.empty() && bytes.size() < 0x100000, "sample length");
+    std::memcpy(ppc::span(input, uint32_t(bytes.size()), true), bytes.data(), bytes.size());
+}
+void sample(const Bytes& bits, const Bytes& nv12, unsigned index) {
+    upload(bits);
+    const double timestamp = index + .125;
+    check(invoke("H264DECSetBitstream", {work, input, uint32_t(bits.size())}, timestamp) == 0, "set stream");
+    check(invoke("H264DECExecute", {work, pixels}) == 0, "decode");
+    check(os::rd32(vars + 0x28) == index + 1 && os::rd64(vars + 0x20) == std::bit_cast<uint64_t>(timestamp),
+          "callback counter or double timestamp");
+    check(nv12.size() == 64 * 72, "NV12 fixture length");
+    for (unsigned y = 0; y < 72; ++y) {
+        const auto* row = ppc::span(pixels + y * 256, 256, false);
+        check(std::memcmp(row, nv12.data() + y * 64, 64) == 0, "NV12 pixels");
+        check(row[64] == 0xcd && row[255] == 0xcd, "row padding overwritten");
+    }
+}
+void zlib_rollback() {
+    // One stored block containing "abc". The first output call can hold
+    // just one byte. The next call uses the all-ones capacity sentinel.
+    constexpr uint32_t z = 0x21000000, in = z + 0x100, out = z + 0x200, version = z + 0x300;
+    const uint8_t data[] = {0x78, 1, 1, 3, 0, 0xfc, 0xff, 97, 98, 99, 2, 0x4d, 1, 0x27};
+    std::memcpy(ppc::span(in, sizeof data, true), data, sizeof data);
+    std::memcpy(ppc::span(version, 6, true), "1.2.5", 6);
+    ppc::set_function(callback + 4, [](ppc::Context& cpu, uint8_t*) {
+        const uint32_t allocations = os::rd32(vars + 0x80);
+        check(allocations < 2 && cpu.r[4] * cpu.r[5] <= 0x10000, "zlib allocation");
+        cpu.r[3] = 0x22000000 + allocations * 0x10000;
+        os::wr32(vars + 0x80, allocations + 1);
+    });
+    ppc::set_function(callback + 8, [](ppc::Context&, uint8_t*) {
+        os::wr32(vars + 0x80, os::rd32(vars + 0x80) - 1);
+    });
+    auto call = [&](const char* name, std::initializer_list<uint32_t> args) {
+        const auto fn = os::function("zlib125", name);
+        check(fn != nullptr, name);
+        c.r[1] = vars + 0x10000;
+        int i = 3;
+        for (auto v : args) c.r[i++] = v;
+        fn(c, ppc::g_memory);
+        return c.r[3];
+    };
+    os::wr32(z + 32, callback + 4);
+    os::wr32(z + 36, callback + 8);
+    check(call("deflateInit2_", {z, 6, 8, 0x80000000, 8, 0, version, 56}) == uint32_t(-2),
+          "invalid signed window bits");
+    check(!call("inflateInit_", {z, version, 56}), "inflate initialization");
+    os::wr32(z, in);
+    os::wr32(z + 4, sizeof data);
+    os::wr32(z + 12, out);
+    os::wr32(z + 16, 1);
+    check(!call("inflate", {z, 0}) && os::rd32(z + 20) == 1, "split inflate");
+    state::save(7);
+    auto finish = [&] {
+        os::wr32(z + 16, UINT32_MAX);
+        check(call("inflate", {z, 4}) == 1 && os::rd32(z + 20) == 3 && os::rd32(z + 16) == UINT32_MAX - 2 &&
+              std::memcmp(ppc::span(out, 3, false), "abc", 3) == 0, "max capacity sentinel");
+        check(!call("inflateEnd", {z}) && !os::rd32(vars + 0x80), "allocation lifetime");
+        return state::hash_memory();
+    };
+    const auto end = finish();
+    check(state::load(7) && finish() == end, "split inflate rollback");
+    state::forget();
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const bool unavailable = argc == 6 && !std::strcmp(argv[5], "--unavailable");
+    if ((argc != 5 && !unavailable) || !state::init()) return 2;
+    zlib_rollback();
+    const auto a = load(argv[1]), b = load(argv[2]), x = load(argv[3]), y = load(argv[4]);
+    check(x != y, "identical reference frames");
+    ppc::set_function(callback, receive);
+    os::wr32(vars, 0x1234abcd);
+    check(invoke("H264DECInitParam", {0, work}) == bad, "empty work buffer");
+    check(invoke("H264DECInitParam", {1024, 0}) == bad, "null work buffer");
+    check(invoke("H264DECMemoryRequirement", {66, 10, 64, 48, vars + 4}) == 0, "memory requirement");
+    const auto room = os::rd32(vars + 4);
+    check(room >= 1024 && room <= 0x100000, "unexpected requirement");
+    check(invoke("H264DECInitParam", {room, work}) == 0, "initialize");
+    check(invoke("H264DECSetParam_FPTR_OUTPUT", {work, callback}) == 0, "output function");
+    check(invoke("H264DECSetParam_OUTPUT_PER_FRAME", {work, 1}) == 0, "immediate output");
+    check(invoke("H264DECSetParam_USER_MEMORY", {work, vars}) == 0, "set user pointer");
+    check(invoke("H264DECSetParam_USER_MEMORY", {work, 0}) == bad, "null user pointer location");
+    check(invoke("H264DECOpen", {work}) == 0 && invoke("H264DECBegin", {work}) == 0, "begin stream");
+    check(invoke("H264DECExecute", {work, pixels}) == bad, "no bitstream");
+    check(invoke("H264DECSetBitstream", {work, 0xfffffff0, 32}) == bad, "invalid range");
+    upload(a);
+    check(invoke("H264DECGetImageSize", {input, uint32_t(a.size()), 0, vars + 8, vars + 12}) == 0 &&
+          os::rd32(vars + 8) == 64 && os::rd32(vars + 12) == 48, "SPS dimensions");
+    upload({0, 0, 1, 0x67, 66, 0, 10, 0x80});
+    check(invoke("H264DECGetImageSize", {input, 8, 0, vars + 8, vars + 12}) == stream_error, "truncated SPS");
+    upload({0, 0, 1, 0x67, 66, 0, 10, 0x80, 0, 0, 1, 0x68, 0xff, 0xff});
+    check(invoke("H264DECGetImageSize", {input, 14, 0, vars + 8, vars + 12}) == stream_error, "SPS crossed NAL");
+    check(invoke("H264DECSetBitstream", {work, input, 8}) == 0, "invalid sample setup");
+    check(invoke("H264DECExecute", {work, pixels}) == stream_error && !os::rd32(vars + 0x28),
+          "invalid stream reported a frame");
+    std::memset(ppc::span(pixels, 256 * 72, true), 0xcd, 256 * 72);
+    upload(a);
+    check(!invoke("H264DECSetBitstream", {work, input, uint32_t(a.size())}), "valid bitstream");
+    check(invoke("H264DECExecute", {work, work}) == bad && invoke("H264DECExecute", {work, input}) == bad &&
+          invoke("H264DECExecute", {work, 0xfffffff0}) == bad, "overlapping or invalid target");
+    if (unavailable) {
+        const auto before = state::hash_memory();
+        check(invoke("H264DECExecute", {work, pixels}) == stream_error &&
+              !os::rd32(vars + 0x28) && state::hash_memory() == before, "unavailable backend mutated state");
+        std::printf("PASS %d checks. No backend, no frame, no guest mutation\n", checks);
+        return 0;
+    }
+    sample(a, x, 0);
+    state::save(100);
+    const auto first = state::hash_memory();
+    sample(b, y, 1);
+    const auto second = state::hash_memory();
+    check(first != second && state::load(100) && state::hash_memory() == first, "rollback");
+    sample(b, y, 1);
+    check(state::hash_memory() == second, "replayed output differs");
+    check(invoke("H264DECEnd", {work}) == 0 && invoke("H264DECClose", {work}) == 0, "close");
+    check(invoke("H264DECExecute", {work, pixels}) == bad, "execute after close");
+    std::printf("PASS %d checks. Split inflate, synthetic IDR and P, independent NV12, rollback and guest callbacks\n", checks);
+}

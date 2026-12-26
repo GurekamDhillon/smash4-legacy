@@ -1,0 +1,256 @@
+// Numeric GX2 bindings at submission time. No guest pointers escape as host
+// pointers. See tests/gfx/draw_bridge.md for layouts and validation scope.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "commands.h"
+#include "surface.h"
+#include "../ppc/ppc.h"
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cstring>
+
+namespace gfx {
+enum class DrawIssue {
+  BadStream, EmptyDraw, IndexFormat, IndexRange, ColorTarget, DepthTarget,
+  VertexShader, PixelShader, GeometryShader, Reflection, UniformBlock, Texture, Sampler,
+  FetchProgram, FetchFormat, AttributeBuffer, AttributeRange, ShaderExecution, Rendered, Count
+};
+inline const char* explain(DrawIssue issue) {
+  switch (issue) {
+    case DrawIssue::BadStream: return "repair the command stream or display list";
+    case DrawIssue::EmptyDraw: return "check vertex and instance counts";
+    case DrawIssue::IndexFormat: return "implement this index encoding";
+    case DrawIssue::IndexRange: return "check index bytes, restart and base vertex";
+    case DrawIssue::ColorTarget: return "bind a mapped color target and check its size register";
+    case DrawIssue::DepthTarget: return "bind a depth target for depth or stencil testing";
+    case DrawIssue::VertexShader: return "check the vertex descriptor and program span";
+    case DrawIssue::PixelShader: return "check the pixel descriptor and program span";
+    case DrawIssue::GeometryShader: return "check geometry and vertex-copy programs";
+    case DrawIssue::Reflection: return "check the shader resource table count and address";
+    case DrawIssue::UniformBlock: return "bind the declared uniform block and verify its byte count";
+    case DrawIssue::Texture: return "bind a mapped texture at the declared sampler location";
+    case DrawIssue::Sampler: return "bind sampler registers at the declared location";
+    case DrawIssue::FetchProgram: return "check fetch record count, location and instance divisor";
+    case DrawIssue::FetchFormat: return "implement this fetch element format";
+    case DrawIssue::AttributeBuffer: return "bind a mapped attribute buffer for the fetch record";
+    case DrawIssue::AttributeRange: return "check stride, fetch offset and last referenced element";
+    case DrawIssue::ShaderExecution: return "execute the bound Latte shaders before rasterization";
+    case DrawIssue::Rendered: return "draw executed on the CPU";
+    default: return "unknown draw issue";
+  }
+}
+
+struct DrawPacket {
+  static constexpr uint32_t slots = 16;
+  static constexpr uint32_t sampler_slots = 18;
+  struct Buffer { uint32_t address, bytes, stride; };
+  struct Target { uint32_t address, size, view, info; };
+  struct Shader {
+    uint32_t descriptor, mode, block_count, blocks, sampler_count, samplers;
+    Buffer program, copy_program;
+  };
+  struct Attribute {
+    uint32_t location, slot, offset, format, channels, endian, divisor, bytes;
+  };
+  struct Stage {
+    uint32_t descriptor;
+    std::array<Buffer, slots> blocks;
+    std::array<std::array<uint32_t, 7>, sampler_slots> textures;
+    std::array<std::array<uint32_t, 3>, sampler_slots> samplers;
+    std::bitset<sampler_slots> sampler_set;
+    std::array<uint32_t, 1024> registers;
+    std::bitset<1024> register_set;
+  };
+  struct Bindings {
+    std::array<Stage, 3> stages;
+    std::array<Buffer, slots> buffers;
+    std::array<Target, 8> color;
+    Target depth;
+    uint32_t context, mode, fetch, elements, divisor[2], depth_control, restart;
+    bool restart_set;
+    std::array<uint32_t, 6> viewport;
+    std::array<uint32_t, 2> scissor;
+    std::array<uint32_t, 8> blend;
+    uint32_t color_control, channel_masks;
+    uint32_t alpha_test, alpha_to_mask, polygon, clip, stream_out;
+    uint32_t alpha_reference;                    // float bits
+    std::array<uint32_t, 4> blend_color;         // float bits
+    std::array<uint32_t, 2> stencil_masks;       // front, back: reference, then test mask << 8 and write mask << 16
+    bool blend_color_set, stencil_masks_set;
+    // Another context was loaded: what the game does not set again has values we did not see.
+    bool inherited;
+    std::bitset<TESS_MAX + 1> written;
+    bool special;
+  };
+  struct Draw {
+    uint64_t serial;
+    bool indexed;
+    uint32_t shape, count, first, instances, index_format, indices, max_vertex;
+    std::array<Shader, 3> shaders;
+    std::array<Attribute, 32> inputs;
+    DrawIssue issue;
+    uint32_t stage, slot;
+  };
+
+  Bindings bindings{};
+  Draw draw{};
+
+  // Scan at draw time, after any guest modifications since binding. Keep
+  // the first failure while collecting the other inspectable metadata.
+  void collect(const Bindings& active, uint64_t serial, bool indexed, const uint32_t* w, bool broken) {
+    bindings = active;
+    draw = {};
+    draw.serial = serial; draw.indexed = indexed; draw.shape = w[0]; draw.count = w[1];
+    draw.first = w[indexed ? 4 : 2]; draw.instances = w[indexed ? 5 : 3];
+    if (indexed) { draw.index_format = w[2]; draw.indices = w[3]; }
+    draw.issue = broken ? DrawIssue::BadStream : DrawIssue::ShaderExecution;
+    if (!draw.count || !draw.instances) problem(DrawIssue::EmptyDraw);
+    else indices();
+    // With the rasterizer off only the vertex shader runs: skinning into a stream buffer, for example.
+    const bool pixels = !(bindings.clip >> 22 & 1);
+    if (pixels) targets();
+    shader(0);
+    if (pixels) shader(1);
+    if (bindings.mode == 2) shader(2);
+    fetch();
+  }
+
+private:
+  static uint32_t word(const uint8_t* p) {
+    uint32_t value;
+    std::memcpy(&value, p, 4);
+    return ppc::swapped(value);
+  }
+  static bool mapped(uint32_t address, uint64_t bytes) {
+    return address && bytes && bytes <= UINT32_MAX && ppc::span(address, (uint32_t)bytes, false);
+  }
+  void problem(DrawIssue issue, uint32_t stage = 0, uint32_t slot = 0) {
+    if (draw.issue == DrawIssue::ShaderExecution) {
+      draw.issue = issue; draw.stage = stage; draw.slot = slot;
+    }
+  }
+  void indices() {
+    if (!draw.indexed) {
+      if (draw.count - 1 > UINT32_MAX - draw.first) return problem(DrawIssue::IndexRange);
+      draw.max_vertex = draw.first + draw.count - 1;
+      return;
+    }
+    const auto type = draw.index_format;
+    if (type != 0 && type != 1 && type != 4 && type != 9) return problem(DrawIssue::IndexFormat);
+    const uint32_t width = type & 1 ? 4 : 2;
+    if (draw.count > 1048576 || !mapped(draw.indices, uint64_t(draw.count) * width))
+      return problem(DrawIssue::IndexRange);
+    const auto* data = ppc::span(draw.indices, draw.count * width, false);
+    bool any = false;
+    for (uint32_t i = 0; i < draw.count; ++i) {
+      const auto* p = data + i * width;
+      uint32_t index = 0;
+      for (uint32_t j = 0; j < width; ++j)
+        index = (index << 8) | p[type < 2 ? width - 1 - j : j];
+      if (bindings.restart_set && index == bindings.restart) continue;
+      const int64_t vertex = int64_t(index) + int32_t(draw.first);
+      if (vertex < 0 || vertex > UINT32_MAX) return problem(DrawIssue::IndexRange);
+      draw.max_vertex = std::max(draw.max_vertex, (uint32_t)vertex);
+      any = true;
+    }
+    if (!any) problem(DrawIssue::EmptyDraw);
+  }
+  void targets() {
+    bool any = false;
+    for (unsigned i = 0; i < bindings.color.size(); ++i) {
+      const auto& t = bindings.color[i];
+      if (!t.address) continue;
+      any = true;
+      const uint32_t bits = surface::bits((t.info >> 2) & 63);
+      const uint64_t pixels = uint64_t(1 + ((t.size >> 10) & 0xFFFFF)) * 64;
+      if (!mapped(t.address, pixels * bits / 8)) problem(DrawIssue::ColorTarget, 0, i);
+    }
+    if (!any && !(bindings.depth.address && (bindings.depth_control & 3))) problem(DrawIssue::ColorTarget);
+    if (bindings.depth_control & 7) {
+      const auto& d = bindings.depth;
+      constexpr uint8_t bytes[] = {0, 2, 0, 4, 0, 4, 4, 8};
+      const uint64_t pixels = uint64_t(1 + ((d.size >> 10) & 0xFFFFF)) * 64;
+      if (!mapped(d.address, pixels * bytes[d.info & 7])) problem(DrawIssue::DepthTarget);
+    }
+  }
+  static bool texture(const std::array<uint32_t, 7>& t) {
+    // Lower bound for the base image only. A sampler must also validate
+    // the actual pitch, tile mode, slice and mip before any texel read.
+    const uint32_t width = (t[0] >> 19) + 1, height = (t[1] & 8191) + 1, format = t[1] >> 26;
+    const uint32_t block = surface::compressed(format) ? 4 : 1;
+    const uint64_t columns = (width + block - 1) / block, rows = (height + block - 1) / block;
+    return mapped(t[2], columns * rows * surface::bits(format) / 8);
+  }
+  void shader(unsigned k) {
+    // GX2VertexShader, GX2PixelShader and GX2GeometryShader have distinct
+    // register prefixes. Program bytes may be in the embedded GX2RBuffer.
+    struct Layout { uint32_t size, code, mode, resource; DrawIssue fault; };
+    static constexpr Layout layouts[] = {
+        {0x134, 0xD0, 0xD8, 0x124, DrawIssue::VertexShader},
+        {0xE8, 0xA4, 0xAC, 0xD8, DrawIssue::PixelShader},
+        {0xB0, 0x4C, 0x5C, 0xA0, DrawIssue::GeometryShader}};
+    const auto l = layouts[k];
+    const auto& stage = bindings.stages[k];
+    auto& s = draw.shaders[k];
+    s.descriptor = stage.descriptor;
+    if (!mapped(s.descriptor, l.size)) return problem(l.fault, k);
+    const auto* d = ppc::span(s.descriptor, l.size, false);
+    s.program = {word(d + l.code + 4), word(d + l.code), 0};
+    s.mode = word(d + l.mode);
+    s.block_count = word(d + l.mode + 4); s.blocks = word(d + l.mode + 8);
+    s.sampler_count = word(d + l.mode + 36); s.samplers = word(d + l.mode + 40);
+    if (!s.program.address) {
+      s.program.address = word(d + l.resource + 12);
+      if (uint64_t(word(d + l.resource + 4)) * word(d + l.resource + 8) < s.program.bytes) problem(l.fault, k);
+    }
+    if (!mapped(s.program.address, s.program.bytes) || s.program.bytes % 8) problem(l.fault, k);
+    if (k == 2) {
+      s.copy_program = {word(d + 0x58), word(d + 0x54), 0};
+      if (!mapped(s.copy_program.address, s.copy_program.bytes) || s.copy_program.bytes % 8) problem(l.fault, k);
+    }
+    if (s.block_count > slots || s.sampler_count > sampler_slots ||
+        (s.block_count && !mapped(s.blocks, s.block_count * 12)) ||
+        (s.sampler_count && !mapped(s.samplers, s.sampler_count * 12))) return problem(DrawIssue::Reflection, k);
+    for (uint32_t i = 0; i < s.block_count; ++i) {
+      const auto* b = ppc::span(s.blocks + i * 12, 12, false);
+      const auto slot = word(b + 4), size = word(b + 8);
+      if (slot >= slots || !size || stage.blocks[slot].bytes < size ||
+          !mapped(stage.blocks[slot].address, stage.blocks[slot].bytes)) problem(DrawIssue::UniformBlock, k, slot);
+    }
+    for (uint32_t i = 0; i < s.sampler_count; ++i) {
+      const uint32_t slot = word(ppc::span(s.samplers + i * 12 + 8, 4, false));
+      if (slot >= sampler_slots || !texture(stage.textures[slot])) problem(DrawIssue::Texture, k, slot);
+      else if (!stage.sampler_set[slot]) problem(DrawIssue::Sampler, k, slot);
+    }
+  }
+  void fetch() {
+    const uint32_t n = bindings.elements;
+    if (!n || n > draw.inputs.size()) return problem(DrawIssue::FetchProgram);
+    const uint32_t header = (((n + 15) / 16 + 1) * 8 + 15) & ~15u;
+    if (!mapped(bindings.fetch, header + n * 16)) return problem(DrawIssue::FetchProgram);
+    const auto* start = ppc::span(bindings.fetch + header, n * 16, false);
+    constexpr uint8_t widths[] = {1,1,2,2,2,4,4,4,4,4,4,4,8,8,8,8,12,12,16,16};
+    for (uint32_t i = 0; i < n; ++i) {
+      const auto* p = start + 16 * i;
+      const uint32_t a = word(p), format = word(p + 8), divisor = a >> 8 & 255;
+      auto& in = draw.inputs[i];
+      in = {a >> 16, a & 255, word(p + 4), format & 65535, word(p + 12), format >> 28 & 3, 0, 0};
+      if (in.slot >= slots || in.location >= 32 || divisor > 2 || (divisor && !(format >> 31)))
+        return problem(DrawIssue::FetchProgram, 0, in.slot);
+      if (format >> 31) {
+        in.divisor = divisor ? bindings.divisor[divisor - 1] : 1;
+        if (!in.divisor) return problem(DrawIssue::FetchProgram, 0, in.slot);
+      }
+      const unsigned type = format & 255;
+      if (type >= sizeof widths) return problem(DrawIssue::FetchFormat, 0, in.slot);
+      in.bytes = widths[type];
+      const auto& buffer = bindings.buffers[in.slot];
+      if (!mapped(buffer.address, buffer.bytes)) problem(DrawIssue::AttributeBuffer, 0, in.slot);
+      const uint32_t last = in.divisor && draw.instances ? (draw.instances - 1) / in.divisor : draw.max_vertex;
+      if (uint64_t(last) * buffer.stride + in.offset + in.bytes > buffer.bytes)
+        problem(DrawIssue::AttributeRange, 0, in.slot);
+    }
+  }
+};
+}  // namespace gfx

@@ -6,8 +6,14 @@
 namespace mu_net {
 namespace {
 
-const char kDescriptorMagic[4] = {'M', 'U', 'S', 'D'};
+const char kDescriptorMagic[4] = {'S', '4', 'S', 'D'};
 const char kDigestDomain[] = "MeleeUnlockedNet1 descriptor";
+
+bool valid_profile(const SessionDescriptor& d) {
+  if (d.profile == GameplayProfile::Legacy) return true;
+  return d.profile == GameplayProfile::Vanilla && !d.action_buffer[0] && !d.action_buffer[1] &&
+         !d.cancel_switches && !d.manual_l_cancel;
+}
 
 }  // namespace
 
@@ -15,8 +21,13 @@ bool validate(const SessionDescriptor& d, std::string* why) {
   auto refuse = [&](const char* text) { if (why) *why = text; return false; };
   if (d.protocol_version != kProtocolVersion) return refuse("The match was set up for a different network version");
   if (d.route != Route::P2PDirect && d.route != Route::P2PUnranked) return refuse("The match uses a mode this build does not have");
-  if (d.build_id.empty() || d.build_id.size() > kMaxBuildIdBytes) return refuse("The match has no usable build id");
-  if (d.input_delay < kMinInputDelay || d.input_delay > kMaxInputDelay) return refuse("The input delay is outside 1 to 15 frames");
+  if (!d.build_id.starts_with(kPadSchema) || d.build_id.size() == sizeof(kPadSchema) - 1 ||
+      d.build_id.size() > kMaxBuildIdBytes) return refuse("The match needs an S4 pad schema and build id");
+  if (d.input_delay > kMaxInputDelay) return refuse("The input delay is outside 0 to 15 frames");
+  if (!valid_profile(d)) return refuse("Unknown profile or Legacy controls supplied for Vanilla");
+  if (d.action_buffer[0] > 10 || d.action_buffer[1] > 10) return refuse("Action buffer outside 0 to 10");
+  if (d.cancel_switches & ~31u) return refuse("Unknown cancel switch");
+  if (d.manual_l_cancel & ~3u) return refuse("Manual L-cancel applies only to the first two players");
   if (d.rollback_horizon != kRollbackHorizon) return refuse("The rollback window is not the 7 frames this build plays");
   if (d.features & ~kKnownFeatures) return refuse("The match asks for a feature this build does not have");
   // The reserved bit is refused on purpose: nothing in this build acts on SAMPLE messages, so a
@@ -41,6 +52,7 @@ void serialize(const SessionDescriptor& d, std::vector<uint8_t>& out) {
   w.str8(d.build_id, kMaxBuildIdBytes);
   w.bytes(d.content_hash.data(), d.content_hash.size());
   w.u32(d.rules_profile);
+  w.u8(uint8_t(d.profile));
   w.bytes(d.match_id.data(), d.match_id.size());
   for (const auto& p : d.players) {
     w.u8(p.present ? 1 : 0);
@@ -54,6 +66,9 @@ void serialize(const SessionDescriptor& d, std::vector<uint8_t>& out) {
   w.u8(d.alt_stage);
   w.u32(d.rng_seed);
   w.u8(d.input_delay);
+  for (uint8_t frames : d.action_buffer) w.u8(frames);
+  w.u8(d.cancel_switches);
+  w.u8(d.manual_l_cancel);
   w.u8(d.rollback_horizon);
   w.u8(d.stocks);
   w.u32(d.timer_seconds);
@@ -72,6 +87,7 @@ bool parse(const uint8_t* data, size_t size, SessionDescriptor& out) {
   r.str8(d.build_id, kMaxBuildIdBytes);
   r.bytes(d.content_hash.data(), d.content_hash.size());
   d.rules_profile = r.u32();
+  d.profile = GameplayProfile(r.u8());
   r.bytes(d.match_id.data(), d.match_id.size());
   for (auto& p : d.players) {
     const uint8_t present = r.u8();
@@ -87,6 +103,10 @@ bool parse(const uint8_t* data, size_t size, SessionDescriptor& out) {
   d.alt_stage = r.u8();
   d.rng_seed = r.u32();
   d.input_delay = r.u8();
+  for (auto& frames : d.action_buffer) frames = r.u8();
+  d.cancel_switches = r.u8();
+  d.manual_l_cancel = r.u8();
+  if ((d.manual_l_cancel & ~3u) || !valid_profile(d)) return false;
   d.rollback_horizon = r.u8();
   d.stocks = r.u8();
   d.timer_seconds = r.u32();

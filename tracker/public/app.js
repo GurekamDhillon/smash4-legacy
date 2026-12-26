@@ -1,0 +1,281 @@
+import {score,labels,kinds,fingerprint,git} from './rules.mjs'
+import {gallery} from './gallery.js'
+import {circuit} from './arena.js'
+import {defense} from './defense.js'
+import {blockers} from './blockers.js'
+import icons from './icons.js'
+const $=s=>document.querySelector(s)
+const $$=s=>Array.from(document.querySelectorAll(s))
+const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const icon=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+icons[n]+'</svg>'
+const date=(s,short=false)=>new Date(s).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',...short?{}:{year:'numeric',timeZoneName:'short'}})
+const tag=(state,name=labels[state])=>'<span class="tag '+state+'"><i class="dot"></i>'+escape(name)+'</span>'
+const tint=['#4bf0c8','#66c9ff','#ffa67f','#c49aff','#54e3ef','#ffd477','#fe8998','#73adff','#57ecc5','#ffcc63']
+const pages=['overview','tests','activity','defense']
+const refreshCircuit=circuit(tint,icon)
+let board, course, digest, commits=[], latest, rows=[], feed='all', units=0, relay=false, access=false, branchOnline=false
+const scoped='legacy-readonly'
+const start=location.hash.slice(1)
+if(/^view=[0-9a-f]{64}$/.test(start)){
+  sessionStorage.setItem(scoped,start.slice(5))
+  history.replaceState(null,'',location.pathname+'#overview')
+}
+const filters={stage:$('#stage'),status:$('#status'),q:$('#query')}
+const popup=$('#details')
+const find=id=>board.checks.find(c=>c.id===id)
+const shareURL=(id,vars)=>'#'+id+(vars&&vars.size?'?'+vars:'')
+const link=(path,text)=>'<a class="action" href="'+git+'/'+path+'" target="_blank" rel="noopener">'+escape(text)+' '+icon('external')+'</a>'
+
+function overview(){
+  const {totals:t,checks}=board
+  const partial=Math.min(t.active*60,Math.max(0,units))
+  const percent=t.pass===checks.length?100:Math.min(99.9,Math.floor((100*t.pass+partial)*10/checks.length)/10)
+  $('#hero').style.setProperty('--point',percent+'%')
+  $('#major').textContent=Math.floor(percent)
+  $('#minor').textContent=percent===100?'':percent.toFixed(1).slice(-2)
+  $('#meter').setAttribute('aria-valuenow',percent)
+  $('#meter').setAttribute('aria-label','Estimated progress')
+  $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
+  $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
+  $('#basis').textContent='How the estimate works ↗'
+  $('#age').textContent='Updated '+date(board.updated,true)
+  const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
+  $('#summary').style.setProperty('--states',states.length)
+  $('#summary').innerHTML=states.map(k=>`<a class="summary ${k}" href="#tests?status=${k}">${icon(k)}<strong>${t[k]}</strong><span>${labels[k]}</span></a>`).join('')
+  $('#sources').innerHTML='<span>'+icon('github')+(branchOnline?commits.length+' public commits':commits.length?commits.length+' commits · partial feed':'GitHub unavailable')+'</span><span>'+icon('online')+(relay?'Relay connected':'Relay unavailable')+'</span><button class="action" id="team">'+(access?'Team details':'Private activity')+' '+icon('right')+'</button>'
+  $('#team').onclick=team
+  refreshCircuit(board.stages)
+  $('#map').innerHTML=board.stages.map((s,i)=>{
+    const n=s.checks.length, done=s.checks.filter(c=>c.state==='pass').length, p=Math.floor(done*100/n)
+    return `<a href="#tests?stage=${s.id}" class="lap" style="--tint:${tint[i]}"><div class="lap-top">${icon(s.id)}<span>CP ${String(i+1).padStart(2,'0')}</span></div><h3>${escape(s.name)}</h3><div class="track"><div style="width:${p}%"></div></div><div class="tally"><span>${done} / ${n} verified</span><b>${p}%</b></div></a>`
+  }).join('')
+  const panel=(name,symbol,txt,ids,names)=>`<article class="mini"><h3>${icon(symbol)} ${name}</h3><p>${txt}</p><div>${ids.map((id,i)=>'<a href="#tests?check='+id+'">'+tag(find(id).state,names[i])+'</a>').join('')}</div></article>`
+  $('#lab').innerHTML=panel('Simulated peers','network','Two players under delay, packet loss and reordering.',['simulated-delay','simulated-loss','native-loopback'],['Delay','Packet loss','Local UDP'])+
+    panel('Rollback','run','Seven-frame rewinds, plus input changes between ticks.',['rewind-windows','rewind-match','live-subframe'],['Simulation','Match','Subframe'])+
+    panel('Live multiplayer','ping','Independent clients, four one-way delays, zero desyncs.',['online-0ms','online-40ms','online-80ms','online-120ms'],['0 ms','40 ms','80 ms','120 ms'])
+}
+function tests(){
+  const query=filters.q.value.toLowerCase().trim().split(/\s+/)
+  const hits=board.checks.filter(c=>(!filters.stage.value||filters.stage.value===c.stage)&&(!filters.status.value||filters.status.value===c.state)&&query.every(q=>[c.id,c.name,c.test,c.group,kinds[c.kind]].join(' ').toLowerCase().includes(q)))
+  $('#found').textContent=hits.length+' of '+board.checks.length+' checks'
+  $('#rows').innerHTML=board.stages.map((s,i)=>{
+    const rows=hits.filter(c=>c.stage===s.id)
+    if(!rows.length)return ''
+    return `<section><div class="test-top" style="color:${tint[i]}">${icon(s.id)}<h3>${escape(s.name)}</h3><strong>${rows.filter(c=>c.state==='pass').length} / ${rows.length} verified</strong></div>${rows.map(c=>`<button class="check" data-id="${c.id}"><span><strong>${escape(c.name)}</strong><small>${escape(c.test)}</small></span><span class="kind">${kinds[c.kind]}</span>${tag(c.state)}${icon('arrow')}</button>`).join('')}</section>`
+  }).join('')||'<p class="empty">No matching tests. Try another term or clear the filters.</p>'
+}
+function activity(){
+  const people=['Hero88go','Seimy']
+  const items=[
+    ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
+    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[c.author,c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
+    ...rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
+      note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')}))
+  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const html=v=>{
+    const el=v.url?'a':'div'
+    return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.from==='github'?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.from==='test'?'arrow':'external'):''}</${el}>`
+  }
+  $('#latest').innerHTML=items.slice(0,5).map(html).join('')
+  $('#history').innerHTML=items.filter(v=>feed==='all'||v.from===feed).map(html).join('')||'<p class="empty">'+(feed==='relay'&&!access?'<button class="action" id="teamOpen">Connect a private Relay view ↗</button>':'No activity in this feed yet.')+'</p>'
+  if($('#teamOpen'))$('#teamOpen').onclick=team
+}
+function team(){
+  modal('<div class="cap">'+icon('online')+' Relay Duo</div><h2 id="detail-title">Team activity</h2>'+
+    (access?['Hero88go','Seimy'].map((who,i)=>{
+      const r=rows.find(r=>r.who===i)
+      return '<h3>'+who+'</h3><p>'+(r?date(r.at)+' · '+escape(r.topics.join(', ')||'Snapshot received'):'No new snapshot in the past 24 hours.')+'</p>'
+    }).join('')+'<button class="action" id="teamevents">Open the private timeline →</button><button class="action" id="remove">Disconnect this tab</button>':
+    '<p>The estimate includes project signals from both team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
+  if(access){
+    $('#remove').onclick=()=>{sessionStorage.removeItem(scoped);rows=[];access=false;overview();activity();close()}
+    $('#teamevents').onclick=()=>{close();location.hash='activity';$('#feeds [data-view="relay"]').click()}
+  }else $('#connect').onsubmit=async e=>{
+    e.preventDefault()
+    const form=e.target, v=form.querySelector('input').value.trim()
+    form.querySelector('input').value=''
+    const code=v.split('#').at(-1)
+    const hash=async x=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))),v=>v.toString(16).padStart(2,'0')).join('')
+    let view=/^view=[0-9a-f]{64}$/.test(code)?code.slice(5):/^[0-9a-f]{64}$/.test(code)?await hash('smash4-legacy-view-v1:'+await hash(code)):''
+    if(view && await loadRows(view)){
+      sessionStorage.setItem(scoped,view)
+      overview();activity();team()
+    }else form.querySelector('p').textContent='Could not open that private view. Check your team link.'
+  }
+}
+async function loadRows(view){
+  rows=[];access=false
+  if(!view)return false
+  try {
+    const res=await fetch('/api/team',{headers:{Authorization:'Bearer '+view},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
+    if(!res.ok)return false
+    const data=await res.json()
+    rows=data.rows.filter(r=>r.at>Date.now()-86400000&&[0,1].includes(r.who))
+    access=true
+  } catch {}
+  return access
+}
+function modal(html){
+  $('#body').innerHTML=html
+  if(!popup.open)popup.showModal()
+  popup.scrollTop=0
+}
+function detail(c){
+  const r=c.evidence
+  modal(`<div class="cap">${icon(c.stage)} ${escape(c.group)} · ${kinds[c.kind]}</div>
+  <h2 id="detail-title">${escape(c.name)}</h2>${tag(c.state)}
+  <h3>Pass criteria</h3><p>${escape(c.test)}</p>
+  <h3>${c.state==='pass'?'Verification':'Latest result'}</h3><p>${escape(r?.note||'No qualifying evidence has been recorded for this check.')}</p>
+  ${r?'<p class="meta">'+date(r.at)+(r.review?' · '+escape(r.review):'')+'</p>':''}
+  ${c.state==='pass'?link('blob/'+r.revision+'/'+r.proof,'Review source at '+r.revision.slice(0,7)):''}
+  <button class="action" id="related">All ${escape(c.group.toLowerCase())} tests ${icon('right')}</button>`)
+  $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
+}
+function policy(){
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Estimated</strong> adds 0.25 for each check marked in progress. In that checkpoint, a matching public commit within seven days adds 0.15 and relevant local activity in the last day adds 0.10 per person. Multiple commits earn no extra points. Blocked, failed and untested checks earn zero.</p><p>The estimate can fall as activity ages out. It measures progress through the checklist, not hours worked. Both totals round down. Only a fully verified release reaches 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+}
+function route(resetScroll=true){
+  if(!board)return
+  const [slug,search]=location.hash.slice(1).split('?')
+  const page=pages.includes(slug)?slug:'overview'
+  const args=new URLSearchParams(search)
+  for(const p of pages)$('#'+p).hidden=p!==page
+  for(const a of $$('nav a')) if(a.hash==='#'+page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')
+  const c=find(args.get('check'))
+  if(page==='tests'){
+    for(const [key,el] of Object.entries(filters))el.value=args.get(key)||''
+    if(!filters.stage.value)filters.stage.value=c?.stage||''
+    if(!filters.status.value)filters.status.value=''
+    tests()
+  }
+  if(c)detail(c)
+  else if(popup.open)popup.close()
+  if(slug==='blockers'){
+    const target=$('#bottlenecks details[data-key="'+(args.get('gate')||'first-match').replace(/[^a-z0-9-]/g,'')+'"]')||$('#bottlenecks details')
+    if(target)target.open=true
+    $('#blockers').scrollIntoView()
+  }
+  else if(slug==='gallery')$('#gallery').scrollIntoView()
+  else if(resetScroll&&!c)window.scrollTo(0,0)
+}
+function close(){
+  const [slug,search]=location.hash.slice(1).split('?')
+  const args=new URLSearchParams(search)
+  if(args.has('check')){
+    const c=find(args.get('check'))
+    args.delete('check')
+    if(!args.size && c)args.set('stage',c.stage)
+    history.replaceState(null,'',shareURL(slug,args))
+  }
+  popup.close()
+}
+function init(){
+  defense($('#defense'))
+  for(let i=0;i<=40;i++){
+    const t=document.createElement('i');t.style.left=i*2.5+'%'
+    if(i%10===0)t.textContent=i*2.5+'%'
+    $('.ticks').append(t)
+  }
+  gallery($('#gallery'),[
+    {src:'/shots/display.png',name:'Display diagnostic',caption:'All 147 draw packets were decoded in a 240-frame startup trace. No visible gameplay pixels reached the displays.',date:'2026-12-26T07:47:48Z'},
+    {src:'/shots/native.png',name:'Native C++ comparison',caption:'Both optimization settings matched 26,624 cases. The linked builds matched for 300 startup frames with partial game data.',date:'2026-12-26T07:39:30Z'},
+    {src:'/shots/network.png',name:'Two-player UDP',caption:'Windows test report. Both clients ran a synthetic game at four one-way delays, with an early-input control and a rematch.',date:'2026-12-26T05:47:30Z'},
+    {src:'/shots/rewind.png',name:'Rollback timing',caption:'10,000 seven-frame corrections matched. Nine samples reached the 12 ms limit on this test build.',date:'2026-12-26T05:45:00Z'}
+  ])
+  $('#feeds').onclick=e=>{
+    if(!e.target.dataset.view||!board)return
+    feed=e.target.dataset.view
+    for(const button of $$('#feeds button'))button.setAttribute('aria-pressed',button===e.target?'true':'false')
+    activity()
+  }
+  icons.github='<path fill="currentColor" stroke="none" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.08c-3.06.66-3.7-1.3-3.7-1.3-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.69 1.14 1.69 1.14.98 1.68 2.58 1.2 3.21.92.1-.71.38-1.2.7-1.47-2.44-.28-5.01-1.22-5.01-5.44 0-1.2.43-2.18 1.13-2.95-.11-.28-.49-1.4.11-2.91 0 0 .93-.3 3.03 1.12a10.6 10.6 0 0 1 5.52 0c2.1-1.42 3.02-1.12 3.02-1.12.61 1.51.23 2.63.12 2.91.7.77 1.13 1.75 1.13 2.95 0 4.23-2.58 5.16-5.03 5.44.4.34.75 1.01.75 2.04v3.03c0 .29.2.64.76.53A11 11 0 0 0 12 1"/>'
+  for(const el of $$('[data-i]'))el.innerHTML=icon(el.dataset.i)
+  $('#status').add(new Option('All statuses',''))
+  for(const [k,label] of Object.entries(labels))$('#status').add(new Option(label,k))
+  for(const el of Object.values(filters))el.oninput=()=>{
+    const args=new URLSearchParams()
+    for(const [k,f] of Object.entries(filters))if(f.value)args.set(k,f.value)
+    history.replaceState(null,'',shareURL('tests',args))
+    tests()
+  }
+  $('#rows').onclick=e=>{
+    const btn=e.target.closest('[data-id]')
+    if(!btn)return
+    const args=new URLSearchParams(location.hash.split('?')[1])
+    args.set('check',btn.dataset.id)
+    history.replaceState(null,'',shareURL('tests',args))
+    detail(find(btn.dataset.id))
+  }
+  $('#reset').onclick=()=>{history.replaceState(null,'','#tests');route(false)}
+  $('#online').onclick=()=>{location.hash='tests?stage=online'}
+  $$('.policy').forEach(b=>b.onclick=()=>board&&policy())
+  $('.close').onclick=close
+  popup.oncancel=e=>{e.preventDefault();close()}
+  popup.onclick=e=>{
+    const b=popup.getBoundingClientRect()
+    if(e.target===popup && (e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))close()
+  }
+  window.onhashchange=()=>route()
+  $('#sync').onclick=sync
+}
+async function get(url) {
+  const r=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(11000)})
+  if(!r.ok)throw Error('Fetch failed')
+  return r.json()
+}
+function render(report) {
+  board=score(course,report,digest)
+  blockers(board,labels,icon)
+  latest=report
+  overview()
+  activity()
+  route(false)
+}
+async function sync() {
+  const b=$('#sync')
+  if(b.disabled)return
+  b.disabled=true
+  $('#sync span').textContent='Syncing'
+  const notice=$('#notice')
+  let connected=false
+  try {
+    if(!board) {
+      const [plan,snapshot]=await Promise.all([get('/course.json'),get('/verified.json')])
+      course=plan
+      digest=await fingerprint(course)
+      $('#stage').length=1
+      for(const s of course.stages)$('#stage').add(new Option(s.name,s.id))
+      render(snapshot)
+    }
+    const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
+    commits=data.commits.filter(c=>/^[a-f0-9]{40}$/.test(c.sha)&&typeof c.title==='string'&&Number.isFinite(Date.parse(c.at)))
+    relay=!!data.relay
+    branchOnline=!!data.branchOnline
+    units=Number.isSafeInteger(data.units)?data.units:board.totals.active*25
+    overview()
+    activity()
+    if(!data.report)throw Error('No report received')
+    if(Date.parse(data.report.updated)<Date.parse(latest.updated))throw Error('Older report received')
+    if(JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report)
+    connected=!!(branchOnline||relay||data.feedOnline)
+    notice.hidden=true
+    b.title='Last checked '+new Date().toLocaleTimeString()+' · Refresh'
+  }catch(e) {
+    notice.textContent=board?'Showing the last checked snapshot. Live results are unavailable or could not be validated.':'Results unavailable. No progress can be verified until the report loads.'
+    notice.hidden=false
+    b.title='Check again'
+  } finally {
+    $('#sync span').textContent=connected?(branchOnline&&relay?'Live':'Partial'):'Offline'
+    b.classList.toggle('offline',!connected)
+    b.disabled=false
+  }
+}
+init()
+sync()
+let timer
+function listen(){
+  clearInterval(timer)
+  if(!document.hidden)timer=setInterval(sync,60000)
+}
+document.addEventListener('visibilitychange',()=>{listen();if(!document.hidden)sync()})
+listen()

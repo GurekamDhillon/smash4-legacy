@@ -1,0 +1,218 @@
+"""Two independent ENet processes. No LAN, user identity, hardware or outbox.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "rollback"))
+from peers import IMAGE, EXT, Failed, scripts, check_frame
+
+OUT = HERE.parents[1] / "build/session"
+REFUSALS = {"mismatch": "setup", "lcancel_mismatch": "lcancel",
+            "profile_mismatch": "profile", "desync": "state"}
+FIELDS = ("game", "count", "rewinds", "replayed", "max_depth", "stalls", "early",
+          "checksums", "samples", "ping_us", "audio_blocks", "ticks", "elapsed_us", "advance_us",
+          "rewind_tick_us", "stalled_tick_us", "max_advance_us", "late_ticks", "late_stalls", "max_late_us")
+
+
+def finish(child):
+    if child.poll() is None:
+        child.kill()
+    child.wait(timeout=10)
+    child.stdout.close()
+    child.stderr.close()
+    if child.stdin:
+        child.stdin.close()
+
+
+def terminal(child):
+    """Read only the terminal control run. Keep both sockets alive until then."""
+    records = []
+    for line in child.stdout:
+        records.append(line)
+        if line.startswith("REFUSED "):
+            break
+    return "".join(records)
+
+
+def open_pair(paths, delay, count, games, mode, revision, bins=OUT, profile="legacy"):
+    token = secrets.token_hex(16)
+    content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
+    with ExitStack() as stack:
+        children, port = [], 0
+        control = mode in REFUSALS
+        for slot, path in enumerate(paths):
+            p = subprocess.Popen([bins / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
+                                  str(delay), str(count), str(games), mode, content, token, profile],
+                                 stdin=subprocess.PIPE if control else subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="ascii")
+            children.append(p)
+            stack.callback(finish, p)
+            timer = threading.Timer(60 + games * (30 + count * .05), p.kill)
+            timer.daemon = True
+            timer.start()
+            stack.callback(timer.cancel)
+            line = p.stdout.readline().strip()
+            if (not re.fullmatch(r"PORT [0-9]+ [0-9a-f]{40} (legacy|vanilla) 5304 4", line)
+                    or line.split()[2:4] != [revision, profile]):
+                raise Failed(f"slot {slot} did not bind on the requested profile and headless revision")
+            port = int(line.split()[1])
+            if not 1 <= port <= 65535:
+                raise Failed("invalid ephemeral port")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            prefix = list(pool.map(terminal, children)) if control else ["", ""]
+            suffixes = list(pool.map(lambda p: p.communicate("Q" if control else None), children))
+            results = [(a + b, err) for a, (b, err) in zip(prefix, suffixes)]
+        for slot, (p, (data, err)) in enumerate(zip(children, results)):
+            if p.returncode:
+                raise Failed(f"{delay} ms {mode}, slot {slot}, exit {p.returncode}: "
+                             + " | ".join(e[-300:] for _, e in results))
+        return [data.splitlines() for data, err in results]
+
+
+def verify(lines, expected, games, slot, mode):
+    completed = []
+    actions = []
+    position = 0
+    for line in lines:
+        words = line.split()
+        if not words:
+            raise Failed("empty record")
+        if words[0] == "H" and len(words) >= 3 and int(words[1]) == len(completed) + 1:
+            check_frame(words[2:-1], expected, slot, position)
+            if not re.fullmatch("[0-9A-F]{8}", words[-1]):
+                raise Failed("missing action result")
+            actions.append(int(words[-1], 16))
+            position += 1
+        elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
+            result = dict(zip(FIELDS, map(int, words[1:-2])))
+            if (not result["count"] <= result["ticks"] or not 0 <= result["late_ticks"] <= result["ticks"]
+                    or not 0 <= result["late_stalls"] <= min(result["stalls"], result["late_ticks"])
+                    or not 0 <= result["advance_us"] <= result["elapsed_us"]
+                    or any(not 0 <= result[key] <= result["advance_us"]
+                           for key in ("max_advance_us", "rewind_tick_us", "stalled_tick_us"))):
+                raise Failed("invalid timing measurements")
+            if (position != len(expected) or result["count"] != position or result["game"] != len(completed) + 1
+                    or not 0 <= result["max_depth"] <= 7 or not result["checksums"]
+                    or not 5 * position <= result["audio_blocks"] <= 6 * position
+                    or (mode == "noearly" and (result["samples"] or result["early"]))):
+                raise Failed("incomplete or out-of-order report")
+            if not re.fullmatch("[0-9a-f]{64}", words[-2]) or not re.fullmatch("[0-9a-f]{32}", words[-1]):
+                raise Failed("missing transcript or game identity")
+            completed.append((result, words[-2:], actions))
+            actions = []
+            position = 0
+        else:
+            raise Failed("unrecognized session record")
+    if position or len(completed) != games or len({pair[1] for _, pair, _ in completed}) != games:
+        raise Failed("wrong number of games or reused game identity")
+    return completed
+
+
+def check_landings(actions, ms, mode):
+    """Check both fighters' confirmed landing events and every flash sample."""
+    mask = 2 if mode == "noearly" else {0: 0, 40: 3, 80: 1, 120: 2}[ms]
+    players = []
+    for slot in range(2):
+        manual = bool(mask & (1 << slot))
+        counts = [0, 0, 0, 0]
+        last = 0
+        for n, action in enumerate(actions, 1):
+            sample = (action >> (16 + slot * 8)) & 255
+            event = sample & 3
+            age = (n - 5) % 12
+            if age == 0:
+                if event not in ((2, 3) if manual else (1,)):
+                    raise Failed(f"wrong L-cancel mode for slot {slot} at {n}")
+                last = event
+                counts[event] += 1
+            elif event:
+                raise Failed("extra L-cancel event")
+            level = min(4, max(0, 10 - age)) if last in (2, 3) else 0
+            expected = event | (level << 2) | (32 if level and last == 3 else 0)
+            if sample != expected:
+                raise Failed(f"wrong L-cancel flash for slot {slot} at {n}")
+        if manual and not (counts[2] and counts[3]):
+            raise Failed("missing manual success or miss")
+        players.append(dict(manual=manual, automatic=counts[1], successes=counts[2], misses=counts[3]))
+    return players
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--frames", type=int, default=300)
+    ap.add_argument("--profile", choices=("legacy", "vanilla"), default="legacy")
+    ap.add_argument("--quick", action="store_true",
+                    help="test profile rejection and one delayed two-game direct session")
+    ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--bin-dir", type=Path, default=OUT, help="folder with session_trial")
+    ap.add_argument("--headless-dir", type=Path, help="folder with the reference headless program")
+    args = ap.parse_args()
+    if not 60 <= args.frames <= 10000 or args.report.exists():
+        ap.error("use a new report and 60 to 10000 frames")
+    runs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        paths, meta, expected = scripts(Path(tmp), args.frames, args.headless_dir or args.bin_dir / "driver")
+        cases = [(0, 1, "profile_mismatch")]
+        if args.quick:
+            cases.append((80, 2, "play"))
+        else:
+            if args.profile == "legacy":
+                cases.extend([(0, 1, "mismatch"), (0, 1, "lcancel_mismatch")])
+            cases.extend([(0, 1, "desync"), (0, 1, "play"), (40, 1, "play"),
+                          (80, 2, "play"), (120, 1, "play"), (80, 1, "noearly")])
+        for ms, games, mode in cases:
+            logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir, args.profile)
+            if mode in REFUSALS:
+                expected_msg = "REFUSED " + REFUSALS[mode]
+                if not all(lines and lines[-1] == expected_msg and
+                           (mode == "desync" or lines == [expected_msg]) for lines in logs):
+                    raise Failed("a control did not reject its injected fault")
+                runs.append({"test": mode, "refused_by_both": True})
+                print(f"PASS both peers rejected {mode}", flush=True)
+                continue
+            left, right = [verify(log, expected, games, slot, mode) for slot, log in enumerate(logs)]
+            if any(a[1] != b[1] for a, b in zip(left, right)):
+                raise Failed("peer transcripts or game identities disagree")
+            for (a, _, actions), (b, _, other_actions) in zip(left, right):
+                if actions != other_actions:
+                    raise Failed("peers reported different confirmed actions")
+                if args.profile == "vanilla":
+                    if any(actions):
+                        raise Failed("Vanilla applied Legacy actions")
+                    landings = []
+                else:
+                    landings = check_landings(actions, ms, mode)
+                if ms and not (a["rewinds"] + b["rewinds"]):
+                    raise Failed("delay failed to exercise rollback")
+                if ms and mode == "play" and not (a["early"] + b["early"]):
+                    raise Failed("provisional input never used")
+                runs.append({"test": mode, "one_way_ms": ms, "game": a["game"], "peers": [a, b],
+                             "synthetic_landings": landings, "transcripts_equal": True, "differences": 0})
+                print(f"PASS {args.profile} {ms}ms {mode} game {a['game']}, 2 x {args.frames}, "
+                      f"rewinds {a['rewinds']}/{b['rewinds']}, depth {a['max_depth']}/{b['max_depth']}", flush=True)
+    with args.report.open("x", encoding="utf-8") as f:
+        json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
+                   "revision": meta["revision"], "platform": meta["platform"],
+                   "profile": args.profile, "protocol": "0x5304", "descriptor_format": 4,
+                   "quick": args.quick,
+                   "task10_accepted": False, "runs": runs}, f, indent=2)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError, Failed) as exc:
+        sys.exit(f"Session incomplete: {exc}")

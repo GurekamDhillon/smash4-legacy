@@ -35,7 +35,8 @@ uint32_t call_guest(Context& c, uint32_t fn, uint32_t a, uint32_t b, uint32_t d)
 uint32_t game_data_end() { return game::data_end; }
 
 static const Module* const modules[] = {&threads_module, &memory_module, &system_module, &files_module, &saves_module, &gx2_module, &vpad_module, &padscore_module, &hpad_module, &proc_ui_module, &sound_module, &mixer_module,
-  &act_module, &ac_module, &aoc_module, &fp_module, &ndm_module, &nfp_module, &temp_module, &uds_module, &sockets_module, &curl_module, &olv_module, &boss_module};
+  &act_module, &ac_module, &acp_module, &aoc_module, &fp_module, &ndm_module, &nfp_module, &temp_module, &uds_module, &sockets_module, &curl_module, &olv_module, &boss_module,
+  &zlib_module, &dmae_module, &mic_module, &sysapp_module, &misc_module, &h264_module};
 static ppc::Fn find(const char* module, const char* name) {
   for (const Module* m : modules)
     if (!std::strcmp(m->name, module)) for (int i = 0; i < m->count; ++i) if (!std::strcmp(m->list[i].name, name)) return m->list[i].fn;
@@ -43,7 +44,7 @@ static ppc::Fn find(const char* module, const char* name) {
 }
 ppc::Fn function(const char* module, const char* name) { return find(module, name); }
 bool written(const char* module, const char* name) { return find(module, name) != nullptr; }
-uint32_t native(ppc::Fn fn) {                            // numbered in the order of first use, the same in every run
+uint32_t native(ppc::Fn fn) {                            // registration order determines the guest address
   static std::vector<ppc::Fn> known;
   size_t i = 0;
   while (i < known.size() && known[i] != fn) ++i;
@@ -113,8 +114,12 @@ bool boot(const char* image, const Options& options) {
   init_gx2(host);
   init_pads(host);
   init_network(host);
+  // This host table survives restore. A speculative constructor must never
+  // change the addresses exposed by a later, unrelated sound or service call.
+  register_sound_callbacks();
+  register_online_callbacks();
   std::string problem;
-  if ((options.game && !content::open(options.game, problem)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
+  if ((options.game && !content::open(options.game, problem, options.probe_update_only, options.partial_archives)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
   const char name[] = "cross_f.rpx";
   wr32(PROGRAM_ARGS, PROGRAM_ARGS + 8);
   for (uint32_t i = 0; i < sizeof name; ++i) ppc::st8(host, ppc::g_memory, PROGRAM_ARGS + 8 + i, (uint8_t)name[i]);

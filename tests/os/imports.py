@@ -13,6 +13,10 @@ def module(n):
         return "nn_olv2" if name == "nn_olv" else name
     if n in SOCKETS or n.startswith("NSSL"):
         return "nsysnet"
+    if n.startswith("ACP"):
+        return "nn_acp"
+    if n.startswith(("WBC", "WENC")):
+        return "padscore"
     for start, m in (("SAVE", "nn_save"), ("GX2", "gx2"), ("VPAD", "vpad"), ("KPAD", "padscore"), ("WPAD", "padscore"), ("HPAD", "nn_hpad"), ("ProcUI", "proc_ui"), ("AX", "snd_core"), ("MIX", "snd_user"),
                      ("AOC_", "nn_aoc"), ("TEMP", "nn_temp"), ("__sti___11_uds", "nn_uds"), ("curl_", "nlibcurl"), ("mw_curl", "nlibcurl")):
         if n.startswith(start):

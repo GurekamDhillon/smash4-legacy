@@ -12,20 +12,48 @@ namespace fs = std::filesystem;
 
 namespace disk {
 using os::rd32; using os::wr32;
+static fs::path folder_on_pc;
+static uint32_t stored;
+static std::map<std::string, bool> on_pc;                  // files and directories from the active save folder only
+static void detach() { folder_on_pc.clear(); on_pc.clear(); stored = 0; }
 // Node: kind, folder it is in, size, room, data, then its name
 constexpr uint32_t FLUSHES = BASE, TABLE = BASE + 0x1000, STEP = 0x120, HEAP = BASE + 0x100000;
 constexpr uint32_t N_IN = 4, N_SIZE = 8, N_ROOM = 12, N_DATA = 16, N_NAME = 0x20, LONGEST = 0xFF;
 static uint32_t at(uint32_t n) { return TABLE + n * STEP; }
+// Guest-side per-quota undo records survive ordinary frame restores. Each
+// record holds a quota root and either NEW_NODE or a saved node address.
+// Initial writes share the original file allocation until bytes are changed.
+constexpr uint32_t JOURNAL = TABLE + NODES * STEP, NEW_NODE = ~0u;
+static_assert(JOURNAL + NODES * 8 <= HEAP);
+static uint32_t undo(uint32_t n) { return JOURNAL + n * 8; }
+static uint32_t saved(uint32_t n) { return rd32(undo(n) + 4); }
 
 void format(ppc::Context& c) {
+  detach();                                             // a new boot without saves must not reuse the previous directory
   wr32(FLUSHES, 0);
-  os::fill(c, TABLE, 0, NODES * STEP);
+  os::fill(c, TABLE, 0, NODES * (STEP + 8));
   if (!os::heap_create(c, HEAP, BASE + SIZE - HEAP, 0)) os::stop(c, "no room for the save data");
   wr32(at(ROOT), FOLDER); wr32(at(ROOT) + N_IN, ~0u);
 }
 uint32_t kind(uint32_t n) { return rd32(at(n)); }
 uint32_t size(uint32_t n) { return rd32(at(n) + N_SIZE); }
 uint32_t data(uint32_t n) { return rd32(at(n) + N_DATA); }
+uint32_t quota(uint32_t n) {
+  while (n && rd32(at(n) + N_IN)) n = rd32(at(n) + N_IN);
+  return n;
+}
+static bool remember(ppc::Context& c, uint32_t n) {
+  if (saved(n) || !rd32(at(n) + N_IN)) return true;
+  const uint32_t record = os::heap_alloc(c, HEAP, STEP, 8);
+  if (!record) return false;
+  os::copy(c, record, at(n), STEP);
+  wr32(undo(n), quota(n)); wr32(undo(n) + 4, record);
+  return true;
+}
+static bool shared(uint32_t n) {
+  const uint32_t record = saved(n);
+  return record && record != NEW_NODE && data(n) && data(n) == rd32(record + N_DATA);
+}
 std::string name(uint32_t n) { return reinterpret_cast<const char*>(ppc::span(at(n) + N_NAME, LONGEST + 1, false)); }
 int next(uint32_t folder, uint32_t from) {
   for (uint32_t n = from; n < NODES; ++n) if (kind(n) && rd32(at(n) + N_IN) == folder) return (int)n;
@@ -41,31 +69,43 @@ static void set_name(ppc::Context& c, uint32_t n, const std::string& s) {
 }
 int create(ppc::Context& c, uint32_t folder, const std::string& s, uint32_t k) {
   for (uint32_t n = 1; n < NODES; ++n) {
-    if (kind(n)) continue;
+    if (kind(n) || saved(n)) continue;                   // a removed original may still come back
     os::fill(c, at(n), 0, STEP);
     wr32(at(n), k); wr32(at(n) + N_IN, folder); set_name(c, n, s);
+    if (folder) { wr32(undo(n), quota(folder)); wr32(undo(n) + 4, NEW_NODE); }
     return (int)n;
   }
   return -1;
 }
 bool resize(ppc::Context& c, uint32_t n, uint32_t bytes) {
+  if (bytes > SIZE || !remember(c, n)) return false;
   const uint32_t old = size(n), room = rd32(at(n) + N_ROOM);
-  if (bytes > room) {
-    if (bytes > SIZE) return false;
-    uint32_t want = std::max(bytes, std::min(room * 2, room + 0x100000));   // room to grow, if there is any
-    uint32_t to = os::heap_alloc(c, HEAP, want, 64);
-    if (!to) to = os::heap_alloc(c, HEAP, want = bytes, 64);
-    if (!to) return false;
-    os::copy(c, to, data(n), old);
-    os::heap_free(c, HEAP, data(n));
+  const bool keep = shared(n);
+  if (bytes > room || keep) {
+    uint32_t want = bytes <= room ? bytes : std::max(bytes, std::min(room * 2, room + 0x100000));
+    uint32_t to = want ? os::heap_alloc(c, HEAP, want, 64) : 0;
+    if (!to && want > bytes) to = os::heap_alloc(c, HEAP, want = bytes, 64);
+    if (bytes && !to) return false;
+    if (old && bytes) os::copy(c, to, data(n), std::min(old, bytes));
+    if (!keep) os::heap_free(c, HEAP, data(n));
     wr32(at(n) + N_DATA, to); wr32(at(n) + N_ROOM, want);
   }
   if (bytes > old) os::fill(c, data(n) + old, 0, bytes - old);
   wr32(at(n) + N_SIZE, bytes);
   return true;
 }
-void remove(ppc::Context& c, uint32_t n) { os::heap_free(c, HEAP, data(n)); os::fill(c, at(n), 0, STEP); }
-void move(ppc::Context& c, uint32_t n, uint32_t folder, const std::string& s) { wr32(at(n) + N_IN, folder); set_name(c, n, s); }
+bool remove(ppc::Context& c, uint32_t n) {
+  if (!remember(c, n)) return false;
+  if (!shared(n)) os::heap_free(c, HEAP, data(n));
+  if (saved(n) == NEW_NODE) os::wr64(undo(n), 0);
+  os::fill(c, at(n), 0, STEP);
+  return true;
+}
+bool move(ppc::Context& c, uint32_t n, uint32_t folder, const std::string& s) {
+  if (!remember(c, n)) return false;
+  wr32(at(n) + N_IN, folder); set_name(c, n, s);
+  return true;
+}
 uint32_t room() {
   uint32_t n = 0;
   for (uint32_t b = rd32(HEAP + 0x40); b; b = rd32(b + 12)) n += rd32(b + 4);
@@ -84,9 +124,6 @@ bool good_name(const std::string& s) {
 // ---- the folder on the PC ----
 static const char* const MARK = "smash4-legacy-saves.txt";    // only a folder with this file in it is ever changed
 static const char* const HALF = ".s4part";                    // a file not completely written yet
-static fs::path folder_on_pc;
-static uint32_t stored;
-static std::map<std::string, bool> on_pc;                     // what we put there or found there; true for folders
 static fs::path path_of(const std::string& s) {
   fs::path path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
   // Windows extended-length paths do not translate '/' in nested save names.
@@ -95,11 +132,35 @@ static fs::path path_of(const std::string& s) {
 }
 static std::string text_of(const fs::path& p) { const std::u8string s = p.generic_u8string(); return std::string(reinterpret_cast<const char*>(s.data()), s.size()); }
 
-void flushed() { wr32(FLUSHES, rd32(FLUSHES) + 1); }
+static bool finish(ppc::Context& c, uint32_t folder, bool restore) {
+  bool changed = false;
+  for (uint32_t n = 1; n < NODES; ++n) {
+    if (folder && rd32(undo(n)) != folder) continue;
+    const uint32_t record = saved(n);
+    if (!record) continue;
+    changed = true;
+    const uint32_t before = record == NEW_NODE ? 0 : rd32(record + N_DATA);
+    if (before != data(n)) os::heap_free(c, HEAP, restore ? data(n) : before);
+    if (restore) {
+      if (record == NEW_NODE) os::fill(c, at(n), 0, STEP);
+      else os::copy(c, at(n), record, STEP);
+    }
+    if (record != NEW_NODE) os::heap_free(c, HEAP, record);
+    os::wr64(undo(n), 0);
+  }
+  return changed;
+}
+void flushed(ppc::Context& c, uint32_t folder) {
+  finish(c, folder, false);
+  wr32(FLUSHES, rd32(FLUSHES) + 1);
+}
+void rollback(ppc::Context& c, uint32_t folder) {
+  if (finish(c, folder, true)) wr32(FLUSHES, rd32(FLUSHES) + 1);
+}
 bool pending() { return !folder_on_pc.empty() && rd32(FLUSHES) != stored; }
 
 bool load(ppc::Context& c, const char* folder, std::string& problem) {
-  folder_on_pc.clear(); on_pc.clear(); stored = 0;
+  detach();
   const fs::path root = path_of(folder);
   std::error_code e;
   fs::create_directories(root, e);
@@ -138,6 +199,7 @@ bool load(ppc::Context& c, const char* folder, std::string& problem) {
     }
     on_pc[s] = dir;
   }
+  finish(c, ROOT, false);                                  // the loaded files are the initial committed view
   folder_on_pc = root;
   return true;
 }

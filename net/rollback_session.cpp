@@ -17,7 +17,12 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <iconv.h>
+#include <bit>
+#endif
 
 namespace mu_net {
 namespace {
@@ -51,20 +56,43 @@ void put32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)
 void game_text(const std::string& utf8, int max_chars, uint8_t* out, size_t out_size) {
   std::memset(out, 0, out_size);
   if (utf8.empty() || out_size < 2) return;
-  wchar_t wide[512];
+#ifdef _WIN32
+  using Unit = wchar_t;
+  Unit wide[512];
   int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)std::min<size_t>(utf8.size(), 480), wide, 512);
+#else
+  // Only the legacy menu bridge uses this encoding. Driver pads and the
+  // session descriptor continue to travel as typed bytes and UTF-8.
+  using Unit = char16_t;
+  Unit wide[512];
+  constexpr auto local = std::endian::native == std::endian::little ? "UTF-16LE" : "UTF-16BE";
+  auto convert = [](const char* to, const char* from, const void* src, size_t size, void* dest, size_t bytes) {
+    auto cd = iconv_open(to, from);
+    if (cd == (iconv_t)-1) return 0;
+    char* in = const_cast<char*>(static_cast<const char*>(src));
+    char* ptr = static_cast<char*>(dest);
+    auto result = iconv(cd, &in, &size, &ptr, &bytes);
+    iconv_close(cd);
+    return result == size_t(-1) ? 0 : int(ptr - static_cast<char*>(dest));
+  };
+  int n = convert(local, "UTF-8", utf8.data(), std::min<size_t>(utf8.size(), 480), wide, sizeof wide) / 2;
+#endif
   if (n <= 0) return;
   if (n > max_chars) n = max_chars;
   if (n > 0 && wide[n - 1] >= 0xD800 && wide[n - 1] <= 0xDBFF) --n;   // never half a surrogate pair
   for (int i = 0; i < n; ++i) {
-    wchar_t& c = wide[i];
+    Unit& c = wide[i];
     const bool alnum = (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
     if (c == L'"') c = 0x201D;
     else if (c == L'\'') c = 0x2019;
-    else if (c > 0x20 && c < 0x7F && !alnum) c = (wchar_t)(c + 0xFEE0);
+    else if (c > 0x20 && c < 0x7F && !alnum) c = Unit(c + 0xFEE0);
   }
   char sj[1100];
+#ifdef _WIN32
   const int m = WideCharToMultiByte(932, 0, wide, n, sj, (int)sizeof sj, nullptr, nullptr);
+#else
+  const int m = convert("SHIFT_JIS", local, wide, 2 * n, sj, sizeof sj);
+#endif
   if (m <= 0) return;
   const size_t room = std::min<size_t>((size_t)m, out_size - 1);
   size_t k = 0;
@@ -746,16 +774,9 @@ struct RollbackSession::Impl {
       return;
     }
     ++counters.checksum_mismatches;
-    // The same judgment the game makes on these values: the low half may differ by one count
-    // (a value both games round on different sides of); anything more is a real divergence.
-    const int diff = (int)(int16_t)(ours & 0xFFFF) - (int)(int16_t)(theirs & 0xFFFF);
-    if (diff < -1 || diff > 1) {
-      if (!counters.desync) log("DESYNC: checksum mismatch at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
-      counters.desync = true;
-    } else if (!run.risk_logged) {
-      run.risk_logged = true;
-      log("desync risk at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
-    }
+    // These are state fingerprints. No numeric tolerance applies.
+    if (!counters.desync) log("DESYNC: checksum mismatch at frame %d (ours %08X, theirs %08X)", frame, ours, theirs);
+    counters.desync = true;
   }
 
   void advance_transcript() {
@@ -863,7 +884,9 @@ struct RollbackSession::Impl {
   void send_sample(int32_t target, const uint8_t* pad) {
     if (state != SessionState::Playing || !opt.early_inputs || !series.peer_info || series.peer_minor < 2) return;
     transport.build_sample(target, pad, message);
-    if (!message.empty()) send_plain(kChannelInput, message, false);
+    // A provisional pad loses its entire head start if it sits in the
+    // ENet queue until the next committed input flushes it.
+    if (!message.empty() && send_plain(kChannelInput, message, false)) link->flush();
   }
 
   void inputs(int32_t frame, int32_t finalized, uint32_t checksum, uint8_t delay, const uint8_t* pad, std::vector<uint8_t>& reply,
@@ -1020,6 +1043,44 @@ bool RollbackSession::start(const SessionDescriptor& descriptor, int local_slot,
 void RollbackSession::tick() {
   std::lock_guard<std::mutex> lock(impl_->mu);
   try { impl_->tick(impl_->now()); } catch (...) {}
+}
+
+bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t confirmed,
+                                      uint32_t check, InputTransport& snapshot) {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  auto& s = *impl_;
+  const auto now = s.now();
+  s.tick(now);
+  if ((s.state != SessionState::Ready && s.state != SessionState::Playing) ||
+      s.run.peer_gone || s.desc.input_delay != 0) return false;
+  auto& t = s.transport;
+  const auto local = t.local_latest();
+  if (confirmed < s.run.floor || confirmed > std::min(local, t.remote_latest()) ||
+      (confirmed > 0) != (check != 0) || frame != local + (pad ? 1 : 0) ||
+      frame - confirmed > kMaxCommitHistory || frame >= kGameFrameSpan ||
+      (!pad && !local) || (pad && !host::pad_wire::valid(pad))) return false;
+  if (!s.run.match_begun) s.begin_match(0, now);
+  if (confirmed) {
+    const auto [it, inserted] = s.checksums.emplace(confirmed, check);
+    if (!inserted && it->second != check) return false;
+    while (s.checksums.size() > kMaxChecksums) s.checksums.erase(s.checksums.begin());
+  }
+  s.run.floor = confirmed;
+  t.set_floor(confirmed);
+  t.set_checksum(confirmed, check);
+  if (pad && !t.commit(frame, pad)) return false;
+  t.drop_samples_through(t.remote_latest());
+  s.advance_transcript();
+  s.compare_checksums();
+  if (t.stats().conflicts || t.stats().gaps || !s.run.transcript_ok) return false;
+  t.build_commit(now, s.message);
+  if (s.message.empty() || !s.send_plain(kChannelInput, s.message, false)) return false;
+  s.link->flush();
+  // Send the final check to the peer even if we were first to see a
+  // disagreement. Never hand a divergent snapshot to the simulation.
+  if (s.counters.desync) return false;
+  snapshot = t;
+  return true;
 }
 
 void RollbackSession::on_inputs(int32_t frame, int32_t finalized, uint32_t finalized_checksum, uint8_t delay,

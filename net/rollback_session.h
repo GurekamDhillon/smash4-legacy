@@ -127,6 +127,12 @@ class RollbackSession {
   // Pumps the network. Never waits. Harmless to call from the host as well as the pump thread.
   void tick();
 
+  // Native two-player boundary. Wire numbers start at one, with no hidden
+  // local delay. Pass nullptr for a heartbeat while waiting for confirmation.
+  // The snapshot belongs to this tick. Simulate without holding the session lock.
+  bool driver_exchange(int32_t frame, const uint8_t* next_pad, int32_t confirmed,
+                       uint32_t state_check, InputTransport& snapshot);
+
   // Command 0xB0. `reply` always comes back kInputsReplySize bytes long.
   void on_inputs(int32_t frame, int32_t finalized, uint32_t finalized_checksum, uint8_t delay,
                  const uint8_t pad[kPadGameSize], std::vector<uint8_t>& reply);

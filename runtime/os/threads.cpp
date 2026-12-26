@@ -153,14 +153,32 @@ OS(__ghs_funlock_file) { sync::mutex_unlock(file_lock(c)); }
 OS(__ghs_flock_destroy) { sync::mutex_init(file_lock(c)); }
 OS(__ghsLock) { (void)c; sync::mutex_lock(GHS_LOCK); }
 OS(__ghsUnlock) { (void)c; sync::mutex_unlock(GHS_LOCK); }
-OS(__ghs_mtx_init) {
-  const uint32_t out = arg(c, 0), m = heap_alloc(c, rd32(BASE_HEAPS + 4), 0x2C, 8);
-  if (!m) stop(c, "no memory for a lock");
-  sync::mutex_init(m); wr32(out, m);
+// The C++ runtime still needs locks after the application replaces MEM2's
+// default heap. Keep the mutexes and their allocation state in the OS image.
+// A free slot has tag zero. sync::mutex_init sets a live mutex's tag.
+constexpr uint32_t MTX_BASE = OS_AREA + 0x8000, MTX_STEP = 0x40;
+static_assert(MTX_BASE >= FILE_LOCK_IDS + 100 * 4 && MTX_BASE + 512 * MTX_STEP == FS_STATE);
+static uint32_t library_mutex(Context& c, bool allow_empty = false) {
+  const uint32_t m = rd32(arg(c, 0));
+  if (!m && allow_empty) return 0;
+  if (m < MTX_BASE || m >= FS_STATE || (m - MTX_BASE) % MTX_STEP || !rd32(m))
+    stop(c, "invalid C library mutex");
+  return m;
 }
-OS(__ghs_mtx_dst) { const uint32_t at = arg(c, 0); heap_free(c, rd32(BASE_HEAPS + 4), rd32(at)); wr32(at, 0); }
-OS(__ghs_mtx_lock) { sync::mutex_lock(rd32(arg(c, 0))); }
-OS(__ghs_mtx_unlock) { sync::mutex_unlock(rd32(arg(c, 0))); }
+OS(__ghs_mtx_init) {
+  for (uint32_t m = MTX_BASE; m < FS_STATE; m += MTX_STEP) if (!rd32(m)) {
+    sync::mutex_init(m); wr32(arg(c, 0), m); return;
+  }
+  stop(c, "all 512 C library mutexes in use");
+}
+OS(__ghs_mtx_dst) {
+  if (const uint32_t m = library_mutex(c, true)) {
+    if (rd32(m + 0x1C)) stop(c, "destroying an owned C library mutex");
+    fill(c, m, 0, MTX_STEP); wr32(arg(c, 0), 0);
+  }
+}
+OS(__ghs_mtx_lock) { sync::mutex_lock(library_mutex(c)); }
+OS(__ghs_mtx_unlock) { sync::mutex_unlock(library_mutex(c)); }
 
 // ---- 64-bit atomics: nothing can interrupt one of our functions ----
 OS(OSGetAtomic64) { ret64(c, rd64(arg(c, 0))); }
@@ -264,6 +282,7 @@ OS(OSGetAlarmUserData) { ret(c, rd32(arg(c, 0) + A_USER)); }
 void init_threads(Context& c) {
   sched::on_finish = finished_thread;
   sync::mutex_init(GHS_LOCK);
+  fill(c, MTX_BASE, 0, FS_STATE - MTX_BASE);
   for (uint32_t i = 0; i < 100; ++i) { sync::mutex_init(FILE_LOCKS + i * 0x30); wr32(FILE_LOCK_IDS + i * 4, i); }
   for (uint32_t k = 0; k < 3; ++k) {
     const uint32_t t = ALARM_THREADS + k * THREAD_STEP;

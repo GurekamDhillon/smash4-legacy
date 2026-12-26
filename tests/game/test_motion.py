@@ -1,0 +1,183 @@
+"""Synthetic controls. No simulation results or fighter data are bundled.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import motion
+from scripts import encode, press
+
+
+def plan(scope="pilots"):
+    roster = motion.PILOTS if scope == "pilots" else motion.VETERANS
+    if scope == "extended":
+        roster = roster | {"new_1"}
+    fighter = dict(timing=dict(jump=4, descent=24, attack=20, run=20, turn=3),
+                   moves={"example": dict(setup="standing", changes=[press(5, "a"), press(6)])})
+    return dict(scope=scope, candidate="a" * 40, frames=60, stage="test", fixed_hit="test_hit",
+                fighters={code: deepcopy(fighter) for code in roster},
+                references=dict(movement="test_motion", moves="test_actions",
+                                tech="test_tech", newcomer="test_new"))
+
+
+def captures(case, header, ref, pads):
+    rows = []
+    for t, held in enumerate(pads):
+        active = 5 <= t < 10
+        events = list(case.events[t-5:t-4]) if active else []
+        dx = -1 if case.name == "wavedash-left" else 1
+        phase = {5: "startup", 6: "active", 7: "recovery"}.get(t, "ready")
+        hit = int(case.setup == "fixed-hit" and t >= 5)
+        rows.append(dict(frame=t, pads=held, x=dx * min(5, max(0, t - 4)), vx=dx if active else 0,
+                         y=int(active), vy=int(t == 5) - int(t == 10), damage=case.damage + hit,
+                         action="test" if active else "idle", phase=phase, events=events, facing=1,
+                         grounded=not active, actionable=phase == "ready"))
+    return [dict(header=dict(header, role=role, build=build), rows=deepcopy(rows))
+            for role, build in (("reference", ref), ("candidate", "a" * 40))]
+
+
+class Motion(unittest.TestCase):
+    def sample(self, name="dash-run-stop"):
+        for _, case, _, pads, header, ref in motion.schedule(plan(), Path()):
+            if case.name == name:
+                return case, header, ref, "a" * 40, pads, captures(case, header, ref, pads)
+        self.fail(name)
+
+    def test_complete_pilots_and_missing_case(self):
+        p = plan()
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "test"
+            motion.prepare(p, folder)
+            with self.assertRaises(FileExistsError):
+                motion.prepare(p, folder)
+            for base, case, _, pads, meta, ref in motion.schedule(p, folder):
+                for trace in captures(case, meta, ref, pads):
+                    (base / (trace["header"]["role"] + ".json")).write_text(json.dumps(trace), encoding="utf-8")
+            summary = motion.compare(p, folder)
+            self.assertFalse(summary["accepted"])
+            self.assertEqual(set(summary["fighters"]), motion.PILOTS)
+            for row in summary["fighters"].values():
+                self.assertEqual(row, dict(movement=24, moves=1, move_ids=["example"], frames=1500, differences=0))
+            (base / "candidate.json").unlink()
+            with self.assertRaisesRegex(ValueError, "move-example"):
+                motion.compare(p, folder)
+            (base / "input.txt").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "changed script"):
+                motion.compare(p, folder)
+
+    def test_rosters(self):
+        for mode, expected in (("pilots", 6), ("veterans", 23), ("extended", 24)):
+            p = plan(mode)
+            self.assertEqual(sum(1 for _ in motion.schedule(p, Path())), 25 * expected)
+            p["fighters"].pop(next(iter(motion.PILOTS)))
+            with self.assertRaisesRegex(ValueError, "roster"):
+                motion.validate(p)
+        p = plan()
+        for spec in p["fighters"].values():
+            spec["moves"].clear()
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            list(motion.schedule(p, Path()))
+
+    def test_retiming_and_fixed_hit(self):
+        p = plan()
+        def scripts():
+            return {case.name: (header["script"], header["fixed_hit"], header["damage"])
+                    for _, case, _, _, header, _ in motion.schedule(p, Path()) if header["fighter"] == "Mr"}
+        original = scripts()
+        hit = [original[f"launch-{d}"] for d in (0, 50, 100)]
+        self.assertEqual([x[2] for x in hit], [0, 50, 100])
+        self.assertEqual(len({x[:2] for x in hit}), 1)
+        self.assertNotEqual(original["perfect-pivot"], original["dash-dance"])
+        p["fighters"]["Mr"]["timing"]["jump"] += 1
+        self.assertNotEqual(original["wavedash-left"], scripts()["wavedash-left"])
+
+    def test_invalid_scripts(self):
+        for changes in ([press(0, "a")], [press(1, "a"), press(1)], [press(1, "a+plus")],
+                        [press(2, "a+a")], [press(4, x=101)], [press(5, rt=-1)], [press(20)], [press(5)]):
+            with self.assertRaises(ValueError):
+                encode(changes, 20)
+
+    def test_header_identity(self):
+        values = dict(build="b" * 40, setup="wrong", stage="elsewhere", fixed_hit="wrong",
+                      role="reference", script="0" * 16, fighter="other", damage=True, frames=60.0)
+        for key, value in values.items():
+            case = self.sample()
+            case[-1][1]["header"][key] = value
+            with self.assertRaisesRegex(ValueError, f"candidate header {key}"):
+                motion.check_case(*case)
+
+    def test_first_different_frame(self):
+        for key, other in dict(x=1e-14, y=2, vx=3, vy=4, damage=1, action="fall",
+                               grounded=True, facing=-1, actionable=True, events=["other"]).items():
+            c = self.sample()
+            rows = c[-1][1]["rows"]
+            rows[5][key] = other
+            rows[6]["frame"] = 0
+            with self.assertRaisesRegex(ValueError, f"frame 5 field {key}"):
+                motion.check_case(*c)
+
+    def test_timing(self):
+        c = self.sample("move-example")
+        c[-1][1]["rows"][6]["phase"] = "startup"
+        with self.assertRaisesRegex(ValueError, "frame 6 field phase"):
+            motion.check_case(*c)
+        for side in c[-1]:
+            side["rows"][6]["phase"] = "ready"
+        with self.assertRaisesRegex(ValueError, "timing window"):
+            motion.check_case(*c)
+
+    def test_stale_action_and_unfinished_jump(self):
+        c = self.sample("move-example")
+        for side in c[-1]:
+            side["rows"][2]["phase"] = "startup"
+        with self.assertRaisesRegex(ValueError, "unrelated action"):
+            motion.check_case(*c)
+        c = self.sample("double-jump")
+        for side in c[-1]:
+            for row in side["rows"][5:]:
+                row["grounded"] = False
+        with self.assertRaisesRegex(ValueError, "no landing"):
+            motion.check_case(*c)
+
+    def test_inert_or_untriggered(self):
+        for name, message in (("fall", "stationary"), ("short-hop", "missing ordered"),
+                              ("launch-50", "did not connect"), ("wavedash-left", "slide direction")):
+            c = self.sample(name)
+            for trace in c[-1]:
+                for row in trace["rows"]:
+                    if name == "fall":
+                        row.update(x=0, y=0, vx=0, vy=0)
+                    elif name == "short-hop":
+                        row["events"] = []
+                    elif name == "launch-50":
+                        row["damage"] = 50
+                    else:
+                        row["x"] *= -1
+            with self.assertRaisesRegex(ValueError, message):
+                motion.check_case(*c)
+
+    def test_dropped_frame_and_bad_input(self):
+        c = self.sample()
+        c[-1][1]["rows"].pop()
+        with self.assertRaisesRegex(ValueError, "candidate length"):
+            motion.check_case(*c)
+        for key, value in dict(frame=4, pads=[0] * 14, vx=float("inf"), x=True, action="").items():
+            c = self.sample()
+            c[-1][1]["rows"][5][key] = value
+            with self.assertRaisesRegex(ValueError, "frame 5 candidate"):
+                motion.check_case(*c)
+
+    def test_json(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.json"
+            for text in ('{"a":1,"a":2}', '{"a":NaN}', '[Infinity]'):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    motion.read(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

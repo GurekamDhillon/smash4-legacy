@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Headless scripted peer. Only normalized local pad samples cross the wire.
+#include "direct_session.h"
+#include "session_input.h"
+#include "session_output.h"
+#include "../net/driver_match.h"
+#include "../runtime/driver/script.h"
+#include "monocypher.h"
+#include "monocypher-ed25519.h"
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <thread>
+
+namespace launcher {
+using namespace mu_net;
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+
+bool image_digest(const char* path, Bytes32& digest, bool require_fixture = false) {
+    std::error_code error;
+    if (!fs::is_regular_file(path, error)) return false;
+    const auto size = fs::file_size(path, error);
+    if (error || !size || size > 65536) return false;
+    std::ifstream stream(path, std::ios::binary);
+    std::vector<uint8_t> bytes(size);
+    if (!stream.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) || stream.peek() != EOF) return false;
+    if (require_fixture) {
+        std::array<uint8_t, 64> hash{};
+        crypto_sha512(hash.data(), bytes.data(), bytes.size());
+        if (to_hex(hash.data(), hash.size()) != S4_FIXTURE_SHA512) return false;
+    }
+    crypto_blake2b(digest.data(), digest.size(), bytes.data(), bytes.size());
+    return true;
+}
+
+// Preserve the driver's own hashing sink. The driver frame number is still
+// zero-based while a command is emitted. DriverMatch confirms from one.
+class DrawCapture {
+    static inline DrawCapture* owner = nullptr;
+    decltype(gfx::sink) previous = nullptr;
+    static void draw(const uint32_t* words, size_t count) {
+        owner->previous(words, count);
+        owner->output.draw(int(driver::frame()) + 1, words, count);
+    }
+public:
+    io::OrderedOutput<s4net::horizon + 1> output;
+    bool install() {
+        if (owner || !gfx::sink) return false;
+        previous = gfx::sink;
+        owner = this;
+        gfx::sink = draw;
+        return true;
+    }
+    ~DrawCapture() {
+        if (owner == this) {
+            if (gfx::sink == draw) gfx::sink = previous;
+            owner = nullptr;
+        }
+    }
+};
+
+// Matches the canonical, little-endian records calculated independently by
+// tests/session/direct_session.py from a two-pad offline driver trace.
+struct Confirmations {
+    crypto_blake2b_ctx hash, delivery;
+    std::vector<uint8_t> record;
+    io::MutedPresenter sink;
+    bool progressing = true;
+    Confirmations() {
+        crypto_blake2b_init(&hash, 32);
+        crypto_blake2b_init(&delivery, 32);
+    }
+    void append(DrawCapture& capture, const s4net::Completed& frame) {
+        if (!progressing || !capture.output.publish(frame.number, frame.pictures, sink) ||
+            sink.drawn != frame.hashes.drawn || sink.heard != frame.hashes.heard) {
+            progressing = false;
+            return;
+        }
+        record.clear();
+        Writer w(record);
+        w.u32(frame.number - 1);
+        w.u32(frame.pictures);
+        w.u64(frame.hashes.memory);
+        w.u64(frame.hashes.threads);
+        w.u64(frame.hashes.drawn);
+        w.u64(frame.hashes.heard);
+        crypto_blake2b_update(&hash, record.data(), record.size());
+        record.clear();
+        w.u32(sink.presented - 1);
+        w.u64(sink.drawn);
+        w.u64(sink.heard);
+        crypto_blake2b_update(&delivery, record.data(), record.size());
+    }
+    static std::string finish(crypto_blake2b_ctx& context) {
+        Bytes32 digest;
+        crypto_blake2b_final(&context, digest.data());
+        return to_hex(digest.data(), digest.size());
+    }
+};
+
+// A draw marks the end of the agreed input window. No match result is
+// submitted to a server. Keep pumping until both peers have signed off.
+bool conclude(RollbackSession& session, PeerConnector& link, int frames, int game,
+              bool rematch, GameResult& result) {
+    std::array<uint8_t, kGameEndPayloadSize> payload{};
+    for (int i = 0; i < 4; ++i) {
+        payload[4-i] = uint8_t(frames >> (8*i));
+        payload[8-i] = uint8_t(game >> (8*i));
+    }
+    payload[13] = 0xff;
+    payload[14] = 1;
+    session.on_game_end(payload.data(), payload.size());
+    const auto deadline = Clock::now() + 12s;
+    while (Clock::now() < deadline) {
+        session.tick();
+        if (session.state() == SessionState::Failed) return false;
+        if (session.result(result) && result.peer_agreement >= 0) {
+            if (result.peer_agreement != 1) return false;
+            link.flush();
+            if (rematch ? session.next_game() == NextGame::Agreed : !link.reliable_pending())
+                return result.transcript_complete && result.transcript_frames == frames &&
+                    result.frame_length == uint32_t(frames) && result.game_index == uint32_t(game) &&
+                    !result.desync && !result.disconnected;
+        }
+        std::this_thread::sleep_for(2ms);
+    }
+    return false;
+}
+
+int fail(int code, const char* reason) {
+    std::fprintf(stderr, "Peer simulation stopped. %s\n", reason);
+    return code;
+}
+} // namespace
+
+bool Simulation::prepare(SessionDescriptor& d, int slot) {
+    // The source type and conditions belong to the negotiated settings.
+    // Each player's own samples stay local until the corresponding tick.
+    d.rules_profile = 0x53000000u | (uint32_t(stress) << 23) | (uint32_t(synthetic_pads) << 22) |
+                      (uint32_t(games) << 16) | frames;
+    if (!image_digest(image, d.content_hash)) return false;
+    if (synthetic_pads) return true;
+    std::error_code error;
+    driver::Script input;
+    std::string why;
+    if (!fs::is_regular_file(script, error) || fs::file_size(script, error) > 4 * 1024 * 1024 ||
+        error || !input.read(script, why) || input.changes.empty() || input.changes.front().frame)
+        return false;
+    local.clear();
+    local.reserve(frames);
+    for (size_t i = 0; i < input.changes.size(); ++i) {
+        const auto& change = input.changes[i];
+        const auto end = i + 1 == input.changes.size() ? frames : input.changes[i+1].frame;
+        if (change.player != slot || change.frame >= end || end > frames) return false;
+        local.resize(size_t(end), change.pad);
+    }
+    return true;
+}
+
+int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link, int slot,
+                    GameplayProfile profile) const {
+    std::ostringstream reply;
+    reply << "{\"status\":\"simulated\",\"profile\":\""
+          << (profile == GameplayProfile::Legacy ? "legacy" : "vanilla")
+          << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
+          << (synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
+    for (int game = 1; game <= games; ++game) {
+        Bytes32 current;
+        if (!image_digest(image, current, true) || current != session.descriptor().content_hash)
+            return fail(5, "The driver requires its original synthetic fixture image.");
+        if (session.state() != SessionState::Ready || session.descriptor().profile != profile ||
+            !driver::start(image, {}))
+            return fail(5, "The driver could not start with the agreed profile.");
+        s4net::DriverMatch match(session, slot);
+        DrawCapture capture;
+        if (!match.start() || !capture.install()) return fail(5, "Driver could not start the negotiated session.");
+        io::ScriptInput script_input(local);
+        io::SyntheticInput synthetic(slot);
+        io::Sampler sampler(synthetic_pads ? static_cast<io::InputProvider&>(synthetic) : script_input);
+        Confirmations output;
+        const auto dropped = test_link.dropped, reordered = test_link.reordered;
+        if (stress) test_link.set_plan({1, 150, 0, 450, 3, false});
+        const auto start = Clock::now();
+        const auto timeout = start + 30s + std::chrono::milliseconds(100 * frames);
+        auto next = start;
+        int ticks = 0;
+        while (match.local() < frames || !match.synced()) {
+            if (Clock::now() >= timeout) return fail(6, "Timed out waiting for confirmed frames.");
+            std::this_thread::sleep_until(next);
+            const int n = match.local();
+            // Let delayed packets drain before the final commit and rematch.
+            if (stress && n + 8 >= frames) test_link.set_plan({});
+            os::Pad pad{};
+            const bool commit = n < frames && match.can_sample();
+            if (commit && !sampler.poll(n, io::Phase::Commit, pad))
+                return fail(6, "Local controller could not commit this frame.");
+            capture.output.begin_tick();
+            if (!match.advance(commit ? &pad : nullptr,
+                               [&](const s4net::Completed& f) { output.append(capture, f); },
+                               [&](sound::Device d, const int16_t* pcm) { capture.output.audio(d, pcm); }))
+                return fail(6, "Input exchange, state comparison or driver step failed.");
+            if (!output.progressing || !capture.output.ok())
+                return fail(6, "Synthetic guest output was incomplete or out of order.");
+            next = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
+            std::this_thread::sleep_until(next - 10ms);
+            session.tick();
+            const bool predict = match.local() < frames && match.can_sample();
+            if (predict && (!sampler.poll(match.local(), io::Phase::Early, pad) || !match.provisional(pad)))
+                return fail(6, "Could not send the next provisional sample.");
+            std::this_thread::sleep_until(next - 4ms);
+            session.tick();
+            if (predict && synthetic_pads &&
+                (!sampler.poll(match.local(), io::Phase::Revised, pad) || !match.provisional(pad)))
+                return fail(6, "Could not revise a provisional sample.");
+        }
+        GameResult result{};
+        if (output.sink.presented != frames || sampler.commits != frames ||
+            capture.output.replaced != match.counts().replayed ||
+            !conclude(session, link, frames, game, game < games, result))
+            return fail(7, "Peers did not agree on the complete input transcript.");
+        const auto c = session.counters();
+        const auto& r = match.counts();
+        if (!c.checksums_compared || c.checksum_mismatches || c.messages_malformed ||
+            c.packets_rejected || c.transport.conflicts || c.transport.gaps)
+            return fail(7, "Incomplete checksums or inconsistent input history.");
+        if (game > 1) reply << ',';
+        reply << "{\"number\":" << game << ",\"frames\":" << frames
+              << ",\"confirmed\":" << match.confirmed() << ",\"acknowledged\":" << match.acknowledged()
+              << ",\"commits\":" << sampler.commits << ",\"early_polls\":" << sampler.early
+              << ",\"revisions\":" << sampler.revisions << ",\"revised_changes\":" << sampler.revised_changes
+              << ",\"final_changes\":" << sampler.final_changes << ",\"presented\":" << output.sink.presented
+              << ",\"replaced\":" << capture.output.replaced << ",\"tv_blocks\":" << output.sink.tv_blocks
+              << ",\"pad_blocks\":" << output.sink.pad_blocks
+              << ",\"checksums\":" << c.checksums_compared << ",\"rewinds\":" << r.rewinds
+              << ",\"replayed\":" << r.replayed << ",\"depth\":" << r.largest
+              << ",\"stalls\":" << r.stalls << ",\"speculative\":" << r.speculative
+              << ",\"early\":" << r.early << ",\"samples\":" << c.transport.samples_received
+              << ",\"dropped\":" << test_link.dropped - dropped
+              << ",\"reordered\":" << test_link.reordered - reordered
+              << ",\"agreement\":true,\"state_digest\":\"" << output.finish(output.hash)
+              << "\",\"output_digest\":\"" << output.finish(output.delivery)
+              << "\",\"transcript\":\"" << to_hex(result.transcript_digest.data(), 32) << "\"}";
+        if (game < games && !session.begin_next_game()) return fail(7, "Rematch refused.");
+    }
+    session.stop();
+    reply << "]}";
+    std::puts(reply.str().c_str());
+    return 0;
+}
+} // namespace launcher

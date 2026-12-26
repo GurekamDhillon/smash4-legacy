@@ -9,7 +9,10 @@ namespace mu_net {
 
 // The gameplay protocol. A peer that speaks another number is refused in the handshake; there is
 // no fallback between versions inside one session.
-constexpr uint16_t kProtocolVersion = 1;
+// Provisional S4 application ID. Eight packed S4 bytes have a different
+// meaning than eight Melee bytes. Refuse a legacy session before any input.
+constexpr uint16_t kProtocolVersion = 0x5304;
+constexpr char kPadSchema[] = "s4-pad1/";
 // The revision inside version 1. It never changes a layout or a rule of game 1, so it is not in the
 // handshake: a peer says it in INFO, and a peer that says nothing is revision 0. Revision 1 adds
 // more than one game in a session (INFO, NEXT, the per-game frame base of the input messages).
@@ -17,7 +20,7 @@ constexpr uint16_t kProtocolVersion = 1;
 // sender has not committed yet, sent only to a peer of revision 2 or later and used by the receiver
 // for prediction alone.
 constexpr uint8_t kProtocolMinor = 2;
-constexpr uint16_t kDescriptorFormat = 1;   // the canonical serialization below
+constexpr uint16_t kDescriptorFormat = 4;   // explicit gameplay profile, independent of route
 // Wire frame numbers of game k of a session start at (k - 1) x kGameFrameSpan, so an input message
 // still in flight from a finished game can never be read as a frame of the next one.
 constexpr int32_t kGameFrameSpan = 1 << 24;
@@ -26,7 +29,7 @@ constexpr int kRollbackHorizon = 7;         // frames the game can roll back; th
 constexpr int kMaxSlots = 4;
 constexpr int kPadWireSize = 8;             // pad bytes that travel
 constexpr int kPadGameSize = 12;            // pad bytes the game is handed (the last four are zero)
-constexpr int kMinInputDelay = 1;
+constexpr int kMinInputDelay = 0;
 constexpr int kMaxInputDelay = 15;
 constexpr size_t kMaxNameBytes = 31;
 constexpr size_t kMaxBuildIdBytes = 64;
@@ -37,6 +40,8 @@ enum class Route : uint8_t {
   P2PDirect = 1,     // a known peer: invitation, endpoint or LAN
   P2PUnranked = 2,   // found through the launcher's DHT lobby
 };
+
+enum class GameplayProfile : uint8_t { Legacy = 0, Vanilla = 1 };
 
 enum FeatureBits : uint32_t {
   // Reserved for provisional sub-frame input (SAMPLE messages). Always 0 for now: a descriptor
@@ -63,12 +68,16 @@ struct SessionDescriptor {
   std::string build_id;        // the build both sides run, at most kMaxBuildIdBytes
   Bytes32 content_hash{};      // game content both sides load (disc and gameplay mods)
   uint32_t rules_profile = 0;  // id of the rule set; 0 = the project's default singles rules
+  GameplayProfile profile = GameplayProfile::Legacy;
   Bytes16 match_id{};          // chosen by whoever proposed the match
   PlayerSlot players[kMaxSlots];
   uint16_t stage = 0x1F;
   uint8_t alt_stage = 0;
   uint32_t rng_seed = 0;
-  uint8_t input_delay = 2;
+  uint8_t input_delay = 0;
+  uint8_t action_buffer[2] = {}; // age of eligible presses, independent of network delay
+  uint8_t cancel_switches = 0;   // grab, up smash, glide toss, teeter, taunt
+  uint8_t manual_l_cancel = 0;   // bit i requires player i's own timing, zero is automatic
   uint8_t rollback_horizon = kRollbackHorizon;
   uint8_t stocks = 4;
   uint32_t timer_seconds = 8 * 60;

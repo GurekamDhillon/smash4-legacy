@@ -201,7 +201,37 @@ OS(SetTitleText) {
 OS(UploadFavoriteToCommunityDataParam) { const uint32_t p = self(c, SMALL_PARAM); if (p) { wr32(p, 0); wr32(p + 4, 0); } ret(c, p); }
 // Ours. The game keeps the data itself until it is sent, and it never is, so of texts only the length is kept
 enum Upload : uint32_t { U_FLAGS = 0, U_COMMUNITY = 4, U_PID = 8, U_WORK = 0x0C, U_MAX_TEXT = 0x14, U_TEXT = 0x18, U_MEMO = 0x1C, U_APP = 0x24, U_IMAGE = 0x2C, U_IMAGE_2 = 0x34, U_COMMON = 0x3C, U_SIZE = 0x48 };
-OS(UploadParam) { const uint32_t p = self(c, PARAM); if (p) fill(c, p, 0, U_SIZE); ret(c, p); }
+// Keep per-type counts outside caller-sized objects. The offline model
+// counts successful additions of the same common-data type. No payload
+// is sent, and the remote service's limits have not been verified.
+constexpr uint32_t TYPES = TASKS + MAX_TASKS * TASK_STEP, TYPE_STEP = 12;
+static void forget_types(uint32_t object) {
+  if (!object) return;
+  for (uint32_t a = TYPES; a + TYPE_STEP <= ONLINE + ONLINE_SIZE; a += TYPE_STEP)
+    if (rd32(a) == object) wr32(a, 0);
+}
+static uint32_t data_type(uint32_t object, uint32_t type, bool create) {
+  uint32_t free_at = 0;
+  if (!object) return 0;
+  for (uint32_t a = TYPES; a + TYPE_STEP <= ONLINE + ONLINE_SIZE; a += TYPE_STEP) {
+    const uint32_t owner = rd32(a);
+    if (owner == object && rd32(a + 4) == type) return a + 8;
+    if (!owner && !free_at) free_at = a;
+  }
+  if (!create || !free_at) return 0;
+  wr32(free_at, object); wr32(free_at + 4, type); wr32(free_at + 8, 0);
+  return free_at + 8;
+}
+OS(UploadParam) {
+  const uint32_t p = self(c, PARAM);
+  if (p) { forget_types(p); fill(c, p, 0, U_SIZE); }
+  ret(c, p);
+}
+OS(UploadDestructor) { forget_types(arg(c, 0)); destroy(c, nullptr); }
+OS(GetDataTypeNum) {
+  const uint32_t at = data_type(arg(c, 0), arg(c, 1), false);
+  ret(c, at ? rd32(at) : 0);
+}
 static void keep(uint32_t at, uint32_t data, uint32_t size) { wr32(at, data); wr32(at + 4, data ? size : 0); }
 OS(SetAppData) { if (arg(c, 1) && arg(c, 2) - 1 >= 0x400) { ret(c, BAD_SIZE); return; } keep(arg(c, 0) + U_APP, arg(c, 1), arg(c, 2)); ret(c, OLV_OK); }
 OS(SetBodyText) { const uint32_t n = arg(c, 1) ? wide_length(c, arg(c, 1), 256) : 0; if (n > 255) { ret(c, BAD_SIZE); return; } wr32(arg(c, 0) + U_TEXT, n); ret(c, OLV_OK); }
@@ -220,6 +250,9 @@ OS(SetExternalImageData2) {                              // two pictures, each w
 OS(AddCommonData) {
   if (!arg(c, 2)) { ret(c, NO_POINTER); return; }
   if (arg(c, 3) - 1 >= 0x1000) { ret(c, BAD_SIZE); return; }
+  const uint32_t at = data_type(arg(c, 0), arg(c, 1), true);
+  if (!at || rd32(at) == ~0u) { ret(c, BAD_SIZE); return; }
+  wr32(at, rd32(at) + 1);
   wr32(arg(c, 0) + U_COMMON, arg(c, 1)); keep(arg(c, 0) + U_COMMON + 4, arg(c, 2), arg(c, 3)); ret(c, OLV_OK);
 }
 // Ours: {flags, post} and {flags, community, person, post}
@@ -271,7 +304,8 @@ static const Entry olv_list[] = {
   NEW(28UploadEmpathyToPostDataParam, UploadEmpathyToPostDataParam), OLV(SetFlags, 28UploadEmpathyToPostDataParam, "FUi", set32<0>), OLV(SetPostId, 28UploadEmpathyToPostDataParam, "FPCc", set_post<4>),
 
   NEW(19UploadPostDataParam, UploadParam), NEW(28UploadDirectMessageDataParam, UploadParam), NEW(28UploadPostDataByPostAppParam, UploadParam), NEW(37UploadDirectMessageDataByPostAppParam, UploadParam),
-  {"__dt__Q3_2nn3olv15UploadParamBaseFv", destroy}, {"__dt__Q3_2nn3olv28UploadPostDataByPostAppParamFv", destroy}, OLV(AddCommonData, 15UploadParamBase, "FUiPCUcT1", AddCommonData),
+  {"__dt__Q3_2nn3olv15UploadParamBaseFv", UploadDestructor}, {"__dt__Q3_2nn3olv28UploadPostDataByPostAppParamFv", UploadDestructor},
+  OLV(AddCommonData, 15UploadParamBase, "FUiPCUcT1", AddCommonData), OLV(GetDataTypeNum, 15UploadParamBase, "CFUi", GetDataTypeNum),
   OLV(SetAppData, 15UploadParamBase, "FPCUcUi", SetAppData), OLV(SetBodyMemo, 15UploadParamBase, "FPCUcUi", SetBodyMemo), OLV(SetBodyText, 15UploadParamBase, "FPCw", SetBodyText),
   OLV(SetBodyTextMaxLength, 15UploadParamBase, "FUi", set_max_text<U_MAX_TEXT>), OLV(SetExternalImageData, 15UploadParamBase, "FPCUcUi", SetExternalImageData),
   OLV(SetExternalImageData, 15UploadParamBase, "FPCUcUiT1T2", SetExternalImageData2), OLV(SetCommunityId, 19UploadPostDataParam, "FUi", set_community<U_COMMUNITY>),
@@ -371,6 +405,10 @@ OS(TaskResult) { const uint32_t p = self(c, 4); if (p) wr32(p, 0); ret(c, p); }
 OS(TaskResultOf) { const uint32_t from = arg(c, 1), p = self(c, 4); if (p) wr32(p, rd32(from)); ret(c, p); }                 // objects given by value arrive as an address
 OS(TaskResultAssign) { wr32(arg(c, 0), rd32(arg(c, 1))); }
 OS(IsSuccess) { ret(c, rd32(arg(c, 0)) >> 31 ^ 1); }
+// BOSS has task + subtask error mappings, unlike ordinary nn::Result
+// codes. Our offline driver has no subtask detail. Use the general
+// 104-9999 diagnostic on failure, never invent a detailed network cause.
+OS(TaskErrorCode) { ret(c, rd32(arg(c, 0)) >> 31 ? 1049999u : 0); }
 
 OS(Title) { const uint32_t p = self(c, 0x18); if (p) { fill(c, p, 0, 0x18); wr32(p + 0x10, vtable(TITLE)); } ret(c, p); }
 OS(GetOptoutFlag) { ret(c, rd32(OPT_OUT)); }
@@ -419,6 +457,7 @@ static const Entry boss_list[] = {
   BOSS(Wait, 4Task, "FUiQ3_2nn4boss13TaskWaitState", Wait), BOSS(GetResult, 4Task, "CFPUi", GetResult),
   BOSS_NEW(10TaskResult, TaskResult), {"__ct__Q3_2nn4boss10TaskResultFQ2_2nn6Result", TaskResultOf}, BOSS(__as, 10TaskResult, "FQ3_2nn4boss10TaskResult", TaskResultAssign),
   BOSS(IsSuccess, 10TaskResult, "CFv", IsSuccess), BOSS(GetValue, 10TaskResult, "CFv", get32<0>),
+  BOSS(ErrorCode, 10TaskResult, "CFv", TaskErrorCode),
   BOSS_NEW(5Title, Title), BOSS_DT(5Title, destroy), BOSS(GetOptoutFlag, 5Title, "CFv", GetOptoutFlag), BOSS(SetOptoutFlag, 5Title, "Fb", SetOptoutFlag),
   BOSS_NEW(7Storage, Storage), BOSS_DT(7Storage, storage_dt), BOSS(Initialize, 7Storage, "FPCcQ3_2nn4boss11StorageKind", StorageInitialize), BOSS(GetDataList, 7Storage, "CFPQ3_2nn4boss8DataNameUiPUiT2", GetDataList),
   BOSS_NEW(8DataName, DataName), BOSS_NEW(6NsData, NsData), BOSS_DT(6NsData, destroy), BOSS(Initialize, 6NsData, "FRCQ3_2nn4boss7StoragePCc", NsDataInitialize), BOSS(Seek, 6NsData, "FLQ3_2nn4boss12PositionBase", Seek),
@@ -427,4 +466,10 @@ static const Entry boss_list[] = {
   {"__ct__Q4_2nn4boss9datastore13DataStoreDataFv", NsData}, {"__dt__Q4_2nn4boss9datastore13DataStoreDataFv", destroy}, {"Initialize__Q4_2nn4boss9datastore13DataStoreDataFRCQ3_2nn4boss7StoragePCc", NsDataInitialize},
   {"GetAttributes__Q4_2nn4boss9datastore13DataStoreDataCFPQ4_2nn4boss9datastore14DataAttributes", no_file}};
 const Module boss_module = {"nn_boss", boss_list, sizeof boss_list / sizeof *boss_list};
+void register_online_callbacks() {
+  native(destroy);
+  native(storage_dt);
+  native(before_register);
+  native(after_register);
+}
 }  // namespace os

@@ -457,6 +457,8 @@ OS(sound_loop) {
   ret(c, 0);
 }
 
+void register_sound_callbacks() { native(sound_loop); }
+
 // ---- the library as a whole ----
 OS(AXInit) {
   if (rd32(READY)) return;

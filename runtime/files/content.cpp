@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "content.h"
+#include "extracted.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,7 @@ static FILE* file;
 static uint64_t file_size, data_at, clock_, title_;
 static std::vector<uint8_t> records, names, tree;
 static std::vector<Node> nodes;
+static extracted::Paths loose;
 static std::vector<Cached> cache;
 static std::map<uint64_t, size_t> where;
 
@@ -61,8 +63,10 @@ static const std::vector<uint8_t>* block(uint64_t b) {
   return &cache[slot].data;
 }
 bool read(int i, uint64_t pos, void* to, uint32_t bytes) {
+  if ((size_t)i >= nodes.size() || (!to && bytes)) return false;
   const Node& n = nodes[(size_t)i];
   if (n.dir || pos > n.size || bytes > n.size - pos) return false;
+  if (!loose.empty()) return extracted::read(loose[(size_t)i], n.size, pos, to, bytes);
   auto* out = static_cast<uint8_t*>(to);
   for (uint64_t at = n.offset + pos; bytes;) {
     const auto* b = block(at / BLOCK);
@@ -130,10 +134,20 @@ void close() {
   if (file) std::fclose(file);
   file = nullptr; title_ = 0; clock_ = 0;
   nodes.clear(); cache.clear(); where.clear(); records.clear();
+  loose.clear(); names.clear(); tree.clear();
 }
-bool open(const char* path, std::string& problem) {
+bool open(const char* path, std::string& problem, bool probe_update_only, const char* partial_archives) {
   close();
+  problem.clear();
+  if (partial_archives && !probe_update_only) { problem = "archive probes require an extracted update"; return false; }
   const std::filesystem::path p{std::u8string(reinterpret_cast<const char8_t*>(path))};
+  std::error_code ec;
+  if (std::filesystem::is_directory(p, ec)) {
+    if (extracted::mount(p, probe_update_only, partial_archives, title_, nodes, loose, problem)) return true;
+    close();
+    return false;
+  }
+  if (probe_update_only) { problem = "a partial boot probe needs an extracted update directory"; return false; }
 #ifdef _WIN32
   file = _wfopen(p.c_str(), L"rb");
 #else

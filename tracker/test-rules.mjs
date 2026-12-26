@@ -1,0 +1,235 @@
+// Offline contract tests against the real course. Every result below is
+// synthetic, stays in memory and is never read by the public tracker.
+import assert from 'node:assert/strict'
+import course from './public/course.json' with { type: 'json' }
+import { fingerprint, score } from './public/rules.mjs'
+
+const criteria = course.stages.flatMap(stage => stage.checks)
+const ids = criteria.map(c => c.id)
+const fighters = course.stages.find(s => s.id === 'roster').checks.filter(c => c.id.startsWith('fighter-'))
+assert.equal(criteria.length, 282)
+assert.equal(new Set(ids).size, 282)
+assert.equal(fighters.length, 58)
+assert.equal(new Set(fighters.map(f => f.name)).size, 58)
+const digest = await fingerprint(course)
+assert.match(digest, /^[a-f0-9]{64}$/)
+assert.equal(await fingerprint(structuredClone(course)), digest)
+
+const at = '2025-01-01T10:00:00Z'
+const signed = '2025-01-01T11:00:00Z'
+const updated = '2025-01-01T12:00:00Z'
+const revision = '0123456789abcdef0123456789abcdef01234567'
+const previous = '76543210fedcba9876543210fedcba9876543210'
+const finish = 'release-approval'
+const empty = { version: 1, course: digest, updated, events: [], results: {} }
+const trial = { frames: 10000, depth: 7, restores: 10000, differences: 0 }
+const pair = { players: 2, frames: 600, desyncs: 0 }
+const playable = { playable: true, frames: 600, pictures: 600, inputs: 100, runs: 2, differences: 0 }
+const early = { provisional: 240, corrected: true }
+const metrics = {
+  'generated-compile': { files: 1525, compiled: 1525, errors: 0, linked: true },
+  'import-coverage': { requested: 841, resolved: 841, missing: 0 },
+  'vanilla-match': playable, 'legacy-match': playable, 'first-match': playable, 'match-input': playable, 'repeat-match': playable,
+  'rewind-windows': trial, 'rewind-linux': trial, 'rewind-match': trial,
+  'rollback-budget': { ...trial, maxMs: 11.99, misses: 0 },
+  'simulated-delay': { ...pair, delays: [0, 40, 80, 120] },
+  'native-loopback': { ...pair, delays: [0, 40, 80, 120] },
+  'simulated-loss': { ...pair, drops: 8, duplicates: 5, reordered: 2 },
+  'early-input-off': { ...pair, provisional: 0 },
+  'early-input-fixture': { ...pair, ...early },
+  'vanilla-direct': { corrections: 12, rematches: 1, stock: true, differences: 0 },
+  'legacy-direct': { corrections: 12, rematches: 1, stock: false, differences: 0 },
+  'live-rollback': { corrections: 5, differences: 0 },
+  'live-subframe': { ...early, gainMs: 0.75 },
+  'roster-catalog': { fighters: 58, minOutfits: 10, missing: 0 }
+}
+for (const ms of [0, 40, 80, 120]) metrics['online-' + ms + 'ms'] = { delayMs: ms }
+for (const c of fighters) {
+  metrics[c.id] = { outfits: 10, icons: 10, portraits: 10, moves: 40, failures: 0 }
+}
+function record({ id, kind }) {
+  const network = kind === 'network' ? { ...pair, independent: true } : {}
+  return {
+    state: 'pass', kind, revision, at: id === finish ? signed : at,
+    environment: kind === 'fixture' ? 'simulation' : kind === 'source' ? 'local' : 'target',
+    proof: 'tests/tracker/' + id + '.md',
+    review: kind === 'approval' ? 'Hero approved' : 'Fixture reviewer',
+    note: 'Fabricated result for the offline scoring tests only.',
+    metrics: { ...network, ...metrics[id] }
+  }
+}
+const results = Object.fromEntries(criteria.map(c => [c.id, record(c)]))
+const run = rows => score(course, { ...empty, results: rows }, digest)
+const complete = { ...empty, results }
+const passed = run(results)
+assert.equal(passed.percent, 100)
+assert.equal(passed.totals.pass, 282)
+assert.deepEqual(passed.checks.map(c => c.id), ids)
+assert.ok(passed.checks.every(c => c.evidence.revision === revision))
+
+// An invalid individual pass must fail on its own merits, even without a final review.
+let refused = 0
+function invalid(id, changes) {
+  assert.ok(results[id], 'Unknown fixture ' + id)
+  const row = { ...results[id], ...changes }
+  assert.throws(() => run({ [id]: row }), /Incomplete evidence|Invalid result/, id + ' accepted ' + JSON.stringify(changes))
+  ++refused
+}
+function wrong(id, changes) {
+  invalid(id, { metrics: { ...results[id].metrics, ...changes } })
+}
+
+const start = run({})
+assert.equal(start.percent, 0)
+assert.equal(start.totals.pending, 282)
+const partial = {
+  'first-match': { ...results['first-match'], state: 'active' },
+  'live-subframe': { ...results['live-subframe'], state: 'blocked' },
+  'online-40ms': { ...results['online-40ms'], state: 'pending' },
+  'live-rollback': { ...results['live-rollback'], state: 'failed' }
+}
+assert.deepEqual(run(partial).totals, { pass: 0, active: 1, blocked: 1, pending: criteria.length-3, failed: 1 })
+assert.equal(run(partial).percent, 0)
+assert.equal(run({ ...partial, 'driver-fixture': results['driver-fixture'] }).percent, Math.floor(1000/criteria.length)/10)
+assert.equal(score(course, {
+  ...empty, events: [{ at, name: 'Milestone', id: 'first-match', note: 'An update alone is worth no credit.' }]
+}, digest).percent, 0)
+invalid('first-match', { state: 'partial' })
+for (const id of ids) {
+  invalid(id, { proof: undefined })
+  invalid(id, { review: '' })
+}
+for (const proof of [
+  '/tmp/test', '../outside', 'private/trace', 'https://example.com', '', '.', 'private',
+  'PRIVATE/trace', './private/trace', 'tests/Private/trace', 'tests//trace', 'tests/./trace',
+  'tests/', 'tests\\trace', 'tests/..%2ftrace', 'tests/../trace', '.git/config', 'C:/trace'
+]) {
+  invalid('first-match', { proof })
+}
+invalid('first-match', { kind: 'fixture' })
+invalid('first-match', { revision: 'abc123' })
+invalid('first-match', { at: '2025-01-01T12:01:00Z' })
+wrong('generated-compile', { linked: false })
+wrong('generated-compile', { compiled: 1524 })
+wrong('import-coverage', { missing: 1 })
+wrong('first-match', { playable: false })
+wrong('match-input', { inputs: 0 })
+wrong('repeat-match', { runs: 1 })
+wrong('repeat-match', { differences: 1 })
+
+for (const c of criteria) {
+  invalid(c.id, { environment: undefined })
+  if (c.kind !== 'fixture') invalid(c.id, { environment: 'simulation' })
+  if (['source', 'fixture'].includes(c.kind)) invalid(c.id, { environment: 'target' })
+  if (['disc-stats', 'global-rules', 'parameter-table'].includes(c.id)) {
+    assert.equal(run({ [c.id]: { ...results[c.id], environment: 'local' } }).totals.pass, 1)
+  } else if (c.kind !== 'source') {
+    invalid(c.id, { environment: 'local' })
+  }
+  if (c.kind === 'approval') invalid(c.id, { review: 'Approved by the test harness' })
+  if (c.kind === 'network') {
+    wrong(c.id, { players: 1 })
+    wrong(c.id, { independent: false })
+    wrong(c.id, { desyncs: 1 })
+  }
+}
+for (const id of ['rewind-windows', 'rewind-linux', 'rewind-match', 'rollback-budget']) {
+  wrong(id, { frames: 9999, restores: 9999 })
+  wrong(id, { restores: 9999 })
+  wrong(id, { depth: 6 })
+  wrong(id, { differences: 1 })
+}
+wrong('rollback-budget', { maxMs: 12 })
+wrong('rollback-budget', { maxMs: NaN })
+wrong('rollback-budget', { misses: 1 })
+for (const id of ['simulated-delay', 'native-loopback']) {
+  wrong(id, { delays: '0,40,80,120' })
+  wrong(id, { delays: [0, 40, 80, 120, 'other'] })
+  wrong(id, { delays: undefined })
+}
+for (const ms of [0, 40, 80, 120]) {
+  for (const id of ['simulated-delay', 'native-loopback']) {
+    wrong(id, { delays: metrics[id].delays.filter(n => n !== ms) })
+  }
+  wrong('online-' + ms + 'ms', { delayMs: ms + 1 })
+}
+for (const field of ['drops', 'duplicates', 'reordered']) {
+  wrong('simulated-loss', { [field]: undefined })
+  wrong('simulated-loss', { [field]: 0 })
+}
+wrong('early-input-off', { provisional: 1 })
+wrong('live-rollback', { corrections: 0 })
+wrong('live-rollback', { differences: 1 })
+for (const id of ['early-input-fixture', 'live-subframe']) {
+  wrong(id, { provisional: 0 })
+  wrong(id, { corrected: false })
+}
+wrong('live-subframe', { gainMs: 0 })
+wrong('live-subframe', { gainMs: Infinity })
+wrong('roster-catalog', { fighters: 57 })
+wrong('roster-catalog', { fighters: 59 })
+wrong('roster-catalog', { minOutfits: 9 })
+wrong('roster-catalog', { minOutfits: '10' })
+wrong('roster-catalog', { missing: 1 })
+invalid('roster-catalog', { metrics: undefined })
+for (const c of fighters) {
+  wrong(c.id, { outfits: 9, icons: 9, portraits: 9 })
+  wrong(c.id, { icons: 9 })
+  wrong(c.id, { portraits: 9 })
+  wrong(c.id, { moves: 0 })
+  wrong(c.id, { failures: 1 })
+}
+
+const draft = { ...results }
+delete draft[finish]
+assert.equal(run(draft).percent, Math.floor(1000*(criteria.length-1)/criteria.length)/10)
+for (const id of Object.keys(draft)) {
+  const missing = { ...results }
+  delete missing[id]
+  assert.throws(() => run(missing), /Sign-off/, 'Signed with missing check ' + id)
+  const stale = { ...results, [id]: { ...results[id], revision: previous } }
+  assert.throws(() => run(stale), /Sign-off/, 'Signed across revisions for ' + id)
+}
+wrong('vanilla-direct', {stock:false})
+wrong('legacy-direct', {stock:true})
+wrong('vanilla-direct', {rematches:0})
+wrong('legacy-direct', {corrections:0})
+for (const state of ['pending', 'active', 'failed', 'blocked']) {
+  assert.throws(() => run({ ...results, 'live-rollback': { ...results['live-rollback'], state } }), /Sign-off/)
+}
+assert.throws(() => run({ ...results, [finish]: { ...results[finish], at: '2025-01-01T09:59:00Z' } }), /Sign-off/)
+assert.throws(() => run({ ...results, typo: results['live-rollback'] }), /Unknown test/)
+assert.throws(() => score(course, { ...complete, course: '0'.repeat(64) }, digest), /Results do not match/)
+const edited = structuredClone(course)
+edited.stages[0].checks[0].test += ' Additional criterion.'
+const changed = await fingerprint(edited)
+assert.notEqual(changed, digest)
+assert.throws(() => score(edited, complete, changed), /Results do not match/)
+assert.throws(() => score(edited, { ...complete, course: changed }, changed), /Unreviewed course/)
+// Keep the count, evidence and approvals intact while substituting an unrelated
+// check. Neither re-hashing the substitution nor reusing the old hash is valid.
+for (const id of ['fighter-falco', 'fighter-mii-gunner', 'crouch-cancel', 'manual-l-cancel', 'defense-rollback', 'wavebounce', 'wavedash-left',
+                  'dacus', 'auto-l-cancel', 'rewind-match', 'live-subframe']) {
+  const swapped = structuredClone(course)
+  const check = swapped.stages.flatMap(s => s.checks).find(c => c.id === id)
+  check.id = id + '-substitute'
+  const renamed = { ...results, [check.id]: results[id] }
+  delete renamed[id]
+  const key = await fingerprint(swapped)
+  assert.notEqual(key, digest)
+  for (const expected of [key, digest]) {
+    const report = { ...complete, results: renamed, course: expected }
+    assert.throws(() => score(swapped, report, expected), /Unreviewed course/, id)
+  }
+}
+const duplicate = structuredClone(course)
+duplicate.stages[0].checks[0].id = duplicate.stages[0].checks[1].id
+const repeated = await fingerprint(duplicate)
+assert.throws(() => score(duplicate, { ...empty, course: repeated }, repeated), /Invalid check/)
+const short = structuredClone(course)
+short.stages[7].checks.pop()
+const shortened = await fingerprint(short)
+assert.throws(() => score(short, { ...empty, course: shortened }, shortened), /Incomplete release criteria/)
+assert.equal(run(results).percent, 100)
+console.log('PASS scoring across 282 checks and 58 fighters, ' + refused +
+            ' invalid pass records refused, 281 omissions and 281 stale builds blocked')

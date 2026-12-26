@@ -1,0 +1,44 @@
+// Dependencies are grouped around player outcomes. Their tests retain
+// individual evidence states, including the one formal first-match blocker.
+const groups=[
+  ['01','Complete base title','base-content',['update-check','base-content','dlc-content'],
+   'The Rivals 2 extract supplied dt00, dt01, ls and resource. The US v304 update supplies the executable. The loader still needs a matching base title and its original media.',
+   'Find US base 0005000010144F00 with code/app.xml, code/cross_f.rpx, content/movie and content/sound. The opening movie and menu audio were missing during startup.'],
+  ['02','Visible gameplay','first-match',['vulkan-output','menu-boot','first-match','match-input'],
+   'The latest 240-frame test read all 147 draw requests. Five of 12 sampled shaders produced vertex positions. All 30 inspected display sources were still empty.',
+   'Finish the missing shader instructions and surface copies. Compare rendered pixels with a reference and verify a playable match with two controllers.'],
+  ['03','Online rollback','rollback-budget',['rollback-budget','rewind-match','live-subframe','online-120ms'],
+   'Two simulated peers matched offline play after packet loss and rematches. Nine of 10,000 synthetic rewind samples reached or exceeded 12 ms. A live match is still required.',
+   'Measure seven-frame replays in a match. Require zero mismatches and every restore under 12 ms. Repeat with early input on two independent machines.'],
+  ['04','Legacy and Vanilla','vanilla-match',['launcher-profiles','profile-sync','direct-handshake','vanilla-match','legacy-match','vanilla-direct','legacy-direct'],
+   'Legacy is the default. Vanilla matched the stock test guest for all 32 frames. Legacy recovered the same 32 frames after a seven-frame correction. Retail fighter bindings are still open.',
+   'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.']
+]
+const get=id=>document.getElementById(id)
+export function blockers(board,labels,icon){
+  const rows=get('bottlenecks'), old=rows.querySelector('details[open]')?.dataset.key
+  const byId=new Map(board.checks.map(c=>[c.id,c]))
+  rows.innerHTML=''
+  for(const [n,title,key,ids,context,next] of groups){
+    const open=ids.map(id=>byId.get(id)).filter(c=>c&&c.state!=='pass')
+    if(!open.length)continue
+    const detail=document.createElement('details')
+    detail.name='major'
+    detail.dataset.key=key
+    const blocked=open.some(c=>c.state==='blocked'||c.state==='failed')
+    const state=blocked?'blocked':open.some(c=>c.state==='active')?'active':'pending'
+    detail.innerHTML='<summary><b>'+n+'</b><strong>'+title+'</strong><span class="tag '+state+'">'+(blocked?'Blocked':state==='active'?'In progress':'To test')+'</span>'+icon('right')+'</summary><div><p></p><p></p><div></div></div>'
+    const [why,step]=detail.querySelectorAll('p')
+    why.textContent=context
+    step.textContent=next
+    for(const c of open){
+      const a=document.createElement('a')
+      a.href='#tests?check='+c.id;a.textContent=c.name+' ↗'
+      a.title=labels[c.state]
+      step.nextElementSibling.appendChild(a)
+    }
+    if(key===old)detail.open=true
+    rows.appendChild(detail)
+  }
+  get('blockers').hidden=!rows.children.length
+}
