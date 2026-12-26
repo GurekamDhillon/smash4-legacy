@@ -73,7 +73,7 @@ def git(*args):
         return ""
 
 
-def compare(a, b):
+def compare(a, b, expected=None):
     """None if both logs are complete and the same, otherwise what is wrong."""
     x, y = (p.read_text("ascii").splitlines() for p in (a, b))
     for n, (p, q) in enumerate(zip(x, y)):
@@ -85,7 +85,42 @@ def compare(a, b):
             return "line %d differs: %r and %r" % (n + 1, p, q)
     if len(x) != len(y):
         return "one run is shorter"
-    return None if x and x[-1] == "complete" else "both runs stopped at the same place: " + (x[-1] if x else "nothing written")
+    if not x or x[-1] != "complete":
+        return "both runs stopped at the same place: " + (x[-1] if x else "nothing written")
+    if len(x) < 13 or x[0] != "s4 frame log 1" or x[10] != "frame pictures memory threads drawn heard":
+        return "missing or incorrect frame log header"
+    if not re.fullmatch(r"from [0-9]{1,9}", x[7]) or not re.fullmatch(r"frames [0-9]{1,9}", x[8]):
+        return "missing frame range"
+    start, end = int(x[7].split()[1]), int(x[8].split()[1])
+    if expected is not None and expected != (start, end):
+        return "frame range differs from request"
+    rows = x[11:-1]
+    if rows and re.fullmatch(r"restores \d+ different 0", rows[-1]):
+        rows.pop()
+    if end <= start or len(rows) != end - start:
+        return "incorrect frame count"
+    for n, row in enumerate(rows, start):
+        if not row.startswith(str(n) + " ") or not re.fullmatch(r"\d+ \d+(?: [0-9A-F]{16}){4}", row):
+            return "wrong or invalid frame %s" % n
+    return None
+
+
+def ownership(folder, paths, clean):
+    """Only a fresh output set can be claimed. Never adopt another project's build."""
+    marker = folder / ".s4-build-owner"
+    for item in [marker, *paths, folder / "evidence", folder / "dumps", folder / "logs"]:
+        if item.is_symlink() or item.resolve() != item:
+            raise Failed("an output path redirects outside its expected location")
+    token = "s4-build-v1\n" + str(folder) + "\n"
+    if marker.exists():
+        if not marker.is_file() or marker.read_text("utf-8") != token:
+            raise Failed("this folder does not match its build marker")
+    elif clean:
+        raise Failed("no build ownership marker here, refusing cleanup")
+    elif not any(item.exists() for item in paths):
+        with marker.open("x", encoding="utf-8") as out:
+            out.write(token)
+    return marker
 
 
 def main():
@@ -104,11 +139,13 @@ def main():
     p = args.folder.resolve()
     made = [p / "generated", p / "build", p / "dumps/cross_f.rpx", p / "evidence/run1.txt", p / "evidence/run2.txt"]
     if args.clean:
+        marker = ownership(p, made, True)
         for f in made:
             if f.is_dir():
                 shutil.rmtree(f)
             elif f.exists():
                 f.unlink()
+        marker.unlink()
         print("deleted: generated code, build and frame logs. Your .wua and the report are untouched")
         return 0
     if not args.game or not args.game.is_file():
@@ -116,16 +153,20 @@ def main():
     if args.script and not args.script.is_file():
         raise Failed("no such input script")
     p.mkdir(parents=True, exist_ok=True)
-    if ROOT in p.parents and subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", str(p / "x")]).returncode:
+    if p == ROOT or (ROOT in p.parents and subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", str(p / "x")]).returncode):
         raise Failed("git does not ignore %s. Nothing from the game may be written there" % p)
     if shutil.disk_usage(p).free < NEEDS_GB * 2**30 and not args.other_file:
         raise Failed("needs %d GB free on this disk" % NEEDS_GB)
     for tool in ("clang", "clang++", "cmake", "ninja"):
         if not shutil.which(tool):
             raise Failed("%s is not on PATH. See docs/TASK-4.md" % tool)
+    ownership(p, made, False)
     jobs = args.jobs or max(1, min((os.cpu_count() or 2) - 1, int(memory_gb() / 1.5)))
     revision = (git("rev-parse", "--short", "HEAD") or "unknown") + ("-changed" if git("status", "--porcelain", "--untracked-files=no") else "")
     report = {"Date": datetime.date.today().isoformat(), "Revision": revision, "Platform": sys.platform, "Jobs": jobs}
+    report["Scope"] = "other file" if args.other_file else "target update"
+    report["Check"] = "build only" if args.build_only else ("scripted replay" if args.script else "idle replay")
+    complete = False
     logs = p / "logs"
 
     def step(name, start):
@@ -162,7 +203,9 @@ def main():
         if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))
-        if run(["cmake", "--build", game, "-j", jobs, "--", "-k", "0"], logs / "compile.txt"):      # -k 0: list every error
+        # Only link the requested game. Each fixture program would link a
+        # second copy of every generated object in a full build.
+        if run(["cmake", "--build", game, "-j", jobs, "--target", "headless", "--", "-k", "0"], logs / "compile.txt"):
             text = (logs / "compile.txt").read_text("utf-8", "replace")
             report["Files that do not compile"] = len(re.findall(r"^FAILED: ", text, re.M))
             errors = [line for line in text.splitlines() if "error:" in line][:10]
@@ -170,6 +213,7 @@ def main():
         report["Compiled"] = "all %s files, linked" % facts.get("files")
         step("3. compiled", t)
         if args.build_only:
+            complete = True
             return 0
 
         t = time.time()
@@ -197,7 +241,7 @@ def main():
         done = [line.split() for line in a.read_text("ascii").splitlines() if line[:1].isdigit()]
         report["Frames completed"] = int(done[-1][0]) + 1 if done else 0
         report["Pictures shown by the game"] = int(done[-1][1]) if done else 0
-        wrong = compare(a, b)
+        wrong = compare(a, b, (args.from_frame, args.frames))
         step("4. played twice", t)
         if any(codes) or wrong:
             last = tail(logs / "run1.txt", 40)
@@ -205,12 +249,13 @@ def main():
             report["Two runs"] = wrong or "the same"
             raise Failed((wrong or "the game stopped") + "\n" + ("\n".join(said) or last))
         report["Two runs"] = "the same on every frame"
+        complete = True
         return 0
     except Failed as e:
         report["Stopped"] = str(e)
         raise
     finally:
-        report["Result"] = "NOT DONE" if "Stopped" in report else "DONE"
+        report["Result"] = "DONE" if complete else "NOT DONE"
         (p / "evidence").mkdir(exist_ok=True)
         (p / "evidence/report.txt").write_text("".join("%s: %s\n" % kv for kv in report.items()), "utf-8")
         print("report: %s" % (p / "evidence/report.txt"))
