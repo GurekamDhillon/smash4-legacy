@@ -1,7 +1,7 @@
 # Hero's rollback and host checks
 
 These tests use Seimy's synthetic two-player driver game. The real match, device
-latency, rendering, full network session and release decisions remain open.
+latency, rendering, live online play and release decisions remain open.
 
 ## Reproduce the combined check
 
@@ -19,6 +19,14 @@ Choose a fresh run name. The command builds the fixture, tests failure cases,
 and writes private logs under `build/check-01`. It verifies the current commit
 at both ends. Use `summary.json`, `trial/result.json` and `peers.json` for counts.
 Do not share raw traces, generated code, save data or game files.
+
+The replay profile is a separate instrumented run on the same two references.
+See PROFILING.md for the interpretation of the split measurements. The suite
+also runs the device, training, parameter, presentation and response checks.
+The response probe alternates direct and preview order. It compares entire
+command streams after the same quantized stick change and counts the first
+tick that differs from neutral. Its wall times exclude display and hardware.
+See ../session/README.md for the additional native ENet tests.
 
 - `checkpoint_contract` tests 16 distinct frames, same-frame replacement,
   writes to both old and newly dirty pages, expired frames and divergent tails.
