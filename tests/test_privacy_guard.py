@@ -103,6 +103,17 @@ class PrivacyCheck(unittest.TestCase):
         self.git("add", "-f", "generated/test.cpp")
         self.expect(1, "must not be in git")
 
+    def test_forced_build_output(self):
+        (self.repo / "build").mkdir()
+        (self.repo / "build/result.bin").write_bytes(b"synthetic")
+        self.git("add", "-f", "build/result.bin")
+        self.expect(1, "must not be in git")
+
+    def test_forced_executable_outside_build(self):
+        (self.repo / "output.EXE").write_bytes(b"synthetic")
+        self.git("add", "-f", "output.EXE")
+        self.expect(1, "must not be in git")
+
     def test_missing_ignore(self):
         (self.repo / ".gitignore").write_bytes(b"")
         self.git("add", ".gitignore")

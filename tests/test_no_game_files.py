@@ -9,6 +9,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BAD_ENDINGS = (".wua", ".wud", ".wux", ".rpx", ".rpl", ".iso", ".rvz", ".gcm", ".nut", ".nus3bank", ".dat")
+BUILD_ENDINGS = (".exe", ".dll", ".pdb", ".obj", ".o")
 MAGIC = {b"\x7fELF": "ELF/RPX", b"GALE01": "Melee disc", b"RVZ\x01": "RVZ disc", b"NTWU": "Wii U texture", b"NTP3": "Wii U texture"}
 MAX_BYTES = 10 * 1024 * 1024
 MENU = "mod/menus/"
@@ -61,7 +62,8 @@ def scan():
     def add(name, oid):
         names.add(name)
         low = name.lower()
-        if low.startswith(("private/", "generated/")) or low.endswith(BAD_ENDINGS + ("stats.json",)):
+        if (low.startswith(("private/", "generated/", "build/"))
+                or low.endswith(BAD_ENDINGS + BUILD_ENDINGS + ("stats.json",))):
             problems.add("must not be in git: " + repr(name))
         if low == LAYOUT:
             layouts.add(oid)
