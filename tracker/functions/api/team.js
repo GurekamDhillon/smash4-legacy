@@ -12,11 +12,14 @@ export async function onRequestGet({env,request}){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input.slice(7)))
   const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
   if(!(env.VIEW_HASHES||'').split(',').includes(digest)){
-    // Peace's onboarding stores only the digest of the read-only credential.
-    try {
-      const registration=await env.STATUS.get('smash:peace:registration','json')
-      if(registration?.viewHash!==digest)return reply(null,401)
-    } catch {return reply(null,401)}
+    // Read only viewer digests. One unavailable registration cannot invalidate another.
+    const registered=await Promise.all(['peace','t26'].map(async id=>{
+      try {
+        const entry=await env.STATUS.get('smash:'+id+':registration','json')
+        return entry?.viewHash===digest
+      } catch {return false}
+    }))
+    if(!registered.some(Boolean))return reply(null,401)
   }
   const rows=await snapshots(env).catch(()=>null)
   if(!rows)return reply(null,503)

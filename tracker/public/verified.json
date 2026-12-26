@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T21:25:04.722Z",
+  "updated": "2026-12-26T23:42:53.427Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -534,14 +534,14 @@
       "note": "The compiled USA v304 guest initialized memory and executed 300 startup frames on Windows, with 75 swap requests and zero mismatches over four restores. This diagnostic used four local base archives. The display was blank and no match was reached."
     },
     "first-match": {
-      "state": "blocked",
-      "at": "2026-12-26T21:06:27.928Z",
-      "note": "Seimy reports Luigi vs. Meta Knight at frame 2,940 with the timer advancing through 3,160. Hero still needs the full base archive to reproduce it. The standard build needs a playable stock, results and a rematch."
+      "at": "2026-12-26T23:42:50.427Z",
+      "note": "Larger stacks and Seimy’s uniform guard got the partial installation past the earlier crash. All 31 sampled seven-frame restores matched. All 5,800 screen sources were blank. A controllable full match through results still needs verification.",
+      "state": "blocked"
     },
     "rollback-budget": {
-      "state": "active",
-      "at": "2026-12-26T21:25:04.722Z",
-      "note": "In a low-priority synthetic run, 10,000 seven-frame rewinds matched with zero differences. Seven windows took at least 12 ms. The strict timing target failed. Real-match timing remains open."
+      "at": "2026-12-26T23:42:51.427Z",
+      "note": "After the page scan change the first trial had zero misses. The larger-stack retest had three windows at or above 12 ms, with a 12.98 ms maximum. Both had zero differences. Real-match timing is open.",
+      "state": "active"
     },
     "input-buffer": {
       "state": "active",
@@ -993,6 +993,30 @@
       "at": "2026-12-26T21:25:04.722Z",
       "name": "Rollback timing audit caught seven misses",
       "note": "In a low-priority synthetic run, 10,000 seven-frame rewinds matched with zero differences. Seven windows took at least 12 ms. The strict timing target failed. Real-match timing remains open."
+    },
+    {
+      "id": "first-match",
+      "name": "Hero ran the preview route through frame 3,160",
+      "at": "2026-12-26T23:42:50.427Z",
+      "note": "Larger stacks and Seimy’s uniform guard got the partial installation past the earlier crash. All 31 sampled seven-frame restores matched. All 5,800 screen sources were blank. A controllable full match through results still needs verification."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "10,000 synthetic replays agreed on both runs",
+      "at": "2026-12-26T23:42:51.427Z",
+      "note": "After the page scan change the first trial had zero misses. The larger-stack retest had three windows at or above 12 ms, with a 12.98 ms maximum. Both had zero differences. Real-match timing is open."
+    },
+    {
+      "id": "rematch-fixture",
+      "name": "Late packets preserve final confirmation",
+      "at": "2026-12-26T23:42:52.427Z",
+      "note": "A regression test reproduced stale input erasing final confirmation. After the fix all 16 simulated direct-session tests passed, including loss, reordering and rematches."
+    },
+    {
+      "id": "handoff-merge",
+      "name": "T26 joins stage and mode development",
+      "at": "2026-12-26T23:42:53.427Z",
+      "note": "T26 takes 12 open points from Peace and 3 from Hero. Peace keeps the menu shell, player options and outfits. Four Relay slots are available. Connection status is separate from test credit."
     }
   ]
 }

@@ -48,7 +48,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    console.log(w,await page.locator('#sync').innerText(),await page.locator('#score').innerText(),failures)
    const shot=async name=>page.screenshot({path:path.join(out,(live?'live-':'local-')+w+'-'+name+'.png'),animations:'disabled'})
    await shot('home')
-   assert.equal(await page.locator('#crew b').count(),3)
+   assert.equal(await page.locator('#crew b').count(),4)
    assert.match(await page.locator('#crew').innerText(),/44% reported/)
    const points=await page.locator('#crew strong').allTextContents()
    const shown=Number(await page.locator('#meter').getAttribute('aria-valuenow'))

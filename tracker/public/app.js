@@ -31,7 +31,7 @@ function overview(){
   const {totals:t,checks}=board
   const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
-    '<div style="--ink:'+['#55edda','#ffab73','#86bdff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
+    '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
   $('#hero').style.setProperty('--point',percent+'%')
   $('#major').textContent=Math.floor(percent)
   $('#minor').textContent=percent===100?'':percent.toFixed(1).slice(-2)
@@ -66,7 +66,7 @@ function tests(){
     return `<section><div class="test-top" style="color:${tint[i]}">${icon(s.id)}<h3>${escape(s.name)}</h3><strong>${rows.filter(c=>c.state==='pass').length} / ${rows.length} verified</strong></div>${rows.map(c=>`<button class="check" data-id="${c.id}"><span><strong>${escape(c.name)}</strong><small>${escape(c.test)}</small></span><span class="kind">${kinds[c.kind]}</span>${tag(c.state)}${icon('arrow')}</button>`).join('')}</section>`
   }).join('')||'<p class="empty">No matching tests. Try another term or clear the filters.</p>'
 }
-const people=['Hero88go','Seimy','Peace']
+const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
   const items=[
     ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
@@ -88,7 +88,7 @@ function team(){
       const r=rows.find(r=>r.who===i)
       return '<h3>'+who+'</h3><p>'+(r?date(r.at)+' · '+escape(r.topics.join(', ')||'Snapshot received'):'No new snapshot in the past 24 hours.')+'</p>'
     }).join('')+'<button class="action" id="teamevents">Open the private timeline →</button><button class="action" id="remove">Disconnect this tab</button>':
-    '<p>The estimate includes project signals from all three team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
+    '<p>The estimate includes project signals from all four team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
   if(access){
     $('#remove').onclick=()=>{sessionStorage.removeItem(scoped);rows=[];access=false;overview();activity();close()}
     $('#teamevents').onclick=()=>{close();location.hash='activity';$('#feeds [data-view="relay"]').click()}
@@ -134,7 +134,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (39), Seimy (36) and Peace (25). The split transfers 14 open points from Seimy and 11 from Hero. We estimate scope, not individual hours or commit counts.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 7 online, 9 mechanics, 9 roster, 4 devices and 4 release. Peace has 12 content, 2 menu integration and 11 options. Each check belongs to one group. A pass earns its share. Active checks earn 25%, plus 15% for related GitHub work this week and 10% per active Relay member today. Other states earn zero. Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Active checks earn 25%, plus 15% for related GitHub work this week and 10% per active Relay member today up to 30% from Relay. Other states earn zero. Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return

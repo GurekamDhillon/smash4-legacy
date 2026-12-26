@@ -1,5 +1,5 @@
 // A snapshot is a hint, never an extra passed test. Collapse repeated events by checkpoint.
-export const members=[0,1,2]
+export const members=[0,1,2,3]
 const map={
   setup:/\b(setup|privacy|dump|reproduc|build guards|toolchain|handoff|wii u import)/i,
   native:/\b(rpx|recomp|dispatch|build|runtime|heap|compiler|compile|native|os service|import|tooling|lock)/i,
@@ -42,7 +42,7 @@ export function estimate(course,report,commits,rows,now,signals={}){
       (r.type==='commit'||r.type==='activity'||r.changed>0||r.ahead>0||r.outside>0)).map(r=>r.who))
     for(const check of s.checks){
       if(report.results?.[check.id]?.state!=='active')continue
-      signals[check.id]=25+(published?15:0)+machines.size*10
+      signals[check.id]=25+(published?15:0)+Math.min(3,machines.size)*10
       units+=signals[check.id]
     }
   }

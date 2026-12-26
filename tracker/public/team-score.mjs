@@ -1,13 +1,16 @@
-// Scope weights represent the three workstreams, independent of commit authors.
-// Only unfinished work moved to Peace. Seimy reported against her original 50.
+// Scope weights represent the four workstreams, independent of commit authors.
+// Only unfinished work moved to Peace and T26. Seimy reported against her original 50.
 const peace=[
   [4,'costume-selection te-outfits'], [4,'portrait-art content-audit'],
+  [2,'menu-navigation menu-style'], [3,'te-access code-menu']
+]
+const t26=[
   [4,'legal-stages stage-collision stage-camera stage-blast-zones te-stages'],
-  [2,'menu-navigation menu-style'], [3,'te-access code-menu'],
-  [3,'te-friendlies'], [3,'te-training'], [2,'te-replays']
+  [3,'te-friendlies'], [3,'te-training'], [2,'te-replays'],
+  [2,'vanilla-direct legacy-direct'], [1,'platform-regression']
 ]
 const hero=[
-  [6,'rollback'],[7,'online'],[9,'motion combat'],[9,'roster'],[4,'release'],
+  [6,'rollback'],[5,'online'],[9,'motion combat'],[9,'roster'],[3,'release'],
   [4,'match setup']
 ]
 const devices=new Set('launcher-profiles driver-fixture pad-fixture usb-fixture pcm-fixture response-fixture match-input gamecube-pad standard-pad audio-output input-latency driver-traces vanilla-match legacy-match'.split(' '))
@@ -23,15 +26,17 @@ export function teamScore(board,signals={},reported=null){
     }
     return weight*earned/checks.length
   }
-  const p=peace.reduce((sum,[w,ids])=>sum+group(w,ids.split(' ').map(id=>open.get(id))),0)
+  const named=groups=>groups.reduce((sum,[w,ids])=>sum+group(w,ids.split(' ').map(id=>open.get(id))),0)
+  const p=named(peace), t=named(t26)
   const h=hero.reduce((sum,[w,stages])=>sum+group(w,[...open.values()].filter(c=>stages.split(' ').includes(c.stage)&&
     (!['match','setup'].includes(c.stage)||devices.has(c.id)))),0)
   const s=group(36,[...open.values()])
   const claim=Number.isFinite(reported)&&reported>=0&&reported<=72?reported:null
   const people=[
-    ['Hero',39,h,'Gameplay, devices & online'],
+    ['Hero',36,h,'Gameplay, devices & online'],
     ['Seimy',36,Math.max(s,claim/2),claim===null?'Build & graphics':claim+'% reported on original 50'],
-    ['Peace',25,p,'Menus, content & offline modes']
+    ['Peace',13,p,'Menus, outfits & access'],
+    ['T26',15,t,'Stages, offline & compatibility']
   ].map(([name,cap,value,detail])=>({name,cap,detail,raw:value,points:Math.floor(value*10+1e-7)/10}))
   const sum=Math.round(people.reduce((a,m)=>a+m.points,0)*10)/10
   return {people,percent:board.checks.every(c=>c.state==='pass')?100:Math.min(99.9,sum)}
