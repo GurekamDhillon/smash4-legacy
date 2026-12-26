@@ -1,0 +1,83 @@
+# Hero's rollback and host checks
+
+These tests use Seimy's synthetic two-player driver game. The real match, device
+latency, rendering, full network session and release decisions remain open.
+
+## Reproduce the combined check
+
+Start from the shared handoff at `7967a801452cc517220a06a5849a18e1d5a499a5`.
+Apply the separately reviewed Windows and engine patches as well as the Hero
+tests. The plain handoff should fail the two new rollback regression tests.
+Use a clean checkout with Python 3.12, Clang 23, CMake, Ninja, Zig and LLD.
+On x64 Windows use the MSVC x64 developer environment.
+
+```text
+python tests/rollback/suite.py --name check-01
+```
+
+Choose a fresh run name. The command builds the fixture, tests failure cases,
+and writes private logs under `build/check-01`. It verifies the current commit
+at both ends. Use `summary.json`, `trial/result.json` and `peers.json` for counts.
+Do not share raw traces, generated code, save data or game files.
+
+- `checkpoint_contract` tests 16 distinct frames, same-frame replacement,
+  writes to both old and newly dirty pages, expired frames and divergent tails.
+- `native_order` compares 24 frames in independent processes after a discarded
+  background-service constructor in one process. Only run it on the fixture.
+- `host_contract` checks 37-byte synthetic adapter reports, explicit calibration,
+  disconnected ports, corrected audio, silence and overflow. It also tests a
+  discarded one-frame lookahead against 600 straight frames after a restart.
+  No physical input, device output or screen is used.
+- `input_contract` checks the packed S4 controls, malformed and late messages,
+  conflict handling, history recovery and early-sample trust. The adapter maps
+  controls to script precision before either simulation sees them.
+- `peers.py` runs two separate simulation processes, each given only its
+  player's script. The Python transport moves real datagrams across two IPv4
+  loopback sockets. Delivery is scheduled in simulated one-way display ticks.
+  For 0, 40, 80 and 120 ms, the next tick occurs after 0, 3, 5 or 8 frames.
+  The simulation waits before speculating an eighth frame. Further 80 ms
+  runs disable early reports or inject loss, duplicates and reordering.
+  Each side must agree with an independent straight run at every confirmation.
+  Early reports are synthetic, including deliberate errors. The test measures
+  neither live network latency nor a final matchmaking session.
+- `verify.py` first compares two independent traces of N + 6 frames after
+  pre-roll. It perturbs one input per player to require a real drawing change.
+  For each of N windows it predicts seven wrong inputs, restores the starting
+  checkpoint and replays seven correct inputs. It verifies the endpoint, then
+  restores again to advance one confirmed frame and checks it separately.
+  Only the first load and seven corrected steps are timed. Capturing, prediction,
+  hashing and the sliding confirmation sit outside that timer. Every comparison
+  covers frame, swap count, memory, threads, drawing commands and audio.
+  A correct replay can still miss the under-12-ms target.
+
+## Additional Windows diagnostics
+
+With the handoff's `tests/windows/run.bat os` libraries built at the same
+revision, run `python tests/rollback/windows_services.py`. This adds the
+offline network, background service, audio and system guests. The sound
+negative test requires an explicit callback pointer conversion in the local
+fixture copy. The freestanding system guest links a small local remainder
+helper in place of the PowerPC compiler runtime. No checks are disabled.
+
+After building the fixture, `python tests/rollback/import_coverage.py PATH_TO_UPDATE_RPX`
+compares the local program's imports against the compiled registry and counts
+the runtime's own data declarations. It returns 1 when entries are missing.
+This measures names registered. Several services still use placeholders.
+
+## Later private run
+
+Wait for a real matched build and a demonstrated controllable two-player
+interval. Compile the `rollback_trial` and `headless` targets from that same
+revision and generated directory. Use the verified headless binary directory,
+image, local archive, the exact input script, match-start frame and starting
+tick count from the baseline.
+
+```text
+python tests/rollback/verify.py --bin-dir BIN_DIR --image IMAGE --archive ARCHIVE --script SCRIPT --from-frame MATCH_START --time TICKS --frames 10000 --evidence private/check-01
+```
+
+The script must drive both players and continue for six extra frames.
+For this proof, choose an interval with one swap per tick and immediate
+left-stick response on both sides. A stall or inactive port stops the run.
+The runner never grants acceptance. Record the real result and timing for Hero
+before advancing. Keep the real files and logs local.

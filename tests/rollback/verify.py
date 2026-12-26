@@ -180,6 +180,8 @@ def main():
         parser.error("invalid range or timeout")
     if args.image and not (args.script and args.bin_dir):
         parser.error("external image requires an explicit script and binary directory")
+    if args.bin_dir and not args.image:
+        parser.error("external binaries require a matching external image and script")
     if args.archive and not args.image:
         parser.error("external archive requires an external image")
     try:
