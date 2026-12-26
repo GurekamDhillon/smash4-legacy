@@ -195,8 +195,11 @@ everything after the game's data, which is more than on the console.
 
 74 are missing. A missing one stops the program with its name.
 
-- 69 in `zlib125`, `h264`, `mic`, `dmae`, `sysapp`, `coreinit`, `nn_save`, `padscore` and `gx2`. Most have a first version
-  in the branch `unfinished-compression-video-system`. It has no test program yet, so it is not in `main`.
+- 69 in `zlib125`, `h264`, `mic`, `dmae`, `sysapp`, `coreinit`, `nn_save`, `padscore` and `gx2`. 63 of them have a first
+  version in the branch `unfinished-compression-video-system`. Its compression matches the real zlib in 3,000 random
+  rounds. The rest is untested and none of it has been through a rollback test, so it is not in `main`.
+- No version at all: `H264DECExecute` (the video decoder itself), `SAVERollbackQuota`, `WBCSetupCalibration`,
+  `WENCGetEncodeData`, `GX2AllocateTilingApertureEx` and `GX2FreeTilingAperture`. They are among those 69.
 - 5 whose arguments nobody has documented: `ACPMiiWrap`, `ACPMiiUnwrap`, `AOC_DebugRealDeviceAccess`,
   `UploadParamBase::GetDataTypeNum` and `TaskResult::ErrorCode` of `nn_boss`.
 

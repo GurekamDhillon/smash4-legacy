@@ -130,7 +130,7 @@ static void socket_part(void) {
   CHECK(NSSLDestroyContext(h[4]) == 0 && NSSLDestroyContext(h[4]) == -0x280001 && NSSLAddServerPKIGroups(h[4], 1, 0, 0) == -0x280001 && NSSLDestroyContext(-1) == -0x280001); h[4] = NSSLCreateContext(0); CHECK(NSSLAddServerPKIGroups(h[4], 2, &good, 0) == 0 && good == 33); CHECK(NSSLFinish() == 0 && NSSLDestroyContext(h[5]) == -0x280001);
   CHECK(socket_lib_finish() == 0 && send(3, big, 4, 0) == -1 && socketlasterr() == 43);
 }
-static u8 pool[8192] __attribute__((aligned(64))); static u32 at, live, given, refuse; 
+static u8 pool[8192] __attribute__((aligned(64))); static u32 at, live, given, refuse;
 static void *take(u32 n) { void *p; if (refuse && !--refuse) return 0; if (at + n > sizeof pool) at = 0; p = pool + at; at += (n + 63) & ~63; ++live; ++given; return p; }
 static void drop(void *p) { if (p) --live; } static void *again_(void *p, u32 n) { return take(n); }
 static char *twin(const char *s) { u32 n = length(s) + 1; char *p = take(n); if (p) memcpy(p, s, n); return p; } static void *clean(u32 a, u32 b) { void *p = take(a * b); if (p) memset(p, 0, a * b); return p; }
