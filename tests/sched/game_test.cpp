@@ -1,12 +1,13 @@
 // Runs the tiny game through the scheduler.
-//     game_test <image.bin> hashes N   prints a hash of every frame
-//     game_test <image.bin> rollback N one run straight, then one that guesses the controllers wrong for
+//     game_test <image.bin> hashes N pads_hex done_hex   prints a hash of every frame
+//     game_test <image.bin> rollback N pads_hex done_hex   one run straight, then one that guesses the controllers wrong for
 //                                      7 frames, goes back and plays them again, on every single frame
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../runtime/sched/sync.h"
 #include "../../runtime/state/save.h"
 #include "game.h"
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +16,8 @@
 #include <vector>
 extern ppc::Fn imports[];
 using ppc::Context;
-static uint32_t pads_at;
+static uint32_t pads_at, done_at;
+static uint64_t start_tick;
 constexpr uint32_t FRAME_KEY = 3, BOOT = 0x0FFFF000;
 
 #define SYS(name) static void name(Context& c, uint8_t*)
@@ -65,7 +67,12 @@ static void boot(const char* path) {
   }
   sched::create(BOOT, game::entry, 0, 0, 0x1F000000, 16, 2);
   sched::resume(BOOT);
-  sched::run(1);
+  // Startup includes a long initialization loop. A wake before wait_frame is lost.
+  while (!sched::waiting(FRAME_KEY)) {
+    if (sched::now() >= sched::TICKS_PER_SECOND) { puts("no initial frame wait"); exit(1); }
+    sched::run(sched::now() + 1);
+  }
+  start_tick = sched::now();
 }
 static uint64_t frame_end(uint64_t n) { return n * sched::TICKS_PER_SECOND * 1001 / 60000; }   // 59.94 a second
 static uint32_t script(uint32_t frame, uint32_t player) {   // held for a while, as people do
@@ -76,24 +83,39 @@ static uint32_t script(uint32_t frame, uint32_t player) {   // held for a while,
 static void play(uint64_t frame, uint32_t p0, uint32_t p1) {
   static Context h{};
   ppc::st32(h, ppc::g_memory, pads_at, p0); ppc::st32(h, ppc::g_memory, pads_at + 4, p1);
-  sched::wake(FRAME_KEY);
-  sched::run(frame_end(frame + 1));
+  if (sched::wake(FRAME_KEY) != 1) { puts("missing frame waiter"); exit(1); }
+  sched::run(start_tick + frame_end(frame + 1));
+  const uint32_t done = ppc::ld32(h, ppc::g_memory, done_at);
+  if (done != frame + 1) {
+    fprintf(stderr, "expected completed frame %llu, guest reports %u\n", (unsigned long long)frame + 1, done);
+    exit(1);
+  }
 }
 struct Hash { uint64_t memory, threads; bool operator==(const Hash&) const = default; };
 static Hash hash() { return {state::hash_memory(), sched::hash()}; }
 static double ms(std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); }
 
+static bool number(const char* text, uint32_t& value, int base) {
+  const char* end = text + strlen(text);
+  auto result = std::from_chars(text, end, value, base);
+  return result.ec == std::errc{} && result.ptr == end && value != 0;
+}
+
 int main(int argc, char** argv) {
-  if (argc < 5) return 2;
-  pads_at = (uint32_t)strtoul(argv[4], nullptr, 16);
-  const uint32_t n = (uint32_t)atoi(argv[3]);
+  constexpr uint32_t BACK = 7;
+  uint32_t n;
+  if (argc != 6 || (strcmp(argv[2], "hashes") && strcmp(argv[2], "rollback")) ||
+      !number(argv[3], n, 10) || n > UINT32_MAX - BACK ||
+      !number(argv[4], pads_at, 16) || !number(argv[5], done_at, 16)) {
+    fputs("expected image.bin hashes|rollback frames pads_hex frame_done_hex\n", stderr);
+    return 2;
+  }
   boot(argv[1]);
   if (!strcmp(argv[2], "hashes")) {
     for (uint32_t f = 0; f < n; ++f) { play(f, script(f, 0), script(f, 1)); const Hash h = hash(); printf("%u %016llX %016llX\n", f, (unsigned long long)h.memory, (unsigned long long)h.threads); }
     fprintf(stderr, "%llu thread switches\n", (unsigned long long)sched::state().switches);
     return 0;
   }
-  constexpr uint32_t BACK = 7;
   std::vector<Hash> truth;
   for (uint32_t f = 0; f < n; ++f) { play(f, script(f, 0), script(f, 1)); truth.push_back(hash()); }
   const uint64_t switches = sched::state().switches;
@@ -101,8 +123,9 @@ int main(int argc, char** argv) {
   uint64_t different = 0, guessed_wrong = 0, compared = 0, pages = 0, most_pages = 0, stack = 0;
   std::vector<double> times;
   // At frame f the true controllers are known only up to f - BACK. Player 2 after that is a guess.
-  std::vector<Hash> was(n + BACK);
-  for (uint32_t f = 0; f < n; ++f) {
+  // Warm up seven guesses before measuring. The final requested frame is
+  // confirmed only at f == n - 1 + BACK. Keep the full window on every replay.
+  for (uint32_t f = 0; f < n + BACK; ++f) {
     const uint32_t from = f < BACK ? 0 : f - BACK;
     const auto t0 = std::chrono::steady_clock::now();
     if (f && !state::load(from)) { puts("no save to go back to"); return 1; }
@@ -115,13 +138,14 @@ int main(int argc, char** argv) {
       play(k, script(k, 0), script(k, 1) ^ wrong);
       if (known) { ++compared; const Hash h = hash(); if (!(h == truth[k])) { if (++different <= 3) printf("frame %u differs: %s\n", k, h.memory == truth[k].memory ? "threads" : "memory"); } }
     }
-    times.push_back(ms(t0));
+    if (f >= BACK) times.push_back(ms(t0));
   }
   std::sort(times.begin(), times.end());
   printf("%u frames, back %u on every one with wrong guesses in between: %llu compared, %llu different\n", n, BACK, (unsigned long long)compared, (unsigned long long)different);
   printf("%llu switches in the straight run, %llu frames played on guesses, %.0f pages changed a frame (at most %llu), %llu KB of stacks\n", (unsigned long long)switches,
          (unsigned long long)guessed_wrong, (double)pages / (double)(guessed_wrong + compared), (unsigned long long)most_pages, (unsigned long long)stack / 1024);
   printf("load, 8 saves and 8 frames, with one hash: median %.2f ms, slowest 1%% over %.2f ms\n", times[times.size() / 2], times[times.size() * 99 / 100]);
-  puts(different ? "FAILED" : "PASS");
-  return different != 0;
+  const bool pass = compared == n && different == 0;
+  puts(pass ? "PASS" : "FAILED");
+  return !pass;
 }

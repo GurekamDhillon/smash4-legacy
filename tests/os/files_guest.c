@@ -4,6 +4,8 @@ typedef unsigned int u32; typedef unsigned char u8; typedef unsigned long long u
 #define TICKS 62156250LL
 extern void OSReport(const char *f, ...);
 #define API(r, n, ...) extern r n(__VA_ARGS__)
+/* Clang emits a copy for local aggregate initialization even when freestanding. */
+API(void *, memcpy, void *, const void *, u32);
 API(void, FSInit, void); API(int, FSAddClient, void *, u32); API(int, FSDelClient, void *, u32); API(void, FSInitCmdBlock, void *);
 API(int, FSOpenFile, void *, void *, const char *, const char *, u32 *, u32); API(int, FSCloseFile, void *, void *, u32, u32);
 API(int, FSReadFile, void *, void *, void *, u32, u32, u32, u32, u32); API(int, FSReadFileWithPos, void *, void *, void *, u32, u32, u32, u32, u32, u32);

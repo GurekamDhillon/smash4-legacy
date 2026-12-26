@@ -6,6 +6,7 @@
 #include "../../runtime/state/save.h"
 #include "../../runtime/gfx/commands.h"
 #include "game.h"
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -37,9 +38,14 @@ int main(int argc, char** argv) {
   const bool hashes = std::string(argv[6]) == "hashes";
   os::Options options{123456789012345ull, argc > 8 ? argv[7] : nullptr, argc > 8 ? argv[8] : nullptr};
   std::string problem;
-  const uint32_t n = (uint32_t)atoi(argv[2]); pads = (uint32_t)strtoul(argv[3], nullptr, 16); const uint32_t quit = (uint32_t)strtoul(argv[4], nullptr, 16); canvas = (uint32_t)strtoul(argv[5], nullptr, 16);
+  constexpr uint32_t back = 7;
+  uint32_t n = 0;
+  const char* end = argv[2] + std::string(argv[2]).size();
+  const auto parsed = std::from_chars(argv[2], end, n);
+  if (parsed.ec != std::errc{} || parsed.ptr != end || !n || n > UINT32_MAX - back) return 2;
+  pads = (uint32_t)strtoul(argv[3], nullptr, 16); const uint32_t quit = (uint32_t)strtoul(argv[4], nullptr, 16); canvas = (uint32_t)strtoul(argv[5], nullptr, 16);
   os::print = keep; gfx::sink = draw;
-  std::vector<Hash> truth; uint64_t different = 0;
+  std::vector<Hash> truth; uint64_t different = 0, compared = 0;
   for (int pass = 0; pass < 2; ++pass) {
     out.clear();
     if (!os::boot(argv[1], options)) { puts("could not start"); return 2; }
@@ -49,14 +55,15 @@ int main(int argc, char** argv) {
     while (out.find(" bad\n") == std::string::npos) { sched::run(sched::now() + 1000000); if (sched::now() > sched::TICKS_PER_SECOND * 600) { fputs(out.c_str(), stdout); puts("BAD never finished"); return 1; } }
     const uint64_t start = sched::now();
     if (!pass) { for (uint32_t f = 0; f < n; ++f) truth.push_back(play(start, f, script(f, 0), script(f, 1))); }
-    else for (uint32_t f = 0; f < n; ++f) {
-      const uint32_t from = f < 7 ? 0 : f - 7;
+    // Include the delayed confirmations for the last seven frames.
+    else for (uint32_t f = 0; f < n + back; ++f) {
+      const uint32_t from = f < back ? 0 : f - back;
       if (f && !state::load(from)) { puts("BAD no save"); return 1; }
       for (uint32_t k = from; k <= f; ++k) {
-        const bool known = k == from && f >= 7;
+        const bool known = k == from && f >= back;
         state::save(k);
         const Hash h = play(start, k, script(k, 0), script(k, 1) ^ (known ? 0 : 0x5A5 + k));
-        if (known && !(h == truth[k])) ++different;
+        if (known) { ++compared; if (!(h == truth[k])) ++different; }
       }
     }
     if (hashes) { fputs(out.c_str(), stdout); for (const Hash& h : truth) printf("%016llX %016llX\n", (unsigned long long)h.m, (unsigned long long)h.t); return 0; }
@@ -68,6 +75,9 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 1000 && !os::finished(&code); ++i) sched::run(sched::now() + 1000000);
   if (options.saves && !disk::store(problem)) { printf("BAD saves not kept: %s\n", problem.c_str()); return 1; }
   fputs(out.c_str(), stdout);
-  printf("%s ended with code %u\n%s going back 7 frames on each of %u frames: %llu different\n", code == 7 ? "ok" : "BAD", code, different ? "BAD" : "ok", n, (unsigned long long)different);
-  return code != 7 || different;
+  const bool pass = compared == n && different == 0;
+  printf("%s ended with code %u\n%s going back 7 frames: %llu compared, %llu different\n",
+         code == 7 ? "ok" : "BAD", code, pass ? "ok" : "BAD",
+         (unsigned long long)compared, (unsigned long long)different);
+  return code != 7 || !pass || out.find("BAD") != std::string::npos;
 }

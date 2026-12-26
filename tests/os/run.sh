@@ -68,11 +68,14 @@ for k in system-O2 screen files; do
   if [ $arm = yes ]; then
     clang++ --target=aarch64-linux-gnu -std=c++20 $flags -static -I"$g" $run "$g"/*.cpp "$here/host.cpp" "$b/zstd-arm.o" -o "$d/run-arm"
     qemu-aarch64 "$d/run-arm" "$g/image.bin" "$n" $at hashes $(more b "") > "$d/arm.txt"
-    cmp "$d/a.txt" "$d/arm.txt" && echo "PASS $k: ARM64 (qemu) prints the same and has the same hash on $n frames"
+    cmp "$d/a.txt" "$d/arm.txt"
+    echo "PASS $k: ARM64 (qemu) prints the same and has the same hash on $n frames"
   fi
   if [ $win = yes ]; then
     x86_64-w64-mingw32-g++-posix -std=c++20 -march=x86-64-v3 $flags -D__USE_MINGW_ANSI_STDIO=1 -static -I"$g" $run "$g"/*.cpp "$here/host.cpp" "$b/zstd-win.o" -o "$d/run.exe"
-    $wine_ "$d/run.exe" "$g/image.bin" "$n" $at hashes $(more c "Z:") 2>/dev/null | tr -d '\r' > "$d/win.txt"
-    cmp "$d/a.txt" "$d/win.txt" && echo "PASS $k: Windows (Wine) prints the same and has the same hash on $n frames"
+    $wine_ "$d/run.exe" "$g/image.bin" "$n" $at hashes $(more c "Z:") > "$d/win-raw.txt"
+    tr -d '\r' < "$d/win-raw.txt" > "$d/win.txt"
+    cmp "$d/a.txt" "$d/win.txt"
+    echo "PASS $k: Windows (Wine) prints the same and has the same hash on $n frames"
   fi
 done

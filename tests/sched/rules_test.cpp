@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 using namespace sched;
 static char trace[4096];                           // what happened, in order
@@ -29,7 +30,10 @@ static uint32_t thread(Body body, uint32_t arg, int priority, uint32_t affinity,
   if (start) resume(h);
   return h;
 }
-static void begin() { state::init(); next_code = next_thread = 0; trace_n = 0; trace[0] = 0; }
+static void begin() {
+  if (!state::init()) { puts("not enough memory for scheduler tests"); std::exit(2); }
+  next_code = next_thread = 0; trace_n = 0; trace[0] = 0;
+}
 constexpr uint64_t MS = TICKS_PER_SECOND / 1000;
 static uint32_t other;
 
