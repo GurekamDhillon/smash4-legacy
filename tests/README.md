@@ -10,6 +10,7 @@ No game file is needed for any of these.
 | `tests\windows\run.bat scheduler` | Adds 33 native scheduler, locking and save-state checks |
 | `tests\windows\run.bat rollback` | Adds two independent 2,000-frame logs and a seven-frame rollback test with 10,000 confirmed frames |
 | `tests\windows\run.bat os` | Runs synthetic display, controller and storage tests. Checks the save tree twice |
+| `tests\windows\run.bat core` | Runs the general OS guest, checks all 671 assertions and guest shutdown, then verifies 1,000 seven-frame rollbacks |
 | `tests/oracle/run.sh <dolphin source> 3000` | Every instruction gives the same bits as Dolphin's interpreter |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
 | `tests/sched/run.sh [frames]` | The scheduler keeps its rules, runs always go the same way, and rollback changes nothing |
@@ -21,11 +22,15 @@ Dolphin commit used: `232654f2b72d27f84bd72951233a5c822f126ee2`.
 ## Windows synthetic tests
 
 Use a terminal with the [Windows build tools](../docs/TASK-4.md) on PATH.
-The `rollback` and `os` commands also need `python`, `zig`, `ld.lld.exe` and
+The `rollback`, `os` and `core` commands also need `python`, `zig`, `ld.lld.exe` and
 `llvm-nm`. Tested with Zig 0.14.1 for the freestanding PowerPC C fixtures and
 LLVM 23.1.7 for linking and native C++. The optional Python package
 `zstandard` adds compressed blocks to the synthetic archive. Without it the
 storage test covers uncompressed blocks. The Linux/qemu oracle stays separate.
+
+The standalone `core` build uses a test-only unsigned remainder helper for
+the PowerPC guest. The expected guest exit code is 7 after cleanup. The
+Windows runner returns 0 only when the checks and comparisons also pass.
 
 Each command builds below `build/`. They only use test programs in this
 repository. The long replay can take several minutes. It waits for the

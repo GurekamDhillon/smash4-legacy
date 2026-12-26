@@ -11,6 +11,7 @@ SCHED = ROOT / "tests/sched"
 PROGRAM = ROOT / "tests/program"
 SYSTEM = ROOT / "tests/os"
 OS_BUILD = ROOT / "build/windows-os"
+CORE_BUILD = ROOT / "build/windows-core"
 
 
 def prepare_scheduler():
@@ -36,7 +37,16 @@ def prepare_system():
         compile_guest(folder, [guest, imports])
 
 
+def prepare_core():
+    CORE_BUILD.mkdir(parents=True, exist_ok=True)
+    guest = SYSTEM / "guest.c"
+    imports = CORE_BUILD / "imports.S"
+    imports.write_bytes(subprocess.check_output([sys.executable, SYSTEM / "imports.py", guest]))
+    compile_guest(CORE_BUILD / "core", [guest, Path(__file__).with_name("fixture_remainder.c"), imports])
+
+
 def compile_guest(folder, sources):
+    folder.mkdir(parents=True, exist_ok=True)
     objects = []
     for src in sources:
         obj = folder / (src.stem + ".o")
@@ -99,17 +109,23 @@ def check_scheduler():
         raise SystemExit("Incomplete 10000-frame comparison")
 
 
-def run_system(case, canvas, *extra):
-    folder = OS_BUILD / case
+def run_system(case, canvas, *extra, build=OS_BUILD):
+    folder = build / case
     symbols = symbol_table(folder)
-    args = [OS_BUILD / (case + "_check.exe"), folder / "gen/image.bin", "1000",
+    args = [build / (case + "_check.exe"), folder / "gen/image.bin", "1000",
             symbols["pads"], symbols["quit"], symbols[canvas], "check", *extra]
     result = subprocess.run(args, stdout=subprocess.PIPE, text=True, timeout=300)
-    print(result.stdout, flush=True)
-    result.check_returncode()
-    if ("BAD" in result.stdout or "1000 compared, 0 different" not in result.stdout
-            or not re.search(r"\b[1-9]\d* checks, 0 bad\b", result.stdout)):
+    output = result.stdout
+    complete = (re.search(r"\b[1-9]\d* checks, 0 bad\b", output)
+                and "1000 compared, 0 different" in output and "BAD" not in output)
+    if case == "core":
+        lines = {line.strip() for line in output.splitlines()}
+        complete = complete and {"671 checks, 0 bad", "cleanup 7", "ok ended with code 7"} <= lines
+    if result.returncode or not complete:
+        print(output, flush=True)
+        result.check_returncode()
         raise SystemExit("Incomplete or failed " + case + " checks")
+    print(output.split("== console only")[-1], flush=True)
 
 
 def check_system():
@@ -132,6 +148,7 @@ def check_system():
 
 if __name__ == "__main__":
     actions = {"prepare": prepare_scheduler, "check": check_scheduler,
+               "prepare-core": prepare_core, "check-core": lambda: run_system("core", "canvas", build=CORE_BUILD),
                "prepare-os": prepare_system, "check-os": check_system}
     if len(sys.argv) != 2 or sys.argv[1] not in actions:
         raise SystemExit("Expected one of " + ", ".join(actions))
