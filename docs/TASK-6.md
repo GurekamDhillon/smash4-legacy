@@ -37,11 +37,47 @@ threads run in: shared float sums, an unprotected counter, a spin loop between t
 |---|---|
 | 33 checks of the rules: priorities, locks, timeouts, cancel, save in the middle of a deep call | **PASS** |
 | Two separate runs, hash of all memory and threads on each of 2,000 frames | **Same** |
-| 10,000 frames, going back 7 on every one, with wrong controller guesses in between | **0 different** |
+| Earlier synthetic run requesting 10,000 frames with seven frames of prediction | **0 different in 9,993 comparisons** under the old loop bounds |
 | The Windows build (in Wine) and the ARM64 build (in qemu), 2,000 frames | **Same hashes as Linux x86-64** |
 | Faults added on purpose: stacks not saved, a page not marked, core order not saved, a real clock | **All 4 caught** |
 
 Instruction results on ARM64 (in qemu) also match Dolphin: 1,237,200 comparisons, 0 different.
+
+### Native Windows x64 verification
+
+The old harness stopped before the last seven confirmations. It could also send
+the first input before the test program had reached its first wait. The new
+harness waits for that signal, requires one waiter and checks `frame_done`
+after every step. A frame without guest progress now fails even when both
+processes would have produced identical hashes.
+
+The scheduler and OS tests both keep the seven-frame prediction window full
+until all requested frames have been compared. The first seven iterations
+are warmup. The timings cover a load, eight saves, eight simulated frames and
+one hash. The real-match target in the plan covers a different workload.
+See the [Windows instructions](../tests/README.md#windows-synthetic-tests).
+
+| Native Windows test | Observed result |
+|---|---|
+| Scheduler rules | 33 checks passed |
+| Two independent runs | Both memory and thread hashes matched on 2,000 frames |
+| Seven-frame rollback | 10,000 confirmed frames, zero differences. Median 28.45 ms per measured iteration, slowest 1% over 60.11 ms |
+| Boundary cases | 1, 6, 7, 8 and 15 frames all compared fully. Four invalid counts and a wrong progress address were rejected |
+| Display and controller fixture | 343 checks passed. 1,000 frames compared with zero differences |
+| Synthetic storage, first run | 896 checks passed. 1,000 frames compared with zero differences |
+| Same storage, second run | Previous saves found. 905 checks passed. 1,000 frames compared with zero differences |
+
+Windows previously failed to create the nested save folder `common/system`
+under an extended-length path. Converting the relative paths to native
+separators fixed this. The expected directory tree was checked after each
+run. The fixture used 46 uncompressed blocks. No real game archive or physical
+controller was involved. The Linux and Wine scripts were syntax-checked only
+in this Windows run. Prior platform results below predate this change.
+
+The timing was recorded with a separate storage test running for part of
+the measurement. Treat it as a local observation, not a benchmark for Task 7.
+The three synthetic programs had 1,020, 2,328 and 5,088 instructions respectively.
+All decoded and their generated C++ compiled. No real-match data was used.
 
 ## System functions
 
@@ -55,7 +91,7 @@ missing stops the program and prints its name. Some do nothing on purpose, such 
 |---|---|
 | `printf` and calendar, 411 lines, against a PowerPC Linux C library (qemu) | **Identical** |
 | 671 checks: heaps (2 x 20,000 random steps), threads, locks, alarms, queues, atomics, copies | **PASS**, built with -O2 and -O0 |
-| 2,000 frames with heaps, alarms and locks in use, going back 7 on every one with wrong guesses | **0 different** |
+| Earlier run requesting 2,000 frames with heaps, alarms and locks in use | **0 different in 1,993 comparisons** under the old loop bounds |
 | ARM64 (qemu) and Windows (Wine), same 2,000 frames | **Same output and hashes** |
 | 10 faults added on purpose | **All caught.** One was missed at first, so the test was made stricter |
 
