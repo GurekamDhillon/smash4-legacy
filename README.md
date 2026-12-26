@@ -23,7 +23,7 @@ Before pushing, run `python tests/test_no_game_files.py` in a full clone and rev
 
 ## Set up a Windows PC
 
-Run `tools\setup_windows.bat -CheckOnly` in a terminal for a read-only tool and file check. It accepts portable tools on PATH. Then run `tests\windows\run.bat` to verify compilation, linking and execution on Windows x64.
+Run `tools\setup_windows.bat -CheckOnly` in a terminal for a read-only tool and file check. It accepts portable tools on PATH. Use `-CheckReferences` to include local reference checkouts. Then run `tests\windows\run.bat` to verify compilation, linking and execution on Windows x64.
 
 Double-clicking `tools/setup_windows.bat` starts the full installer. It uses WinGet for missing packages and downloads reference sources. Review the prompts in `tools/cleanup_windows.bat` carefully. They include deletion of local reference and generated folders.
 
@@ -34,7 +34,7 @@ Double-clicking `tools/setup_windows.bat` starts the full installer. It uses Win
 | 1. Check the dump | Done |
 | 2. Melee numbers | Done |
 | 3. Menus | Design v9 ready. Waiting for Hero, not in the game yet |
-| 4. Project setup | [File checks and Windows x64 compiler test passed](docs/TASK-4.md). Reference directories unverified |
+| 4. Project setup | [File checks, local reference checks and Windows x64 compiler test passed](docs/TASK-4.md) |
 | 5. Code to C++ | Matches Dolphin, and all of the game's code decodes. Compiling it is left: [docs/TASK-5.md](docs/TASK-5.md) |
 | 6. Boot | Scheduler, save states, files, controllers and 387 system functions work in test programs. Not the real game yet: [docs/TASK-6.md](docs/TASK-6.md) |
 | 7 to 12 | Not started |

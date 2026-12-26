@@ -1,12 +1,58 @@
 # Task 4 on Windows: installs what is missing and downloads the reference source.
 # Everything it installs is written to private\installed-by-setup.txt, so cleanup removes only that.
-# Use -CheckOnly to see what is missing without installing anything.
-param([switch]$CheckOnly)
+# Use -CheckOnly for tools and files. -CheckReferences also verifies local references.
+param([switch]$CheckOnly, [switch]$CheckReferences)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $private = Join-Path $root 'private'
 $log = Join-Path $private 'installed-by-setup.txt'
 $sessionPath = $env:Path
+$refs = @{ 'melee-unlocked' = 'https://github.com/Hero88go/melee-unlocked.git'; 'melee-decomp' = 'https://github.com/doldecomp/melee.git' }
+$probes = @{
+    'melee-unlocked' = @('port/recomp/gekko.py', 'port/runtime/mu_net/rollback_session.cpp')
+    'melee-decomp' = @('configure.py', 'tools/project.py')
+}
+
+function Test-LocalReferences {
+    if (-not (Has-Command git)) { return $false }
+    $ok = $true
+    foreach ($name in $refs.Keys) {
+        $dir = Join-Path $private "refs\$name"
+        if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
+            Write-Host "$name missing"
+            $ok = $false
+            continue
+        }
+        $origin = & git -C $dir config --get remote.origin.url
+        $expected = $refs[$name] -replace '\.git$', ''
+        if ($LASTEXITCODE -ne 0 -or ($origin -replace '\.git$', '' -replace '^git@github.com:', 'https://github.com/') -ne $expected) {
+            Write-Host "$name has an unexpected or unreadable origin"
+            $ok = $false
+            continue
+        }
+        $revision = & git -C $dir rev-parse --verify 'HEAD^{commit}'
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "$name has no readable commit"
+            $ok = $false
+            continue
+        }
+        foreach ($file in $probes[$name]) {
+            & git -C $root check-ignore -q -- "private/refs/$name/$file"
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $dir $file) -PathType Leaf)) {
+                Write-Host "$name missing or unprotected file $file"
+                $ok = $false
+                continue
+            }
+            & git -C $dir ls-files --error-unmatch -- $file | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "$name untracked file $file"
+                $ok = $false
+            }
+        }
+        Write-Host "$name @ $revision"
+    }
+    return $ok
+}
 
 function Update-Path {
     # Keep tools provided by the calling shell, including portable installations.
@@ -64,10 +110,11 @@ $free = [math]::Round([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).Availab
 Write-Host "Free disk space: $free GB"
 $missing = @($items | Where-Object { -not (& $_.Test) })
 foreach ($i in $items) { Write-Host ("{0,-40} {1}" -f $i.Name, $(if ($missing -contains $i) { 'missing' } else { 'already installed' })) }
-if ($CheckOnly) {
+if ($CheckOnly -or $CheckReferences) {
     $clean = Test-FileAudit
     if (-not $clean) { exit 2 }
     if ($missing.Count) { exit 1 }
+    if ($CheckReferences -and -not (Test-LocalReferences)) { exit 3 }
     return
 }
 if ((Has-Command clang) -and -not (Test-Clang23)) {
@@ -85,7 +132,6 @@ foreach ($i in $missing) {
     if (& $i.Test) { Add-Content -Path $log -Value $i.Id } else { Write-Warning "$($i.Name) did not install correctly." }
 }
 
-$refs = @{ 'melee-unlocked' = 'https://github.com/Hero88go/melee-unlocked.git'; 'melee-decomp' = 'https://github.com/doldecomp/melee.git' }
 foreach ($name in $refs.Keys) {
     $to = Join-Path $private "refs\$name"
     if (Test-Path (Join-Path $to '.git')) { Write-Host "$name is already here"; continue }
@@ -95,7 +141,7 @@ foreach ($name in $refs.Keys) {
 Write-Host "`nResult:"
 $bad = 0
 foreach ($i in $items) { $ok = [bool](& $i.Test); if (-not $ok) { $bad++ }; Write-Host ("{0,-40} {1}" -f $i.Name, $(if ($ok) { 'OK' } else { 'MISSING' })) }
-foreach ($name in $refs.Keys) { $ok = Test-Path (Join-Path $private "refs\$name\.git"); if (-not $ok) { $bad++ }; Write-Host ("{0,-40} {1}" -f $name, $(if ($ok) { 'OK' } else { 'MISSING' })) }
+if (-not (Test-LocalReferences)) { throw 'Reference check failed. Inspect the local checkouts.' }
 if (Has-Command clang) { Write-Host (& clang --version | Select-Object -First 1) }
 if ($bad) { throw "Not ready: $bad required items missing." }
 if (-not (Test-FileAudit)) { throw 'File audit failed or incomplete. Stop before sharing.' }
