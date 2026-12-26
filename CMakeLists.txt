@@ -15,6 +15,7 @@ set(S4_GENERATED "" CACHE PATH "Folder written by recomp/recomp.py. Made from th
 set(S4_REVISION "unknown" CACHE STRING "Commit this was built from, for the frame log")
 option(S4_CHECK_RETURNS "Stop at a function that returns to the wrong place. Slower; for finding mistakes" OFF)
 option(S4_BOOT_BUILD "Fast first boot build. Compile only generated units without optimization" OFF)
+option(S4_SOURCE_SLOTS "Use the checked native scalar slot implementation" OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -39,6 +40,35 @@ if(S4_GENERATED)
   file(STRINGS "${S4_GENERATED}/sources.txt" generated)
   list(TRANSFORM generated PREPEND "${S4_GENERATED}/")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${S4_GENERATED}/sources.txt")
+  if(S4_SOURCE_SLOTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(port "${CMAKE_CURRENT_SOURCE_DIR}/sourceport")
+    set(overlay "${CMAKE_CURRENT_BINARY_DIR}/sourcepilot")
+    set(original "${S4_GENERATED}/code_0002.cpp")
+    if(NOT original IN_LIST generated)
+      message(FATAL_ERROR "The checked slot unit is missing from this generated program")
+    endif()
+    add_custom_command(OUTPUT "${overlay}/code_0002.cpp" "${overlay}/compare.cpp"
+      COMMAND "${Python3_EXECUTABLE}" "${port}/prepare.py" --generated "${S4_GENERATED}" --out "${overlay}"
+      DEPENDS "${original}" "${S4_GENERATED}/report.json" "${port}/prepare.py" VERBATIM)
+    list(REMOVE_ITEM generated "${original}")
+    list(APPEND generated "${overlay}/code_0002.cpp")
+    set_source_files_properties("${overlay}/code_0002.cpp" PROPERTIES INCLUDE_DIRECTORIES "${port}")
+    add_executable(source_slot_check EXCLUDE_FROM_ALL "${overlay}/compare.cpp")
+    target_include_directories(source_slot_check PRIVATE "${rt}/ppc" "${port}" tests/sourceport)
+    target_compile_options(source_slot_check PRIVATE ${exact})
+    if(S4_BOOT_BUILD)
+      target_compile_options(source_slot_check PRIVATE -O0)
+    endif()
+    if(S4_CHECK_RETURNS)
+      target_compile_definitions(source_slot_check PRIVATE S4_CHECK_RETURNS)
+    endif()
+    add_custom_command(OUTPUT "${overlay}/passed"
+      COMMAND source_slot_check
+      COMMAND "${CMAKE_COMMAND}" -E touch "${overlay}/passed"
+      DEPENDS source_slot_check VERBATIM)
+    add_custom_target(check_source_slots DEPENDS "${overlay}/passed")
+  endif()
 
   set(fiber "${CMAKE_CURRENT_BINARY_DIR}/fiber_switch${CMAKE_CXX_OUTPUT_EXTENSION}")
   add_custom_command(OUTPUT "${fiber}"
@@ -49,6 +79,9 @@ if(S4_GENERATED)
 
   # An object library: a static one of this size is slow to make and serves nothing
   add_library(game_code OBJECT ${generated})
+  if(S4_SOURCE_SLOTS)
+    add_dependencies(game_code check_source_slots)
+  endif()
   add_library(engine OBJECT ${engine} "${rt}/driver/driver.cpp" "${rt}/driver/script.cpp")
   add_executable(headless "${rt}/driver/headless.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
   set(programs headless)
@@ -67,6 +100,9 @@ if(S4_GENERATED)
     endif()
   endforeach()
   string(REPLACE ";" " " shown "${exact}")
+  if(S4_SOURCE_SLOTS)
+    string(APPEND shown " source-slots")
+  endif()
   if(S4_BOOT_BUILD)
     # A first full boot needs every instruction and the real return checks.
     # Keep the system layer optimized and distinguish this from a timing build.

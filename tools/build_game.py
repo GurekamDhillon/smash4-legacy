@@ -227,6 +227,7 @@ def main():
     ap.add_argument("--game", type=pathlib.Path, help="your .wua or extracted base and update directory")
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
+    ap.add_argument("--source-slots", action="store_true", help="check and enable the native numeric slot pilot")
     ap.add_argument("--regenerate", action="store_true", help="ignore the private generation receipt and regenerate C++")
     ap.add_argument("--script", type=pathlib.Path, help="what the players press; without it, nothing")
     ap.add_argument("--frames", type=int, default=3600)
@@ -281,6 +282,7 @@ def main():
     report["Scope"] = "other file" if args.other_file else "target update"
     report["Input"] = "RPX only" if args.rpx else "extracted titles" if args.game.is_dir() else "archive"
     report["Generated code"] = "boot build (-O0)" if args.boot_build else "optimized"
+    report["Source slots"] = "requested" if args.source_slots else "off"
     report["Return checks"] = "off" if args.fast else "on"
     report["Check"] = "build only" if args.build_only else ("scripted replay" if args.script else "idle replay")
     complete = False
@@ -308,6 +310,7 @@ def main():
         game = build / "game"
         if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
+                "-DS4_SOURCE_SLOTS=" + ("ON" if args.source_slots else "OFF"),
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))
         # Only link the requested game. Each fixture program would link a
@@ -318,6 +321,8 @@ def main():
             errors = [line for line in text.splitlines() if "error:" in line][:10]
             raise Failed("it does not all compile:\n" + "\n".join(errors or [tail(logs / "compile.txt")]))
         report["Compiled"] = "all %s files, linked" % facts.get("files")
+        if args.source_slots:
+            report["Source slots"] = "checked and linked"
         step("3. compiled", t)
         if args.build_only:
             complete = True

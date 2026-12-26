@@ -39,6 +39,11 @@ class PrivacyCheck(unittest.TestCase):
     def test_clean(self):
         self.expect(0, "OK:")
 
+    def test_private_slot_comparison(self):
+        self.file.write_text("// Private build output. Do not distribute.\n")
+        self.git("add", "example.bin")
+        self.expect(1, "C++ generated from the game")
+
     def stage_layout(self):
         layers = self.repo / "mod/menus/layers"
         layers.mkdir(parents=True)
