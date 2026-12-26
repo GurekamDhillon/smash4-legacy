@@ -1,0 +1,35 @@
+# Devices and extra display frames
+
+The driver runs on a single simulation thread. Decode one calibrated 37-byte
+GameCube report with decode_adapter or call windows::read_pad with an XInput
+port. The latter maps button names, uses the SDK trigger threshold, and
+retains full signed stick travel. Apply any user dead zones before encoding.
+Send provisional changes with DriverMatch::provisional between ticks, then
+pass the final sample to advance. Use pack and unpack for offline comparisons
+so that both paths see identical hundredths. Disconnect clears the pad.
+
+Give a PcmPipe to std::ref as the playback callback. It routes one device,
+TV by default. A second pipe can handle the GamePad. ConfirmedAudio owns the
+driver sound callback during play. A missed device deadline yields silence.
+A full pipe drops one complete 144-pair block. Track dropped() and silenced()
+for delivery problems. Clear only after producer and consumer stop.
+
+On a dedicated Windows thread, create windows::Output, call start(pipe) with
+a prefilled queue and wait on a stop event and the event() handle using
+WaitForMultipleObjects. Call refill(pipe) on each render wake. Exit on stop
+or error, close on that thread and report the failure. The shared endpoint
+receives stereo 48 kHz signed PCM with OS format conversion. The helper never
+adjusts endpoint settings or volume. The test injects a memory device.
+
+DisplayClock::plan prioritizes the next simulation tick. Recheck the budget
+after catching up. For a spare period use Preview::run only between ticks.
+Render inside the callback and copy any referenced resources before return.
+A failed restore is fatal. Repeat the previous picture on NoPicture or
+TooLarge. A preview is one guessed tick, so unchanged input can repeat the
+same picture on multiple display periods. Never commit a preview as a tick.
+Use the owner checkpoint fix before combining repeated previews with the
+rollback history. CPU preview cost excludes a GPU and display scanout.
+
+Tests use synthetic input and muted sinks. USB acquisition, end-to-end device
+timing, physical playback, drift under real clocks and the final renderer
+still need independent checks.
