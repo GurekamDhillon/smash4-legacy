@@ -30,6 +30,8 @@ same picture on multiple display periods. Never commit a preview as a tick.
 Use the owner checkpoint fix before combining repeated previews with the
 rollback history. CPU preview cost excludes a GPU and display scanout.
 
-Tests use synthetic input and muted sinks. USB acquisition, end-to-end device
+Use gc_usb.h to acquire a caller-selected adapter on a device thread.
+See tests/devices for the dependency and the injected endpoint checks.
+Tests use synthetic input and muted sinks. Physical USB, end-to-end device
 timing, physical playback, drift under real clocks and the final renderer
 still need independent checks.
