@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Each child receives only its own input script. peers.py moves the messages
+// between children and compares the confirmed frames to a third process.
+#include "../../net/driver_peer.h"
+#include "../../host/confirmed_audio.h"
+// The fixture makes one target per source. Keep the transport in this test's
+// translation unit until the platform's build links the full network library.
+#include "../../net/input_transport.cpp"
+#include "../../runtime/driver/script.h"
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+namespace {
+using host::pad_wire::Bytes;
+void check(bool ok, const char* why) {
+    if (!ok) {
+        std::fprintf(stderr, "peer failed at frame %llu: %s\n", (unsigned long long)driver::frame(), why);
+        std::exit(1);
+    }
+}
+struct Frame { int number; uint32_t pictures; driver::Hashes hash; };
+using Packet = std::vector<uint8_t>;
+void emit(const Packet& p) {
+    if (!p.empty()) std::cout << ' ' << mu_net::to_hex(p.data(), p.size());
+}
+}
+
+int main(int argc, char** argv) {
+    if (argc != 6) return 2;
+    const int slot = std::atoi(argv[3]), end = std::atoi(argv[4]), early = std::atoi(argv[5]);
+    if (slot < 0 || slot > 1 || end < 1 || end > 100000 || early < 0 || early > 1) return 2;
+    driver::Script script;
+    std::string why;
+    check(script.read(argv[2], why) && !script.changes.empty(), "script");
+    for (const auto& row : script.changes) check(row.player == slot, "opponent input leaked to local script");
+    check(driver::start(argv[1], {}), "start");
+    host::ConfirmedAudio audio;
+    check(audio.install(), "audio sink");
+    int blocks[2] = {};
+    auto begin = [&](int n) { check(audio.begin(n), "audio staging"); };
+    s4net::DriverPeer peer(slot);
+    mu_net::InputTransport link;
+    link.reset(16683);
+    link.set_accept_samples(early != 0);
+    std::array<Frame, s4net::horizon + 2> pending{};
+    auto record = [&](int n) {
+        check(audio.finish(), "audio overflow");
+        pending[n % pending.size()] = {n, driver::pictures(), driver::hashes()};
+    };
+    auto confirm = [&](int n) {
+        const auto& f = pending[n % pending.size()];
+        check(f.number == n, "lost pending confirmation");
+        auto h = f.hash;
+        // A muted consumer checks actual sample values, order and device.
+        // The driver independently produced h.heard inside the mixer.
+        uint64_t heard = 0;
+        auto consume = [&](sound::Device d, const int16_t* data) {
+            check(d == sound::TV || d == sound::GAMEPAD, "device");
+            ++blocks[d];
+            for (int i = 0; i < sound::PAIRS * 2; ++i) {
+                heard = (heard ^ uint16_t(data[i]) ^ uint64_t(d) << 16) * 0x100000001B3ull;
+                heard ^= heard >> 31;
+            }
+        };
+        check(audio.publish(n, consume) && heard == h.heard, "wrong corrected audio");
+        check(!audio.publish(n, consume) && !audio.begin(n), "duplicate playback or rewrite");
+        std::printf("H %d %u %016llX %016llX %016llX %016llX\n", n - 1, f.pictures,
+                    (unsigned long long)h.memory, (unsigned long long)h.threads,
+                    (unsigned long long)h.drawn, (unsigned long long)h.heard);
+    };
+
+    for (int t = 0; t < end + 128; ++t) {
+        const uint64_t now = 1 + uint64_t(t) * 1001000 / 60;
+        Packet commit, sample;
+        if (t < end) {
+            Bytes own;
+            check(host::pad_wire::pack(script.at(t).player[slot], own) &&
+                  link.commit(t + 1, own.data()), "commit");
+            if (early && t + 1 < end) {
+                // Synthetic one-frame-ahead reports, with occasional corrections
+                // so a receiver that treats a SAMPLE as final will diverge.
+                auto p = script.at(t + 1).player[slot];
+                if ((t + 1) % 73 == 0) p.left_x = p.left_x > 0 ? -0.93f : 0.93f;
+                check(host::pad_wire::pack(p, own), "sample");
+                link.build_sample(t + 2, own.data(), sample);
+            }
+        }
+        link.build_commit(now, commit);
+        std::cout << "S";
+        emit(commit);
+        emit(sample);
+        std::cout << std::endl;
+
+        std::string line;
+        if (!std::getline(std::cin, line)) return 2;
+        if (line == "Q") {
+            auto s = peer.counts();
+            check(blocks[0] && blocks[0] == blocks[1], "incomplete audio");
+            const auto& x = link.stats();
+            check(peer.confirmed() == end && link.remote_latest() == end && link.peer_ack() == end &&
+                  !x.malformed && !x.gaps && !x.conflicts && !x.too_far_ahead && !x.other_game, "incomplete");
+            std::cout << "D " << peer.confirmed() << ' ' << link.peer_ack() << ' ' << s.rewinds
+                      << ' ' << s.replayed << ' ' << s.largest << ' ' << s.stalls << ' ' << s.early
+                      << ' ' << s.speculative << ' ' << link.samples().judged() << ' ' << link.samples().exact()
+                      << ' ' << x.commits_received << ' ' << x.acks_received
+                      << ' ' << blocks[0] << ' ' << blocks[1] << std::endl;
+            return 0;
+        }
+        std::istringstream in(line);
+        std::string word;
+        check(bool(in >> word) && word == "R", "command");
+        std::vector<Packet> replies;
+        while (in >> word) {
+            check(!word.empty() && word.size() <= 4096 && !(word.size() % 2), "packet size");
+            Packet bytes(word.size() / 2), reply;
+            check(mu_net::from_hex(word.data(), word.size(), bytes.data(), bytes.size()), "packet encoding");
+            const auto was = link.remote_latest();
+            check(link.on_message(bytes.data(), bytes.size(), now, reply), "transport");
+            if (bytes[0] != mu_net::kMsgCommit) check(link.remote_latest() == was, "false confirmation");
+            if (!reply.empty()) replies.push_back(std::move(reply));
+        }
+        check(peer.tick(link, begin, record, confirm), "rollback");
+        std::cout << "A " << link.peer_ack();
+        for (const auto& p : replies) emit(p);
+        std::cout << std::endl;
+    }
+    return 1;
+}

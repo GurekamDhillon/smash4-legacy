@@ -4,6 +4,7 @@
 #include <algorithm>
 
 namespace mu_net {
+static_assert(kPadWireSize == host::pad_wire::size);
 
 // ---------------------------------------------------------------- fault shim
 uint32_t FaultLink::roll() {
@@ -50,7 +51,7 @@ void InputTransport::reset(int32_t frame_us, int32_t base) {
 bool InputTransport::commit(int32_t frame, const uint8_t pad[kPadWireSize]) {
   // Final and in order: a frame is committed exactly once, so what the peer simulates can never
   // be changed after the fact by a later call for the same frame.
-  if (frame != local_latest_ + 1 || frame >= kGameFrameSpan) return false;   // a game never leaves its own range of wire numbers
+  if (frame != local_latest_ + 1 || frame >= kGameFrameSpan || !host::pad_wire::valid(pad)) return false;
   Slot& s = local_[index(frame)];
   s.frame = frame;
   std::memcpy(s.pad, pad, kPadWireSize);
@@ -102,7 +103,7 @@ void InputTransport::build_ping(uint64_t now_us, std::vector<uint8_t>& out) cons
 
 void InputTransport::build_sample(int32_t target, const uint8_t pad[kPadWireSize], std::vector<uint8_t>& out) {
   out.clear();
-  if (target < 1 || target >= kGameFrameSpan) return;
+  if (target < 1 || target >= kGameFrameSpan || !host::pad_wire::valid(pad)) return;
   Writer w(out);
   w.u8(kMsgSample);
   w.u8(kSampleVersion);
@@ -156,6 +157,13 @@ bool InputTransport::on_commit(Reader& r, size_t size, uint64_t now_us, std::vec
   if (frame < count || ack > local_latest_) {
     ++stats_.malformed;
     return false;
+  }
+  // Validate the entire history before accepting its ACK or any new frames.
+  for (int i = 0; i < count; ++i) {
+    if (!host::pad_wire::valid(r.data + kCommitHeader + i * kPadWireSize)) {
+      ++stats_.malformed;
+      return false;
+    }
   }
   ++stats_.commits_received;
   if (ack > peer_ack_) peer_ack_ = ack;
@@ -272,7 +280,7 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       if (wire <= base_ || wire - base_ >= kGameFrameSpan) { ++stats_.other_game; return true; }
       const int32_t frame = wire - base_;
       if (frame <= remote_latest_ || frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
-      host::early_input::clamp_rest(pad);
+      if (!host::pad_wire::valid(pad)) break;
       if (!samples_.add(frame, pad, revision)) { ++stats_.samples_ignored; return true; }   // it changed places with a newer one on the way
       ++stats_.samples_received;
       return true;
