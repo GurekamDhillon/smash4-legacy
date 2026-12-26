@@ -20,7 +20,7 @@ enum Table : unsigned {                         // word offsets in the table
 };
 struct PixelInputs {                            // how the two shaders are joined
   unsigned count = 0;
-  std::array<uint8_t, 8> parameter{}, how{};    // which vertex output; 1: from the first corner only, 2: without perspective
+  std::array<uint8_t, 16> parameter{}, how{};    // which vertex output; 1: from the first corner only, 2: without perspective
 };
 struct Translation {
   std::vector<uint32_t> code;
@@ -509,6 +509,9 @@ private:
   }
   std::array<Id, 18> images_{};
   bool texture(Pair clause) {
+    // Vertex programs can issue indexed uniform fetches in a TEX clause.
+    // fetch_block checks each instruction before using it.
+    if (!stage_) return fetch_block(clause);
     if (!stage_ || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {
       const auto op = program_.read(clause.a + i);
@@ -545,14 +548,15 @@ private:
     return true;
   }
   Id position_ = 0;
-  std::array<Id, 8> parameters_{}, colors_{};
+  std::array<Id, 16> parameters_{};
+  std::array<Id, 8> colors_{};
   bool export_value(Pair p) {
     if (p.a & (1u << 22)) return fail("relative export");
     const unsigned type = p.a >> 13 & 3, base = p.a & 8191, source = p.a >> 15 & 127, burst = p.b >> 17 & 15;
     for (unsigned i = 0; i <= burst; ++i) {
       Id to = 0;
       if (!stage_ && type == 1 && base + i == 60) to = position_;
-      if (!stage_ && type == 2 && base + i < 8) to = parameters_[base + i];
+      if (!stage_ && type == 2 && base + i < parameters_.size()) to = parameters_[base + i];
       if (stage_ && !type && base + i < 8) {
         auto& c = colors_[base + i];
         if (!c) c = local(vector_(4), zero4());
@@ -708,7 +712,7 @@ private:
         v = make(82, vector_(4), {make(133, float_(), {make(129, float_(), {z, w}), f(.5f)}), v, 2});
       }
       store(to, v);
-      for (unsigned j = 0; j < 8; ++j) for (unsigned i = 0; i < inputs_.count; ++i) if (inputs_.parameter[i] == j) {
+      for (unsigned j = 0; j < parameters_.size(); ++j) for (unsigned i = 0; i < inputs_.count; ++i) if (inputs_.parameter[i] == j) {
         const Id p = global(3, vector_(4));
         decorate(p, {30, i});
         store(p, load(vector_(4), parameters_[j]));

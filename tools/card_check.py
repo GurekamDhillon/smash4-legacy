@@ -21,6 +21,36 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 FRAMES = 3530
 SHOWN = "1500,1900,2300,2500,2760,2940,3050,3160,3230,3435,3520"
+MATCH_SAMPLES = "2760,2940,3000,3050,3100,3160,3230,3435,3520,3700,3900,4500,5500,6500,7500,8500,9500,10000,10300,10440,10520,10650,10850,11100,11400,11800,12100"
+
+
+def timed_inputs():
+    """Extend the original replay only after its 3,650-frame reference ends."""
+    lines = [(ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().rstrip()]
+
+    def pad(frame, button, x=0, y=0, player=1):
+        controller = "gamepad" if player == 1 else "pro"
+        lines.append(f"{frame} {player} {controller} {button} {x} {y} 0 0 0 0")
+
+    pad(3650, "plus")
+    pad(3658, "none")
+    for frame in range(3720, 10330, 240):
+        pad(frame, "none", 100)
+        pad(frame, "none", -90, player=2)
+        pad(frame + 40, "a", 100)
+        pad(frame + 42, "b", -80, player=2)
+        pad(frame + 56, "none")
+        pad(frame + 60, "none", player=2)
+        pad(frame + 88, "b", 0, 100)
+        pad(frame + 99, "none")
+        pad(frame + 140, "a", -80)
+        pad(frame + 149, "none")
+        pad(frame + 164, "a", -100, player=2)
+        pad(frame + 176, "none", player=2)
+    for frame in (10940, 11200, 11500, 11840):
+        pad(frame, "a")
+        pad(frame + 10, "none")
+    return "\n".join(lines) + "\n"
 
 
 def text(path):
@@ -64,12 +94,26 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("game", type=Path, nargs="?")
     parser.add_argument("--with", dest="where", choices=("card", "cpu"), default="card")
-    parser.add_argument("--script", type=Path, default=ROOT / "tools/native-preview/GamePad-Pro.txt")
-    parser.add_argument("--frames", type=int, default=FRAMES)
-    parser.add_argument("--pictures", default=SHOWN)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--script", type=Path)
+    inputs.add_argument("--timed-match", action="store_true", help="resume after both pauses and play through the timer")
+    parser.add_argument("--frames", type=int)
+    parser.add_argument("--pictures")
+    parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
     parser.add_argument("--before", type=Path, help="frames.txt of an earlier run of the same script")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args()
+    if args.timed_match and args.fixture:
+        parser.error("--timed-match requires the real game")
+    if args.frames is None:
+        args.frames = 12101 if args.timed_match else FRAMES
+    if args.pictures is None:
+        args.pictures = MATCH_SAMPLES if args.timed_match else SHOWN
+    if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
+        parser.error("use a positive frame count and comma-separated picture numbers")
+    samples = [int(f) for f in args.pictures.split(",") if int(f) < args.frames]
+    if args.sample_only and not samples:
+        parser.error("no picture falls within the requested run")
     work = args.build.resolve()
     private = work if args.fixture else (Path.cwd() / "private").resolve()
     folder, image = (work / "out", work / "gen/image.bin") if args.fixture else (work / "build/game", work / "generated/image.bin")
@@ -85,8 +129,15 @@ def main():
         parser.error("this folder has no build")
     program = build(folder, work / "card-src")
     out = Path(tempfile.mkdtemp(prefix="card-check-", dir=private))
-    command = [str(program), "--image", str(image), "--script", str(args.script.resolve()), "--frames", str(args.frames), "--log", "frames.txt",
-               "--draw", args.where, "--pictures", ",".join(f for f in args.pictures.split(",") if int(f) < args.frames)]
+    script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
+    if args.timed_match:
+        script = out / "extended.txt"
+        script.write_text(timed_inputs(), encoding="utf8")
+    command = [str(program), "--image", str(image), "--script", str(script.resolve()), "--frames", str(args.frames), "--log", "frames.txt",
+               "--draw", args.where, "--pictures", ",".join(map(str, samples))]
+    if args.sample_only:
+        command.append("--sample-only")
+        print("Sparse diagnostic. Intermediate pictures and timings do not represent continuous rendering.")
     if not args.fixture:
         command += ["--game", str(game)]
     print(f"Playing {args.frames} frames in the background. Results: {out.name}", flush=True)
@@ -102,9 +153,17 @@ def main():
         if not line.startswith(("DRAWN", "APPROXIMATE", "LEFT OUT")):
             break
         print(line)
-    frames = {int(l.split()[0]): l for l in (out / "frames.txt").read_text().splitlines() if l[:1].isdigit() and len(l.split()) == 6} if (out / "frames.txt").is_file() else {}
+    lines = (out / "frames.txt").read_text().splitlines() if (out / "frames.txt").is_file() else []
+    records = [line for line in lines if line[:1].isdigit()]
+    frames = {int(line.split()[0]): line for line in records if len(line.split()) == 6 and line.split()[0].isdigit()}
     print(f"exit {code}, {len(frames)} of {args.frames} frames")
-    good = code == 0 and len(frames) == args.frames
+    good = (code == 0 and lines[-1:] == ["complete"] and len(records) == len(frames) == args.frames
+            and all(i == frame for i, frame in enumerate(frames)))
+    if not args.fixture:
+        missing = [f for f in samples if not (out / "pictures" / f"{f}-tv.bmp").is_file()]
+        if missing:
+            print("Missing TV images:", missing)
+            good = False
     if code:
         print("\n".join(console[-6:]))
     if args.before:
@@ -113,7 +172,7 @@ def main():
         first = next((f for f in shared if frames[f] != old[f]), None)
         print(f"{len(shared)} frames in common with the earlier run, first difference: {first}")
         good = good and first is None and bool(shared)
-    print("PASS" if good else "NOT YET", "- pictures are for looking at: nothing here judges them")
+    print("PASS" if good else "NOT YET", "- inspect the images separately for visual correctness")
     return 0 if good else 1
 
 

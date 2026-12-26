@@ -25,7 +25,9 @@ def main():
         parser.error("this relink helper expects Windows x64, Clang and a Visual Studio developer shell")
     objects = []
     for component in ("engine", "game_code"):
-        paths = sorted((out / "CMakeFiles" / f"{component}.dir").rglob("*.obj"))
+        # card_check --fixture also builds scheduler.cpp.card.obj here.
+        # Link only the ordinary CMake objects, once per source.
+        paths = sorted((out / "CMakeFiles" / f"{component}.dir").rglob("*.cpp.obj"))
         if not paths:
             parser.error(f"missing {component} fixture objects")
         objects.extend(p for p in paths if args.shader or p.name != "gx2.cpp.obj")
