@@ -3,7 +3,6 @@
 // Feed it committed pads, never predicted ones. A pick saves the tag's outfit, and a rewind cannot undo that.
 #pragma once
 #include "menu.h"
-#include "menu_pads.h"
 #include <algorithm>
 #include <optional>
 #include <utility>
@@ -32,7 +31,6 @@ struct Catalog {
     virtual void save(const std::string& tag, const std::string& fighter, const std::string& outfit) = 0;
 };
 
-using Events = std::array<Event, PORTS>;
 
 struct View {
     std::string focus;                        // the fighter under this port's cursor

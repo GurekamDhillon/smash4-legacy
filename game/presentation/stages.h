@@ -2,7 +2,6 @@
 // The stage to play and its look. Both controllers move one cursor. See docs/presentation/STAGES.md.
 #pragma once
 #include "menu.h"
-#include "menu_pads.h"
 #include <algorithm>
 #include <random>
 #include <utility>
