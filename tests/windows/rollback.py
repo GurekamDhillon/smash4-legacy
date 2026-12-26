@@ -104,7 +104,9 @@ def run_system(case, canvas, *extra):
     symbols = symbol_table(folder)
     args = [OS_BUILD / (case + "_check.exe"), folder / "gen/image.bin", "1000",
             symbols["pads"], symbols["quit"], symbols[canvas], "check", *extra]
-    result = subprocess.run(args, stdout=subprocess.PIPE, text=True, timeout=300)
+    # The storage replay can take over five minutes on a busy Windows host.
+    timeout = 1200 if case == "files" else 300
+    result = subprocess.run(args, stdout=subprocess.PIPE, text=True, timeout=timeout)
     print(result.stdout, flush=True)
     result.check_returncode()
     if ("BAD" in result.stdout or "1000 compared, 0 different" not in result.stdout

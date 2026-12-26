@@ -209,8 +209,19 @@ static void alarm_part(void) {
   OSSetAlarm(once, 100000, ring); CHECK(OSCancelAlarm(once)); OSSleepTicks(200000); CHECK((int)rang == i);
 }
 static void library_part(void) {
-  u32 lock = 0, module = 5, i;
+  static u32 locks[512];
+  u32 lock = 0, module = 5, i, before, hole;
   __ghs_mtx_init(&lock); CHECK(lock); __ghs_mtx_lock(&lock); __ghs_mtx_lock(&lock); __ghs_mtx_unlock(&lock); __ghs_mtx_unlock(&lock); __ghs_mtx_dst(&lock); CHECK(!lock);
+  /* The application can reserve all of its heap and still use the C library. */
+  before = MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(1));
+  for (i = 0; i < 512; ++i) {
+    __ghs_mtx_init(&locks[i]);
+    CHECK(locks[i] && (!i || locks[i] > locks[i - 1]));
+  }
+  CHECK(before == MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(1)));
+  hole = locks[219]; __ghs_mtx_dst(&locks[219]); __ghs_mtx_dst(&locks[219]);
+  __ghs_mtx_init(&locks[219]); CHECK(locks[219] == hole);
+  for (i = 0; i < 512; ++i) __ghs_mtx_dst(&locks[i]);
   __ghsLock(); __ghsLock(); __ghsUnlock(); __ghsUnlock();
   CHECK(__gh_FOPEN_MAX == 100); for (i = 0; i < 100; ++i) CHECK(*__ghs_flock_ptr(_iob[i]) == i); __ghs_flock_file(99); __ghs_funlock_file(99);
   CHECK(_iob[0][3] == 1 && _iob[1][3] == (1 << 18 | 2)); CHECK(OSDynLoad_Acquire("erreula.rpl", &module) != 0 && module == 0); CHECK(OSGetSystemInfo()[0] / 4 == TICKS && OSGetSystemInfo()[1] == 1243125000);
@@ -244,7 +255,13 @@ int entry(int argc, char **argv) {
   before = MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(1));
   OSInitSemaphore(sem, 0); OSCreateAlarm(al); OSSetPeriodicAlarm(al, OSGetTime(), 200000, tick);
   MAKE(ta, player, 0, 0, 14, 1); MAKE(tb, player, 1, 0, 15, 2); MAKE(tc, player, 2, 0, 15, 4); OSResumeThread(ta); OSResumeThread(tb); OSResumeThread(tc);
-  while (!quit) { OSSleepTicks(TICKS / 60); ++frames; OSLockMutex(mutex); work[frames & 31] = work[frames & 31] * 31 + pads[1]; OSUnlockMutex(mutex); }
+  while (!quit) {
+    /* Cross a frame boundary with a live library lock, then free and reuse it. */
+    u32 lock = 0;
+    __ghs_mtx_init(&lock); __ghs_mtx_lock(&lock);
+    OSSleepTicks(TICKS / 60); ++frames; OSLockMutex(mutex); work[frames & 31] = work[frames & 31] * 31 + pads[1]; OSUnlockMutex(mutex);
+    __ghs_mtx_unlock(&lock); __ghs_mtx_dst(&lock);
+  }
   OSJoinThread(ta, &v); OSJoinThread(tb, &v); OSJoinThread(tc, &v); OSCancelAlarm(al);
   if (MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(1)) != before) { OSReport("BAD memory lost\n"); ++bad; }
   exit(bad ? 1 : 7);

@@ -2,6 +2,7 @@
 // screen. "The graphics chip" is always done at once, so nothing waits for real hardware.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../gfx/commands.h"
+#include "../gfx/scan.h"
 #include "../gfx/aperture.h"
 #include "../gfx/surface.h"
 #include "os.h"
@@ -490,13 +491,29 @@ OS(GX2CalcDRCSize) { const bool on = arg(c, 0) != 0; wr32(arg(c, 3), screen_byte
 static void set_screen(Context& c, uint32_t s, uint32_t w, uint32_t h) { const uint32_t v[6] = {arg(c, 0), arg(c, 1), w, h, arg(c, 3), arg(c, 4)}; for (int i = 0; i < 6; ++i) wr32(s + i * 4, v[i]); }
 OS(GX2SetTVBuffer) { uint32_t w, h; tv_size(arg(c, 2), w, h); set_screen(c, SCREENS, w, h); }
 OS(GX2SetDRCBuffer) { set_screen(c, SCREENS + 32, arg(c, 2) ? 854 : 0, arg(c, 2) ? 480 : 0); }
+static uint64_t scan_offset(uint32_t s, uint32_t size, uint32_t align) {
+  align = std::max(align, 1u);
+  const uint64_t stride = (uint64_t(size) + align - 1) / align * align;
+  return rd32(ASKED) % std::max(rd32(s + 20), 1u) * stride;
+}
+bool active_scan(uint32_t target, uint32_t (&fields)[9]) {
+  if (!(target & 15)) return false;
+  const uint32_t s = SCREENS + (target & 3 ? 0 : 32);
+  const uint32_t width = rd32(s + 8), height = rd32(s + 12), format = rd32(s + 16);
+  if (!width || !height || !rd32(s) || !surface::bits(format)) return false;
+  const auto l = screen_layout(width, height, format);
+  const uint64_t offset = scan_offset(s, l.image_size, l.align);
+  if (!l.image_size || offset + l.image_size > rd32(s + 4) || rd32(s) + offset > UINT32_MAX) return false;
+  const uint32_t words[9] = {rd32(s) + (uint32_t)offset, width, height, l.pitch, l.mode, l.swizzle, 0, format, target};
+  std::copy_n(words, 9, fields);
+  return true;
+}
 OS(GX2GetCurrentScanBuffer) {                            // the one the next swap will show, as a color buffer to draw in
-  const uint32_t s = screen(c, arg(c, 0)), b = arg(c, 1), w = rd32(s + 8), h = rd32(s + 12), f = rd32(s + 16), n = std::max(rd32(s + 20), 1u);
+  const uint32_t s = screen(c, arg(c, 0)), b = arg(c, 1), w = rd32(s + 8), h = rd32(s + 12), f = rd32(s + 16);
   fill(c, b, 0, 0x9C);
   wr32(b, surface::D2); wr32(b + S_WIDTH, w); wr32(b + S_HEIGHT, h); wr32(b + S_DEPTH, 1); wr32(b + S_MIPS, 1); wr32(b + S_FORMAT, f); wr32(b + S_USE, 3); wr32(b + 0x7C, 1);
   calc_surface(b);
-  const uint32_t align = std::max(rd32(b + S_ALIGN), 1u), one = (rd32(b + S_SIZE) + align - 1) / align * align;
-  wr32(b + S_USE, 11); wr32(b + S_IMAGE, rd32(s) + rd32(ASKED) % n * one);
+  wr32(b + S_USE, 11); wr32(b + S_IMAGE, rd32(s) + (uint32_t)scan_offset(s, rd32(b + S_SIZE), rd32(b + S_ALIGN)));
   color_regs(b);
 }
 OS(GX2MarkScanBufferCopied) { put(c, TO_SCREEN, 0, 0, 0, 0, 0, 0, 0, 0, arg(c, 0)); }     // all zero: the buffer above, already drawn

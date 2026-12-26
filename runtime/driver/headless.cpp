@@ -10,6 +10,7 @@
 // the game's own messages go to stderr. Exit: 0 all frames done, 1 the game stopped or a check failed, 2 wrong use.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
+#include "graphics_probe.h"
 #include "game.h"
 #include <charconv>
 #include <chrono>
@@ -60,6 +61,13 @@ static const char* platform() {
 #endif
 }
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
+static driver::GraphicsProbe graphics;
+static decltype(gfx::sink) hash_commands;
+static void inspect(const uint32_t* w, size_t n) {
+  hash_commands(w, n);
+  if (n && (w[0] & 0xFF000000) == gfx::MARK && (w[0] & 4095) + 1 == n)
+    graphics.command(w[0] >> 12 & 4095, w + 1, (uint32_t)n - 1);
+}
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
@@ -79,6 +87,7 @@ int main(int argc, char** argv) {
     else if (k == "--script") script_path = v;
     else if (k == "--log") log_path = v;
     else if (k == "--game") options.game = v;
+    else if (k == "--probe-base-files") options.partial_archives = v;
     else if (k == "--saves") options.saves = v;
     else if (k == "--frames") ok = number(v, frames);
     else if (k == "--from") ok = number(v, from);
@@ -89,9 +98,11 @@ int main(int argc, char** argv) {
   }
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
+  if (options.partial_archives && !options.probe_update_only) { std::fputs("--probe-base-files requires --probe-update-only\n", stderr); return 2; }
   if (options.probe_update_only) {
     if (!options.game) { std::fputs("a partial boot probe requires --game\n", stderr); return 2; }
-    std::fputs("DIAGNOSTIC: update only, no base game. Not a gameplay or replay result.\n", stderr);
+    std::fputs("DIAGNOSTIC: incomplete base title. Excluded from gameplay and replay acceptance.\n", stderr);
+    if (options.partial_archives) std::fputs("Testing four additional data archives.\n", stderr);
   }
   driver::Script script;
   std::string problem;
@@ -100,7 +111,8 @@ int main(int argc, char** argv) {
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
   if (!driver::start(image, options)) return 1;
-  if (options.probe_update_only) std::fputs("diagnostic update only\n", log);
+  hash_commands = gfx::sink;
+  if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
   std::fprintf(log, "s4 frame log 1\nrevision %s\nbuild %s\nplatform %s\nstart_memory %016llX\nscript %016llX\nstart_time %llu\nfrom %llu\nframes %llu\nsystem_functions_missing %d\nframe pictures memory threads drawn heard\n", S4_REVISION, S4_BUILD, platform(),
@@ -112,7 +124,13 @@ int main(int argc, char** argv) {
   while (driver::frame() < frames) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
+    if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
     const driver::Step s = driver::step(script.at(f));
+    if (options.probe_update_only) {
+      gfx::sink = hash_commands;  // exclude the seven replayed frames from the counters
+      if (s != driver::Step::Done || (f + 1) % 120 == 0 || f + 1 == frames)
+        graphics.report(driver::frame());
+    }
     if (s != driver::Step::Done) {
       uint32_t code = 0; os::finished(&code);
       std::fprintf(log, "stopped in frame %llu: %s\n", (unsigned long long)f, s == driver::Step::Ended ? "the game ended" : "no thread can run");
@@ -123,7 +141,7 @@ int main(int argc, char** argv) {
     if (f < from && !every) continue;                    // hashing takes time
     last = driver::hashes();
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
-    if (f % 600 == 0) std::fflush(log);
+    if (f % 600 == 0 || options.probe_update_only) std::fflush(log);
     if (every && driver::frame() % every == 0) {
       if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }
       for (int i = 0; i < 7; ++i) { driver::capture(); if (driver::step(script.at(driver::frame())) != driver::Step::Done) break; }

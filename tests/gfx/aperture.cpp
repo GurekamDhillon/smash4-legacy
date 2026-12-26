@@ -2,6 +2,7 @@
 // Uses the actual OS registry, native guest memory translations and save engine.
 // A synthetic descriptor and byte patterns suffice. No game or GPU is used.
 #include "../../runtime/gfx/aperture.h"
+#include "../../runtime/driver/graphics_probe.h"
 #include "../../runtime/gfx/surface.h"
 #include "../../runtime/os/os.h"
 #include "../../runtime/state/save.h"
@@ -200,6 +201,45 @@ void rewind() {
   check(replay.ptr == m.ptr && replay.handle == m.handle && rd32(replay.ptr) == 42, "serial or scratch leak");
   close(replay);
 }
+void scan_buffers() {
+  constexpr uint32_t base = 0x14000000;
+  uint32_t words[9]{};
+  check(!os::active_scan(1, words) && !os::active_scan(0, words), "unconfigured screen");
+  call("GX2SetTVBuffer", {base, 16, 1, 0x1A, 2});
+  check(!os::active_scan(1, words), "short scan allocation");
+  call("GX2CalcTVSize", {1, 0x1A, 2, HANDLE, POINTER});
+  call("GX2SetTVBuffer", {base, rd32(HANDLE), 1, 0x1A, 2});
+  call("GX2GetCurrentScanBuffer", {1, DESC});
+  check(os::active_scan(1, words) && words[0] == base && words[0] == rd32(DESC + 36) &&
+        words[1] == 640 && words[2] == 480 && words[3] == rd32(DESC + 60) &&
+        words[4] == rd32(DESC + 48) && words[5] == rd32(DESC + 52) && words[7] == 0x1A, "active scan metadata");
+  driver::GraphicsProbe probe;
+  probe.begin_frame();
+  const uint32_t mark[9] = {0, 0, 0, 0, 0, 0, 0, 0, 1};
+  probe.command(gfx::TO_SCREEN, mark, 9);
+  check(probe.marks == 1 && probe.inspected == 1 && !probe.nonzero, "black direct screen");
+  wr32(base + 24, 0xA0B0C0D0);
+  const auto before = state::hash_memory();
+  probe.command(gfx::TO_SCREEN, mark, 9);
+  probe.command(gfx::TO_SCREEN, words, 9);
+  check(probe.inspected == 3 && probe.nonzero == 2 && probe.varied == 2 &&
+        state::hash_memory() == before, "read-only visible scan and explicit source");
+  state::save(200);
+  call("GX2SwapScanBuffers", {});
+  call("GX2GetCurrentScanBuffer", {1, DESC});
+  check(os::active_scan(1, words) && words[0] != base && words[0] == rd32(DESC + 36), "next direct scan buffer");
+  check(state::load(200) && os::active_scan(1, words) && words[0] == base, "restored scan buffer");
+
+  // A cyclic guest list and a truncated packet must not read out of bounds.
+  wr32(DESC, gfx::head(gfx::CALL, 2)); wr32(DESC + 4, DESC); wr32(DESC + 8, 12);
+  probe.list(DESC, 12, 1);
+  probe.list(DESC, 8, 1);
+  probe.list(0xFFFFFFFC, 16, 1);
+  check(probe.skipped == 3, "cyclic, truncated and unmapped display lists");
+  wr32(DESC, gfx::head(gfx::DRAW, 4)); wr32(DESC + 20, gfx::head(gfx::SWAP, 0));
+  probe.list(DESC, 24, 1);
+  check(probe.draws == 1 && probe.swaps == 1 && probe.skipped == 3, "guest byte order in display list");
+}
 void addresses() {
   using namespace gfx::aperture;
   unsigned shapes = 0;
@@ -239,5 +279,6 @@ int main() {
   packed();
   faults();
   rewind();
+  scan_buffers();
   std::printf("PASS %d GX2 aperture checks\n", checks);
 }

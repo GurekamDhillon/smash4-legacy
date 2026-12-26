@@ -87,6 +87,7 @@ struct Options {
   const char* game = nullptr;                            // the .wua or extracted title folder(s)
   const char* saves = nullptr;                           // folder for save data. Without it nothing is kept. See disk::store
   bool probe_update_only = false;                        // missing base game, for startup diagnostics only
+  const char* partial_archives = nullptr;                 // allowlisted files only, no complete base
 };
 // ---- controllers: the host sets them between runs, and nothing else reads real devices ----
 enum class PadKind : uint32_t { None, GamePad, Pro, GameCube };

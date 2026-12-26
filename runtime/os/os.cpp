@@ -119,7 +119,7 @@ bool boot(const char* image, const Options& options) {
   register_sound_callbacks();
   register_online_callbacks();
   std::string problem;
-  if ((options.game && !content::open(options.game, problem, options.probe_update_only)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
+  if ((options.game && !content::open(options.game, problem, options.probe_update_only, options.partial_archives)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
   const char name[] = "cross_f.rpx";
   wr32(PROGRAM_ARGS, PROGRAM_ARGS + 8);
   for (uint32_t i = 0; i < sizeof name; ++i) ppc::st8(host, ppc::g_memory, PROGRAM_ARGS + 8 + i, (uint8_t)name[i]);

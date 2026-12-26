@@ -136,13 +136,14 @@ void close() {
   nodes.clear(); cache.clear(); where.clear(); records.clear();
   loose.clear(); names.clear(); tree.clear();
 }
-bool open(const char* path, std::string& problem, bool probe_update_only) {
+bool open(const char* path, std::string& problem, bool probe_update_only, const char* partial_archives) {
   close();
   problem.clear();
+  if (partial_archives && !probe_update_only) { problem = "archive probes require an extracted update"; return false; }
   const std::filesystem::path p{std::u8string(reinterpret_cast<const char8_t*>(path))};
   std::error_code ec;
   if (std::filesystem::is_directory(p, ec)) {
-    if (extracted::mount(p, probe_update_only, title_, nodes, loose, problem)) return true;
+    if (extracted::mount(p, probe_update_only, partial_archives, title_, nodes, loose, problem)) return true;
     close();
     return false;
   }

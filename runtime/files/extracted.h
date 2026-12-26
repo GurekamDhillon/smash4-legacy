@@ -57,7 +57,7 @@ static uint64_t title_id(const fs::path& root) {
   return r.ec == std::errc{} && r.ptr == begin + 16 ? id : 0;
 }
 
-static bool mount(const fs::path& input, bool probe, uint64_t& title, std::vector<Node>& nodes,
+static bool mount(const fs::path& input, bool probe, const char* archives, uint64_t& title, std::vector<Node>& nodes,
                   Paths& files, std::string& problem) {
   auto fail = [&](const char* why) { problem = why; return false; };
   std::error_code e;
@@ -83,6 +83,7 @@ static bool mount(const fs::path& input, bool probe, uint64_t& title, std::vecto
     if (e) return fail("cannot list the dump folder");
   }
   if (!base_id && !update_id) return fail("no base game or update found with a valid code/app.xml");
+  if (archives && !probe) return fail("partial archives are for update diagnostics only");
   if (!base_id && !probe) return fail("the dump has the update but no base game");
   if (base_id && probe) return fail("use a normal run with a complete dump");
   if (base_id && update_id && (uint32_t)base_id != (uint32_t)update_id)
@@ -96,6 +97,7 @@ static bool mount(const fs::path& input, bool probe, uint64_t& title, std::vecto
   std::vector<Paths> folders{layers};
   nodes.push_back({"", true, 0, 0, 0, 0});
   files.emplace_back();
+  uint32_t content_index = 0;
   for (size_t i = 0; i < nodes.size(); ++i) {
     if (!nodes[i].dir) continue;
     struct Entry { bool dir = false; Paths paths; };
@@ -117,11 +119,24 @@ static bool mount(const fs::path& input, bool probe, uint64_t& title, std::vecto
       }
       if (e) return fail("cannot enumerate extracted files");
     }
+    // A legacy extraction may contain unrelated developer files. Never expose
+    // the directory to the guest. Only the four explicit archives are mounted.
+    if (archives && i && i == content_index) {
+      const fs::path dir{std::u8string(reinterpret_cast<const char8_t*>(archives))};
+      if (!plain(dir, true)) return fail("invalid partial archive folder");
+      for (const char* key : {"dt00", "dt01", "ls", "resource"}) {
+        const auto path = dir / key;
+        if (!plain(path, false) || !fs::file_size(path,e) || e)
+          return fail("partial boot needs dt00, dt01, ls and resource");
+        if (!here.count(key)) here[key].paths.push_back(path);
+      }
+    }
     if (nodes.size() + here.size() > 1000000) return fail("too many extracted entries");
     nodes[i].first = (uint32_t)nodes.size();
     nodes[i].count = (uint32_t)here.size();
     folders[i].clear();
     for (auto& [name, entry] : here) {
+      if (!i && name == "content" && entry.dir) content_index = (uint32_t)nodes.size();
       const auto& path = entry.paths.front();
       const uint64_t size = entry.dir ? 0 : fs::file_size(path, e);
       if (e || size > UINT32_MAX) return fail("missing or oversized extracted game file");

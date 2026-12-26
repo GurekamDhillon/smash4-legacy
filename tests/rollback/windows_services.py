@@ -1,4 +1,4 @@
-"""Run four additional synthetic OS workloads on the native Windows build.
+"""Run five additional synthetic OS workloads on the native Windows build.
 
 Start in the x64 developer environment after tests/windows/run.bat os has
 built its two libraries. Each case uses the existing guest compiler and the

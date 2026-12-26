@@ -7,6 +7,7 @@
 #include "../files/disk.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -68,7 +69,17 @@ static Place locate(const Parts& p) {
   }
   if (!content::count()) return r;
   int n = 0;
-  for (; i < p.size(); ++i) if ((n = content::find(n, p[i])) < 0) return r;
+  for (; i < p.size(); ++i) if ((n = content::find(n, p[i])) < 0) {
+    static const bool trace = std::getenv("S4_TRACE_MISSING") != nullptr;
+    static unsigned count = 0;
+    if (trace && count < 64) {
+      ++count;
+      std::fputs("Missing content", stderr);
+      for (const auto& part : p) std::fprintf(stderr, "/%.128s", part.c_str());
+      std::fputc('\n', stderr);
+    }
+    return r;
+  }
   r.kind = content::node(n).dir ? GAME_FOLDER : GAME_FILE; r.node = (uint32_t)n;
   return r;
 }
