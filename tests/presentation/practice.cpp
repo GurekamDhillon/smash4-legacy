@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The real Training on a tiny made-up driver, so each step, save and replay can be counted.
+#include "../../game/presentation/practice.h"
+#include "cases.h"
+#include <map>
+
+// The made-up game: it adds up what is held, and the percent and shield that the host wrote into it.
+namespace toy {
+struct State { uint64_t frame = 0, sum = 0; int percent[2] = {}; };
+State now;
+bool shield[2] = {};       // a switch in the host, so no restore turns it off
+std::map<uint64_t, State> kept;
+driver::Pads last;
+uint64_t steps = 0;
+}
+namespace driver {
+bool start(const char*, const os::Options&) { toy::now = {}; toy::kept.clear(); return true; }
+Step step(const Pads& pads) {
+    auto& s = toy::now;
+    toy::last = pads;
+    ++toy::steps;
+    ++s.frame;
+    for (int i = 0; i < PLAYERS; ++i) s.sum = s.sum * 31 + pads.player[i].buttons + uint64_t(s.percent[i]) * 7 + toy::shield[i];
+    return Step::Done;
+}
+uint64_t frame() { return toy::now.frame; }
+uint32_t pictures() { return uint32_t(toy::now.frame); }
+Hashes hashes() { return {toy::now.sum, 0, 0, 0}; }
+void capture() { toy::kept[toy::now.frame] = toy::now; while (toy::kept.size() > size_t(MOST_CAPTURES)) toy::kept.erase(toy::kept.begin()); }
+bool restore(uint64_t n) { if (!toy::kept.contains(n)) return false; toy::now = toy::kept[n]; return true; }
+}
+
+using namespace presentation;
+using namespace os;
+using Step = Practice::Step;
+using Loaded = gameplay::Training::Loaded;
+namespace {
+struct Host final : PracticeHost {
+    int calls = 0;
+    bool camera = false, shows[8] = {};
+    void percent(int port, int v) override { ++calls; CHECK(port == 0 || port == 1); toy::now.percent[port & 1] = v; }
+    void endless_shield(int port, bool on) override { ++calls; CHECK(port == 0 || port == 1); toy::shield[port & 1] = on; }
+    void lock_camera(bool on) override { ++calls; camera = on; }
+    void show(Show what, bool on) override { ++calls; CHECK(what >= Show::Status && what <= Show::Rate); shows[int(what) & 7] = on; }
+    bool clean() const { for (bool s : shows) if (s) return false; return !camera && !toy::shield[0] && !toy::shield[1]; }
+};
+struct Room {
+    Host host;
+    gameplay::Training training;
+    Practice practice;
+    MenuPads pads;
+    driver::Pads held{{{PadKind::GameCube}, {PadKind::Pro}}};
+    explicit Room(bool open = true) {
+        toy::shield[0] = toy::shield[1] = false;
+        CHECK(training.start("toy"));
+        if (open) CHECK(practice.open(training, host, false));
+        practice.tick(pads.read(held));
+    }
+    Step frame(uint32_t one = 0, uint32_t two = 0, bool tech = false) {
+        held.player[0].buttons = one; held.player[1].buttons = two;
+        const auto pads_now = held;
+        held.player[0].buttons = held.player[1].buttons = 0;
+        return tech ? practice.frame(pads_now, true) : practice.frame(pads_now);
+    }
+    Event press(int port, uint32_t b) {
+        held.player[port].buttons = b;
+        const auto e = practice.tick(pads.read(held));
+        held.player[port].buttons = 0;
+        CHECK(practice.tick(pads.read(held)) == Event::None);
+        return e;
+    }
+    void go(const std::string& id) {
+        for (int i = 0; i < 14 && practice.view() != id; ++i) press(0, PAD_DOWN);
+        CHECK(practice.view() == id);
+    }
+};
+
+void single_step() {
+    for (int me : {0, 1}) {
+        Room r;
+        const auto f = [&](uint32_t b) { return me ? r.frame(0, b) : r.frame(b, 0); };
+        for (int i = 0; i < 5; ++i) CHECK(f(PAD_A) == Step::Played);
+        CHECK(driver::frame() == 5 && toy::last.player[me].buttons == PAD_A);
+        CHECK(f(PAD_PLUS) == Step::Frozen && r.practice.frozen());
+        for (int i = 0; i < 50; ++i) CHECK(f(i % 2 ? 0u : uint32_t(PAD_X)) == Step::Frozen);
+        CHECK(driver::frame() == 5);
+        // One press, one frame, with everything else that is held and without the Z itself.
+        for (int i = 0; i < 10; ++i) {
+            CHECK(f(PAD_ZR | PAD_B) == Step::Played && driver::frame() == uint64_t(6 + i) && toy::last.player[me].buttons == PAD_B);
+            for (int k = 0; k < 19; ++k) CHECK(f(PAD_ZR | PAD_B) == Step::Frozen);
+            CHECK(f(PAD_B) == Step::Frozen && driver::frame() == uint64_t(6 + i));
+        }
+        // Held, a frame in every four.
+        CHECK(f(PAD_ZR) == Step::Played);
+        int played = 0;
+        for (int i = 1; i <= 60; ++i) played += f(PAD_ZR) == Step::Played;
+        CHECK(played == 11 && driver::frame() == 27);
+        // Going on: neither Start nor a Z that is still down reaches the game. The next Z does.
+        CHECK(f(PAD_ZR | PAD_PLUS) == Step::Played && !r.practice.frozen() && toy::last.player[me].buttons == 0);
+        CHECK(f(PAD_ZR | PAD_PLUS) == Step::Played && toy::last.player[me].buttons == 0 && f(0) == Step::Played);
+        CHECK(f(PAD_ZR) == Step::Played && toy::last.player[me].buttons == PAD_ZR && f(PAD_ZR) == Step::Played && toy::last.player[me].buttons == PAD_ZR);
+    }
+    // Frozen steps and plain play give the same game.
+    Room a;
+    for (int i = 0; i < 30; ++i) a.frame(i % 3 ? PAD_A : 0, PAD_B);
+    const auto plain = driver::hashes();
+    Room b;
+    b.frame(PAD_PLUS);
+    for (int i = 0; i < 30; ++i) { b.frame((i % 3 ? PAD_A : 0) | PAD_ZR, PAD_B); b.frame(0, 0); }
+    CHECK(driver::frame() == 30 && driver::hashes() == plain);
+}
+void menu() {
+    for (int me : {0, 1}) {
+        Room r;
+        const auto& p = r.practice;
+        CHECK(p.value("status") == 1 && r.host.shows[0]);        // as Training starts
+        for (int i = 1; i <= 14; ++i) CHECK(r.press(me, PAD_DOWN) == Event::Preview && p.view() == std::string(practice_controls[i % 14].id));
+        for (int i = 13; i >= 0; --i) CHECK(r.press(me, PAD_UP) == Event::Preview && p.view() == std::string(practice_controls[i].id));
+        CHECK(r.press(me, PAD_LEFT) == Event::Preview && toy::now.percent[0] == 999 && r.press(me, PAD_RIGHT) == Event::Preview && toy::now.percent[0] == 0);
+        CHECK(r.press(me, PAD_R) == Event::Preview && r.press(me, PAD_R) == Event::Preview && r.press(me, PAD_L) == Event::Preview && toy::now.percent[0] == 10);
+        r.go("percent_2");
+        CHECK(r.press(me, PAD_RIGHT) == Event::Preview && toy::now.percent[1] == 1 && toy::now.percent[0] == 10 && p.value("percent_2") == 1);
+        for (int port : {0, 1}) {
+            r.go("shield_" + std::to_string(port + 1));
+            CHECK(r.press(me, PAD_RIGHT) == Event::Preview && toy::shield[port] && r.press(me, PAD_R) == Event::None && r.press(me, PAD_L) == Event::None);
+        }
+        r.go("cpu_tech");
+        for (int t = 1; t <= 5; ++t) CHECK(r.press(me, PAD_RIGHT) == Event::Preview && r.training.state.cpu == gameplay::Tech(t % 5));
+        r.go("camera_lock");
+        CHECK(r.press(me, PAD_RIGHT) == Event::Preview && r.host.camera && r.press(me, PAD_LEFT) == Event::Preview && !r.host.camera);
+        for (int i = 0; i < 8; ++i) {
+            r.go(practice_controls[6 + i].id);
+            const bool was = r.host.shows[i];
+            CHECK(r.press(me, PAD_RIGHT) == Event::Preview && r.host.shows[i] != was && r.training.state.show_status == r.host.shows[0]);
+        }
+        CHECK(r.press(me, PAD_B) == Event::Back && r.press(me, PAD_X) == Event::None && r.press(me, PAD_LEFT | PAD_UP) == Event::None && p.value("nothing") == -1);
+        CHECK(driver::frame() == 0);
+        // Leaving practice turns all of it off.
+        r.go("shield_1");
+        r.practice.close();
+        CHECK(r.host.clean() && !r.practice.opened() && r.training.state.show_status == false);
+    }
+}
+void cpu_and_slots() {
+    Room r;
+    r.go("cpu_tech");
+    r.press(0, PAD_RIGHT); r.press(0, PAD_RIGHT);             // Left
+    CHECK(r.frame(PAD_A, PAD_X, true) == Step::Played && toy::last.player[1].buttons == PAD_R && toy::last.player[1].left_x == -1 && toy::last.player[0].buttons == PAD_A);
+    CHECK(r.frame(PAD_A, PAD_X) == Step::Played && toy::last.player[1].buttons == PAD_X);
+    CHECK(r.practice.save(0) && r.practice.load(1) == Loaded::Missing);
+    const auto saved = driver::hashes();
+    r.press(0, PAD_RIGHT);                                    // Right
+    r.go("status");
+    r.press(0, PAD_LEFT);
+    r.frame(PAD_B);
+    CHECK(r.practice.value("cpu_tech") == 3 && r.practice.value("status") == 0);
+    CHECK(r.practice.load(0) == Loaded::Checkpoint && driver::hashes() == saved && r.practice.value("cpu_tech") == 2 && r.practice.value("status") == 1 && r.host.shows[0]);
+    for (int i = 0; i < 40; ++i) r.frame(PAD_B);
+    CHECK(r.practice.load(0) == Loaded::Replayed && driver::hashes() == saved);
+}
+void slots_after_a_change() {
+    for (const char* what : {"percent_1", "percent_2", "shield_1", "shield_2"}) {
+        Room r;
+        r.frame(PAD_A);
+        CHECK(r.practice.save(0));
+        const auto saved = driver::hashes();
+        r.go(what);
+        r.press(0, PAD_RIGHT);
+        CHECK(!r.practice.save(1) && r.practice.load(1) == Loaded::Missing && r.practice.value(what) == 1);
+        CHECK(what[0] == 'p' || toy::shield[what[7] - '1']);       // a missing slot leaves it on
+        for (int i = 0; i < 40; ++i) CHECK(r.frame(PAD_B) == Step::Played);
+        // The slot from before still replays, with the shield off, and saving works again.
+        CHECK(r.practice.load(0) == Loaded::Replayed && driver::hashes() == saved && !toy::shield[0] && !toy::shield[1]);
+        CHECK(r.practice.value("shield_1") == 0 && r.practice.value("shield_2") == 0 && r.practice.save(1) && r.frame() == Step::Played);
+    }
+    // Why: Training alone would lose the session here.
+    Room r;
+    r.go("percent_1");
+    r.press(0, PAD_R);
+    r.frame(PAD_A);
+    CHECK(r.training.save(0));
+    for (int i = 0; i < 40; ++i) r.frame(PAD_B);
+    CHECK(r.practice.load(0) == Loaded::Failed && r.frame() == Step::Failed);
+}
+void competitive_and_vanilla() {
+    for (int kind = 0; kind < 3; ++kind) {
+        Room r;                                               // practice was on just before
+        r.go("hitboxes"); r.press(0, PAD_RIGHT); r.go("shield_2"); r.press(0, PAD_RIGHT); r.go("camera_lock"); r.press(0, PAD_RIGHT);
+        r.frame(PAD_PLUS);
+        if (kind == 0) CHECK(!r.practice.open(r.training, r.host, true));
+        if (kind == 1) CHECK(!r.practice.open(r.training, r.host, false, Profile::Vanilla));
+        if (kind == 2) CHECK(!r.practice.open(r.training, r.host, false, Profile(2)));
+        CHECK(r.host.clean() && !r.practice.opened() && !r.practice.frozen() && r.practice.view() == std::string() && r.practice.value("hitboxes") == -1);
+        const int calls = r.host.calls;
+        const auto steps = toy::steps;
+        for (uint32_t b = 1; b <= PAD_STICK_R; b <<= 1) for (int port : {0, 1}) {
+            CHECK(r.press(port, b) == Event::None && r.frame(port ? 0 : b, port ? b : 0) == Step::Closed);
+        }
+        CHECK(!r.practice.save(0) && r.practice.load(0) == Loaded::Missing && r.host.calls == calls && toy::steps == steps);
+        CHECK(r.practice.open(r.training, r.host, false) && !r.practice.frozen() && r.practice.value("hitboxes") == 0);
+    }
+    Room fresh(false);
+    CHECK(!fresh.practice.open(fresh.training, fresh.host, true) && fresh.host.calls == 0);
+}
+} // namespace
+
+int main() {
+    return run_cases("practice", {{"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
+        {"saved positions after a change", slots_after_a_change}, {"competitive and Vanilla", competitive_and_vanilla}});
+}
