@@ -1,0 +1,216 @@
+"""Two isolated fixture simulations, one reference, two loopback UDP endpoints.
+
+Delay is simulated in integer display ticks in each direction. No public
+connection, matchmaking, encrypted session or physical controller is used.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+
+from verify import FIXTURE, FIELDS, Failed, read_trace
+
+EXT = ".exe" if sys.platform == "win32" else ""
+IMAGE = FIXTURE / "gen/image.bin"
+BINS = FIXTURE / "out"
+STATS = ("confirmed", "ack", "rewinds", "replayed", "deepest", "stalls", "early_used",
+         "predicted", "samples_judged", "samples_exact", "commits_received", "acks_received")
+
+
+def scripts(folder, frames):
+    files = [folder / name for name in ("left.txt", "right.txt", "both.txt")]
+    rows = [["s4 input script 1"] for _ in files]
+    for frame in range(frames):
+        for slot, kind in enumerate(("gamecube", "pro")):
+            if frame % (3 + slot):
+                continue
+            values = [(frame * k + 79 * slot) % 201 - 100 for k in (17, 29, 31, 13)]
+            values.extend((frame % 101, (frame * 19) % 101) if not slot else (0, 0))
+            # P1 Start intentionally deadlocks this fixture (guest.c).
+            buttons = ("none", "a+sl", "b+sr", "zl+zr", "down+left")[(frame // (3 + slot)) % 5]
+            row = f"{frame} {slot + 1} {kind} {buttons} " + " ".join(map(str, values))
+            rows[slot].append(row)
+            rows[2].append(row)
+    for path, lines in zip(files, rows):
+        path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    log = folder / "reference.txt"
+    subprocess.run([BINS / ("headless" + EXT), "--image", IMAGE, "--script", files[2],
+                    "--frames", str(frames), "--log", log], check=True, timeout=600)
+    meta, expected = read_trace(log, 0, frames, 0)
+    return files[:2], meta, expected
+
+
+def read(peer):
+    words = peer.stdout.readline().split()
+    if not words:
+        raise Failed("peer closed its output prematurely")
+    return words
+
+
+def send(peer, line):
+    peer.stdin.write(line + "\n")
+    peer.stdin.flush()
+
+
+def check_frame(words, expected, slot, position):
+    if position >= len(expected) or len(words) != len(FIELDS):
+        raise Failed(f"peer {slot} extra or malformed confirmation {position}")
+    for field, a, b in zip(FIELDS, expected[position], words):
+        if a != b:
+            raise Failed(f"peer {slot} desync at frame {position} in {field}")
+
+
+def shutdown(peer):
+    if peer.poll() is None:
+        peer.kill()
+    peer.wait(timeout=15)
+    peer.stdin.close()
+    peer.stdout.close()
+
+
+def match(paths, expected, ms, early, faults):
+    frames = len(expected)
+    lag = (ms * 60 + 1000) // 1001
+    queued = defaultdict(list)
+    sent = dropped = repeated = delayed = carried = 0
+    counts, acks = [0, 0], [0, 0]
+
+    def queue(tick, source, packets):
+        nonlocal sent, dropped, repeated, delayed
+        for hexdata in packets:
+            data = bytes.fromhex(hexdata)
+            if not data or len(data) > 1100:
+                raise Failed("unexpected datagram length")
+            sent += 1
+            due = tick + lag
+            if faults:
+                if sent % 13 == 0:
+                    dropped += 1
+                    continue
+                if sent % 19 == 0:
+                    due += 2
+                    delayed += 1
+                if sent % 23 == 0:
+                    queued[due].append((source, data))
+                    repeated += 1
+            queued[due].append((source, data))
+
+    with ExitStack() as stack:
+        udp = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) for _ in paths]
+        for sock in udp:
+            sock.bind(("127.0.0.1", 0))
+            sock.settimeout(10)
+        for i, sock in enumerate(udp):
+            sock.connect(udp[1-i].getsockname())
+        peers = []
+        for slot, path in enumerate(paths):
+            p = subprocess.Popen([BINS / ("peer_trial" + EXT), IMAGE, path, str(slot),
+                                  str(frames), str(int(early))], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, text=True, encoding="ascii")
+            stack.callback(shutdown, p)
+            peers.append(p)
+            timer = threading.Timer(900, p.kill)
+            timer.daemon = True
+            timer.start()
+            stack.callback(timer.cancel)
+        for tick in range(frames + 100):
+            for slot, p in enumerate(peers):
+                output = read(p)
+                if output[0] != "S" or len(output) < 2:
+                    raise Failed("missing COMMIT")
+                queue(tick, slot, output[1:])
+            inbound = [[], []]
+            for source, data in queued.pop(tick, []):
+                dest = 1 - source
+                if udp[source].send(data) != len(data):
+                    raise Failed("short UDP send")
+                packet = udp[dest].recv(2048)
+                if packet != data:
+                    raise Failed("unexpected loopback packet")
+                carried += 1
+                inbound[dest].append(packet.hex())
+            for slot, p in enumerate(peers):
+                send(p, "R " + " ".join(inbound[slot]))
+            for slot, p in enumerate(peers):
+                words = read(p)
+                while words[0] == "H":
+                    check_frame(words[1:], expected, slot, counts[slot])
+                    counts[slot] += 1
+                    words = read(p)
+                if words[0] != "A" or len(words) < 2:
+                    raise Failed("missing ACK phase")
+                acks[slot] = int(words[1])
+                queue(tick + int(lag == 0), slot, words[2:])
+            if min(counts + acks) == frames:
+                break
+        else:
+            raise Failed("both peers did not finish and acknowledge the complete run")
+        results = []
+        for slot, p in enumerate(peers):
+            if read(p)[0] != "S":
+                raise Failed("missing final heartbeat")
+            send(p, "Q")
+            words = read(p)
+            if words[0] != "D" or len(words) != len(STATS) + 1 or p.wait(timeout=30) != 0:
+                raise Failed(f"peer {slot} did not complete")
+            s = dict(zip(STATS, map(int, words[1:])))
+            if s["confirmed"] != frames or s["ack"] != frames or s["deepest"] > 7:
+                raise Failed("invalid confirmation count or excessive rewind")
+            if ms and not (s["rewinds"] and s["predicted"] and s["replayed"]):
+                raise Failed("delay did not exercise rollback")
+            if ms and early and not (s["early_used"] and s["samples_judged"] > s["samples_exact"]):
+                raise Failed("early input or correction path was inert")
+            if not early and (s["early_used"] or s["samples_judged"]):
+                raise Failed("samples unexpectedly enabled")
+            if lag > 7 and not s["stalls"]:
+                raise Failed("exceeded the replay budget without stalling")
+            if not lag and (s["rewinds"] or s["predicted"]):
+                raise Failed("unnecessary speculation with zero delay")
+            results.append(s)
+        if faults and not min(dropped, repeated, delayed):
+            raise Failed("insufficient packet fault coverage")
+        return {"one_way_ms": ms, "scheduled_ticks": lag, "early": early,
+                "faults": faults, "dropped": dropped, "duplicated": repeated,
+                "held_two_extra_ticks": delayed, "loopback_datagrams": carried,
+                "differences": 0, "peers": results}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--frames", type=int, default=600)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if not 160 <= args.frames <= 10000:
+        parser.error("use 160 to 10000 frames")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths, meta, expected = scripts(Path(tmp), args.frames)
+        runs = []
+        for ms, early, faults in [(ms, True, False) for ms in (0, 40, 80, 120)] + [
+                (80, False, False), (80, True, True)]:
+            run = match(paths, expected, ms, early, faults)
+            runs.append(run)
+            print(f"PASS {ms}ms ({run['scheduled_ticks']} ticks) early={early} faults={faults} "
+                  f"2 x {args.frames} confirmed, 0 different", flush=True)
+    report = {"scope": "synthetic, two child engines, UDP loopback, simulated one-way delay",
+              "task10_accepted": False, "reference": meta, "runs": runs}
+    if args.report:
+        with args.report.open("x", encoding="utf-8") as stream:
+            json.dump(report, stream, indent=2)
+            stream.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, Failed, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit(f"Peer verification incomplete: {exc}")
