@@ -41,9 +41,10 @@ inline const char* unsupported(bool three, unsigned op) {
 struct Output {
   Vec position = unbound;
   std::array<Vec, 8> parameters;
-  Vec color = unbound;
   Output() { parameters.fill(unbound); }
 };
+// Words a vertex shader sends to a stream buffer instead of the screen.
+struct StreamWord { uint8_t buffer; uint32_t offset, value; };
 
 class Shader {
 public:
@@ -52,29 +53,44 @@ public:
         program_(p.draw.shaders[stage < 2 ? stage : 0].program) {}
   const char* fault = nullptr;
   Sampler::Targets render_targets{};
+  const GpuMemory* memory = nullptr;            // what the chip wrote, for vertices and textures
+  // Pixel shader results. Bit i of exported: color i was written.
+  std::array<Vec, 8> colors;
+  unsigned exported = 0;
+  std::vector<StreamWord> stream;
+  // Texture coordinates in the order they were used, and the same from the pixels beside and above or below this one.
+  // They give the size of a texel on the screen. Without neighbours the first level is used.
+  struct Coordinates { std::array<std::array<float, 2>, 32> at; unsigned count = 0; } coordinates;
+  const Coordinates *beside = nullptr, *below = nullptr;
+  bool wants_neighbours = false, approximate = false;
   bool allow_sampling = true;
   uint32_t instruction = 0;
   bool vertex(uint32_t id, uint32_t instance, Output& out) {
-    live_.reset(); fault = nullptr; out = Output{};
+    live_.reset(); fault = nullptr; out = Output{}; stream.clear();
     if (stage_ || id > packet_.draw.max_vertex || instance >= packet_.draw.instances)
       return fail("vertex or instance index outside draw");
     id_ = id;
     instance_ = instance;
     if (!run(out)) return false;
+    if (streams_only) return true;
     for (float v : out.position) if (!std::isfinite(v)) return fail("missing position export");
     return true;
   }
+  bool streams_only = false;                    // nothing goes to the screen, so a position is not needed
   // True with killed set: the shader dropped this pixel and there is no color.
   bool killed = false;
-  bool pixel(const std::array<Vec, 8>& inputs, Vec& color) {
+  bool pixel(const std::array<Vec, 8>& inputs, Vec& color, unsigned wanted = 1) {
     if (stage_ != 1) return fail("wrong pixel shader stage");
     Output out;
-    live_.reset(); fault = nullptr; killed = false;
+    live_.reset(); fault = nullptr; killed = false; exported = 0; coordinates.count = 0;
     for (unsigned i = 0; i < inputs.size(); ++i) reg(i) = inputs[i];
     if (!run(out)) return false;
     if (killed) return true;
-    for (float v : out.color) if (!std::isfinite(v)) return fail("missing pixel export");
-    color = out.color;
+    for (unsigned i = 0; i < 8; ++i) if (wanted >> i & 1) {
+      if (!(exported >> i & 1)) return fail("missing pixel export");
+      for (float v : colors[i]) if (!std::isfinite(v)) return fail("missing pixel export");
+    }
+    if (wanted & 1) color = colors[0];
     return true;
   }
 
@@ -97,6 +113,7 @@ private:
   unsigned depth_ = 0;
   enum : uint8_t { Unset, False, True } predicate_ = Unset;
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
+  std::vector<uint8_t> scratch_;
   Vec& reg(unsigned i) {
     if (!live_[i]) { live_.set(i); regs_[i] = unbound; }
     return regs_[i];
@@ -126,7 +143,7 @@ private:
       const uint64_t offset = uint64_t(element) * buf.stride + src->offset;
       if (offset + src->bytes > buf.bytes || offset + buf.address > UINT32_MAX)
         return fail("attribute outside vertex buffer");
-      const auto* ptr = ppc::span(buf.address + (uint32_t)offset, src->bytes, false);
+      const auto* ptr = chip_bytes(memory, buf.address + (uint32_t)offset, src->bytes, scratch_);
       if (!ptr) return fail("unmapped vertex element");
       Vec raw = unbound;
       switch (src->format) {
@@ -405,12 +422,30 @@ private:
       Vec* dst = nullptr;
       if (!stage_ && type == 1 && base + i == 60) dst = &out.position;
       if (!stage_ && type == 2 && base + i < out.parameters.size()) dst = &out.parameters[base + i];
-      if (stage_ && !type && base + i == 0) dst = &out.color;
+      if (stage_ && !type && base + i < 8) {
+        dst = &colors[base + i];
+        if (!(exported >> (base + i) & 1)) *dst = unbound;
+        exported |= 1u << (base + i);
+      }
       if (!dst || source + i >= 128) return fail("unsupported export target");
       for (unsigned k = 0; k < 4; ++k) {
         const unsigned channel = (p.b >> (k * 3)) & 7;
         if (channel != 7) (*dst)[k] = select(reg(source + i), channel);
       }
+    }
+    return true;
+  }
+  // MEM_STREAM0 to 3: registers, or some of their components, to fixed places in the vertex's part of a buffer.
+  bool stream_out(Pair p) {
+    if (stage_) return fail("stream output from a pixel shader");
+    const unsigned type = (p.a >> 13) & 3, base = p.a & 8191, source = (p.a >> 15) & 127, step = (p.a >> 30) + 1;
+    const unsigned mask = p.b >> 12 & 15, burst = p.b >> 17 & 15;
+    if (type || (p.a & (1u << 22))) return fail("indexed stream output");
+    if (source + burst >= 128) return fail("unsupported stream output");
+    for (unsigned i = 0; i <= burst; ++i) for (unsigned k = 0; k < step; ++k) if (mask >> k & 1) {
+      const float v = reg(source + i)[k];
+      if (absent(v)) return fail("stream output of an unset register");
+      stream.push_back({uint8_t(p.cf() - 32), (base + i * step + k) * 4, std::bit_cast<uint32_t>(v)});
     }
     return true;
   }
@@ -421,13 +456,33 @@ private:
       const auto op = program_.read(clause.a + i);
       const auto select_word = program_.read(clause.a + i + 1).a;
       const auto opcode = op.a & 31, image = (op.a >> 8) & 255, sampler = (select_word >> 15) & 31;
-      if ((opcode != 16 && opcode != 19) || (op.a & 0x1800020) || (op.b & 0xFE00080) ||
-          ((op.b >> 28) & 3) != 3 || (select_word & 32767)) return fail("unsupported texture instruction");
-      if (image >= samplers_.size() || !samplers_[image].prepare(resources_, image, sampler, render_targets))
-        return fail("unsupported texture, sampler or render target dependency");
+      const bool compare = opcode >= 24 && opcode <= 27;
+      const unsigned how = opcode & 3;               // 0: size on screen, 1: level in w, 2: with an offset, 3: first level
+      if ((opcode < 16 || opcode > 19) && !compare) return fail(unsupported_sample(opcode));
+      if ((op.a & 0x1800020) || (op.b & 0xFE00080) || ((op.b >> 28) & 3) != 3 || (select_word & 32767))
+        return fail("unsupported texture instruction");
+      if (image >= samplers_.size()) return fail("texture number");
+      auto& texture = samplers_[image];
+      if (!texture.prepare(resources_, image, sampler, render_targets, memory)) return fail(texture.fault);
+      approximate |= texture.approximate;
       const auto& src = reg((op.a >> 16) & 127);
+      const float u = select(src, (select_word >> 20) & 7), v = select(src, (select_word >> 23) & 7);
+      const float extra = select(src, (select_word >> 29) & 7);
+      float lod = 0;
+      if (how == 1) lod = extra;
+      else if (how != 3) {
+        const unsigned n = coordinates.count;
+        if (n < coordinates.at.size()) { coordinates.at[n] = {u, v}; ++coordinates.count; }
+        wants_neighbours |= texture.wants_lod();
+        if (beside && below && n < beside->count && n < below->count && n < coordinates.count) {
+          auto size = [&](const std::array<float, 2>& other) {
+            return std::hypot((other[0] - u) * float(texture.width()), (other[1] - v) * float(texture.height()));
+          };
+          lod = std::log2(std::max(std::max(size(beside->at[n]), size(below->at[n])), 1e-8f));
+        }
+      }
       Vec rgba;
-      if (!samplers_[image].sample(select(src, (select_word >> 20) & 7), select(src, (select_word >> 23) & 7), rgba))
+      if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr))
         return fail("invalid texture coordinates");
       auto& dst = reg(op.b & 127);
       for (unsigned k = 0; k < 4; ++k) {
@@ -436,6 +491,16 @@ private:
       }
     }
     return true;
+  }
+  static const char* unsupported_sample(unsigned op) {
+    switch (op) {
+      case 0: case 1: return "vertex fetch in a texture clause";
+      case 3: return "unsupported texel load";
+      case 4: return "unsupported texture size query";
+      case 7: case 8: case 11: case 12: return "unsupported texture gradients";
+      case 15: return "unsupported four-texel fetch";
+      default: return "unsupported texture instruction";
+    }
   }
   bool push() {
     if (depth_ == stack_.size()) return fail("branch stack is full");
@@ -511,6 +576,9 @@ private:
         case 19:
           if (stage_) return fail("pixel shader fetch call");
           if (active && !fetch()) return false;
+          break;
+        case 32: case 33: case 34: case 35:
+          if (active && !stream_out(p)) return false;
           break;
         case 39: case 40:
           if (active && !export_value(p, out)) return false;

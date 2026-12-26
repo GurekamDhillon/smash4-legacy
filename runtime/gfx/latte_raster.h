@@ -1,4 +1,4 @@
-// Single-sample, single-target CPU drawing. No inferred shader outputs.
+// Single-sample CPU drawing to up to eight color targets. No inferred shader outputs.
 // Order for one pixel: shader and kill, alpha test, stencil, depth, blending, channel mask.
 // Rounding follows the usual rules for these formats. It has not been compared with the console bit by bit.
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -9,6 +9,11 @@
 namespace gfx::latte {
 // The renderer's own depth and stencil, never guest memory. Kinds are the chip's: 1 is D16, 3 is D24S8,
 // 6 is D32F, 7 is D32F with stencil. Values are kept as words that sort like the depths they stand for.
+struct ColorTarget {
+  std::vector<uint64_t>* pixels = nullptr;      // whole rows of the surface, padding included
+  unsigned pitch = 0, rows = 0, format = 0;
+  bool srgb = false;
+};
 struct DepthTarget {
   unsigned kind = 0, width = 0, height = 0;
   std::vector<uint32_t> depth;
@@ -21,6 +26,12 @@ struct DepthTarget {
     if (kind == 3) return uint32_t(z * 16777215.0 + .5);
     return std::bit_cast<uint32_t>(float(z) + 0.f);
   }
+};
+struct Targets {
+  std::array<ColorTarget, 8> color;
+  DepthTarget* depth = nullptr;
+  const Sampler::Targets* textures = nullptr;   // memory whose newest contents are in the renderer
+  const GpuMemory* memory = nullptr;
 };
 class Raster {
 public:
@@ -35,26 +46,35 @@ public:
     const auto& target = packet_.bindings.color[0];
     const unsigned pitch = ((target.size & 1023) + 1) * 8;
     const unsigned rows = (((target.size >> 10) & 0xFFFFF) + 1) * 64 / pitch;
-    std::vector<uint32_t> none;
     probe_ = true;
     pixel_.allow_sampling = false;
-    if (!submit(none, pitch, rows, {})) return false;
+    Targets area;
+    area.color[0] = {nullptr, pitch, rows, 0, false};
+    if (!submit(area)) return false;
     return fragments || fail("no covered pixel in probe");
   }
 
-  // The caller must discard the destination on failure. All writes are
+  // The caller must discard the destinations on failure. All writes are
   // private renderer state, never written back to the emulated CPU.
-  bool submit(std::vector<uint32_t>& pixels, unsigned width, unsigned height, const Sampler::Targets& targets,
-              DepthTarget* depth = nullptr, unsigned format = 0x1A) {
-    depth_ = depth; format_ = format; width_ = width; height_ = height;
-    pixel_.render_targets = targets;
+  bool approximate() const { return pixel_.approximate; }
+  bool submit(const Targets& targets) {
+    targets_ = targets;
+    if (targets.textures) pixel_.render_targets = *targets.textures;
+    vertex_.memory = pixel_.memory = targets.memory;
     const auto& b = packet_.bindings;
     const auto& draw = packet_.draw;
     if (draw.issue != DrawIssue::ShaderExecution) return fail(explain(draw.issue));
-    if (width == 0 || height == 0 || width > 1920 || height > (probe_ ? 1088u : 1080u) ||
-        (!probe_ && pixels.size() != size_t(width) * height))
-      return fail("invalid target dimensions");
-    if (b.mode > 1 || b.special || b.stream_out || (b.clip & (1u << 22))) return fail("unsupported raster state");
+    // Draw only where every attached target has pixels.
+    width_ = height_ = 0;
+    auto limit = [&](unsigned w, unsigned h) { width_ = width_ ? std::min(width_, w) : w; height_ = height_ ? std::min(height_, h) : h; };
+    for (const auto& t : targets_.color) if (t.pitch) {
+      if (t.pitch > 8192 || !t.rows || t.rows > 8192 || (!probe_ && (!t.pixels || t.pixels->size() != size_t(t.pitch) * t.rows)))
+        return fail("invalid target dimensions");
+      limit(t.pitch, t.rows);
+    }
+    if (targets_.depth) limit(targets_.depth->width, targets_.depth->height);
+    if (!width_ || !height_) return fail("invalid target dimensions");
+    if (b.mode > 1 || b.special || (b.clip & (1u << 22))) return fail("unsupported raster state");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     if (!probe_ && !output_state()) return false;
     if (draw.shape != 4 && draw.shape != 5 && draw.shape != 6 && draw.shape != 19)
@@ -62,10 +82,10 @@ public:
     if (draw.count < 3 || (draw.shape == 4 && draw.count % 3) || (draw.shape == 19 && draw.count % 4) ||
         uint64_t(draw.count) * draw.instances > (probe_ ? 256 : 65536)) return fail("invalid or oversized primitive batch");
     if (!link()) return false;
-    left_ = std::min(width, b.scissor[0] & 32767);
-    top_ = std::min(height, (b.scissor[0] >> 16) & 32767);
-    right_ = std::min(width, b.scissor[1] & 32767);
-    bottom_ = std::min(height, (b.scissor[1] >> 16) & 32767);
+    left_ = std::min(width_, b.scissor[0] & 32767);
+    top_ = std::min(height_, (b.scissor[0] >> 16) & 32767);
+    right_ = std::min(width_, b.scissor[1] & 32767);
+    bottom_ = std::min(height_, (b.scissor[1] >> 16) & 32767);
     if (!(b.scissor[0] >> 31)) return fail("missing scissor");
     for (unsigned i = 0; i < 4; ++i) {
       viewport_[i] = std::bit_cast<float>(b.viewport[i]);
@@ -99,9 +119,9 @@ public:
         if (!vertex_.vertex(id, instance, v[used++].out)) return fail(vertex_.fault);
         if (used < (draw.shape == 19 ? 4u : 3u)) continue;
         const bool turned = draw.shape == 6 && odd;
-        if (!clip(v[0], turned ? v[2] : v[1], turned ? v[1] : v[2], pixels)) return false;
+        if (!clip(v[0], turned ? v[2] : v[1], turned ? v[1] : v[2])) return false;
         if (probe_ && fragments) return true;
-        if (draw.shape == 19 && !clip(v[0], v[2], v[3], pixels)) return false;
+        if (draw.shape == 19 && !clip(v[0], v[2], v[3])) return false;
         if (probe_ && fragments) return true;
         if (draw.shape == 4 || draw.shape == 19) used = 0;
         else {
@@ -127,9 +147,10 @@ private:
   std::array<unsigned, 8> how_{};              // 1: from the first corner only, 2: without perspective
   std::array<float, 4> viewport_{};
   std::array<float, 2> range_{};                // depth scale and offset
-  DepthTarget* depth_ = nullptr;
-  unsigned format_ = 0x1A;
+  Targets targets_;
+  unsigned writes_ = 0;                         // which color targets this draw changes
   const Output* first_ = nullptr;
+  Shader::Coordinates beside_, below_;
   uint64_t budget_ = 8388608;
   unsigned probe_budget_ = 4096;
   bool probe_ = false;
@@ -140,37 +161,39 @@ private:
   // Everything after the shader that we do not do is refused here, before the first pixel.
   bool output_state() {
     const auto& b = packet_.bindings;
-    if (!color_format(format_)) return fail("unsupported color format");
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP})
       if (!b.written[op]) return fail("state left from another context");
     if (b.alpha_to_mask) return fail("alpha to mask");
     if (b.polygon >> 11 & 7) return fail("polygon offset");
     if (b.depth_control & 3) {
-      if (!depth_ || depth_->width != width_ || depth_->height != height_ ||
-          depth_->depth.size() != size_t(width_) * height_) return fail("no matching depth target");
+      const auto* depth_ = targets_.depth;
+      if (!depth_ || depth_->depth.size() != size_t(depth_->width) * depth_->height) return fail("no matching depth target");
       if (b.depth_control & 1) {
         if (!depth_->has_stencil() || depth_->stencil.size() != depth_->depth.size()) return fail("no stencil in the depth target");
         if (!b.stencil_masks_set) return fail("stencil masks never set");
       }
     }
     if ((b.alpha_test & 8) && !std::isfinite(std::bit_cast<float>(b.alpha_reference))) return fail("invalid alpha reference");
-    if (writes_color()) {
-      if ((b.color_control >> 16 & 255) != 0xCC) return fail("unsupported logic operation");
-      if (blends()) {
-        const uint32_t w = b.blend[0];
-        for (unsigned at : {0u, 16u}) {
-          if (at && !(w >> 29 & 1)) break;
-          const unsigned src = w >> at & 31, how = w >> (at + 5) & 7, dst = w >> (at + 8) & 31;
-          if (how > 4 || !factor(src) || !factor(dst)) return fail("unsupported blend equation");
-          if ((how == 2 || how == 3) && (src != 1 || dst != 1)) return fail("minimum or maximum blend with factors");
-          if ((constant(src) || constant(dst)) && !b.blend_color_set) return fail("blend color never set");
-        }
+    writes_ = 0;
+    if (!(b.color_control & 16)) for (unsigned i = 0; i < 8; ++i) if (targets_.color[i].pitch && (b.channel_masks >> (4 * i) & 15)) writes_ |= 1u << i;
+    if (writes_ && (b.color_control >> 16 & 255) != 0xCC) return fail("unsupported logic operation");
+    for (unsigned i = 0; i < 8; ++i) if (writes_ >> i & 1) {
+      const auto& t = targets_.color[i];
+      if (!color::bytes(t.format)) return fail("unsupported color format");
+      if (t.srgb && t.format != color::RGBA8) return fail("sRGB for this format");
+      if (!blends(i)) continue;
+      const uint32_t w = b.blend[i];
+      for (unsigned at : {0u, 16u}) {
+        if (at && !(w >> 29 & 1)) break;
+        const unsigned src = w >> at & 31, how = w >> (at + 5) & 7, dst = w >> (at + 8) & 31;
+        if (how > 4 || !factor(src) || !factor(dst)) return fail("unsupported blend equation");
+        if ((how == 2 || how == 3) && (src != 1 || dst != 1)) return fail("minimum or maximum blend with factors");
+        if ((constant(src) || constant(dst)) && !b.blend_color_set) return fail("blend color never set");
       }
     }
     return true;
   }
-  bool writes_color() const { return !(packet_.bindings.color_control & 16) && (packet_.bindings.channel_masks & 15); }
-  bool blends() const { return packet_.bindings.color_control >> 8 & 1; }
+  bool blends(unsigned target) const { return packet_.bindings.color_control >> (8 + target) & 1; }
   template <typename T> static bool passes(unsigned how, T a, T b) {
     switch (how) {
       case 0: return false;
@@ -196,9 +219,11 @@ private:
     }
   }
   // Stencil and depth tests with their writes. True: the pixel is visible.
-  bool visible(size_t at, double z, bool front) {
+  bool visible(unsigned x, unsigned y, double z, bool front) {
     const uint32_t control = packet_.bindings.depth_control;
     if (!(control & 3)) return true;
+    auto* depth_ = targets_.depth;
+    const size_t at = size_t(y) * depth_->width + x;
     const uint32_t value = depth_->encode(z);
     const bool near_enough = !(control & 2) || passes(control >> 4 & 7, value, depth_->depth[at]);
     if (control & 1) {
@@ -215,19 +240,20 @@ private:
     if ((control & 6) == 6) depth_->depth[at] = value;
     return true;
   }
-  uint32_t merged(uint32_t old, Vec src) const {
+  // A new pixel value for one target. Blending happens on linear colors, limited to 0..1 unless the format is a float.
+  uint64_t merged(unsigned target, uint64_t old, Vec src) const {
+    const auto& t = targets_.color[target];
     const auto& b = packet_.bindings;
-    const uint32_t channels = b.channel_masks & 15;
-    if (!blends() && channels == 15) return pack(format_, src);
-    const Vec dst = unpack(format_, old);
+    const unsigned channels = b.channel_masks >> (4 * target) & 15;
     Vec out = src;
-    if (blends()) {
-      Vec fixed{};
+    if (blends(target)) {
+      Vec dst = color::unpack(t.format, old), fixed;
+      if (t.srgb) for (unsigned i = 0; i < 3; ++i) dst[i] = color::to_linear(dst[i]);
       for (unsigned i = 0; i < 4; ++i) {
-        src[i] = std::clamp(src[i], 0.f, 1.f);
-        fixed[i] = std::clamp(std::bit_cast<float>(b.blend_color[i]), 0.f, 1.f);
+        fixed[i] = std::bit_cast<float>(b.blend_color[i]);
+        if (!color::is_float(t.format)) { src[i] = std::clamp(src[i], 0.f, 1.f); fixed[i] = std::clamp(fixed[i], 0.f, 1.f); }
       }
-      const uint32_t w = b.blend[0];
+      const uint32_t w = b.blend[target];
       for (unsigned i = 0; i < 4; ++i) {
         const unsigned at = i == 3 && (w >> 29 & 1) ? 16 : 0;
         auto weight = [&](unsigned f) {
@@ -259,12 +285,9 @@ private:
         }
       }
     }
-    uint32_t keep = 0;                          // the bits of channels that must not change
-    for (unsigned i = 0; i < 4; ++i) if (!(channels >> i & 1)) {
-      if (format_ == 0x19) keep |= i == 3 ? 3u << 30 : 1023u << (10 * i);
-      else keep |= 255u << (24 - 8 * i);
-    }
-    return (pack(format_, out) & ~keep) | (old & keep);
+    if (t.srgb) for (unsigned i = 0; i < 3; ++i) out[i] = color::to_srgb(std::clamp(out[i], 0.f, 1.f));
+    const uint64_t bits = color::channel_bits(t.format, channels);
+    return (color::pack(t.format, out) & bits) | (old & ~bits);
   }
 
   bool link() {
@@ -293,7 +316,7 @@ private:
   }
   // Cut one triangle to the visible depths, then draw what is left as a fan. Corners where an edge meets the limit
   // are always worked out from the inside end, so two triangles that share the edge agree on them.
-  bool clip(const Vertex& a, const Vertex& b, const Vertex& c, std::vector<uint32_t>& pixels) {
+  bool clip(const Vertex& a, const Vertex& b, const Vertex& c) {
     const uint32_t control = packet_.bindings.clip;
     const bool half = control >> 19 & 1;
     first_ = &a.out;
@@ -324,7 +347,7 @@ private:
     }
     for (unsigned i = 0; i < corners; ++i) if (!project(shape[i])) return false;
     for (unsigned i = 1; i + 1 < corners; ++i) {
-      if (!triangle(shape[0], shape[i], shape[i + 1], pixels)) return false;
+      if (!triangle(shape[0], shape[i], shape[i + 1])) return false;
       if (probe_ && fragments) return true;
     }
     return true;
@@ -345,16 +368,16 @@ private:
   static bool inside(double e, const Vertex& a, const Vertex& b) {
     return e > 0 || (e == 0 && (b.y < a.y || (b.y == a.y && b.x > a.x)));
   }
-  bool triangle(const Vertex& a, const Vertex& b, const Vertex& c, std::vector<uint32_t>& pixels) {
+  bool triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
     // With y going down, a positive area is clockwise on the screen. Front is counterclockwise unless bit 2 is set.
     const double area = edge(a, b, c.x, c.y);
     if (area == 0) return true;
     const uint32_t polygon = packet_.bindings.polygon;
     const bool front = (area > 0) == ((polygon >> 2 & 1) != 0);
     if (!probe_ && (polygon >> (front ? 0 : 1) & 1)) return true;
-    return area > 0 ? fill(a, b, c, area, front, pixels) : fill(a, c, b, -area, front, pixels);
+    return area > 0 ? fill(a, b, c, area, front) : fill(a, c, b, -area, front);
   }
-  bool fill(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front, std::vector<uint32_t>& pixels) {
+  bool fill(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front) {
     const int x0 = std::max(int(left_), int(std::floor(std::min({a.x, b.x, c.x}))));
     const int y0 = std::max(int(top_), int(std::floor(std::min({a.y, b.y, c.y}))));
     const int x1 = std::min(int(right_), int(std::ceil(std::max({a.x, b.x, c.x}))));
@@ -365,12 +388,11 @@ private:
     budget_ -= candidates;
     std::array<Vec, 8> inputs;
     inputs.fill(unbound);
-    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
-      if (probe_ && !probe_budget_--) return fail("fragment search limit");
-      const double ea = edge(b, c, x + .5, y + .5);
-      const double eb = edge(c, a, x + .5, y + .5);
-      const double ec = edge(a, b, x + .5, y + .5);
-      if (!inside(ea, b, c) || !inside(eb, c, a) || !inside(ec, a, b)) continue;
+    double ea = 0, eb = 0, ec = 0;
+    auto place = [&](int x, int y) {
+      ea = edge(b, c, x + .5, y + .5); eb = edge(c, a, x + .5, y + .5); ec = edge(a, b, x + .5, y + .5);
+    };
+    auto interpolate = [&] {
       const double wa = ea * a.inv_w, wb = eb * b.inv_w, wc = ec * c.inv_w;
       for (unsigned i = 0; i < inputs_; ++i) {
         const unsigned j = semantic_[i];
@@ -382,15 +404,41 @@ private:
                                   wc * c.out.parameters[j][k]) / (wa + wb + wc));
         }
       }
+    };
+    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+      if (probe_ && !probe_budget_--) return fail("fragment search limit");
+      place(x, y);
+      if (!inside(ea, b, c) || !inside(eb, c, a) || !inside(ec, a, b)) continue;
       Vec color;
-      if (!pixel_.pixel(inputs, color)) return fail(pixel_.fault);
+      pixel_.beside = pixel_.below = nullptr;
+      if (pixel_.wants_neighbours) {
+        // Pixels are shaded in blocks of two by two. The other two give the size of a texel here.
+        place(x ^ 1, y); interpolate();
+        if (!pixel_.pixel(inputs, color, 0)) return fail(pixel_.fault);
+        beside_ = pixel_.coordinates;
+        place(x, y ^ 1); interpolate();
+        if (!pixel_.pixel(inputs, color, 0)) return fail(pixel_.fault);
+        below_ = pixel_.coordinates;
+        place(x, y);
+        pixel_.beside = &beside_; pixel_.below = &below_;
+      }
+      interpolate();
+      // Alpha test looks at the first color even when only depth is written.
+      const auto& state = packet_.bindings;
+      const bool tests_alpha = state.alpha_test & 8;
+      const bool copies = state.color_control & 2;                    // the first color goes to every target
+      const unsigned wanted = probe_ || copies || tests_alpha ? (copies ? 1u : writes_ | 1u) : writes_;
+      const bool knew = pixel_.wants_neighbours;
+      if (!pixel_.pixel(inputs, color, wanted)) return fail(pixel_.fault);
+      if (!knew && pixel_.wants_neighbours) { --x; continue; }        // found out just now: this pixel again
       if (probe_) { ++fragments; return true; }
       if (pixel_.killed) continue;
-      const auto& state = packet_.bindings;
-      if ((state.alpha_test & 8) && !passes(state.alpha_test & 7, color[3], std::bit_cast<float>(state.alpha_reference))) continue;
-      const size_t at = size_t(y) * width_ + x;
-      if (!visible(at, (ea * a.z + eb * b.z + ec * c.z) / area, front)) continue;
-      if (writes_color()) pixels[at] = merged(pixels[at], color);
+      if (tests_alpha && !passes(state.alpha_test & 7, pixel_.colors[0][3], std::bit_cast<float>(state.alpha_reference))) continue;
+      if (!visible(unsigned(x), unsigned(y), (ea * a.z + eb * b.z + ec * c.z) / area, front)) continue;
+      for (unsigned i = 0; i < 8; ++i) if (writes_ >> i & 1) {
+        auto& old = (*targets_.color[i].pixels)[size_t(y) * targets_.color[i].pitch + unsigned(x)];
+        old = merged(i, old, pixel_.colors[copies ? 0 : i]);
+      }
       ++fragments;
     }
     return true;

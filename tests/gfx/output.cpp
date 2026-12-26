@@ -147,7 +147,7 @@ void depth() {
     s.left(RED, .25f); call("GX2SetColorControl", {0xCC, 0, 0, 1}); s.full(GREEN, .5f);
     s.expect(K, G, "depth is written with color writes off"); }
   { Stage s; call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused(gfx::explain(DrawIssue::DepthTarget)); }
-  { Stage s; depth_buffer(0x811); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("depth target has no matching clear"); }
+  { Stage s; depth_buffer(0x811); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("unsupported depth target"); }
   { Stage s; depth_buffer(0x11, 0, 2); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("no matching depth target"); }
 }
 void stencil() {
@@ -235,10 +235,11 @@ void limits() {
     s.expect(R, K, "half depth range"); }
 }
 // The pixel shader samples TEX at the vertex color's x and y.
-void sampling(uint32_t image_surface, uint32_t image, uint32_t format = 0x1A, uint32_t mode = 2) {
-  (void)image_surface;
-  surface_at(TEX, format, mode, image, 1);
-  set(TEX + 0x74, {0, 1, 0, 1, 0x00010203});
+void sampling(uint32_t image, uint32_t format = 0x1A, uint32_t mode = 2, uint32_t height = SIDE, uint32_t use = 1, uint32_t mips = 1, uint32_t mip_image = 0) {
+  surface_at(TEX, format, mode, image, use);
+  wr32(TEX + 8, height); wr32(TEX + 16, mips); wr32(TEX + 44, mip_image);
+  call("GX2CalcSurfaceSizeAndAlignment", {TEX});
+  set(TEX + 0x74, {0, mips, 0, 1, 0x00010203});
   call("GX2InitTextureRegs", {TEX});
   call("GX2SetPixelTexture", {TEX, 0});
   call("GX2InitSampler", {SAMP, 2, 0});
@@ -249,8 +250,8 @@ void sampling(uint32_t image_surface, uint32_t image, uint32_t format = 0x1A, ui
   code(66, 16, XYZW << 9 | 3u << 28);
   code(67, 1u << 23, 0);
 }
-void textured_full(Stage& s) {                                       // corners carry their own coordinates
-  const float v[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, 1, 0, 1}, {1, 1, 0, 1, 1, 0, 0, 1}, {1, -1, 0, 1, 1, 1, 0, 1}};
+void textured_full(Stage& s, float times = 1) {                      // corners carry their own coordinates
+  const float t = times, v[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, t, 0, 1}, {1, 1, 0, 1, t, 0, 0, 1}, {1, -1, 0, 1, t, t, 0, 1}};
   for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(v[i][k]));
   call("GX2DrawEx", {6, 4, 0, 1});
   (void)s;
@@ -260,16 +261,31 @@ void reuse() {
     call("GX2Invalidate", {0x12, IMAGE, 256});                       // color and texture caches, not the CPU
     call("GX2ClearColor", {SECOND}, {0, 0, 1, 1});
     call("GX2SetColorBuffer", {SECOND, 0});
-    sampling(COLOR, IMAGE); textured_full(s);
+    sampling(IMAGE); textured_full(s);
     s.expect(R, K, "a finished target used as a texture", SECOND); }
-  { Stage s; sampling(COLOR, IMAGE); textured_full(s);
-    s.refused("unsupported texture, sampler or render target dependency"); }
+  { Stage s; sampling(IMAGE); textured_full(s); s.refused("texture overlaps a target being drawn"); }
   { Stage s; s.left(RED); call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
-    sampling(COLOR, IMAGE, 0x1A, 1); textured_full(s);               // the same memory read with another layout
-    s.refused("unsupported texture, sampler or render target dependency"); }
-  { Stage s; depth_buffer(0x80E); call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
-    sampling(DEPTH, ZIMAGE, 0x1A, 4); textured_full(s);              // a depth buffer's guest bytes are old
-    s.refused("unsupported texture, sampler or render target dependency"); }
+    // The same bytes as plain rows. The first eight of a tile are x 0 to 3 of rows 0 and 1: all in the red half.
+    sampling(IMAGE, 0x1A, 1, 1); textured_full(s);
+    s.expect(R, R, "one surface seen with another layout", SECOND); }
+  { Stage s; depth_buffer(0x80E); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f);
+    call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(ZIMAGE, 0x1A, 4); textured_full(s);                     // 0.5 is 0x3F000000, lowest byte first
+    s.expect(0x0000003F, 0x0000003F, "the bytes of a depth buffer", SECOND); }
+  { Stage s; depth_buffer(0x80E); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.left(RED, .25f);
+    call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(ZIMAGE, 0x80E, 4, SIDE, 4); textured_full(s);
+    s.expect(0x400000FF, R, "a depth buffer as a texture", SECOND);
+    wr32(SAMP, os::rd32(SAMP) | 1u << 26);                           // compare: reference less than depth
+    call("GX2SetPixelSampler", {SAMP, 0});
+    code(66, 24, XYZW << 9 | 3u << 28); code(67, 1u << 23 | 1u << 29, 0);   // reference is the coordinate y, 1/16 to 15/16
+    textured_full(s);
+    const auto* p = s.screen(SECOND);
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = (*p)[i] == ((i / 8 + .5f) / 8 < (i % 8 < 4 ? .25f : 1.f) ? R : K);
+    check(ok, "depth comparison in the sampler"); }
   { Stage s; s.left(RED); surface_at(SECOND, 0x1A, 1, IMAGE2, 2); call("GX2InitColorBufferRegs", {SECOND});
     call("GX2CopySurface", {COLOR, 0, 0, SECOND, 0, 0});
     s.full(GREEN);                                                   // later drawing must not reach the copy
@@ -295,7 +311,7 @@ void ten_bits() {
   check(d && ((d->bindings.color[0].info >> 2) & 63) == 0x19, "ten-bit target bound");
   call("GX2ClearColor", {SECOND}, {0, 0, 1, 1});
   call("GX2SetColorBuffer", {SECOND, 0});
-  sampling(COLOR, IMAGE, 0x19); textured_full(s);
+  sampling(IMAGE, 0x19); textured_full(s);
   s.expect(0x96FF00AA, K, "ten-bit target, blended, then a texture", SECOND);   // 601/1023 is 149.8
   }
   { Stage s; surface_at(TEX, 0x19, 1, 0x19040000, 2);               // red 1023, blue 1 as the chip stores them
@@ -303,11 +319,136 @@ void ten_bits() {
     for (uint32_t i = 0; i < 64; ++i) wr32(0x19040000 + (i / 8 * pitch + i % 8) * 4, i % 8 < 4 ? 0xFF0310C0 : 0x000000C0);
     color_at(DEPTH, ZIMAGE, 0x19);
     call("GX2CopySurface", {TEX, 0, 0, DEPTH, 0, 0});
-    sampling(DEPTH, ZIMAGE, 0x19); textured_full(s);
+    sampling(ZIMAGE, 0x19); textured_full(s);
     s.expect(R, K, "ten-bit copy from guest memory, then a texture"); }
   Stage t({0, 0, 0, 1}, 0x19);
   call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
   check(!t.bridge.presented(1), "a ten-bit screen copy is still refused");
+}
+// The game rarely clears: it draws over what is there.
+void without_clear() {
+  { Stage s; color_at(TEX, 0x19050000);
+    for (uint32_t i = 0; i < 64; ++i) wr32(0x19050000 + i * 4, 0x11223344);
+    call("GX2SetColorBuffer", {TEX, 0}); s.left(RED);
+    s.expect(R, 0x11223344, "first draw to memory nobody cleared", TEX);
+    check(os::rd32(0x19050000) == 0x11223344, "and that memory stays as it was"); }
+  { Stage s; surface_at(DEPTH, 0x80E, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH});
+    for (uint32_t i = 0; i < 0x2000; i += 4) wr32(ZIMAGE + i, 0x0000003F);                    // 0.5 in the chip's byte order
+    call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 1});
+    s.full(RED, .75f); s.left(GREEN, .25f);
+    for (uint32_t i = 0; i < 0x2000; i += 4) wr32(ZIMAGE + i, 0);
+    s.expect(G, K, "depth from memory nobody cleared"); }
+  { Stage s; surface_at(DEPTH, 0x11, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH});
+    call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED);
+    s.refused("depth target layout or memory"); }
+  { Stage s; s.full(RED);                                            // the same memory as a ten-bit target, and back
+    color_at(TEX, IMAGE, 0x19); call("GX2SetColorBuffer", {TEX, 0}); s.left({1, 1, 1, 1});
+    call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetTargetChannelMasks", {1, 0, 0, 0, 0, 0, 0, 0}); s.left(BLUE);
+    s.expect(0x00FFFFFF, R, "one memory under two formats in turn"); }
+  { Stage s; color_at(TEX, IMAGE + 0x80); call("GX2SetColorBuffer", {TEX, 0}); s.full(RED);
+    call("GX2SetColorBuffer", {COLOR, 0}); s.left(GREEN);            // the lower half of the first was drawn over
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = (*p)[i] == (i % 8 < 4 ? G : i / 8 < 4 ? K : R);
+    check(ok, "surfaces that share part of their memory"); }
+}
+void formats() {
+  { Stage s; color_at(TEX, 0x19050000, 0x820);                       // half floats hold more than one
+    call("GX2ClearColor", {TEX}, {2, .5, 0, 1}); call("GX2SetColorBuffer", {TEX, 0});
+    call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0});
+    s.left({-1.5f, .25f, 0, 0});                                     // 0.5, 0.75
+    call("GX2SetColorControl", {0xCC, 0, 0, 1});
+    call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, 0x820); textured_full(s);
+    s.expect(0x80BF00FF, 0xFF8000FF, "half-float target, unlimited blending, then a texture"); }
+  { Stage s; color_at(TEX, 0x19050000, 0x816); call("GX2SetColorBuffer", {TEX, 0}); s.left({.5f, 1, .25f, 0}); s.strip({{0, 1, 0, 1}, {0, -1, 0, 1}, {1, 1, 0, 1}, {1, -1, 0, 1}}, {-1, 0, 1, 0});
+    call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, 0x816); textured_full(s);
+    s.expect(0x80FF40FF, B, "11, 11 and 10 bit floats, no sign, alpha one"); }
+  { Stage s; color_at(TEX, 0x19050000, 7); call("GX2ClearColor", {TEX}, {0, 0, 0, 0}); call("GX2SetColorBuffer", {TEX, 0}); s.left({.2f, .4f, 1, 1});
+    call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, 7); textured_full(s);
+    s.expect(0x336600FF, K, "two channels"); }
+  { Stage s; color_at(TEX, 0x19050000, 0x41A); call("GX2ClearColor", {TEX}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {TEX, 0});
+    s.left({.5f, 1, .0031308f, .5f});                                // linear 0.5 is stored as 188
+    call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000); textured_full(s);
+    s.expect(0xBCFF0A80, K, "sRGB target seen as plain bytes"); }
+  { Stage s; color_at(TEX, 0x19050000, 0x41A); call("GX2ClearColor", {TEX}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {TEX, 0});
+    s.left({.5f, 1, 0, 1});
+    call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); s.full({.25f, 0, .5f, 0});
+    call("GX2SetColorControl", {0xCC, 0, 0, 1});
+    call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, 0x41A); textured_full(s);
+    const auto* p = s.screen();                                      // 188 back is .5029: sums come from the linear values
+    auto near = [](uint32_t a, uint32_t b) { for (int i = 0; i < 32; i += 8) if (std::abs(int(a >> i & 255) - int(b >> i & 255)) > 1) return false; return true; };
+    check(p && near((*p)[0], 0xBFFF80FF) && near((*p)[7], 0x400080FF), "sRGB target blends linear colors, and its texture is linear"); }
+  { Stage s; color_at(TEX, 0x19050000, 0x41A); call("GX2ClearColor", {TEX}, {.5, 0, 0, 1}); s.refused("sRGB clear to a color other than black or white"); }
+}
+void several_targets() {
+  Stage s; call("GX2ClearColor", {SECOND}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {SECOND, 1});
+  call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0});
+  set(PS + 0xA4, {16, PROG + 64 * 8, 0});
+  code(64, 0, 39u << 23 | XYZW);
+  code(65, 1, DONE | END | 1 | 0 << 3 | 2u << 6 | 3u << 9);           // the second gets red and green exchanged
+  s.left({1, .4f, 0, 1});
+  s.expect(0xFF6600FF, K, "first of two targets"); s.expect(0x66FF00FF, K, "second of two targets", SECOND);
+  code(65, 0, DONE | END | XYZW);
+  s.left(RED); s.refused("missing pixel export");
+}
+void mipmaps() {
+  // 8x8 red, 4x4 green, 2x2 blue, 1x1 white, in plain rows. A target of 8 pixels shows the texture 1, 2, 4 and 8 times.
+  auto picture = [](Stage& s, uint32_t mip_filter, uint32_t bias = 0) {
+    sampling(0x19060000, 0x1A, 1, SIDE, 1, 4, 0x19070000);
+    const uint32_t offsets[] = {0, os::rd32(TEX + 68), os::rd32(TEX + 72)}, tint[] = {G, B, 0xFFFFFFFF};
+    for (uint32_t i = 0; i < 64 * 8; ++i) wr32(0x19060000 + i * 4, R);
+    for (uint32_t m = 0; m < 3; ++m) for (uint32_t i = 0; i < 64u * (4u >> m); ++i) wr32(0x19070000 + offsets[m] + i * 4, tint[m]);
+    call("GX2InitSamplerZMFilter", {SAMP, 1, mip_filter}); wr32(SAMP + 4, 0x3FFu << 10 | bias << 20);
+    call("GX2SetPixelSampler", {SAMP, 0});
+    (void)s;
+  };
+  for (const auto& [times, tint] : std::initializer_list<std::pair<float, uint32_t>>{{.5f, R}, {1, R}, {2, G}, {4, B}, {8, 0xFFFFFFFF}, {16, 0xFFFFFFFF}}) {
+    Stage s; picture(s, 1); textured_full(s, times); s.expect(tint, tint, "mipmap for " + std::to_string(times)); }
+  { Stage s; picture(s, 0); textured_full(s, 4); s.expect(R, R, "mipmaps off"); }
+  { Stage s; picture(s, 2, 32); textured_full(s, 2); s.expect(0x008080FF, 0x008080FF, "half way between two mipmaps, by the level offset"); }
+}
+// A vertex shader that writes to memory, then a draw that reads what it wrote: how the game bends its characters.
+void streams() {
+  constexpr uint32_t WRITER = BASE + 0x1000, STREAM_INFO = BASE + 0x1200, OUT = 0x19080000;
+  auto start = [&](uint32_t bytes) {
+    for (uint32_t i = 0; i < 0x134; i += 4) wr32(WRITER + i, os::rd32(VS + i));
+    set(WRITER + 0xD0, {32, PROG + 384 * 8, 0}); set(WRITER + 0x110, {1, 32, 0, 0, 0});
+    code(384, 0, 19u << 23);
+    code(385, 1u << 15 | 3u << 30, 32u << 23 | 1u << 17 | 15u << 12 | 7);   // two registers of four words
+    code(386, 60 | 1u << 13 | 1u << 15, DONE | END | XYZW);
+    set(STREAM_INFO, {bytes, OUT, 32, 0, 0, 0, 0, BASE + 0x1300});
+    call("GX2SetVertexShader", {WRITER});
+    call("GX2SetStreamOutBuffer", {0, STREAM_INFO}); call("GX2SetStreamOutContext", {0, STREAM_INFO, 1});
+    call("GX2SetStreamOutEnable", {1}); call("GX2SetRasterizerClipControl", {0, 1});
+  };
+  auto corners = [](float x0, float x1, Color c) {
+    uint32_t at = VERTS;
+    for (const auto& [x, y] : std::initializer_list<std::pair<float, float>>{{x0, 1}, {x0, -1}, {x1, 1}, {x1, -1}}) { floats(at, {x, y, 0, 1, c.r, c.g, c.b, c.a}); at += 32; }
+  };
+  auto show = [](uint32_t vertices) {
+    call("GX2SetStreamOutEnable", {0}); call("GX2SetRasterizerClipControl", {1, 1}); call("GX2SetVertexShader", {VS});
+    call("GX2SetFetchShader", {FETCH + 0x40});                       // the same attributes without a byte swap
+    call("GX2SetAttribBuffer", {0, 32 * vertices, 32, OUT});
+  };
+  { Stage s; start(256);
+    const auto memory = state::hash_memory();
+    corners(-1, 0, RED); const auto drawn = state::hash_memory();
+    call("GX2DrawEx", {1, 4, 0, 1});
+    check(state::hash_memory() == drawn && memory != drawn && !os::rd32(OUT), "stream output leaves guest memory alone");
+    check(s.bridge.streamed() == 4 && !s.bridge.render_error(), "four vertices streamed");
+    call("GX2SaveStreamOutContext", {0, STREAM_INFO});
+    corners(0, 1, GREEN); call("GX2SetStreamOutContext", {0, STREAM_INFO, 0});               // go on after them
+    call("GX2DrawEx", {1, 4, 0, 1});
+    show(8); call("GX2DrawEx", {6, 4, 0, 1}); call("GX2DrawEx", {6, 4, 4, 1});
+    s.expect(R, G, "drawn from streamed vertices, twice"); }
+  { Stage s; start(256); corners(-1, 0, RED); call("GX2DrawEx", {1, 4, 0, 1});
+    for (uint32_t i = 0; i < 4 * 32; i += 4) wr32(OUT + i, ppc::swapped(os::rd32(VERTS + i)) ^ (i % 32 == 16 || i % 32 == 20 ? ppc::swapped(0x3F800000) : 0));
+    show(4); call("GX2DrawEx", {6, 4, 0, 1});                        // the game wrote the same places itself, in green
+    for (uint32_t i = 0; i < 4 * 32; i += 4) wr32(OUT + i, 0);
+    s.expect(G, K, "what the game writes later counts"); }
+  { Stage s; start(96); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer is full"); }
+  { Stage s; start(256); call("GX2SetStreamOutContext", {0, STREAM_INFO + 4, 0}); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer or its position never set"); }
+  { Stage s; start(256); call("GX2DrawEx", {6, 4, 0, 1}); s.refused("stream output of this primitive type"); }
 }
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
@@ -333,9 +474,12 @@ int main() {
   code(2, 2u << 13 | 2u << 15, DONE | END | XYZW);
   set(ATTRS, {3, 0, 0, 0x813, 0, 0, 0x00010203, 3, 1, 0, 16, 0x813, 0, 0, 0x00010203, 3});
   call("GX2InitFetchShaderEx", {FETCH, STREAM, 2, ATTRS, 0, 0});
+  set(ATTRS + 28, {0}); set(ATTRS + 60, {0});
+  call("GX2InitFetchShaderEx", {FETCH + 0x40, STREAM + 0x80, 2, ATTRS, 0, 0});
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
-           {"reuse", reuse}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"several targets", several_targets},
+           {"mipmaps", mipmaps}, {"streams", streams}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

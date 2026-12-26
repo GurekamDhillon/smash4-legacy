@@ -40,6 +40,8 @@ public:
   uint64_t draws() const { return draws_; }
   uint64_t rendered() const { return occurrences(DrawIssue::Rendered); }
   uint64_t fragments() const { return scan_.fragments(); }
+  uint64_t approximate_draws() const { return scan_.approximate_draws(); }
+  uint64_t streamed() const { return scan_.streamed(); }
   const char* render_error() const { return scan_.render_error(); }
   uint64_t lists() const { return lists_; }
   uint64_t occurrences(DrawIssue issue) const {

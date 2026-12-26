@@ -262,22 +262,26 @@ int main() {
   Shader alias(packet, 1);
   alias.render_targets[0] = {texels, 256};
   check(!alias.pixel(input, color), "reject stale guest bytes for a renderer-owned target");
-  std::array<uint32_t, 64> drawn;
-  drawn.fill(0x00FF00FF);
-  Sampler::Picture picture{drawn.data(), 0, texels, 8, 8, 8, 0x1A, 2};
+  std::array<uint64_t, 64> drawn;
+  drawn.fill(0xFF00FF00);                                            // green, alpha last
+  Sampler::Picture picture{drawn.data(), texels, 8, 8, 0x1A, 2};
   alias.render_targets[0].picture = &picture;
   check(alias.pixel(input, color) && color == Vec{0,1,0,1}, "sample the renderer's own picture");
-  for (auto field : {&Sampler::Picture::base, &Sampler::Picture::width, &Sampler::Picture::height, &Sampler::Picture::pitch,
-                     &Sampler::Picture::format, &Sampler::Picture::mode}) {
+  for (auto field : {&Sampler::Picture::base, &Sampler::Picture::pitch, &Sampler::Picture::rows, &Sampler::Picture::format,
+                     &Sampler::Picture::mode}) {
     auto other = picture;
     ++(other.*field);
     Shader different(packet, 1);
     different.render_targets[0] = {texels, 256, &other};
     check(!different.pixel(input, color), "the texture must be exactly that picture");
+    different.render_targets[0].written = true;
+    Shader through(packet, 1);
+    through.render_targets = different.render_targets;
+    check(through.pixel(input, color) && color == Vec{.5f,0,.5f,1}, "otherwise it is read from memory");
   }
-  ps.textures[0][5] = 1;
+  ps.textures[0][5] = 1 << 4;
   Shader mip(packet, 1);
-  check(!mip.pixel(input, color), "unsupported mip selection");
+  check(!mip.pixel(input, color), "unsupported array slice");
   ps.samplers[0][0] = 2 | (2 << 3);
   ps.textures[0][5] = 0;
   ps.textures[0][1] = 7u | (0x19u << 26);

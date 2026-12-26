@@ -1,104 +1,153 @@
-// One-level 2D UNORM sampling. Unsupported views never fall back to
-// a constant color or an emulated render target's stale CPU bytes.
+// 2D texture sampling with mipmaps. A view we do not handle is refused. It never falls back to a constant color, nor to
+// guest bytes that the chip has drawn over since.
+//
+// Anisotropic filters are sampled as ordinary ones, and `approximate` says so.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "aperture.h"
+#include "color_format.h"
 #include "draw_packet.h"
+#include "gpu_memory.h"
 #include <cmath>
-#include <optional>
 
 namespace gfx::latte {
-// A color pixel as the target holds it, in one word. RGBA8 is 0xRRGGBBAA. R10G10B10A2 has red in the low bits.
-inline bool color_format(unsigned format) { return format == 0x1A || format == 0x19; }
-inline uint32_t pack(unsigned format, const std::array<float, 4>& c) {
-  auto part = [&](unsigned i, unsigned most) { return uint32_t(std::clamp(c[i], 0.f, 1.f) * float(most) + .5f); };
-  if (format == 0x19) return part(0, 1023) | part(1, 1023) << 10 | part(2, 1023) << 20 | part(3, 3) << 30;
-  return part(0, 255) << 24 | part(1, 255) << 16 | part(2, 255) << 8 | part(3, 255);
-}
-inline std::array<float, 4> unpack(unsigned format, uint32_t v) {
-  if (format == 0x19) return {float(v & 1023) / 1023.f, float(v >> 10 & 1023) / 1023.f, float(v >> 20 & 1023) / 1023.f, float(v >> 30) / 3.f};
-  return {float(v >> 24) / 255.f, float(v >> 16 & 255) / 255.f, float(v >> 8 & 255) / 255.f, float(v & 255) / 255.f};
-}
-
 class Sampler {
 public:
   using Pixel = std::array<float, 4>;
-  // Memory whose newest contents are in the renderer. With a picture it can be sampled, if the texture is exactly that
-  // surface. Without one (the target being drawn, or a depth buffer) the bytes in guest memory are old: refuse.
-  struct Picture { const uint32_t* pixels; uint32_t color, base, width, height, pitch, format, mode; };
-  struct Range { uint32_t address, bytes; const Picture* picture = nullptr; };
-  using Targets = std::array<Range, 24>;
-  bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets) {
-    if (image >= s.textures.size() || sampler >= s.samplers.size() || !s.sampler_set[sampler]) return false;
-    if (layout_) return sampler_ == sampler;
+  // Memory whose newest contents are in the renderer. A texture that is exactly that surface reads the pixels directly.
+  // Written: the same contents are in the chip's memory too, so any other view can read them there.
+  struct Picture { const uint64_t* pixels; uint32_t base, pitch, rows, format, mode; };
+  struct Range { uint32_t address, bytes; const Picture* picture = nullptr; bool written = false; };
+  using Targets = std::array<Range, 32>;
+
+  bool approximate = false;
+  const char* fault = "unsupported texture or sampler";
+  // Whether the size on the screen matters: more than one level, or two different filters.
+  bool wants_lod() const { return count_ > 1 ? mips_ != 0 || mag_ != min_ : mag_ != min_; }
+  unsigned width() const { return levels_[0].width; }
+  unsigned height() const { return levels_[0].height; }
+
+  bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets, const GpuMemory* memory = nullptr) {
+    if (image >= s.textures.size() || sampler >= s.samplers.size() || !s.sampler_set[sampler]) return refuse("sampler never set");
+    if (count_) return sampler_ == sampler || refuse("one texture with two samplers");
     const auto& t = s.textures[image];
     const auto& filter = s.samplers[sampler];
-    width_ = 1 + (t[0] >> 19);
-    height_ = 1 + (t[1] & 8191);
-    unsigned mode = (t[0] >> 3) & 15;
-    const unsigned format = t[1] >> 26;
-    const unsigned block = surface::compressed(format) ? 4 : 1;
-    const unsigned pitch = (1 + ((t[0] >> 8) & 2047)) * 8 / block;
-    if ((t[0] & 7) != surface::D2 || (t[0] & 128) || (t[1] & 0x3FFE000) ||
-        (t[4] & 0xF0000FFF) || t[5] || (mode != 1 && mode != 2 && mode != 4) ||
-        (format != 0x1A && format != 0x19 && format != 7 && format != 1 &&
-         format != 0x31 && format != 0x32 && format != 0x33 && format != 0x34 && format != 0x35)) return false;
-    const auto l = surface::level({surface::D2,width_,height_,1,format,0,mode,false,false}, 0);
-    if (l.pitch != pitch || l.pitch * block < width_ || l.height * block < height_ || l.mode != mode) return false;
-    const uint32_t base = mode == 4 ? t[2] & ~2047u : t[2];
-    const uint32_t swizzle = mode == 4 ? (t[2] >> 8) & 7 : 0;
-    aperture::Slice slice{pitch,l.height,l.bits / 8,mode,0,swizzle,0,0};
-    if (!base || !slice.valid() || slice.size() > 64 * 1024 * 1024 || slice.size() != l.size) return false;
-    owned_ = nullptr;
-    for (const auto& span : targets)
-      if (span.bytes && uint64_t(base) < uint64_t(span.address) + span.bytes &&
-          uint64_t(span.address) < uint64_t(base) + slice.size()) {
+    format_ = t[1] >> 26;
+    const bool compressed = surface::compressed(format_), deep = t[0] & 128;
+    const unsigned block = compressed ? 4 : 1, width = 1 + (t[0] >> 19), height = 1 + (t[1] & 8191), mode = t[0] >> 3 & 15;
+    const unsigned pitch = (1 + (t[0] >> 8 & 2047)) * 8 / block;
+    if ((t[0] & 7) != surface::D2 || (t[1] & 0x3FFE000)) return refuse("texture that is not plain 2D");
+    if (t[4] & 0xFF) return refuse("signed texture");
+    if ((t[4] >> 8 & 3) != (color::is_float(format_) ? 2u : 0u)) return refuse("integer texture");
+    if (t[4] >> 12 & 3) return refuse("texture byte order");
+    if (t[5] >> 4) return refuse("texture array");
+    if (!compressed && !color::bytes(format_)) return refuse("unsupported texture format");
+    srgb_ = t[4] >> 11 & 1;
+    if (srgb_ && format_ != color::RGBA8 && (format_ < 0x31 || format_ > 0x33)) return refuse("sRGB for this format");
+    if (deep && format_ != color::R16 && format_ != color::R32F) return refuse("depth layout for this format");
+    const unsigned first = t[4] >> 28, last = std::max(t[5] & 15, first);
+    if (last > 13) return refuse("too many mipmaps");
+    const surface::Shape shape{surface::D2, width, height, 1, format_, 0, mode, deep, false};
+    const auto top = surface::level(shape, 0);
+    if (top.pitch != pitch || top.pitch * block < width || top.height * block < height || top.mode != mode) return refuse("texture layout");
+    // GX2 mixes bank and pipe bits into the address of a macro-tiled image. See texture() in os/gx2.cpp.
+    const bool macro = last && surface::macro_tiled(surface::level(shape, 1).mode);
+    const auto all = last ? surface::layout(shape, last + 1, 0, macro ? t[3] & 0x700 : 0) : surface::Layout{};
+    for (unsigned mip = first; mip <= last; ++mip) {
+      auto& to = levels_[mip - first];
+      const auto l = mip ? surface::level(shape, mip) : top;
+      const bool tiled = surface::macro_tiled(l.mode);
+      const uint32_t given = mip ? t[3] : t[2], origin = mip ? (macro ? given & ~2047u : given) : (tiled ? given & ~2047u : given);
+      const uint32_t base = origin + (mip > 1 ? all.offsets[mip - 1] : 0);
+      to.width = std::max(width >> mip, 1u); to.height = std::max(height >> mip, 1u);
+      to.slice = {l.pitch, l.height, l.bits / 8, l.mode, 0, tiled ? given >> 8 & 7 : 0, deep ? 1u : 0u, 0};
+      if (!base || !to.slice.valid() || to.slice.size() > 64 * 1024 * 1024) return refuse("texture layout");
+      const uint32_t size = (uint32_t)to.slice.size();
+      to.owned = nullptr;
+      for (const auto& span : targets) {
+        if (!span.bytes || uint64_t(base) >= uint64_t(span.address) + span.bytes || uint64_t(span.address) >= uint64_t(base) + size) continue;
         const auto* p = span.picture;
-        if (!p || p->base != t[2] || p->width != width_ || p->height != height_ || p->pitch != pitch ||
-            p->format != format || p->mode != mode) return false;
-        owned_ = p;
+        if (p && !mip && p->base == given && p->pitch == l.pitch && p->rows == l.height && p->format == format_ && p->mode == l.mode && !deep)
+          to.owned = p->pixels;
+        else if (!span.written) return refuse("texture overlaps a target being drawn");
       }
-    source_ = ppc::span(base, (uint32_t)slice.size(), false);
-    if (!source_) return false;
-    for (unsigned i = 0; i < 4; ++i) {
-      channels_[i] = (t[4] >> (16 + 3 * i)) & 7;
-      if (channels_[i] > 5) return false;
+      if (!to.owned && !(to.bytes = chip_bytes(memory, base, size, to.copy))) return refuse("texture bytes not available");
     }
-    clamp_x_ = filter[0] & 7;
-    clamp_y_ = (filter[0] >> 3) & 7;
-    const unsigned mag = (filter[0] >> 9) & 7, min = (filter[0] >> 12) & 7;
-    if ((clamp_x_ != 0 && clamp_x_ != 2) || (clamp_y_ != 0 && clamp_y_ != 2) ||
-        mag != min || mag > 1 || (filter[0] & (7u << 19))) return false;
-    linear_ = mag == 1;
+    for (unsigned i = 0; i < 4; ++i) {
+      channels_[i] = t[4] >> (16 + 3 * i) & 7;
+      if (channels_[i] > 5) return refuse("texture channel choice");
+    }
+    wrap_x_ = filter[0] & 7; wrap_y_ = filter[0] >> 3 & 7;
+    border_ = filter[0] >> 22 & 3;
+    for (unsigned w : {wrap_x_, wrap_y_}) if (w == 4 || w == 5 || w == 7 || (w == 6 && border_ == 3)) return refuse("texture edge mode");
+    const unsigned mag = filter[0] >> 9 & 7, min = filter[0] >> 12 & 7;
+    if ((mag & 3) > 1 || (min & 3) > 1) return refuse("bicubic filter");
+    mag_ = mag & 3; min_ = min & 3;
+    approximate = (mag | min) & 4 || filter[0] >> 19 & 7;
+    mips_ = filter[0] >> 17 & 3;
+    if (mips_ == 3) return refuse("mipmap filter");
+    compare_ = filter[0] >> 26 & 7;
+    lowest_ = float(filter[1] & 1023) / 64; highest_ = float(filter[1] >> 10 & 1023) / 64;
+    bias_ = float(int32_t(filter[1]) >> 20) / 64;
     sampler_ = sampler;
-    format_ = format;
-    layout_.emplace(slice);
+    count_ = last - first + 1;
     return true;
   }
-  bool sample(float u, float v, Pixel& result) const {
-    if (!layout_ || !std::isfinite(u) || !std::isfinite(v) || std::abs(u) > 32768 || std::abs(v) > 32768)
-      return false;
-    const float x = u * width_ - (linear_ ? .5f : 0.f), y = v * height_ - (linear_ ? .5f : 0.f);
+  // lod: 0 when one texel of the first level covers one pixel. reference: depth to compare with, or null.
+  bool sample(float u, float v, float lod, Pixel& result, const float* reference = nullptr) const {
+    if (!count_ || !std::isfinite(u) || !std::isfinite(v) || std::abs(u) > 32768 || std::abs(v) > 32768) return false;
+    lod = std::clamp(lod + bias_, lowest_, std::max(lowest_, highest_));
+    const bool linear = lod <= 0 ? mag_ : min_;
+    const float most = float(count_ - 1), at = mips_ ? std::clamp(lod, 0.f, most) : 0.f;
+    if (mips_ != 2) return level(unsigned(at + .5f), linear, u, v, result, reference);
+    const unsigned lower = unsigned(at);
+    if (!level(lower, linear, u, v, result, reference)) return false;
+    const float part = at - float(lower);
+    if (part == 0) return true;
+    Pixel next;
+    if (!level(lower + 1, linear, u, v, next, reference)) return false;
+    for (unsigned k = 0; k < 4; ++k) result[k] += (next[k] - result[k]) * part;
+    return true;
+  }
+
+private:
+  struct Level {
+    unsigned width = 0, height = 0;
+    aperture::Slice slice{};
+    const uint8_t* bytes = nullptr;
+    const uint64_t* owned = nullptr;
+    std::vector<uint8_t> copy;
+  };
+  std::array<Level, 14> levels_;
+  std::array<unsigned, 4> channels_{};
+  unsigned count_ = 0, format_ = 0, sampler_ = 0, wrap_x_ = 0, wrap_y_ = 0, border_ = 0, mag_ = 0, min_ = 0, mips_ = 0, compare_ = 0;
+  float lowest_ = 0, highest_ = 0, bias_ = 0;
+  bool srgb_ = false;
+  bool refuse(const char* why) { fault = why; return false; }
+
+  // Which texel, or -1 for the border.
+  static int coordinate(int i, int extent, unsigned mode) {
+    switch (mode) {
+      case 0: return ((i % extent) + extent) % extent;
+      case 1: { const int j = ((i % (2 * extent)) + 2 * extent) % (2 * extent); return j < extent ? j : 2 * extent - 1 - j; }
+      case 3: return std::min(i < 0 ? -1 - i : i, extent - 1);
+      case 6: return i < 0 || i >= extent ? -1 : i;
+      default: return std::clamp(i, 0, extent - 1);
+    }
+  }
+  bool level(unsigned index, bool linear, float u, float v, Pixel& result, const float* reference) const {
+    const auto& l = levels_[index];
+    const aperture::Addressing layout(l.slice);
+    const float x = u * float(l.width) - (linear ? .5f : 0.f), y = v * float(l.height) - (linear ? .5f : 0.f);
     const int ix = int(std::floor(x)), iy = int(std::floor(y));
-    if (!texel(ix, iy, result)) return false;
-    if (!linear_) return true;
+    if (!texel(l, layout, ix, iy, result, reference)) return false;
+    if (!linear) return true;
     Pixel b, c, d;
-    if (!texel(ix + 1, iy, b) || !texel(ix, iy + 1, c) || !texel(ix + 1, iy + 1, d)) return false;
-    const float fx = x - ix, fy = y - iy;
+    if (!texel(l, layout, ix + 1, iy, b, reference) || !texel(l, layout, ix, iy + 1, c, reference) || !texel(l, layout, ix + 1, iy + 1, d, reference)) return false;
+    const float fx = x - float(ix), fy = y - float(iy);
     for (unsigned k = 0; k < 4; ++k)
       result[k] = (result[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (c[k] * (1 - fx) + d[k] * fx) * fy;
     return true;
-  }
-private:
-  std::optional<aperture::Addressing> layout_;
-  const uint8_t* source_ = nullptr;
-  const Picture* owned_ = nullptr;
-  std::array<unsigned, 4> channels_{};
-  unsigned width_ = 0, height_ = 0, clamp_x_ = 0, clamp_y_ = 0, sampler_ = 0;
-  bool linear_ = false;
-  unsigned format_ = 0;
-  static unsigned coord(int i, int extent, bool clamp) {
-    return clamp ? std::clamp(i, 0, extent - 1) : ((i % extent) + extent) % extent;
   }
   static float bc4(const uint8_t* bytes, unsigned pixel) {
     uint64_t codes = 0;
@@ -123,39 +172,54 @@ private:
       else channels[i] = code == 2 ? (lo * 2 + hi) / 3 : (lo + hi * 2) / 3;
     }
   }
-  bool texel(int x, int y, Pixel& result) const {
-    const auto& slice = layout_->s;
-    const unsigned u = coord(x, width_, clamp_x_), v = coord(y, height_, clamp_y_);
-    if (owned_) {
-      const auto c = unpack(format_, owned_->pixels ? owned_->pixels[size_t(v) * width_ + u] : owned_->color);
-      const float values[6] = {c[0], c[1], c[2], c[3], 0, 1};
-      for (unsigned i = 0; i < 4; ++i) result[i] = values[channels_[i]];
-      return true;
+  template <typename T> static bool holds(unsigned how, T a, T b) {
+    switch (how) {
+      case 0: return false;
+      case 1: return a < b;
+      case 2: return a == b;
+      case 3: return a <= b;
+      case 4: return a > b;
+      case 5: return a != b;
+      case 6: return a >= b;
+      default: return true;
     }
-    const unsigned scale = surface::compressed(format_) ? 4 : 1;
-    const auto offset = layout_->offset(u / scale, v / scale);
-    if (uint64_t(offset) + slice.bytes > slice.size()) return false;
+  }
+  bool texel(const Level& l, const aperture::Addressing& layout, int x, int y, Pixel& result, const float* reference) const {
+    const int u = coordinate(x, int(l.width), wrap_x_), v = coordinate(y, int(l.height), wrap_y_);
     float values[6] = {0, 0, 0, 1, 0, 1};
-    const auto* bytes = source_ + offset;
-    const unsigned pixel = (u & 3) + (v & 3) * 4;
-    if (format_ == 0x34 || format_ == 0x35) {
-      values[0] = bc4(bytes, pixel);
-      if (format_ == 0x35) values[1] = bc4(bytes + 8, pixel);
-    } else if (format_ == 0x31) bc1(bytes, pixel, values);
-    else if (format_ == 0x32 || format_ == 0x33) {
-      bc1(bytes + 8, pixel, values, true);
-      values[3] = format_ == 0x33 ? bc4(bytes, pixel) : ((bytes[pixel / 2] >> (pixel % 2 * 4)) & 15) / 15.f;
-    }
-    else if (format_ == 0x19) {
-      uint32_t packed = 0;
-      for (unsigned i = 0; i < 4; ++i) packed |= uint32_t(bytes[i]) << (i * 8);
-      for (unsigned c = 0; c < 3; ++c) values[c] = ((packed >> (10 * c)) & 1023) / 1023.f;
-      values[3] = (packed >> 30) / 3.f;
+    if (u < 0 || v < 0) {
+      std::fill_n(values, 3, border_ == 2 ? 1.f : 0.f);
+      values[3] = border_ ? 1.f : 0.f;
+      if (!reference) { std::copy_n(values, 4, result.begin()); return true; }
+    } else if (l.owned) {
+      const auto c = color::unpack(format_, l.owned[size_t(v) * l.slice.pitch + unsigned(u)]);
+      std::copy_n(c.begin(), 4, values);
     } else {
-      if (slice.bytes > 4) return false;
-      for (unsigned c = 0; c < slice.bytes; ++c) values[c] = bytes[c] / 255.f;
+      const unsigned scale = surface::compressed(format_) ? 4 : 1;
+      const auto offset = layout.offset(unsigned(u) / scale, unsigned(v) / scale);
+      if (uint64_t(offset) + l.slice.bytes > l.slice.size()) return false;
+      const auto* bytes = l.bytes + offset;
+      const unsigned pixel = (unsigned(u) & 3) + (unsigned(v) & 3) * 4;
+      if (format_ == 0x34 || format_ == 0x35) {
+        values[0] = bc4(bytes, pixel);
+        if (format_ == 0x35) values[1] = bc4(bytes + 8, pixel);
+      } else if (format_ == 0x31) bc1(bytes, pixel, values);
+      else if (format_ == 0x32 || format_ == 0x33) {
+        bc1(bytes + 8, pixel, values, true);
+        values[3] = format_ == 0x33 ? bc4(bytes, pixel) : ((bytes[pixel / 2] >> (pixel % 2 * 4)) & 15) / 15.f;
+      } else {
+        uint64_t raw = 0;
+        for (unsigned i = 0; i < l.slice.bytes; ++i) raw |= uint64_t(bytes[i]) << (8 * i);
+        const auto c = color::unpack(format_, raw);
+        std::copy_n(c.begin(), 4, values);
+      }
     }
-    for (unsigned c = 0; c < 4; ++c) result[c] = values[channels_[c]];
+    if (srgb_) for (unsigned i = 0; i < 3; ++i) values[i] = color::to_linear(values[i]);
+    if (reference) { result = {holds(compare_, *reference, values[0]) ? 1.f : 0.f, 0, 0, 1}; return true; }
+    for (unsigned c = 0; c < 4; ++c) {
+      result[c] = values[channels_[c]];
+      if (!std::isfinite(result[c])) return false;
+    }
     return true;
   }
 };

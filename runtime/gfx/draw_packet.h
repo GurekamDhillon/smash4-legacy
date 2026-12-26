@@ -107,8 +107,11 @@ struct DrawPacket {
     draw.issue = broken ? DrawIssue::BadStream : DrawIssue::ShaderExecution;
     if (!draw.count || !draw.instances) problem(DrawIssue::EmptyDraw);
     else indices();
-    targets();
-    shader(0); shader(1);
+    // With the rasterizer off only the vertex shader runs: skinning into a stream buffer, for example.
+    const bool pixels = !(bindings.clip >> 22 & 1);
+    if (pixels) targets();
+    shader(0);
+    if (pixels) shader(1);
     if (bindings.mode == 2) shader(2);
     fetch();
   }
@@ -163,7 +166,7 @@ private:
       const uint64_t pixels = uint64_t(1 + ((t.size >> 10) & 0xFFFFF)) * 64;
       if (!mapped(t.address, pixels * bits / 8)) problem(DrawIssue::ColorTarget, 0, i);
     }
-    if (!any) problem(DrawIssue::ColorTarget);
+    if (!any && !(bindings.depth.address && (bindings.depth_control & 3))) problem(DrawIssue::ColorTarget);
     if (bindings.depth_control & 7) {
       const auto& d = bindings.depth;
       constexpr uint8_t bytes[] = {0, 2, 0, 4, 0, 4, 4, 8};
