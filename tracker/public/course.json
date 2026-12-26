@@ -1,0 +1,1712 @@
+{
+  "stages": [
+    {
+      "id": "setup",
+      "name": "Foundations",
+      "blurb": "Check the source files, private inputs and project rules before building.",
+      "checks": [
+        {
+          "id": "update-check",
+          "name": "USA update",
+          "test": "Check the v304 executable against the target fingerprint. Confirm the checker rejects another version.",
+          "kind": "source"
+        },
+        {
+          "id": "base-content",
+          "name": "Base game",
+          "test": "Inventory the locally supplied USA base game and verify that its executable, content and metadata can be read.",
+          "kind": "source"
+        },
+        {
+          "id": "dlc-content",
+          "name": "DLC files",
+          "test": "Match the add-on title to the base region and list the available fighter and stage packs from the local dump.",
+          "kind": "source"
+        },
+        {
+          "id": "disc-stats",
+          "name": "Melee reference",
+          "test": "Extract all 23 veteran records from an NTSC 1.02 disc. Check Fox’s dash speed, gravity and weight against the known reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "global-rules",
+          "name": "Shared values",
+          "test": "Compare all seven global rules with their disc fields. Retain the data source and offset for every value in the private record.",
+          "kind": "reference"
+        },
+        {
+          "id": "toolchain",
+          "name": "Build tools",
+          "test": "Record Git, Python 3.12, CMake, Ninja, Clang 23 and the target SDK versions. Verify the tools can build and run a small native target.",
+          "kind": "source"
+        },
+        {
+          "id": "source-privacy",
+          "name": "Private file isolation",
+          "test": "Audit the index and history for dumps, derived code, executables, statistics, textures and private menu layers. Verify renamed files are detected and private folders stay ignored.",
+          "kind": "source"
+        },
+        {
+          "id": "invalid-inputs",
+          "name": "Bad input handling",
+          "test": "Feed the tools a wrong update, the wrong disc revision and empty, truncated and mislabeled images. Each must fail without leaving a usable result.",
+          "kind": "fixture"
+        },
+        {
+          "id": "build-guards",
+          "name": "Build safeguards",
+          "test": "Test incomplete logs, unexpected tool failures and unmarked cleanup folders. Require failure reports and preservation of unrelated files.",
+          "kind": "fixture"
+        },
+        {
+          "id": "handoff-merge",
+          "name": "Handoff consistency",
+          "test": "Verify archive integrity and replay the two patch series in both orders against the same base. Require identical source trees and no file conflicts.",
+          "kind": "source"
+        },
+        {
+          "id": "decision-lock",
+          "name": "Project rules",
+          "test": "Check the candidate against the fixed platform, physics, control and visual decisions. Record Hero’s approval for any proposed change before adopting it.",
+          "kind": "approval"
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "name": "Native build",
+      "blurb": "Trace the path from the Wii U executable to a native C++ program and test its system services.",
+      "checks": [
+        {
+          "id": "rpx-analysis",
+          "name": "Program analysis",
+          "test": "Read the target RPX, apply relocations and identify functions and jump tables. Account for every executable instruction and investigate any unknown branch or overlapping symbol.",
+          "kind": "source"
+        },
+        {
+          "id": "dispatch-table",
+          "name": "Function dispatch",
+          "test": "Reconcile function bodies and internal entry points with the generated dispatch tables. Verify that each registered address is aligned and unique.",
+          "kind": "source"
+        },
+        {
+          "id": "startup-guards",
+          "name": "Optional startup calls",
+          "test": "Inspect both zero-target startup relocations and their generated guards. Confirm each branch skips the missing call and an unexpected null dispatch still stops.",
+          "kind": "source"
+        },
+        {
+          "id": "generated-compile",
+          "name": "Full C++ build",
+          "test": "Compile every generated translation unit with Clang, link the native program and reconcile the output with the complete source manifest.",
+          "kind": "source"
+        },
+        {
+          "id": "instruction-oracle",
+          "name": "Instruction accuracy",
+          "test": "Compare instruction results bit for bit with Dolphin or Cemu, including floating-point estimates, paired operations, carries and branch conditions.",
+          "kind": "reference"
+        },
+        {
+          "id": "strict-floats",
+          "name": "Floating-point settings",
+          "test": "Inspect the actual compile commands for the generated code and runtime. Disable fast math and implicit contraction and check the reference estimate tables.",
+          "kind": "source"
+        },
+        {
+          "id": "import-coverage",
+          "name": "System imports",
+          "test": "Resolve every function and data import against the compiled runtime. List placeholder and offline implementations separately for behavior tests.",
+          "kind": "source"
+        },
+        {
+          "id": "fiber-order",
+          "name": "Thread scheduling",
+          "test": "Repeat a three-core guest workload with contending locks, wakes, timers and queues. Require identical scheduling and register state with game fibers running one at a time.",
+          "kind": "fixture"
+        },
+        {
+          "id": "storage-fixture",
+          "name": "Guest storage",
+          "test": "Exercise file offsets, directory operations and save writes. Restore a checkpoint and reopen the save tree to verify that only committed changes persist.",
+          "kind": "fixture"
+        },
+        {
+          "id": "service-fixture",
+          "name": "System services",
+          "test": "Exercise account, offline networking, background services and system calls in isolated test programs. Compare return codes and guest memory on repeat runs.",
+          "kind": "fixture"
+        },
+        {
+          "id": "audio-fixture",
+          "name": "Guest mixer",
+          "test": "Run the synthetic sound program through both output paths. Compare the mixed samples and timing across repeated runs and restored frames.",
+          "kind": "fixture"
+        },
+        {
+          "id": "graphics-fixture",
+          "name": "Surface layouts",
+          "test": "Compare format sizes, alignment, mip offsets, render targets and graphics state against Cemu across a range of dimensions.",
+          "kind": "fixture"
+        },
+        {
+          "id": "aperture-fixture",
+          "name": "Tiled surface access",
+          "test": "Map, edit and release synthetic surfaces across tile modes, pitches, layers and mips. Check guard bytes, failed allocations and a rewind with a mapping open.",
+          "kind": "fixture"
+        },
+        {
+          "id": "video-fixture",
+          "name": "Video decoder",
+          "test": "Feed known test frames to the guest video interface and compare decoded output, callback order and timestamps with the reference. Reject malformed streams safely.",
+          "kind": "fixture"
+        },
+        {
+          "id": "native-launch",
+          "name": "Native startup",
+          "test": "Start the linked program on a supported host using the owner’s local data. Confirm execution reaches the game’s own startup path without an emulator or missing dispatch target.",
+          "kind": "device"
+        }
+      ]
+    },
+    {
+      "id": "match",
+      "name": "First match",
+      "blurb": "Separate headless tests from a playable match with working controls, sound and presentation.",
+      "checks": [
+        {
+          "id": "driver-fixture",
+          "name": "Repeatable driver",
+          "test": "Run two independent 600-frame scripts on the synthetic guest. Match frame numbers, swaps, memory, thread, draw and sound hashes.",
+          "kind": "fixture"
+        },
+        {
+          "id": "pad-fixture",
+          "name": "Input mapping",
+          "test": "Inject controller reports on every supported port. Check buttons, dead zones, asymmetric stick travel, trigger thresholds and neutral state on disconnect.",
+          "kind": "fixture"
+        },
+        {
+          "id": "usb-fixture",
+          "name": "Adapter transport",
+          "test": "Exercise the adapter reader with injected USB responses. Check endpoint selection, malformed reports, timeouts and safe shutdown.",
+          "kind": "fixture"
+        },
+        {
+          "id": "pcm-fixture",
+          "name": "Audio queue",
+          "test": "Feed corrected and discarded audio into a muted test device. Check sample order, device routing, wraparound, overrun reporting and silence on underrun.",
+          "kind": "fixture"
+        },
+        {
+          "id": "response-fixture",
+          "name": "Input response probe",
+          "test": "Change each player’s stick independently and record the first affected drawing command. Verify direct and preview paths respond on the same simulation tick.",
+          "kind": "fixture"
+        },
+        {
+          "id": "preview-fixture",
+          "name": "Display isolation",
+          "test": "Simulate 60, 120, 144 and 240 Hz display periods. Extra previews must leave confirmed state, swaps and audio unchanged, even if rendering fails.",
+          "kind": "fixture"
+        },
+        {
+          "id": "menu-boot",
+          "name": "Reach the menus",
+          "test": "Boot the full game from local data, advance through the title screen and navigate to fighter and stage selection without a missing service or stalled thread.",
+          "kind": "match"
+        },
+        {
+          "id": "first-match",
+          "name": "Two-player match",
+          "test": "Start a controllable two-player fight, complete a stock and finish the match. Return from results and start a second game.",
+          "kind": "match"
+        },
+        {
+          "id": "match-input",
+          "name": "Both players respond",
+          "test": "Change one player’s input at a time during live play. Verify only the intended fighter reacts and the next replay reproduces each response.",
+          "kind": "match"
+        },
+        {
+          "id": "repeat-match",
+          "name": "Independent match replays",
+          "test": "Run the real headless match twice from the same revision, saves, start tick and script. Compare every frame and report the first disagreement.",
+          "kind": "match"
+        },
+        {
+          "id": "save-roundtrip",
+          "name": "Save and reload",
+          "test": "Change an in-game setting in a private test profile, quit cleanly and relaunch. Verify the saved state and repeat with a discarded change.",
+          "kind": "match"
+        },
+        {
+          "id": "dlc-load",
+          "name": "Add-on access",
+          "test": "Select and finish matches with locally installed DLC fighters and stages. Missing add-ons must remain unavailable without disrupting the base game.",
+          "kind": "match"
+        },
+        {
+          "id": "video-playback",
+          "name": "Movie transitions",
+          "test": "Play and skip the opening sequence in separate runs. Check picture and audio progression, return to menus and replay state after the transition.",
+          "kind": "match"
+        },
+        {
+          "id": "vulkan-output",
+          "name": "Vulkan rendering",
+          "test": "Render a match through the native Vulkan backend. Inspect animated fighters, stage effects, shadows, transparency and the HUD for missing or corrupt draws.",
+          "kind": "device"
+        },
+        {
+          "id": "cemu-parity",
+          "name": "Picture comparison",
+          "test": "Capture the same match frames in the native build and Cemu. Review visible differences and check disputed rendering against Wii U hardware.",
+          "kind": "reference"
+        },
+        {
+          "id": "sixty-fps",
+          "name": "Steady 60 fps",
+          "test": "Measure frame times through a full match with effects, stock changes and results. Check for sustained 60 fps and report missed frame deadlines.",
+          "kind": "device"
+        },
+        {
+          "id": "gamecube-pad",
+          "name": "GameCube controllers",
+          "test": "Use a physical adapter on each port. Check full stick and trigger travel, simultaneous players, hot unplug and reconnection during play.",
+          "kind": "device"
+        },
+        {
+          "id": "standard-pad",
+          "name": "Standard controllers",
+          "test": "Play a match with a supported standard gamepad and a second controller. Verify bindings, independent inputs and clean reconnection.",
+          "kind": "device"
+        },
+        {
+          "id": "audio-output",
+          "name": "Audible playback",
+          "test": "Listen through an isolated test output for a full match. Measure audio drift, clipping, repeated effects and gaps across pauses and scene changes.",
+          "kind": "device"
+        },
+        {
+          "id": "input-latency",
+          "name": "Button-to-screen delay",
+          "test": "Measure a physical press through its first visible result using the same probe, controller and display as Melee Unlocked. Require no added delay.",
+          "kind": "device"
+        },
+        {
+          "id": "high-refresh",
+          "name": "120 Hz and above",
+          "test": "Capture real presentation times at 120 Hz and a higher supported refresh rate. Verify smooth motion while the authoritative simulation keeps its original cadence.",
+          "kind": "device"
+        },
+        {
+          "id": "refresh-latency",
+          "name": "High-refresh response",
+          "test": "Repeat the physical latency test with high refresh off and on. Compare the same actions and require no additional input delay.",
+          "kind": "device"
+        },
+        {
+          "id": "driver-traces",
+          "name": "Repeatable startup input",
+          "test": "Replay identical idle and rewind sessions. Require matching observations before the first tap and changed audio and graphics after it. Record blank buffers honestly.",
+          "kind": "device"
+        },
+        {
+          "id": "scanout-fixture",
+          "name": "Clear and copy readback",
+          "test": "Check tiled color surfaces, direct clears, explicit copies, TV and GamePad slots, malformed sources and refusal after unsupported draws.",
+          "kind": "fixture"
+        }
+      ]
+    },
+    {
+      "id": "rollback",
+      "name": "Rollback",
+      "blurb": "Prove a rewind can correct a bad prediction without changing confirmed play. Measure the same work in a real match.",
+      "checks": [
+        {
+          "id": "checkpoint-history",
+          "name": "Checkpoint history",
+          "test": "Capture 16 distinct frames, replace one twice, then branch and expire the oldest. Restore memory, registers, fiber stacks and changes spanning old and new pages.",
+          "kind": "fixture"
+        },
+        {
+          "id": "callback-order",
+          "name": "Callback order",
+          "test": "Create service and sound callbacks inside a discarded branch. Compare the restored run with a clean process to catch leaked callback state.",
+          "kind": "fixture"
+        },
+        {
+          "id": "rollback-controls",
+          "name": "Detection controls",
+          "test": "Supply a short trace, mismatched settings, a silent player and a deliberately altered frame. The verifier must reject each run and identify the failure.",
+          "kind": "fixture"
+        },
+        {
+          "id": "rewind-windows",
+          "name": "Windows rewind test",
+          "test": "On Windows, force a seven-frame correction on every one of 10,000 synthetic frames. Compare each confirmed frame and replay endpoint with independent straight runs.",
+          "kind": "fixture"
+        },
+        {
+          "id": "rewind-linux",
+          "name": "Linux rewind test",
+          "test": "Run the same 10,000 synthetic confirmations on Linux. Require all seven-frame endpoints and confirmed states to match the straight runs.",
+          "kind": "fixture"
+        },
+        {
+          "id": "cross-platform-replay",
+          "name": "Cross-platform replay",
+          "test": "Compare the Windows and Linux synthetic traces for identical inputs, start ticks and build revision. Check every confirmed frame and the full six-frame tail.",
+          "kind": "fixture"
+        },
+        {
+          "id": "replay-profile",
+          "name": "Replay cost breakdown",
+          "test": "Measure restore and each of the seven steps independently. Keep the slowest frame and a count of samples at or over 12 ms.",
+          "kind": "fixture"
+        },
+        {
+          "id": "rewind-match",
+          "name": "Real match rollback",
+          "test": "Force a wrong seven-frame prediction and correct it on every one of 10,000 playable frames. Require zero differences in memory, threads, draw commands, sound, swaps and frame position.",
+          "kind": "match"
+        },
+        {
+          "id": "rollback-budget",
+          "name": "12 ms deadline",
+          "test": "Time one restore plus seven corrected steps on each real trial, excluding capture, hashing and display. Report the median, p95, p99 and worst time, with every sample under 12 ms.",
+          "kind": "match"
+        },
+        {
+          "id": "rewind-output",
+          "name": "No duplicate output",
+          "test": "Force repeated corrections during hits, jumps and stock losses. Confirm discarded frames never reach the display or speakers and each final effect plays once.",
+          "kind": "match"
+        },
+        {
+          "id": "rollback-approval",
+          "name": "Rollback review",
+          "test": "Give Hero the real match evidence, performance distribution and any first differing frame and memory address. Record the decision against that exact build.",
+          "kind": "approval"
+        }
+      ]
+    },
+    {
+      "id": "online",
+      "name": "Online play",
+      "blurb": "Stress two simulated peers, then repeat the tests with independent clients playing the real game.",
+      "checks": [
+        {
+          "id": "wire-format",
+          "name": "Controller packets",
+          "test": "Round-trip every controller type, button mask, stick value and trigger value through the wire format. Reject malformed data and preserve local and remote quantization.",
+          "kind": "fixture"
+        },
+        {
+          "id": "simulated-delay",
+          "name": "Simulated multiplayer",
+          "test": "Run two isolated players with independent scripts at 0, 40, 80 and 120 ms of simulated one-way delay. Compare both peers with a third uninterrupted run.",
+          "kind": "fixture"
+        },
+        {
+          "id": "simulated-loss",
+          "name": "Packet disruption",
+          "test": "Drop, duplicate and reorder packets in the simulated relay. Require both players to recover the original input order and agree on every confirmed frame.",
+          "kind": "fixture"
+        },
+        {
+          "id": "native-loopback",
+          "name": "Native peer sessions",
+          "test": "Connect two local processes through the production transport at all four input delays. Verify setup agreement, complete transcripts, confirmed audio and zero state mismatches.",
+          "kind": "fixture"
+        },
+        {
+          "id": "mixed-platform",
+          "name": "Mixed operating systems",
+          "test": "Run Windows and Linux as both host and guest in the synthetic peer test. Confirm every game finishes with the same state and input transcript.",
+          "kind": "fixture"
+        },
+        {
+          "id": "early-input-fixture",
+          "name": "Subframe predictions",
+          "test": "Send provisional changes between frame boundaries and correct a sample before commitment. Verify only the final input confirms the frame and both simulations converge.",
+          "kind": "fixture"
+        },
+        {
+          "id": "early-input-off",
+          "name": "Rollback without early input",
+          "test": "Disable provisional reports for both peers at 80 ms. Require zero early samples, working ordinary rollback and the same confirmed outcome as the reference.",
+          "kind": "fixture"
+        },
+        {
+          "id": "desync-controls",
+          "name": "Divergence detection",
+          "test": "Use incompatible player settings in one trial and inject a state mismatch in another. Both peers must explicitly reject the affected run.",
+          "kind": "fixture"
+        },
+        {
+          "id": "rematch-fixture",
+          "name": "Simulated rematch",
+          "test": "Play a second scripted game over the same connection. Confirm the game index advances and no input, prediction or result leaks from the first match.",
+          "kind": "fixture"
+        },
+        {
+          "id": "live-connection",
+          "name": "Independent clients",
+          "test": "Connect two separate machines over a real network. Confirm the game identifier, version, player slots, rules and buffer settings agree before either player moves.",
+          "kind": "network"
+        },
+        {
+          "id": "online-0ms",
+          "name": "No added delay",
+          "test": "Complete a real match with no artificial delay. Record observed network timing and require both clients to agree on every confirmed frame and final result.",
+          "kind": "network"
+        },
+        {
+          "id": "online-40ms",
+          "name": "40 ms match",
+          "test": "Add 40 ms of one-way input delay between independent clients. Play through close exchanges and verify matching transcripts and zero desyncs.",
+          "kind": "network"
+        },
+        {
+          "id": "online-80ms",
+          "name": "80 ms match",
+          "test": "Repeat the real client test with 80 ms of added one-way delay. Measure correction depth and require identical confirmed states through results.",
+          "kind": "network"
+        },
+        {
+          "id": "online-120ms",
+          "name": "120 ms match",
+          "test": "Add 120 ms of one-way delay and record prediction stalls. Respect the seven-frame limit, resume correctly and finish with zero desyncs.",
+          "kind": "network"
+        },
+        {
+          "id": "live-rollback",
+          "name": "Live ordinary rollback",
+          "test": "Disable provisional input and trigger a late button correction in a real match. Check both clients against a replay of committed inputs through the corrected hit.",
+          "kind": "network"
+        },
+        {
+          "id": "live-subframe",
+          "name": "Live subframe rollback",
+          "test": "Send a press, changed stick direction and release between commits with early input enabled. Trace receipt before commitment, measure the timing gain and verify corrections never change the final result.",
+          "kind": "network"
+        },
+        {
+          "id": "live-rematch",
+          "name": "Live rematch",
+          "test": "Agree on a rematch from the results screen, change fighters and complete the next game. Match both results to their own transcripts on each client.",
+          "kind": "network"
+        },
+        {
+          "id": "live-crossplay",
+          "name": "Cross-platform matches",
+          "test": "Pair supported platforms in both player roles on separate devices. Compare confirmed state and results under the same settings for each supported pairing.",
+          "kind": "network"
+        },
+        {
+          "id": "disconnect-recovery",
+          "name": "Disconnect recovery",
+          "test": "Interrupt a live session during play and again at results. Check that both clients identify the interruption, avoid false wins and can start a clean session afterward.",
+          "kind": "network"
+        },
+        {
+          "id": "landing-sync",
+          "name": "Two-player landing settings",
+          "test": "Run all four player setting masks, mismatch rejection, rewind, rematch, success and miss with independent simulated devices. Check both peers for the same input history and visible state signals.",
+          "kind": "fixture"
+        },
+        {
+          "id": "defense-rollback",
+          "name": "Live defensive input correction",
+          "test": "Change a stick during hitlag on an early sample. Replay the confirmed launch, shifts, crouch, landing lag, tint and tech result on two independent clients. Require zero desyncs.",
+          "kind": "network"
+        }
+      ]
+    },
+    {
+      "id": "motion",
+      "name": "Movement",
+      "blurb": "Run the same inputs on both builds. Compare position and speed on every tick and test the boundary between neighboring actions.",
+      "checks": [
+        {
+          "id": "motion-harness",
+          "name": "Movement verifier",
+          "test": "Inject stale events, incomplete captures, a wrong build and one changed position. Ensure the comparison rejects each case and reports the first differing field or missing observation.",
+          "kind": "fixture"
+        },
+        {
+          "id": "motion-scripts",
+          "name": "Script playback",
+          "test": "Feed all 24 movement cases and a move example through the native driver twice. Check script IDs and compare each replay for the full test interval.",
+          "kind": "fixture"
+        },
+        {
+          "id": "parameter-table",
+          "name": "Fighter parameters",
+          "test": "Compare the 32 fields for every veteran with the private reference. Confirm the transfer preserves each stored float and the fighter identity.",
+          "kind": "reference"
+        },
+        {
+          "id": "action-buffer-fixture",
+          "name": "Buffer boundaries",
+          "test": "Test every input window from zero through ten frames. Verify that held buttons never repeat, each eligible press is consumed once and stick changes stay immediate.",
+          "kind": "fixture"
+        },
+        {
+          "id": "gesture-fixture",
+          "name": "Gesture recognition",
+          "test": "Inject opposite flicks, returns to neutral, jump edges and special inputs. Check the gesture windows, two-frame attack cancel and independent movement switches.",
+          "kind": "fixture"
+        },
+        {
+          "id": "input-buffer",
+          "name": "Per-player buffer",
+          "test": "Start both players at zero, change one window through ten frames and press just inside and outside each boundary. Confirm immediate actions never gain delay and the other player stays unchanged.",
+          "kind": "match"
+        },
+        {
+          "id": "movement-traces",
+          "name": "Frame comparisons",
+          "test": "Replay matching scripts from the same stage, facing, damage and starting state. Compare applied controls, position, velocity and action on every frame for each fighter.",
+          "kind": "reference"
+        },
+        {
+          "id": "walk-traction",
+          "name": "Walking and traction",
+          "test": "Sweep the stick from slight tilt to maximum walk, then release it. Compare acceleration, top speed and the distance to a stop against the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "initial-dash",
+          "name": "Initial dash",
+          "test": "Flick each direction from rest and compare the first movement tick, initial speed and dash duration with the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "run-stop",
+          "name": "Run and stop",
+          "test": "Hold forward through the shift into a run, then release. Compare the transition, maximum speed, braking and final position frame by frame.",
+          "kind": "reference"
+        },
+        {
+          "id": "dash-dance",
+          "name": "Dash dance",
+          "test": "Reverse the stick on consecutive eligible dash frames in both directions. Check immediate reversals and verify a held direction never produces a pivot slide.",
+          "kind": "reference"
+        },
+        {
+          "id": "extended-dash-dance",
+          "name": "Extended dash dance",
+          "test": "Repeat reversals near the end of the permitted dash window. Test one frame beyond it and confirm the normal turn takes over.",
+          "kind": "match"
+        },
+        {
+          "id": "foxtrot",
+          "name": "Foxtrot",
+          "test": "Return to neutral between forward flicks. Check repeated initial dashes and compare with a held stick that goes into a run.",
+          "kind": "match"
+        },
+        {
+          "id": "perfect-pivot",
+          "name": "Perfect pivot",
+          "test": "Flick back during a dash and return to neutral. Check the retained slide and immediate action access, then hold back and verify the distinct dash-dance result.",
+          "kind": "match"
+        },
+        {
+          "id": "pivot-grab",
+          "name": "Pivot grab",
+          "test": "Turn out of a run and grab on each side of the turn window. Verify the grab faces the intended target and does not become a standing grab.",
+          "kind": "match"
+        },
+        {
+          "id": "pivot-feel",
+          "name": "Pivot feel",
+          "test": "Have Hero alternate deliberate dash dances and perfect pivots in a match. Record mistaken inputs and the decision on their shared stick timing.",
+          "kind": "approval"
+        },
+        {
+          "id": "jump-squat",
+          "name": "Jump squat",
+          "test": "Step from a jump press to the first airborne frame. Match each fighter’s startup and check the last frame on which release changes the hop.",
+          "kind": "reference"
+        },
+        {
+          "id": "short-hop",
+          "name": "Short hop",
+          "test": "Release jump during startup. Match vertical speed, peak height and landing tick with the reference in both facing directions.",
+          "kind": "reference"
+        },
+        {
+          "id": "full-hop",
+          "name": "Full hop",
+          "test": "Hold jump through takeoff. Compare ascent, apex and descent and confirm the result stays distinct from a short hop.",
+          "kind": "reference"
+        },
+        {
+          "id": "double-jump",
+          "name": "Double jump",
+          "test": "Jump again in the air and compare horizontal and vertical impulses. Exhaust each fighter’s allowed jumps and check that landing restores them.",
+          "kind": "reference"
+        },
+        {
+          "id": "run-momentum",
+          "name": "Running jump",
+          "test": "Jump at several running speeds and change the stick before takeoff. Verify the reference carryover and horizontal speed limit in both directions.",
+          "kind": "reference"
+        },
+        {
+          "id": "air-drift",
+          "name": "Air drift",
+          "test": "Hold, release and reverse the stick in the air. Compare acceleration, friction and maximum drift speed at each tick.",
+          "kind": "reference"
+        },
+        {
+          "id": "normal-fall",
+          "name": "Normal fall",
+          "test": "Let the fighter descend without a downward input. Compare gravity, terminal velocity and the first grounded frame with the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "fast-fall",
+          "name": "Fast fall",
+          "test": "Tap down immediately before and after the apex. Check the eligible transition, fall speed and landing time against a normal fall.",
+          "kind": "reference"
+        },
+        {
+          "id": "air-dodge",
+          "name": "Air dodge",
+          "test": "Test several angles and neutral input. Verify initial speed 3.1, decay by a factor of 0.9 per frame, no early action and ten frames of landing lag.",
+          "kind": "reference"
+        },
+        {
+          "id": "wavedash-left",
+          "name": "Left wavedash",
+          "test": "Jump and air dodge down-left on the first eligible tick. Compare slide distance, friction and the first actionable frame with the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "wavedash-right",
+          "name": "Right wavedash",
+          "test": "Mirror the test down-right and sweep shallow and steep angles. Compare speed, displacement and recovery independently of the left-side result.",
+          "kind": "reference"
+        },
+        {
+          "id": "waveland",
+          "name": "Waveland",
+          "test": "Air dodge into a floor and a platform while descending. Compare the contact frame and retained slide, including an input just too late to slide.",
+          "kind": "reference"
+        },
+        {
+          "id": "floor-contact",
+          "name": "Floor detection",
+          "test": "Land on flat ground, slopes and platform edges at different speeds. Check the contact position, grounded flag and landing action without tunneling or hovering.",
+          "kind": "reference"
+        },
+        {
+          "id": "platform-drop",
+          "name": "Platform drop",
+          "test": "Tap down on a pass-through platform and then on solid ground. Match the reference threshold and verify only the platform allows passage.",
+          "kind": "reference"
+        },
+        {
+          "id": "shield-drop",
+          "name": "Shield drop",
+          "test": "Move the stick through the drop range while shielding on a platform. Verify the transition to airborne control and distinguish adjacent rolls and spot dodges.",
+          "kind": "reference"
+        },
+        {
+          "id": "rar",
+          "name": "Reverse aerial rush",
+          "test": "Run, turn and jump into a back aerial. Verify the fighter reverses facing while retaining forward speed through takeoff.",
+          "kind": "match"
+        },
+        {
+          "id": "b-reverse",
+          "name": "B-reverse",
+          "test": "Press special and flick back within the approved window for each eligible move. Both facing and momentum must reverse once, with excluded moves unchanged.",
+          "kind": "match"
+        },
+        {
+          "id": "wavebounce",
+          "name": "Wavebounce",
+          "test": "Tap back, input a special, then flick back relative to the new facing. Verify reversed momentum and the original facing on every eligible special.",
+          "kind": "match"
+        },
+        {
+          "id": "dacus",
+          "name": "DACUS",
+          "test": "Cancel dash attack into a sliding up smash on each of the first two ticks. Check the next tick falls outside the starting window and record any approved tuning.",
+          "kind": "match"
+        },
+        {
+          "id": "jump-cancel-grab",
+          "name": "Jump-cancel grab",
+          "test": "Enable only the grab switch and cancel jump startup into grab. Repeat with it disabled and verify the original jump path remains available.",
+          "kind": "match"
+        },
+        {
+          "id": "jump-cancel-up-smash",
+          "name": "Jump-cancel up smash",
+          "test": "Cancel jump startup into up smash at each eligible tick. Toggle the option off and confirm other cancel settings stay unchanged.",
+          "kind": "match"
+        },
+        {
+          "id": "glide-toss",
+          "name": "Glide toss",
+          "test": "With an item held, cancel a roll into a throw in both directions. Check the slide and item release with the option enabled and disabled.",
+          "kind": "match"
+        },
+        {
+          "id": "teeter-cancel",
+          "name": "Teeter cancel",
+          "test": "Reach an edge and interrupt the teeter at the allowed boundary. Check both settings and verify that ordinary edge behavior returns when disabled.",
+          "kind": "match"
+        },
+        {
+          "id": "taunt-cancel",
+          "name": "Taunt cancel",
+          "test": "Interrupt a taunt on each side of its permitted window. Verify the action changes only when the switch and timing allow it.",
+          "kind": "match"
+        },
+        {
+          "id": "movement-interactions",
+          "name": "Movement interaction suite",
+          "test": "Mix pivot, jump, direction reversals, DACUS, B-reverse, wavebounce, interrupted air dodges and actual surface events. Verify one use per input and identical behavior on replay.",
+          "kind": "fixture"
+        },
+        {
+          "id": "turn-priority",
+          "name": "Pivot and reverse jump priority",
+          "test": "Exercise conflicting neutral, jump and fresh reverse edges on adjacent ticks. Verify facing and velocity after a dash dance, pivot and reverse aerial rush for both facings.",
+          "kind": "match"
+        },
+        {
+          "id": "wavedash-matrix",
+          "name": "Wavedash follow-ups",
+          "test": "Try wavedash out of shield and jump, platform wavelands, slopes, slide-offs and interrupted dodges. Compare traction and earliest actionable frames with Melee.",
+          "kind": "reference"
+        },
+        {
+          "id": "special-matrix",
+          "name": "Special momentum matrix",
+          "test": "Check turnaround special, B-reverse, wavebounce and excluded specials in both directions, grounded and airborne. Verify momentum and facing independently across the roster.",
+          "kind": "match"
+        },
+        {
+          "id": "dash-cancel-priority",
+          "name": "DACUS input priority",
+          "test": "Test a fresh up smash at dash attack ages 0, 1 and 2, buffered and held inputs, ordinary up smash, and excluded cases. Require one transition per input.",
+          "kind": "match"
+        }
+      ]
+    },
+    {
+      "id": "combat",
+      "name": "Combat",
+      "blurb": "Check hit reactions, defense, landing and training tools against the reference and the approved rule changes.",
+      "checks": [
+        {
+          "id": "rule-fixture",
+          "name": "Rule calculations",
+          "test": "Exercise launch strengths, air-dodge decay, grounded takeoff and all five landing values for each veteran. Check fractional values before converting them to action frames.",
+          "kind": "fixture"
+        },
+        {
+          "id": "training-fixture",
+          "name": "Practice state replay",
+          "test": "Save divergent drills at the same frame, expire live checkpoints and reload both branches. Compare controller history, CPU choices and all driver hashes.",
+          "kind": "fixture"
+        },
+        {
+          "id": "attack-timing",
+          "name": "Move timing",
+          "test": "Compare startup, every active interval, recovery and the first actionable frame for each move in the independent inventory. Include multi-hit gaps and grounded and airborne variants.",
+          "kind": "reference"
+        },
+        {
+          "id": "hitboxes",
+          "name": "Hitbox placement",
+          "test": "Step through attacks at several ranges and heights. Compare hitbox position, size, duration and contact with the fighter’s hurtboxes.",
+          "kind": "reference"
+        },
+        {
+          "id": "damage-angles",
+          "name": "Damage and angles",
+          "test": "Land each hit on the same target and compare damage, launch direction and knockback. Check separate sweet spots, weak hits and multi-hit sequences.",
+          "kind": "reference"
+        },
+        {
+          "id": "fixed-hit",
+          "name": "Fixed launch test",
+          "test": "Apply the same hit at 0%, 50% and 100% target damage. Match horizontal and vertical velocity and position throughout each launch.",
+          "kind": "reference"
+        },
+        {
+          "id": "launch-decay",
+          "name": "Launch speed",
+          "test": "Check launch speed at 0.03 per unit of knockback and decay of 0.051 per frame. Verify the launch component stops at zero.",
+          "kind": "reference"
+        },
+        {
+          "id": "hitlag",
+          "name": "Hitlag",
+          "test": "Connect attacks of different strengths and count frozen frames for attacker and defender. Compare the first resumed tick with the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "hitstun",
+          "name": "Hitstun",
+          "test": "Check 0.4 frames of stun per knockback unit using the reference rounding. Attempt jumps, dodges and attacks during stun and on the first free tick.",
+          "kind": "reference"
+        },
+        {
+          "id": "directional-influence",
+          "name": "Directional influence",
+          "test": "Compare neutral, parallel, half and full perpendicular inputs above and below tumble. Check for a signed squared turn up to 18 degrees, unchanged speed and no duplicate stock DI on eligible launches.",
+          "kind": "reference"
+        },
+        {
+          "id": "smash-di",
+          "name": "Smash DI",
+          "test": "Compare eligible fresh stick flicks, held directions, diagonals and repeated pulses during freeze. Expect six units at full strength before collision. Confirm ineligible movements are rejected.",
+          "kind": "reference"
+        },
+        {
+          "id": "automatic-di",
+          "name": "Automatic SDI",
+          "test": "Check exactly one held shift of up to three units at hitlag exit. Confirm C-stick priority and independent main-stick launch steering. Repeat after rewind.",
+          "kind": "reference"
+        },
+        {
+          "id": "rage-off",
+          "name": "Rage removed",
+          "test": "Repeat the same unstaled attack at low and high attacker damage. The target’s knockback must remain unchanged.",
+          "kind": "match"
+        },
+        {
+          "id": "fresh-bonus-off",
+          "name": "Fresh bonus removed",
+          "test": "Compare an unused attack with its baseline damage and knockback. Check that no fresh-move bonus is added before normal staling.",
+          "kind": "match"
+        },
+        {
+          "id": "crouch-cancel",
+          "name": "Pre-hit crouch cancel",
+          "test": "Compare the same hit standing, crouching, getting up and pressing down after contact. Only an eligible pre-hit crouch should reduce knockback and victim hitlag to two-thirds. Test grabs separately.",
+          "kind": "match"
+        },
+        {
+          "id": "shield-health",
+          "name": "Shield health",
+          "test": "Start with 60 shield health, take measured hits and release shield to recover. Compare depletion, regeneration and shield break with the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "shield-stun",
+          "name": "Shield stun",
+          "test": "Block light and heavy attacks. Match pushback, stun and the earliest legal response for both players.",
+          "kind": "reference"
+        },
+        {
+          "id": "power-shield",
+          "name": "Power shield",
+          "test": "Raise shield on neighboring ticks around an incoming hit or projectile. Match the successful defense window and the normal block outside it.",
+          "kind": "reference"
+        },
+        {
+          "id": "ground-dodges",
+          "name": "Rolls and spot dodges",
+          "test": "Compare forward roll, back roll and spot-dodge travel, invulnerability and recovery. Test a punish immediately after each invulnerable window.",
+          "kind": "reference"
+        },
+        {
+          "id": "tech-in-place",
+          "name": "Tech in place",
+          "test": "Press shield around floor contact during knockback. Compare the tech window, invulnerability and first available action.",
+          "kind": "reference"
+        },
+        {
+          "id": "tech-roll",
+          "name": "Tech roll",
+          "test": "Tech left and right after the same launch. Compare direction, distance, recovery and the earliest punishable tick.",
+          "kind": "reference"
+        },
+        {
+          "id": "missed-tech",
+          "name": "Missed tech",
+          "test": "Miss the input window and check knockdown, bounce and each get-up option. Test a light hit during knockdown against the reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "wall-tech",
+          "name": "Wall tech",
+          "test": "Launch into a wall and test early, valid and late shield inputs. Compare wall recovery and jump-away behavior where supported.",
+          "kind": "reference"
+        },
+        {
+          "id": "ledge-hog",
+          "name": "Ledge hogging",
+          "test": "Occupy the ledge while another fighter attempts recovery. Confirm the second player cannot displace the first and can grab after release.",
+          "kind": "reference"
+        },
+        {
+          "id": "ledge-options",
+          "name": "Ledge options",
+          "test": "Compare ledge drop, jump, get-up, attack and roll timing at low and high damage. Check invulnerability and regrab restrictions.",
+          "kind": "reference"
+        },
+        {
+          "id": "ledge-dash",
+          "name": "Ledge dash",
+          "test": "Drop, jump and air dodge onto the stage. Compare landing position, remaining invulnerability and the first actionable tick.",
+          "kind": "reference"
+        },
+        {
+          "id": "grab-throw",
+          "name": "Grabs and throws",
+          "test": "Check standing and running grabs, pummels, escapes and all four throw directions. Match release ticks, damage and resulting trajectories.",
+          "kind": "reference"
+        },
+        {
+          "id": "special-moves",
+          "name": "Special moves",
+          "test": "Test grounded and airborne specials, charging, release, recovery and interruption. Compare projectile ownership, lifetime and hit behavior where applicable.",
+          "kind": "reference"
+        },
+        {
+          "id": "auto-l-cancel",
+          "name": "Automatic L-cancel by default",
+          "test": "Start a new profile. With and without a shoulder press, compare all five aerials and verify truncated half landing lag, no flash and no changes to true autocancel windows.",
+          "kind": "match"
+        },
+        {
+          "id": "landing-neutral",
+          "name": "Neutral aerial landing",
+          "test": "Land just inside and outside neutral air’s landing window. Compare ground contact, adjusted lag and the first action.",
+          "kind": "reference"
+        },
+        {
+          "id": "landing-forward",
+          "name": "Forward aerial landing",
+          "test": "Land forward air while moving in each direction. Verify the fighter-specific landing value, momentum and autocancel boundaries.",
+          "kind": "reference"
+        },
+        {
+          "id": "landing-back",
+          "name": "Back aerial landing",
+          "test": "Land a back air from a stationary jump and a reverse aerial rush. Compare the landing state and first free frame in both cases.",
+          "kind": "reference"
+        },
+        {
+          "id": "landing-up",
+          "name": "Up aerial landing",
+          "test": "Land during and after up air’s active phase. Check adjusted recovery against the reference and test the earliest legal follow-up.",
+          "kind": "reference"
+        },
+        {
+          "id": "landing-down",
+          "name": "Down aerial landing",
+          "test": "Land down air at normal and fast-fall speeds. Check ground detection, landing hit effects where applicable and adjusted recovery.",
+          "kind": "reference"
+        },
+        {
+          "id": "shffl",
+          "name": "Short-hop aerial sequence",
+          "test": "Combine a short hop, aerial, fast fall and automatic landing reduction. Check that the first grounded action occurs on the expected tick without a manual cancel.",
+          "kind": "match"
+        },
+        {
+          "id": "training-slots",
+          "name": "Training saves",
+          "test": "Save separate practice states during combat, change course and reload each after a long drill. Verify position, damage, action state and held controls.",
+          "kind": "match"
+        },
+        {
+          "id": "training-tech",
+          "name": "CPU tech choices",
+          "test": "Set the CPU to miss, tech in place, roll either way and choose randomly. Repeat a saved drill and verify each choice and the random sequence.",
+          "kind": "match"
+        },
+        {
+          "id": "training-colors",
+          "name": "Training colors",
+          "test": "Trigger hitstun, recovery and actionable states one frame at a time. Check the training colors change on the correct tick and disappear when disabled.",
+          "kind": "match"
+        },
+        {
+          "id": "defense-fixture",
+          "name": "Hit reaction math",
+          "test": "Sweep launch directions and sticks. Compare signed steering with independent vector rotation, verify crouch timing, SDI thresholds, ASDI ordering and rewind behavior.",
+          "kind": "fixture"
+        },
+        {
+          "id": "landing-fixture",
+          "name": "Manual timing and flash signals",
+          "test": "Test both shoulders and Z, stick thresholds, timing boundaries, rollback, five aerials and every channel of success and miss tint against Melee Unlocked.",
+          "kind": "fixture"
+        },
+        {
+          "id": "manual-l-cancel",
+          "name": "Manual L-cancel profile",
+          "test": "Mix automatic and manual settings on both ports. Check the six preceding ticks and landing tick, hitlag, held triggers, misses and repeated stock resets against the reference.",
+          "kind": "match"
+        },
+        {
+          "id": "l-cancel-feedback",
+          "name": "Green and red flash",
+          "test": "Compare captured green successes and red misses with Melee Unlocked, including fade, expiry, rewind, split settings, autocancel and automatic suppression.",
+          "kind": "reference"
+        },
+        {
+          "id": "asdi-floor",
+          "name": "ASDI-down and floor contact",
+          "test": "Compare down before and after impact, with and without C-stick. Measure landing time, stun and first action for light hits, tumble, uneven ground and no contact. Reject forced ground snaps.",
+          "kind": "match"
+        },
+        {
+          "id": "amsah-tech",
+          "name": "Amsah tech",
+          "test": "Compare simultaneous survival DI, ASDI-down, tech timing and lockout. Confirm failed timing leads to the expected knockdown.",
+          "kind": "reference"
+        },
+        {
+          "id": "slideoff",
+          "name": "Slide-off DI",
+          "test": "Test grounded and platform exits over both edges at multiple launch speeds. Check actionable timing and hitstun against recorded reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "shield-sdi",
+          "name": "Shield displacement",
+          "test": "Measure shield DI, release, shield stun and displacement separately from ordinary damage SDI and ASDI. Compare with the chosen reference.",
+          "kind": "reference"
+        },
+        {
+          "id": "multihit-defense",
+          "name": "Multi-hit escape balance",
+          "test": "Compare stock and proposed inputs for rapid hits, linking hitboxes, electrical attacks and projectiles. Review connecting hits and escape thresholds per fighter.",
+          "kind": "match"
+        },
+        {
+          "id": "throw-launch",
+          "name": "Light throw steering",
+          "test": "Repeat low and high percent throws with identical inputs. Check steering before tumble, forced states and grab interactions without accidental crouch reduction.",
+          "kind": "match"
+        },
+        {
+          "id": "defense-ab",
+          "name": "Defensive balance review",
+          "test": "Compare punish windows, true combos, exits and KO thresholds for light and heavy fighters on the same build. Record Hero’s approval of the final DI, ASDI and crouch settings.",
+          "kind": "approval"
+        },
+        {
+          "id": "ledgedash-timing",
+          "name": "Ledgedash intangibility",
+          "test": "Compare ledge release, jump, dodge angle, landing lag and grounded actionable intangibility across representative fighters.",
+          "kind": "reference"
+        }
+      ]
+    },
+    {
+      "id": "roster",
+      "name": "Fighters",
+      "blurb": "Start with the six pilots. Every fighter needs a full movement and move comparison. Each costume set includes a playable outfit, matching portrait and stock icon.",
+      "checks": [
+        {
+          "id": "roster-catalog",
+          "name": "Roster inventory",
+          "test": "Reconcile the private fighter list and every planned move and outfit against all 58 playable slots, including seven DLC fighters and three Mii classes.",
+          "kind": "source"
+        },
+        {
+          "id": "fighter-fox",
+          "name": "Fox",
+          "test": "Compare Melee’s reflector startup, jump cancel and aerial drift through a shine into a wavedash. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-falco",
+          "name": "Falco",
+          "test": "Match Melee’s laser recovery, vertical reflector launch and down-air timing on a moving target. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-marth",
+          "name": "Marth",
+          "test": "Test Melee’s sword reach and the difference between tip and inner hits across aerials and grounded attacks. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-sheik",
+          "name": "Sheik",
+          "test": "Compare Melee’s needle charging, throw release and recovery timing, including interrupted charges. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-captain-falcon",
+          "name": "Captain Falcon",
+          "test": "Match Melee’s running jump, knee sweet spot and aerial recovery after a missed attack. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mario",
+          "name": "Mario",
+          "test": "Check Melee’s fireball bounce, cape reversal and down special on the ground and in the air. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "pilot-approval",
+          "name": "Pilot playtest",
+          "test": "Have Hero play all six pilots after their paired movement and move tests. Record the build, any timing or control issues and the decision before expanding the roster.",
+          "kind": "approval"
+        },
+        {
+          "id": "fighter-luigi",
+          "name": "Luigi",
+          "test": "Compare Melee’s low traction, wavedash distance and uppercut sweet spot with the same starting positions. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-peach",
+          "name": "Peach",
+          "test": "Measure Melee’s float timing, aerial release and turnip handling through landing and interruption. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-bowser",
+          "name": "Bowser",
+          "test": "Match Melee’s weight, shield response and grounded and airborne spinning recovery. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-yoshi",
+          "name": "Yoshi",
+          "test": "Check Melee’s double-jump protection, aerial interruption and egg shield under fixed hits. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-donkey-kong",
+          "name": "Donkey Kong",
+          "test": "Compare Melee’s cargo carry, release directions and aerial drift while carrying a target. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-ganondorf",
+          "name": "Ganondorf",
+          "test": "Verify Melee’s grounded and airborne side special, heavy aerial timing and recovery height. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-ness",
+          "name": "Ness",
+          "test": "Match Melee’s double-jump behavior and the self-launch angle after steering a thunder projectile. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-kirby",
+          "name": "Kirby",
+          "test": "Check Melee’s repeated jumps, inhale, copied ability and ability loss across a stock change. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-samus",
+          "name": "Samus",
+          "test": "Compare Melee’s stored charge, missile variants, bomb movement and grapple recovery. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-zelda",
+          "name": "Zelda",
+          "test": "Match Melee’s lightning-kick sweet spots and teleport arrival across multiple launch directions. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-link",
+          "name": "Link",
+          "test": "Test Melee’s tether reach, boomerang return, bomb handling and spin attack recovery. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-pikachu",
+          "name": "Pikachu",
+          "test": "Compare both segments of Melee’s quick recovery, including direction changes and landing. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-jigglypuff",
+          "name": "Jigglypuff",
+          "test": "Match Melee’s aerial jumps, drift and the hit and recovery windows of Rest. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-dr-mario",
+          "name": "Dr. Mario",
+          "test": "Check Melee’s capsule arc and launch angles and verify effective speed after all character multipliers. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mewtwo",
+          "name": "Mewtwo",
+          "test": "Match Melee’s charged projectile, double-jump motion and teleport recovery after direction changes. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-roy",
+          "name": "Roy",
+          "test": "Compare Melee’s close-range sword hits with the weaker outer blade and test charge release. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mr-game-and-watch",
+          "name": "Mr. Game & Watch",
+          "test": "Check Melee’s aerial landings and projectile absorption and release with a partially filled bucket. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-diddy-kong",
+          "name": "Diddy Kong",
+          "test": "Test Smash 4’s banana ownership, item pickup and rocket recovery on the new movement rules. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-toon-link",
+          "name": "Toon Link",
+          "test": "Check Smash 4’s moving bomb throws, boomerang return and aerial tether recovery. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-zero-suit-samus",
+          "name": "Zero Suit Samus",
+          "test": "Test Smash 4’s stun duration, flip jump and tether recovery at several ledge heights. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-meta-knight",
+          "name": "Meta Knight",
+          "test": "Check Smash 4’s air jumps and the recovery state after each aerial special. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-king-dedede",
+          "name": "King Dedede",
+          "test": "Verify Smash 4’s Gordo rebounds, reflection and repeated jumps under the revised gravity. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-charizard",
+          "name": "Charizard",
+          "test": "Compare Smash 4’s flying jumps and recoil attack on hit, block and miss. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-lucario",
+          "name": "Lucario",
+          "test": "Verify Smash 4’s Aura scaling separately from the removed global rage bonus. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-lucas",
+          "name": "Lucas",
+          "test": "Test Smash 4’s rope recovery, projectile steering and self-launch with the revised air movement. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-ike",
+          "name": "Ike",
+          "test": "Check Smash 4’s charged side special, recovery sword return and landing after interruption. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-pit",
+          "name": "Pit",
+          "test": "Test Smash 4’s arrow steering, multiple jumps and directional recovery from both ledges. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-wario",
+          "name": "Wario",
+          "test": "Verify Smash 4’s bike dismount, item interactions and charge progression across a stock change. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-olimar",
+          "name": "Olimar",
+          "test": "Check Smash 4’s Pikmin order, throw properties and recovery height with different squad sizes. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-rob",
+          "name": "R.O.B.",
+          "test": "Verify Smash 4’s hover fuel, ground recharge and gyro ownership after pickup or reflection. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-sonic",
+          "name": "Sonic",
+          "test": "Check Smash 4’s spin charge, jump transitions and spring recovery under the new traction rules. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-rosalina-and-luma",
+          "name": "Rosalina & Luma",
+          "test": "Test Smash 4’s partner separation, independent hits, recall and return after Luma is lost. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-bowser-jr",
+          "name": "Bowser Jr.",
+          "test": "Check Smash 4’s kart jump, vehicle exit and re-entry during recovery on each alternate rider. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-greninja",
+          "name": "Greninja",
+          "test": "Verify Smash 4’s charged projectile and both directional recovery bursts after a fast fall. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-robin",
+          "name": "Robin",
+          "test": "Test Smash 4’s weapon durability, depleted resources, discard behavior and recharge timing. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-lucina",
+          "name": "Lucina",
+          "test": "Verify Smash 4’s uniform sword damage across blade positions and compare recovery reach. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-corrin",
+          "name": "Corrin",
+          "test": "Check Smash 4’s pin on floors and walls and test each legal follow-up and release. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-palutena",
+          "name": "Palutena",
+          "test": "Verify Smash 4’s teleport destination, projectile reflection and recovery when facing either edge. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-dark-pit",
+          "name": "Dark Pit",
+          "test": "Test Smash 4’s arrow trajectory and side-special launch direction separately from Pit. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-villager",
+          "name": "Villager",
+          "test": "Check Smash 4’s stored projectiles, tree stages and balloon recovery across interruptions. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-wii-fit-trainer",
+          "name": "Wii Fit Trainer",
+          "test": "Test Smash 4’s breathing bonus, ball contact and recovery height at different input timings. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-little-mac",
+          "name": "Little Mac",
+          "test": "Verify Smash 4’s meter gain, knockout punch and recovery limits after leaving the floor. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-shulk",
+          "name": "Shulk",
+          "test": "Check every Smash 4 Monado Art and verify its movement modifiers expire cleanly without stacking. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-duck-hunt",
+          "name": "Duck Hunt",
+          "test": "Test Smash 4’s can movement, clay target hits and gunman timing with both players active. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mega-man",
+          "name": "Mega Man",
+          "test": "Check Smash 4’s moving shots, leaf shield and spring jump while transitioning between ground and air. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-pac-man",
+          "name": "Pac-Man",
+          "test": "Verify Smash 4’s fruit selection, hydrant launches and trampoline use by either fighter. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-ryu",
+          "name": "Ryu",
+          "test": "Compare Smash 4’s command and standard special inputs, light and heavy attacks and cancel windows. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-cloud",
+          "name": "Cloud",
+          "test": "Check Smash 4’s Limit charge, enhanced specials and meter consumption on hit and miss. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-bayonetta",
+          "name": "Bayonetta",
+          "test": "Compare Smash 4’s aerial special chains, landing recovery and Witch Time activation. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mii-brawler",
+          "name": "Mii Brawler",
+          "test": "Verify the chosen Smash 4 brawler loadouts, close-range attacks and recovery after changing outfits. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mii-swordfighter",
+          "name": "Mii Swordfighter",
+          "test": "Check the selected Smash 4 sword loadouts, blade reach and projectile variants after reselection. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-mii-gunner",
+          "name": "Mii Gunner",
+          "test": "Verify the selected Smash 4 gunner loadouts, projectile speeds, recoil and recovery height. Verify at least ten complete costume sets.",
+          "kind": "reference"
+        },
+        {
+          "id": "newcomer-balance",
+          "name": "Newcomer balance",
+          "test": "Play the 35 remaining fighters against the finished veterans on the revised physics. Record matchup issues and repeat the affected movement and move tests after tuning.",
+          "kind": "match"
+        }
+      ]
+    },
+    {
+      "id": "style",
+      "name": "Legacy TE",
+      "blurb": "Preserve the original menu flow, apply the blue and teal palette and check the tournament content in game.",
+      "checks": [
+        {
+          "id": "main-menu",
+          "name": "Main menu",
+          "test": "Place matching Cemu captures of the original and revised main menu side by side. Compare layout, icon silhouettes, selected states and readability.",
+          "kind": "reference"
+        },
+        {
+          "id": "fighter-select",
+          "name": "Fighter select",
+          "test": "Compare the original and revised fighter screens in Cemu. Check slot order, player cursors, portraits and costume selection with two controllers.",
+          "kind": "reference"
+        },
+        {
+          "id": "stage-select",
+          "name": "Stage select",
+          "test": "Compare both stage screens in Cemu. Verify stage previews, highlights, alternate selection and the return path to fighter select.",
+          "kind": "reference"
+        },
+        {
+          "id": "menu-approval",
+          "name": "Menu review",
+          "test": "Record Hero’s separate decisions on the three private comparisons. Review any requested revisions on the same screens before extending the style.",
+          "kind": "approval"
+        },
+        {
+          "id": "menu-style",
+          "name": "Blue and teal theme",
+          "test": "Compare every remaining screen, focus indicator, transition, HUD and results panel against approved Legacy TE references. Preserve familiar Wii U navigation and exclude 4XM branding.",
+          "kind": "reference"
+        },
+        {
+          "id": "menu-navigation",
+          "name": "Menu navigation",
+          "test": "Use controllers to travel from the title screen through rules, fighters, stages and results, then back out. Check both player slots and repeated navigation.",
+          "kind": "match"
+        },
+        {
+          "id": "code-menu",
+          "name": "Gameplay options",
+          "test": "Verify the menu exposes each approved movement switch and separate player buffer settings. Confirm the chosen values take effect in a match and can be reset to defaults.",
+          "kind": "match"
+        },
+        {
+          "id": "portrait-art",
+          "name": "Portrait provenance",
+          "test": "Review the layer history for each changed portrait. Confirm it starts from original artwork, keeps the pose and uses a retexture or repaint.",
+          "kind": "source"
+        },
+        {
+          "id": "costume-selection",
+          "name": "Costume selection",
+          "test": "Cycle all outfit slots on both ports, including mirror matches. Verify the in-game model, select portrait, HUD stock icon and results portrait stay paired.",
+          "kind": "match"
+        },
+        {
+          "id": "legal-stages",
+          "name": "Legal stages",
+          "test": "Load each approved stage and test both spawns, platform contacts, ledge grabs, camera limits and knockouts on all sides.",
+          "kind": "match"
+        },
+        {
+          "id": "stage-collision",
+          "name": "Alternate collision",
+          "test": "Compare every alternate’s collision surfaces, slopes, platform edges and ledge coordinates with the legal stage. Require exact equality.",
+          "kind": "reference"
+        },
+        {
+          "id": "stage-camera",
+          "name": "Alternate camera",
+          "test": "Compare camera boundaries and settings on each variant. Replay the same movements and verify equivalent framing at the limits.",
+          "kind": "reference"
+        },
+        {
+          "id": "stage-blast-zones",
+          "name": "Alternate blast zones",
+          "test": "Compare all four launch boundaries for each alternate with the legal version. Replay near-boundary launches and match the knockout frame.",
+          "kind": "reference"
+        },
+        {
+          "id": "te-inventory",
+          "name": "Legacy TE 2.5 reference catalog",
+          "test": "Inspect local code menu, stages, costumes and portrait mappings without exporting game assets. Reject malformed paths and record the limits of filename counts.",
+          "kind": "source"
+        },
+        {
+          "id": "te-access",
+          "name": "Accessibility and controls",
+          "test": "Check readable focus, remapping, rumble, tag shortcuts, controller-only navigation and separate landing and buffer options per port. Save, reopen and reset.",
+          "kind": "match"
+        },
+        {
+          "id": "te-stages",
+          "name": "Alternate stage controls",
+          "test": "Test the approved alternate inputs, previews, random and disabled modes, hidden variants, legal filters and return to fighter select. Confirm the actual loaded stage.",
+          "kind": "match"
+        },
+        {
+          "id": "te-outfits",
+          "name": "Team and tag costumes",
+          "test": "Check team colors, team glow, duplicate picks, tag-based outfits, shoulder jumps, portraits and stock icons against the selected costume.",
+          "kind": "match"
+        },
+        {
+          "id": "te-friendlies",
+          "name": "Endless friendlies",
+          "test": "Verify rematch, random and rotation options, skipping results and replay retention across disconnect and rejoin.",
+          "kind": "match"
+        },
+        {
+          "id": "te-training",
+          "name": "Training and debug overlays",
+          "test": "Check hitboxes, collision, ledges, DI trails, frame advance, camera, FPS, shield and percent tools. Keep debug controls out of tournament and online play.",
+          "kind": "match"
+        },
+        {
+          "id": "te-replays",
+          "name": "Replay controls",
+          "test": "Test autosave, save previous replay, playback, configuration persistence and recovery when storage is unavailable.",
+          "kind": "match"
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "name": "Release",
+      "blurb": "Repeat the proof on each target, check the release contents and record approval for the exact version being delivered.",
+      "checks": [
+        {
+          "id": "release-audit",
+          "name": "Audit safeguards",
+          "test": "Feed the release checker incomplete rosters, missing outfits, altered stages, stale revisions and missing decisions. Require rejection of every inconsistent record.",
+          "kind": "fixture"
+        },
+        {
+          "id": "windows",
+          "name": "Windows",
+          "test": "Build and run the full candidate on Windows x64. Check local data loading, physical controls, audio, rendering and a complete offline and online match.",
+          "kind": "device"
+        },
+        {
+          "id": "linux",
+          "name": "Linux",
+          "test": "Run the native Linux candidate on a Linux host with Vulkan, controllers and sound. Complete the same real match and network scenarios used on Windows.",
+          "kind": "device"
+        },
+        {
+          "id": "legacy-cpu",
+          "name": "Older x86 processors",
+          "test": "Build the compatibility target without x86-64-v3 assumptions. Exercise it on an older supported processor and compare its repeatable match with the standard build.",
+          "kind": "device"
+        },
+        {
+          "id": "macos",
+          "name": "macOS",
+          "test": "Run the ARM64 candidate on Apple silicon. Verify native startup, rendering, input, audio and complete local and online matches.",
+          "kind": "device"
+        },
+        {
+          "id": "ios",
+          "name": "iOS",
+          "test": "Build ahead of time without runtime code generation and run on an iPhone or iPad. Test input, audio, rendering, resume behavior and a full network match.",
+          "kind": "device"
+        },
+        {
+          "id": "arm64-parity",
+          "name": "ARM64 accuracy",
+          "test": "Compare floating-point results and identical real match replays on ARM64 and x86-64. Investigate the first bit or frame that differs.",
+          "kind": "reference"
+        },
+        {
+          "id": "platform-regression",
+          "name": "Platform regression",
+          "test": "Run the full private regression inventory twice on each target at the same source revision. Require complete frame traces with zero differences within or across platforms.",
+          "kind": "match"
+        },
+        {
+          "id": "mechanic-coverage",
+          "name": "Mechanic inventory",
+          "test": "Cross-check the agreed Melee and Project M techniques against named tests, including exclusions and switch settings. Account for each approved mechanic before closing the checklist.",
+          "kind": "source"
+        },
+        {
+          "id": "content-audit",
+          "name": "Content inventory",
+          "test": "Match the release catalog to the final build’s fighters, moves, costumes, portraits, stock icons, stages and variants. Investigate missing, duplicate and mismatched entries.",
+          "kind": "source"
+        },
+        {
+          "id": "clean-install",
+          "name": "Clean installation",
+          "test": "Follow the public instructions in a fresh profile with owner-supplied inputs. Verify missing data prompts, first launch, a complete match and a safe update.",
+          "kind": "device"
+        },
+        {
+          "id": "credits",
+          "name": "Credits and licenses",
+          "test": "Reconcile reused code, fonts, tools and design references with the credits and licenses. Exclude unlicensed sources and any copied 4XM files.",
+          "kind": "source"
+        },
+        {
+          "id": "distribution-privacy",
+          "name": "Distribution contents",
+          "test": "Inspect the actual archive and public history for game files, generated code, derived binaries, ripped assets, private traces and account material. Distribute only reviewed source, original work and permitted patches.",
+          "kind": "source"
+        },
+        {
+          "id": "candidate-review",
+          "name": "Candidate review",
+          "test": "Bind the build, test logs and content inventory to one revision. Review open defects with Hero and repeat affected tests after any change.",
+          "kind": "approval"
+        },
+        {
+          "id": "release-approval",
+          "name": "Release decision",
+          "test": "Obtain Hero’s explicit delivery approval for the exact reviewed candidate. Recheck the selected files and destination before any public release.",
+          "kind": "approval"
+        }
+      ]
+    }
+  ]
+}

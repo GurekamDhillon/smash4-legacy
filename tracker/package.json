@@ -1,0 +1,11 @@
+{
+  "name": "smash4-legacy-tracker",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node test-rules.mjs && node test-defense.mjs && node test-signals.mjs",
+    "verify": "node verify.cjs"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "0.28.2", "playwright": "^1.59.0" }
+}

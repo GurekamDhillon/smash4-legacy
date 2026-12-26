@@ -1,0 +1,79 @@
+// Only evidence for the pinned criteria counts. Commits are activity, never test results.
+export const labels = {pass:'Verified', active:'In progress', blocked:'Blocked', pending:'To test', failed:'Failed'}
+export const kinds = {fixture:'Simulation',source:'Source check',reference:'Reference comparison',device:'Hardware',match:'Real match',network:'Live network',approval:'Sign-off'}
+export const stages = ['setup','native','match','rollback','online','motion','combat','roster','style','release']
+export const git = 'https://github.com/seiiimy/smash4-legacy'
+// Re-pin only after reviewing the full roster, mechanics and evidence requirements.
+const reviewedDigest = '3a9652416a4734d38fa55930d4c1b1d849ff78c591d49d5c71c7fbc7716b58cb'
+let reviewedText
+const localReferences = new Set(['disc-stats','global-rules','parameter-table'])
+const sha = x => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x)
+const str = (s,n=1) => typeof s === 'string' && s.trim().length >= n && s.length <= 1000
+const validDate = s => str(s) && /^\d{4}-\d\d-\d\dT/.test(s) && Number.isFinite(Date.parse(s)) && Date.parse(s)<=Date.now()+300000
+const path = x => str(x) && !x.includes('..') && x.split('/').every(part=>
+  /^[\w.-]+$/.test(part) && !part.endsWith('.') && !/^(?:private|\.git)$/i.test(part))
+const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
+const delays = m => Array.isArray(m.delays) && m.delays.every(ms=>count(ms,0)) &&
+  [0,40,80,120].every(ms=>m.delays.includes(ms)) && m.players===2 && m.desyncs===0 && count(m.frames)
+const trials = m => count(m.frames,10000) && m.depth===7 && m.restores===m.frames && m.differences===0
+function qualifies(c,r) {
+  if(r.kind!==c.kind || !sha(r.revision) || !path(r.proof) || !validDate(r.at) || !str(r.note,24) || !str(r.review,8))return false
+  const m=r.metrics||{}
+  if(c.kind==='approval' && r.review!=='Hero approved')return false
+  const required=c.kind==='fixture'?'simulation':c.kind==='source'?'local':'target'
+  if(r.environment!==required && !(c.kind==='reference' && r.environment==='local' && localReferences.has(c.id)))return false
+  if(c.kind==='network' && (m.independent!==true || m.players!==2 || !count(m.frames) || m.desyncs!==0))return false
+  if(c.id.startsWith('fighter-') && c.id!=='fighter-select' && (m.outfits<10 || !count(m.outfits,10) || m.icons!==m.outfits || m.portraits!==m.outfits || !count(m.moves) || m.failures!==0))return false
+  switch(c.id){
+    case 'first-match':case 'match-input':case 'repeat-match':
+      return m.playable===true && count(m.inputs) && count(m.frames) && count(m.pictures) && (c.id!=='repeat-match'|| (count(m.runs,2)&&m.differences===0))
+    case 'generated-compile':return m.linked===true && count(m.files) && m.compiled===m.files && m.errors===0
+    case 'import-coverage':return count(m.requested) && m.resolved===m.requested && m.missing===0
+    case 'roster-catalog':return m.fighters===58 && count(m.minOutfits,10) && m.missing===0
+    case 'rewind-windows':case 'rewind-linux':case 'rewind-match':return trials(m)
+    case 'rollback-budget':return trials(m) && m.misses===0 && Number.isFinite(m.maxMs) && m.maxMs>0 && m.maxMs<12
+    case 'simulated-delay':case 'native-loopback':return delays(m)
+    case 'simulated-loss':return count(m.drops) && count(m.duplicates) && count(m.reordered) && m.desyncs===0 && m.players===2 && count(m.frames)
+    case 'early-input-off':return m.provisional===0 && count(m.frames) && m.desyncs===0
+    case 'early-input-fixture':case 'live-subframe':return count(m.provisional) && count(m.frames) && m.desyncs===0 && m.corrected===true && (c.id!=='live-subframe'||(Number.isFinite(m.gainMs)&&m.gainMs>0))
+    case 'live-rollback':return count(m.corrections) && m.differences===0
+    default:if(/^online-\d+ms$/.test(c.id))return m.delayMs===Number(c.id.slice(7,-2))
+      return true
+  }
+}
+
+export async function fingerprint(course) {
+  const text=JSON.stringify(course)
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
+  const key=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')
+  if(key===reviewedDigest)reviewedText=text
+  return key
+}
+
+// Call fingerprint first. Compare the actual course too, in case it changed after hashing.
+export function score(course,report,expected) {
+  if(!expected || report?.course!==expected || !validDate(report.updated) || report.version!==1 || !report.results || !Array.isArray(report.events))throw Error('Results do not match this course')
+  if(!Array.isArray(course.stages)||course.stages.map(s=>s.id).join()!==stages.join())throw Error('Checkpoint list changed')
+  const seen=new Set(),checks=[]
+  const mapped=course.stages.map(s=>{
+    if(!s.checks.length)throw Error('Checkpoint has no tests')
+    return {...s,checks:s.checks.map(c=>{
+      if(!/^[a-z0-9-]+$/.test(c.id)||seen.has(c.id)||!Object.hasOwn(kinds,c.kind)||!str(c.test)||!str(c.name))throw Error('Invalid check')
+      seen.add(c.id)
+      const r=report.results[c.id]
+      if(r && (!Object.hasOwn(labels,r.state) || !str(r.note) || !validDate(r.at) || Date.parse(r.at)>Date.parse(report.updated)))throw Error('Invalid result '+c.id)
+      if(r?.state==='pass'&&!qualifies(c,r))throw Error('Incomplete evidence for '+c.id)
+      const result={...c,stage:s.id,group:s.name,state:r?.state||'pending',evidence:r}
+      checks.push(result)
+      return result
+    })}
+  })
+  if(Object.keys(report.results).some(k=>!seen.has(k)))throw Error('Unknown test ID')
+  if(report.events.some(v=>!validDate(v.at)||!str(v.name)||!str(v.note)||!seen.has(v.id)))throw Error('Invalid milestone')
+  const finish=checks.find(c=>c.id==='release-approval')
+  if(!finish || checks.length!==273)throw Error('Incomplete release criteria')
+  if(expected!==reviewedDigest || JSON.stringify(course)!==reviewedText)throw Error('Unreviewed course')
+  if(finish.state==='pass' && checks.some(c=>c.state!=='pass'|| c.evidence.revision!==finish.evidence.revision || Date.parse(c.evidence.at)>Date.parse(finish.evidence.at)))throw Error('Sign-off requires all checks on the same reviewed candidate')
+  const totals=Object.fromEntries(Object.keys(labels).map(k=>[k,checks.filter(c=>c.state===k).length]))
+  return {stages:mapped,checks,totals,updated:report.updated,events:report.events,percent:Math.floor(1000*totals.pass/checks.length)/10}
+}

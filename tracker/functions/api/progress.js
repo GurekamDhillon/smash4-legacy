@@ -1,0 +1,34 @@
+// Fixed upstreams. No local record, member identity or unpublished branch leaves this endpoint.
+import {snapshots} from './team.js'
+import {estimate} from '../../signals.mjs'
+import course from '../../public/course.json'
+import snapshot from '../../public/verified.json'
+const repo='seiiimy/smash4-legacy'
+async function read(url) {
+  const r=await fetch(url,{headers:{'User-Agent':'legacy-course','Accept':'application/json'},cf:{cacheEverything:true,cacheTtl:60},signal:AbortSignal.timeout(8000)})
+  if(!r.ok)return null
+  const text=await r.text()
+  if(text.length>500000)return null
+  return JSON.parse(text)
+}
+async function branch(name){
+  const raw=await read('https://api.github.com/repos/'+repo+'/commits?per_page=60&sha='+encodeURIComponent(name)).catch(()=>null)
+  const commits=Array.isArray(raw)?raw.filter(c=>/^[a-f0-9]{40}$/.test(c?.sha)).map(c=>({
+    sha:c.sha,at:c.commit.committer.date,title:c.commit.message.split('\n')[0].slice(0,145),branch:name,author:c.author?.login||'Contributor',merge:c.parents?.length>1
+  })):[]
+  const result=await read('https://raw.githubusercontent.com/'+repo+'/'+(commits[0]?.sha || 'refs/heads/'+name)+'/tracker/public/verified.json').catch(()=>null)
+  return {commits,result}
+}
+export async function onRequestGet({env}){
+  const [hero,main,relay,rows]=await Promise.all([branch('hero/full-build'),branch('main'),
+    read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null)])
+  const fromRelay=(relay?.data?.commits||[]).filter(c=>/^[a-f0-9]{40}$/.test(c.id)).map(c=>({
+    sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:'main',merge:!!c.merge
+  }))
+  const commits=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
+  const units=estimate(course,report,commits,rows||[],Date.now())
+  return Response.json({report,commits,units,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale},{
+    headers:{'Cache-Control':'public, max-age=45, s-maxage=60','X-Content-Type-Options':'nosniff'}
+  })
+}

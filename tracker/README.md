@@ -1,0 +1,19 @@
+# Smash 4 Legacy tracker
+
+[Public progress](https://smash4-legacy.pages.dev/) · [DI lab](https://smash4-legacy.pages.dev/#defense) · [Test list](https://smash4-legacy.pages.dev/#tests)
+
+Use a current Node.js with npm. From this folder run `npm install`, `npm run build` and `npm test`. The build bundles Three.js and copies its license. The animated track loads near the viewport. Reduced motion and machines without WebGL get keyboard-accessible checkpoint links. A manual pause persists across visits.
+
+Run `node verify.cjs` for isolated local checks and `node verify.cjs --live` for the deployed site. These use a disposable muted Playwright browser, Edge on Windows, and the public image sources. QA captures go to ignored private storage. Report images can be regenerated from the corresponding local synthetic run with `node reports.cjs`.
+
+## Live data
+
+Pages Functions run from this directory with `public` as the only static root. Keep the local Wrangler configuration, Relay namespace ID, access credentials and personal shortcuts out of Git. Existing installations already have a configuration. The local private-config helper is for initial setup only.
+
+The public progress endpoint reads GitHub main and hero/full-build, the Relay project feed and read-only project 1 records for both members. It merges published commits by SHA. The private endpoint checks a separate read-only credential and returns the filtered activity summaries for 24 hours. The client keeps the credential in its session and immediately removes the URL fragment. Never post those links. Unpublished branch and member details stay out of the public response.
+
+One pass earns one check. An active check earns 0.25 estimated credit plus 0.15 for a relevant non-merge commit within seven days and 0.10 per member with recent matching local activity. Repeated pushes do not multiply credit. These values are checklist estimates, not elapsed time. Public results refresh while the page is visible. Private local activity depends on each machine reporting to Relay.
+
+Only recorded evidence can change verification. A newer reviewed report can travel through GitHub for the same pinned course. A criteria change requires review of the full JSON, a new fingerprint, updated negative tests and a redeploy. No build can reach 100% while a required check is missing, failed, stale, blocked or unsigned.
+
+The DI visualization isolates turn caps, speed influence and base displacement. It is a teaching tool. Collision, movement feel, actual gameplay and two-host network verification remain separate release checks.

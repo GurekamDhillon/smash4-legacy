@@ -1,0 +1,812 @@
+{
+  "version": 1,
+  "course": "3a9652416a4734d38fa55930d4c1b1d849ff78c591d49d5c71c7fbc7716b58cb",
+  "updated": "2026-12-26T06:35:55.683Z",
+  "results": {
+    "update-check": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tools/check_smash4_dump.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The local USA v304 executable matched the target fingerprint. An unrelated executable and a malformed input were rejected."
+    },
+    "disc-stats": {
+      "state": "pass",
+      "kind": "reference",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tools/melee_stats.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The local NTSC 1.02 reference passed the Fox sanity check. All 23 veteran entries were extracted privately."
+    },
+    "handoff-merge": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "docs/PLAN.md",
+      "review": "Compared Git trees and patch inventories",
+      "environment": "local",
+      "note": "Both patch orders produced the same tree on the handoff base. The service branch then merged without a file conflict."
+    },
+    "build-guards": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "9f62730f473b9bda5fe5ca837ab0a6f54d3596d8",
+      "proof": "tests/test_build_proof.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "14 build proof tests and 5 extracted-title tests passed. They cover incomplete logs, file collisions, redirected outputs and unowned cleanup."
+    },
+    "rpx-analysis": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "recomp/recomp.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "175,138 functions were found. The recompiler reported no undecodable instructions, no unknown direct branches and no bad symbols. 5,237 indirect jumps still need runtime dispatch."
+    },
+    "dispatch-table": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "recomp/recomp.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "175,138 bodies and 6,544 internal entries reconcile to 181,682 unique, aligned dispatch addresses. They were checked in sorted order."
+    },
+    "startup-guards": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "recomp/functions.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "Both absent call targets are guarded zero relocations. The generated control flow skips each null call. Unexpected null dispatch still stops execution."
+    },
+    "import-coverage": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/import_coverage.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "834 registrations and 7 runtime data variables cover all 841 imports. Account wrapping remains unsupported. Other offline services return limited results. This tests name resolution only.",
+      "metrics": {
+        "requested": 841,
+        "missing": 0,
+        "resolved": 841
+      }
+    },
+    "aperture-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:09:22.849Z",
+      "revision": "d19dc1351d3fae16f1fbbdd34d95f54802d8766a",
+      "proof": "tests/gfx/aperture.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "2,225,051 checks on 112 layouts covered tiled writes, scan buffers, invalid input, rollback and limits on nested display list inspection."
+    },
+    "video-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/os/video_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Generated Baseline, Main and High samples passed 532 checks per profile. FFmpeg agreed on pixels after restore. The unavailable decoder path passed 68 checks per profile. Buffered B-frames remain untested."
+    },
+    "driver-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/driver/fixture.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Two independent runs of the synthetic two-player guest had identical logs across all 600 frames and requested 600 pictures each."
+    },
+    "usb-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/devices/usb_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "All 291 injected endpoint checks passed. The libusb path compiled separately. No physical USB device was claimed."
+    },
+    "pad-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/device_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Injected responses passed the input, disconnect and controller routing checks. The wire test covered 524,288 pad and button combinations."
+    },
+    "pcm-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/host_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The muted queue delivered all 589,824 stereo sample pairs in the expected order. No physical speaker output was used."
+    },
+    "response-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/rollback/response_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "For each port, 300 of 300 stick probes changed drawing commands on the first tick in direct and preview paths. Display latency still needs measurement."
+    },
+    "preview-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/rollback/presentation_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Simulated 60, 120, 144 and 240 Hz presentation preserved confirmed state and PCM. All 3,247 additional previews had swaps."
+    },
+    "checkpoint-history": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/checkpoint_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The 16-slot test passed repeated capture, replacement, branching, expiry and restored state comparisons."
+    },
+    "callback-order": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/native_order.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The 24-frame callback ordering test matched clean and discarded histories after restore."
+    },
+    "rollback-controls": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/test_verify.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "All seven negative controls passed. Faulty, incomplete and non-interactive traces could not count as valid comparisons."
+    },
+    "rewind-windows": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/rollback_trial.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Windows compared 10,000 confirmed frames and 10,000 seven-frame corrections against straight runs. Zero differences. Nine restores with replay reached or exceeded 12 ms.",
+      "metrics": {
+        "frames": 10000,
+        "depth": 7,
+        "restores": 10000,
+        "differences": 0
+      }
+    },
+    "rewind-linux": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/rollback/rollback_trial.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Linux x86-64 under WSL completed 10,000 synthetic confirmations and 10,000 seven-frame endpoint checks with zero differences. Two reached 12 ms.",
+      "metrics": {
+        "frames": 10000,
+        "depth": 7,
+        "restores": 10000,
+        "differences": 0
+      }
+    },
+    "cross-platform-replay": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/rollback/verify.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Windows and Linux x86-64 on one PC agreed on all 10,006 compared synthetic frames. This historical test predates the added system services."
+    },
+    "replay-profile": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/profile_replay.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "10,000 windows were profiled step by step. All matched. One took 30.186 ms at frame 6,678, including 29.5325 ms in step two."
+    },
+    "wire-format": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/input_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "All 524,288 controller type and button combinations passed. Encoded analog values and input windows were checked separately."
+    },
+    "simulated-delay": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/peers.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Both simulated players agreed with independent traces at 0, 40, 80 and 120 ms. Maximum rewind depths were 0, 3, 5 and 7 frames.",
+      "metrics": {
+        "delays": [
+          0,
+          40,
+          80,
+          120
+        ],
+        "players": 2,
+        "frames": 600,
+        "desyncs": 0
+      }
+    },
+    "simulated-loss": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/peers.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The 80 ms relay dropped 266 messages, duplicated 139 and delayed 168 by two extra ticks. Both clients converged with zero mismatches.",
+      "metrics": {
+        "delays": [
+          0,
+          40,
+          80,
+          120
+        ],
+        "players": 2,
+        "frames": 600,
+        "desyncs": 0,
+        "drops": 266,
+        "duplicates": 139,
+        "reordered": 168
+      }
+    },
+    "native-loopback": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/session/pair.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Six Windows UDP loopback sessions passed 3,139 checksum comparisons and transcript checks. At 120 ms the two peers waited 40 and 39 times. This was a synthetic game on one machine.",
+      "metrics": {
+        "delays": [
+          0,
+          40,
+          80,
+          120
+        ],
+        "players": 2,
+        "frames": 300,
+        "desyncs": 0
+      }
+    },
+    "mixed-platform": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/session/pair.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Windows and Linux processes exchanged host and guest roles with matching transcripts on the earlier integration build. This was local loopback, not an Internet match."
+    },
+    "early-input-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/peers.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "At 80 ms the simulation used 1,243 of 1,438 provisional samples across prediction and replay. Both peers matched the uninterrupted reference after corrections.",
+      "metrics": {
+        "delays": [
+          0,
+          40,
+          80,
+          120
+        ],
+        "players": 2,
+        "frames": 600,
+        "desyncs": 0,
+        "corrected": true,
+        "provisional": 1243
+      }
+    },
+    "early-input-off": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/peers.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The 80 ms control with early input disabled used zero provisional samples. Both clients agreed with the reference and rollback still ran.",
+      "metrics": {
+        "delays": [
+          0,
+          40,
+          80,
+          120
+        ],
+        "players": 2,
+        "frames": 600,
+        "desyncs": 0,
+        "provisional": 0
+      }
+    },
+    "desync-controls": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/session/pair.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Both native clients explicitly rejected incompatible buffer settings and detected an injected state divergence."
+    },
+    "rematch-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/session/session_trial.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "A second 300-frame game at 80 ms over the same connection completed with matching transcripts and no checksum differences."
+    },
+    "motion-harness": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/game/test_motion.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "11 motion comparison tests passed, including negative controls for incomplete or stale captures. Individual in-game movement checks remain open."
+    },
+    "motion-scripts": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/game/scripts.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Twenty-four movement scripts and one move case ran twice for 120 ticks each on a synthetic guest. This validates input delivery only."
+    },
+    "parameter-table": {
+      "state": "pass",
+      "kind": "reference",
+      "at": "2026-12-26T05:25:00Z",
+      "revision": "d242f0ed4a6d73b129355d6072939207656524b3",
+      "proof": "tests/rollback/parameter_test.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The private conversion preserved all 32 stored fields for 23 veterans and all seven shared rules, including binary32 round trips."
+    },
+    "action-buffer-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/input_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "143 input-window boundary checks passed. A real match still needs to prove independent player settings and end-to-end response."
+    },
+    "training-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/rollback/training_contract.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Independent training slots restored divergent branches at the same frame and survived expiry of the original checkpoint history."
+    },
+    "release-audit": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T05:49:00Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "tests/release/test_audit.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "20 tests exercised the release checker, including invalid content and incomplete approval data. Release itself is still locked."
+    },
+    "base-content": {
+      "state": "active",
+      "at": "2026-12-26T05:55:55.076Z",
+      "note": "Four local base archives have been located. The complete title inventory remains open."
+    },
+    "dlc-content": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The add-on title ID matches the USA region. Inventory and runtime loading of all packs are still open."
+    },
+    "global-rules": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "Seven shared values have been converted. Complete source-offset verification is still pending."
+    },
+    "toolchain": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "Clang 23 and the Windows SDK built the native test runtime. Full toolchain validation is in progress."
+    },
+    "invalid-inputs": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "Wrong executables, malformed logs and incomplete folders are covered. Disc revision and truncation controls still need a complete run."
+    },
+    "source-privacy": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:55:55.076Z",
+      "revision": "9f62730f473b9bda5fe5ca837ab0a6f54d3596d8",
+      "proof": "tests/test_no_game_files.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The pre-publication audit passed across 57 commits, 315 paths and 513 distinct objects. 23 negative tests passed."
+    },
+    "generated-compile": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T05:55:55.074Z",
+      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "proof": "CMakeLists.txt",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "Clang linked the Windows x86-64 headless target after compiling all 1,525 generated files. This is a checked startup build with unoptimized generated code.",
+      "metrics": {
+        "linked": true,
+        "files": 1525,
+        "compiled": 1525,
+        "errors": 0
+      }
+    },
+    "strict-floats": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The generated build disables implicit contraction and strict aliasing. The reference estimate table comparison is still open."
+    },
+    "native-launch": {
+      "state": "pass",
+      "kind": "device",
+      "at": "2026-12-26T06:09:22.839Z",
+      "revision": "d19dc1351d3fae16f1fbbdd34d95f54802d8766a",
+      "proof": "runtime/driver/headless.cpp",
+      "review": "Checked against test output",
+      "environment": "target",
+      "note": "The compiled USA v304 guest initialized memory and executed 300 startup frames on Windows, with 75 swap requests and zero mismatches over four restores. This diagnostic used four local base archives. The display was blank and no match was reached."
+    },
+    "first-match": {
+      "state": "blocked",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The complete base title and a working renderer are still required. At 2,400 frames the game submitted draws, but all 4,314 inspected screen sources were blank."
+    },
+    "rollback-budget": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The synthetic Windows trial exceeded the 12 ms limit 9 times in 10,000 attempts. The target requires a real match under budget every time."
+    },
+    "input-buffer": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The host implementation and synthetic boundary tests pass. Player-specific settings still need live input verification."
+    },
+    "gesture-fixture": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "Motion helpers and scripted inputs are present. Confirm independent switch behavior and every gesture window."
+    },
+    "rule-fixture": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The parameter tests run independently of the fighter state machine. Per-veteran action frame rounding still needs proof."
+    },
+    "mechanic-coverage": {
+      "state": "active",
+      "at": "2026-12-26T05:49:00Z",
+      "note": "The course has separate tests for movement, combat and switchable options. Final coverage requires matching in-game evidence."
+    },
+    "storage-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:09:22.849Z",
+      "revision": "9f62730f473b9bda5fe5ca837ab0a6f54d3596d8",
+      "proof": "tests/os/files_guest.c",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Fresh storage passed 896 checks and reopening passed 905. The two 1,000-frame comparisons matched and the checked tree survived a restart."
+    },
+    "service-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:09:22.849Z",
+      "revision": "d19dc1351d3fae16f1fbbdd34d95f54802d8766a",
+      "proof": "tests/rollback/windows_services.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "The system, sound, network, online and compatibility guests passed 6,307 checks and 5,000 matched seven-frame rewinds. Hardware and unsupported services remain separate."
+    },
+    "audio-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:09:22.849Z",
+      "revision": "d19dc1351d3fae16f1fbbdd34d95f54802d8766a",
+      "proof": "tests/os/sound_guest.c",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Both simulated sound paths passed 4,636 checks and 1,000 seven-frame rewinds. Hardware output remains untested."
+    },
+    "menu-boot": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.683Z",
+      "note": "Startup reached 2,400 frames and 2,157 swaps. All 4,314 TV and GamePad sources were blank. A visible menu still needs rendering."
+    },
+    "vulkan-output": {
+      "state": "active",
+      "at": "2026-12-26T06:09:22.849Z",
+      "note": "No pixels reached the sampled TV or GamePad buffers. A rendering backend still needs to execute the submitted draw commands."
+    },
+    "main-menu": {
+      "state": "active",
+      "at": "2026-12-26T06:09:22.849Z",
+      "note": "The public v9 design is available in Screenshots. It has not been demonstrated inside the game."
+    },
+    "fighter-select": {
+      "state": "active",
+      "at": "2026-12-26T06:09:22.849Z",
+      "note": "The v9 design includes player and CPU states. The in-game selection flow has not been verified."
+    },
+    "stage-select": {
+      "state": "active",
+      "at": "2026-12-26T06:09:22.849Z",
+      "note": "A v9 design is available. The actual game still needs to select and load the correct stage."
+    },
+    "driver-traces": {
+      "state": "pass",
+      "kind": "device",
+      "at": "2026-12-26T06:35:55.662Z",
+      "revision": "01c69a231d5b27420c74181bc5581322314fd672",
+      "proof": "docs/HANDOFF-NATIVE.md",
+      "review": "Checked against test output",
+      "environment": "target",
+      "note": "On Windows, two 380-frame idle traces matched. Five seven-frame restores matched. Input at 240 changed audio at 357 and graphics at 361. No visible image was produced.",
+      "metrics": {
+        "frames": 380,
+        "restores": 5,
+        "differences": 0
+      }
+    },
+    "scanout-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "01c69a231d5b27420c74181bc5581322314fd672",
+      "proof": "tests/gfx/aperture.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Passed 2,225,084 synthetic graphics checks across 112 layouts including 33 new scanout checks. Clears and copies only. Unsupported draws are explicitly rejected."
+    },
+    "movement-interactions": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "d27e402966ceee35431f835004bd2cea71ca784c",
+      "proof": "tests/game/techniques.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "All 1,068 synthetic interaction checks passed with and without optimization. Neutral and reverse jump follow-ups expire after one tick. A resolved surface contact is required to land."
+    },
+    "defense-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "87cf9e6a2b702c00414eacf76f8aa8c68da06342",
+      "proof": "tests/game/influence.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Passed 25,940 launch and ordering checks plus 5,522 crouch, hitlag and displacement checks per build, with and without optimization. No game hook or stage collision is assumed."
+    },
+    "landing-fixture": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "fa7a9b71575e969773adf6ebdea9b37e7a25f7dd",
+      "proof": "tests/game/l_cancel.cpp",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Passed 3,191 timing and input checks. An additional 300 of 300 tint samples matched Melee Unlocked across all five aerials. Display output still needs to be checked."
+    },
+    "landing-sync": {
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "d27e402966ceee35431f835004bd2cea71ca784c",
+      "proof": "tests/session/pair.py",
+      "review": "Checked against test output",
+      "environment": "simulation",
+      "note": "Two local UDP peers agreed across six 300-frame trials and 300 synthetic landings. All four masks and three negative controls were exercised. Host stalls rule out a latency claim.",
+      "metrics": {
+        "players": 2,
+        "desyncs": 0,
+        "frames": 1800
+      }
+    },
+    "te-inventory": {
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T06:35:55.682Z",
+      "revision": "cd4e80000366636af7cc0b40d8195ba8a5c0c3f0",
+      "proof": "tools/legacy_te_inventory.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The local TE 2.5 archive had 42 costume tables, 623 entries, 222 stage packages and 659 portraits. Seven inventory tests passed. Nothing here counts as an imported outfit or stage."
+    },
+    "directional-influence": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.682Z",
+      "note": "An isolated helper models the signed 18-degree turn for eligible damage. Compare real light hits and tumble with Melee."
+    },
+    "crouch-cancel": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.682Z",
+      "note": "Pre-hit crouching and late down input are separate in standalone tests. Match reactions still require verification."
+    },
+    "smash-di": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.682Z",
+      "note": "Timed stick pulses and stale input rejection passed a software test. Match displacement and collision remain open."
+    },
+    "automatic-di": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.683Z",
+      "note": "C-stick priority and a single exit shift passed isolated checks. Check platform and grounded behavior on the target."
+    },
+    "manual-l-cancel": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.683Z",
+      "note": "The session carries a per-player setting. Confirm the landing hook and display in a visible match."
+    },
+    "auto-l-cancel": {
+      "state": "active",
+      "at": "2026-12-26T06:35:55.683Z",
+      "note": "Automatic is the default. Test a fresh profile in a match, including autocancel and stock resets."
+    }
+  },
+  "events": [
+    {
+      "id": "handoff-merge",
+      "name": "Both handoffs integrated",
+      "note": "The reviewed gameplay and engine work now includes the unfinished system services branch.",
+      "at": "2026-12-26T05:26:59Z"
+    },
+    {
+      "id": "rpx-analysis",
+      "name": "Native translation completed",
+      "note": "175,138 function bodies decoded with no unknown instructions.",
+      "at": "2026-12-26T05:29:20Z"
+    },
+    {
+      "id": "import-coverage",
+      "name": "All 841 imports accounted for",
+      "note": "The service table now resolves every imported name. Behavior checks continue.",
+      "at": "2026-12-26T05:41:52Z"
+    },
+    {
+      "id": "rewind-windows",
+      "name": "10,000 simulated rewinds matched",
+      "note": "Seven-frame corrections produced no differences. The timing budget remains open.",
+      "at": "2026-12-26T05:45:00Z"
+    },
+    {
+      "id": "native-loopback",
+      "name": "Six two-player sessions passed",
+      "note": "Local UDP peers agreed across all delays, including an 80 ms rematch.",
+      "at": "2026-12-26T05:47:30Z"
+    },
+    {
+      "id": "generated-compile",
+      "name": "Windows executable linked",
+      "note": "All 1,525 generated files compiled. Startup reached the game heap initialization code.",
+      "at": "2026-12-26T05:54:14Z"
+    },
+    {
+      "id": "native-launch",
+      "name": "First 300 startup frames completed",
+      "note": "A lock allocation fix let the compiled game start. Four seven-frame restores matched. All 150 TV and GamePad buffer samples were blank.",
+      "at": "2026-12-26T06:07:30Z"
+    },
+    {
+      "id": "service-fixture",
+      "name": "5,000 service rewinds matched",
+      "note": "The operating system test programs passed 6,307 checks across sound, networking, compatibility and thread services.",
+      "at": "2026-12-26T06:05:30Z"
+    },
+    {
+      "id": "storage-fixture",
+      "name": "Save and reopen checks passed",
+      "note": "The synthetic save tree survived both 1,000-frame runs and detached correctly on restart.",
+      "at": "2026-12-26T06:00:05Z"
+    },
+    {
+      "id": "driver-traces",
+      "name": "Controller input changed native startup",
+      "note": "Audio changed on frame 357 and graphics on 361. The longer 2,400-frame run still produced blank screens.",
+      "at": "2026-12-26T06:35:55.683Z"
+    },
+    {
+      "id": "te-inventory",
+      "name": "Legacy TE reference catalogued",
+      "note": "42 costume tables and 222 stage packages identified. Packages can be variants of one stage.",
+      "at": "2026-12-26T06:35:55.683Z"
+    },
+    {
+      "id": "movement-interactions",
+      "name": "Movement combinations tested",
+      "note": "1,068 synthetic checks passed for pivots, special turns, DACUS and air-dodge landings.",
+      "at": "2026-12-26T06:35:55.683Z"
+    },
+    {
+      "id": "landing-sync",
+      "name": "Landing preferences matched on both peers",
+      "note": "The simulated pair agreed on 150 automatic landings, 42 manual successes and 108 misses.",
+      "at": "2026-12-26T06:35:55.683Z"
+    },
+    {
+      "id": "defense-fixture",
+      "name": "Melee defensive inputs tested in isolation",
+      "note": "25,940 trajectory checks and 5,522 crouch and displacement checks passed in each of two builds. Real match comparison remains open.",
+      "at": "2026-12-26T06:35:55.683Z"
+    }
+  ]
+}

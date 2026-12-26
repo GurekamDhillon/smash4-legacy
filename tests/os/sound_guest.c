@@ -115,7 +115,7 @@ static void table_part(void) {
   SETTLE(); one = last_tv[0][143]; two = last_tv[1][143]; CHECK(near(one, 7079, 30) && near(two, 7079, 30));      /* middle: 3 dB less on each side */
   MIXSetInput(v, -60); SETTLE(); CHECK(near(last_tv[0][143], one / 2, 30)); MIXSetDeviceFader(v, 0, 0, -200); SETTLE(); CHECK(near(last_tv[0][143], one / 20, 8)); MIXSetDeviceFader(v, 0, 0, 0); MIXSetInput(v, 0);
   control[3] = 0; MIXInitDeviceControl(v, 0, 0, control, 0); SETTLE(); CHECK(near(last_tv[0][143], 10000, 100) && near(last_tv[1][143], 0, 2)); control[3] = 127; MIXInitDeviceControl(v, 0, 0, control, 0); MIXInitDeviceControl(v, 1, 0, control, 0); SETTLE();
-  CHECK(near(last_tv[1][143], 10000, 100) && near(last_tv[0][143], 0, 2) && near(last_pad[1][143], 10000, 100)); AXRegisterAuxCallback(0, 0, 0, on_aux, &aux_sum); MIXSetDeviceAux(v, 0, 0, 0, 0); SETTLE(); SETTLE(); CHECK(near(last_tv[1][143], 10000, 100)); 
+  CHECK(near(last_tv[1][143], 10000, 100) && near(last_tv[0][143], 0, 2) && near(last_pad[1][143], 10000, 100)); AXRegisterAuxCallback(0, 0, 0, on_aux, &aux_sum); MIXSetDeviceAux(v, 0, 0, 0, 0); SETTLE(); SETTLE(); CHECK(near(last_tv[1][143], 10000, 100));
   MIXAssignChannel(v); MIXSetDeviceFader(v, 0, 0, -1); SETTLE(); SETTLE(); CHECK(aux_sum == 0);      /* a new channel sends nothing to the effects */
   MIXSetInput(v, -904); SETTLE(); CHECK(near(last_tv[1][143], 0, 2)); AXRegisterAuxCallback(0, 0, 0, 0, 0); MIXReleaseChannel(v); AXFreeVoice(v);
 }
