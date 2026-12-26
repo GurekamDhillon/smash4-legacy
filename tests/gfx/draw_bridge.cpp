@@ -339,7 +339,7 @@ void raster() {
   call("GX2DrawEx", {6, 4, 0, 1});
   frame = screen();
   check(frame && frame->rgba[18] == 0x806000FF, "ALU uses uniform registers and parallel reads");
-  shader(prog + 56, 1u << 31, (1u << 29) | (0x15u << 7) | 16);
+  shader(prog + 56, 1u << 31, (1u << 29) | (0x24u << 7) | 16);
   call("GX2DrawEx", {6, 4, 0, 1});
   check(!screen() && bridge.render_error() && bridge.first_unrendered() == gfx::DRAW,
         "unsupported OP2 leaves no stale scanout");

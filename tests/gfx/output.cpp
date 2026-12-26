@@ -404,6 +404,10 @@ void mipmaps() {
   };
   for (const auto& [times, tint] : std::initializer_list<std::pair<float, uint32_t>>{{.5f, R}, {1, R}, {2, G}, {4, B}, {8, 0xFFFFFFFF}, {16, 0xFFFFFFFF}}) {
     Stage s; picture(s, 1); textured_full(s, times); s.expect(tint, tint, "mipmap for " + std::to_string(times)); }
+  { Stage s; picture(s, 1); textured_full(s, 1);                     // four times across, once down, and the other way
+    for (int axis = 0; axis < 2; ++axis) {
+      for (int i = 0; i < 4; ++i) { floats(VERTS + i * 32 + 16, {(i >= 2) * (axis ? 1.f : 4.f), (i % 2) * (axis ? 4.f : 1.f)}); }
+      call("GX2DrawEx", {6, 4, 0, 1}); s.expect(B, B, axis ? "mipmap by height" : "mipmap by width"); } }
   { Stage s; picture(s, 0); textured_full(s, 4); s.expect(R, R, "mipmaps off"); }
   { Stage s; picture(s, 2, 32); textured_full(s, 2); s.expect(0x008080FF, 0x008080FF, "half way between two mipmaps, by the level offset"); }
 }
@@ -450,6 +454,25 @@ void streams() {
   { Stage s; start(256); call("GX2SetStreamOutContext", {0, STREAM_INFO + 4, 0}); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer or its position never set"); }
   { Stage s; start(256); call("GX2DrawEx", {6, 4, 0, 1}); s.refused("stream output of this primitive type"); }
 }
+void chip_memory() {
+  gfx::GpuMemory memory;
+  std::vector<uint8_t> copy;
+  constexpr uint32_t at = 0x19090FF0;                                // across two pages
+  auto byte = [&](uint32_t i) { const auto* p = memory.read(at + i, 1, copy); return p ? int(*p) : -1; };
+  uint8_t data[64];
+  for (int i = 0; i < 64; ++i) data[i] = uint8_t(100 + i);
+  for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0x01010101);
+  check(memory.write(at, data, 64) && byte(0) == 100 && byte(63) == 163 && byte(64) == 1 && os::rd32(at) == 0x01010101, "two pages, and the guest's own bytes");
+  wr32(at + 20, 0x02020202);                                         // the line from +16 to +47 is the game's again
+  check(byte(15) == 115 && byte(16) == 1 && byte(20) == 2 && byte(47) == 1 && byte(48) == 148, "whole lines go back to the game");
+  memory.write(at + 40, data, 1);                                    // the chip writes one byte of that line again
+  check(byte(40) == 100 && byte(41) == 1 && byte(20) == 2, "old bytes of a line do not come back");
+  memory.lose(at + 48, 4);
+  check(byte(47) == 1 && byte(48) == -1 && byte(52) == 152 && !memory.read(at, 64, copy), "lost bytes are refused");
+  memory.write(at + 48, data, 4);
+  check(byte(48) == 100 && !memory.write(0x02, data, 0xFFFFFFFF), "written again");
+  for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0);
+}
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -479,7 +502,7 @@ int main() {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

@@ -6,6 +6,7 @@
 #pragma once
 #include "latte.h"
 #include "latte_sampler.h"
+#include "vertex_format.h"
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -66,11 +67,12 @@ public:
   bool allow_sampling = true;
   uint32_t instruction = 0;
   bool vertex(uint32_t id, uint32_t instance, Output& out) {
-    live_.reset(); fault = nullptr; out = Output{}; stream.clear();
+    live_.reset(); fault = nullptr; out = Output{}; stream.clear(); address_set_ = 0;
     if (stage_ || id > packet_.draw.max_vertex || instance >= packet_.draw.instances)
       return fail("vertex or instance index outside draw");
     id_ = id;
     instance_ = instance;
+    reg(0)[0] = std::bit_cast<float>(id); reg(0)[3] = std::bit_cast<float>(instance);
     if (!run(out)) return false;
     if (streams_only) return true;
     for (float v : out.position) if (!std::isfinite(v)) return fail("missing position export");
@@ -82,7 +84,7 @@ public:
   bool pixel(const std::array<Vec, 8>& inputs, Vec& color, unsigned wanted = 1) {
     if (stage_ != 1) return fail("wrong pixel shader stage");
     Output out;
-    live_.reset(); fault = nullptr; killed = false; exported = 0; coordinates.count = 0;
+    live_.reset(); fault = nullptr; killed = false; address_set_ = 0; exported = 0; coordinates.count = 0;
     for (unsigned i = 0; i < inputs.size(); ++i) reg(i) = inputs[i];
     if (!run(out)) return false;
     if (killed) return true;
@@ -112,6 +114,8 @@ private:
   std::array<State, 32> stack_;
   unsigned depth_ = 0;
   enum : uint8_t { Unset, False, True } predicate_ = Unset;
+  std::array<int, 4> address_{};                 // set by MOVA, for relative operands
+  unsigned address_set_ = 0;
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
   std::vector<uint8_t> scratch_;
   Vec& reg(unsigned i) {
@@ -146,62 +150,46 @@ private:
       const auto* ptr = chip_bytes(memory, buf.address + (uint32_t)offset, src->bytes, scratch_);
       if (!ptr) return fail("unmapped vertex element");
       Vec raw = unbound;
-      switch (src->format) {
-        case 0x806: case 0x80D: case 0x811: case 0x813:
-          if (src->endian == 1 || src->bytes > 16) return fail("unsupported float byte order");
-          for (unsigned k = 0; k < src->bytes / 4; ++k) {
-            uint32_t word = guest(ptr + k * 4);
-            if (!src->endian) word = ppc::swapped(word);
-            raw[k] = std::bit_cast<float>(word);
-          }
-          break;
-        case 0x803: case 0x808: case 0x80F: {
-          if (src->endian == 2 || src->bytes > 8) return fail("unsupported half byte order");
-          for (unsigned k = 0; k < src->bytes / 2; ++k) {
-            const auto* h = ptr + k * 2;
-            const unsigned bits = src->endian ? (h[0] << 8) | h[1] : (h[1] << 8) | h[0];
-            const unsigned exponent = (bits >> 10) & 31, mantissa = bits & 1023;
-            if (exponent == 31) return fail("nonfinite half input");
-            const float value = exponent ? std::ldexp(float(mantissa + 1024), int(exponent) - 25)
-                                         : std::ldexp(float(mantissa), -24);
-            raw[k] = (bits & 32768) ? -value : value;
-          }
-          break;
-        }
-        case 0: case 4: case 10: {
-          const unsigned flip = src->endian == 1 ? 1 : src->endian == 2 ? 3 : 0;
-          if (flip >= src->bytes || src->bytes > 4) return fail("unsupported normalized byte order");
-          for (unsigned k = 0; k < src->bytes; ++k) raw[k] = ptr[k ^ flip] / 255.f;
-          break;
-        }
-        default: return fail("unsupported vertex input format");
+      const auto format = VertexFormat::of(src->format);
+      if (!format.supports(src->endian)) return fail("unsupported vertex input format or byte order");
+      for (unsigned k = 0; k < format.parts; ++k) {
+        raw[k] = format.read(ptr, k, src->endian);
+        if (format.real && !std::isfinite(raw[k])) return fail("nonfinite vertex input");
       }
       for (unsigned k = 0; k < 4; ++k)
         reg(semantic + 1)[k] = select(raw, (src->channels >> (24 - k * 8)) & 7);
     }
     return true;
   }
-  float operand(Pair clause, uint32_t input, bool absolute, unsigned literal, unsigned end) {
+  // One word of a uniform block. They are in the chip's byte order. Explicit register
+  // writes, below, already hold numeric values from the command sink.
+  float block_word(unsigned block, int64_t word) {
+    const auto& buf = resources_.blocks[block];
+    if (word < 0 || uint64_t(word) * 4 + 4 > buf.bytes || uint64_t(word) * 4 > UINT32_MAX - buf.address) return missing;
+    const auto* bytes = chip_bytes(memory, buf.address + uint32_t(word) * 4, 4, scratch_);
+    return bytes ? std::bit_cast<float>(ppc::swapped(guest(bytes))) : missing;
+  }
+  float operand(Pair clause, Pair op, uint32_t input, bool absolute, unsigned literal, unsigned end) {
     const unsigned src = input & 511, component = (input >> 10) & 3;
-    if (input & 512) return missing; // relative addressing
     float value = missing;
-    if (src < 128) value = reg(src)[component];
+    // Relative: add an address register. Which one is in the instruction, not in the operand.
+    int moved = 0;
+    if (input & 512) {
+      const unsigned which = op.a >> 26 & 7;
+      if (which > 3 || !(address_set_ >> which & 1) || (src >= 192 && src < 256)) return missing;
+      moved = address_[which];
+    }
+    if (src < 128) { if (int(src) + moved >= 0 && int(src) + moved < 128) value = reg(unsigned(int(src) + moved))[component]; }
     else if (src < 192) {
       const bool bank = src >= 160;
       const unsigned block = (clause.a >> (bank ? 26 : 22)) & 15;
       const unsigned mode = bank ? clause.b & 3 : clause.a >> 30;
       const unsigned start = (clause.b >> (bank ? 10 : 2)) & 255;
       if (!mode || mode == 3 || (src & 31) >= mode * 16) return missing;
-      const auto& buf = resources_.blocks[block];
-      const unsigned offset = (start * 16 + (src & 31)) * 16 + component * 4;
-      if (offset + 4 > buf.bytes || offset > UINT32_MAX - buf.address) return missing;
-      const auto* bytes = ppc::span(buf.address + offset, 4, false);
-      // Uniform blocks contain little-endian GPU words. Explicit register
-      // writes, below, already hold numeric values from the command sink.
-      if (bytes) value = std::bit_cast<float>(ppc::swapped(guest(bytes)));
+      value = block_word(block, (int64_t(start * 16 + (src & 31)) + moved) * 4 + component);
     } else if (src >= 256) {
-      const unsigned index = (src - 256) * 4 + component;
-      if (resources_.register_set[index]) value = std::bit_cast<float>(resources_.registers[index]);
+      const int64_t index = (int64_t(src - 256) + moved) * 4 + component;
+      if (index >= 0 && index < 1024 && resources_.register_set[index]) value = std::bit_cast<float>(resources_.registers[index]);
     } else if (src == 248) value = 0;
     else if (src == 249) value = 1;
     else if (src == 250) value = std::bit_cast<float>(1u);
@@ -222,9 +210,9 @@ private:
     const unsigned op = p.op2();
     return !p.op3() && ((op >= 97 && op <= 111) || (op >= 115 && op <= 121));
   }
-  static bool one_input(unsigned op) { return op == 25 || (op >= 16 && op <= 20) || op == 51 || (op >= 97 && op <= 111) || op == 121; }
+  static bool one_input(unsigned op) { return op == 25 || (op >= 16 && op <= 22) || op == 24 || op == 51 || (op >= 97 && op <= 111) || op == 121; }
   static bool integer_input(unsigned op) {
-    return (op >= 48 && op <= 73) || op == 30 || op == 31 || op == 108 || op == 109 || (op >= 112 && op <= 118);
+    return (op >= 48 && op <= 73) || op == 24 || op == 30 || op == 31 || op == 108 || op == 109 || (op >= 112 && op <= 118);
   }
   static bool integer_output(unsigned op) {
     return (op >= 12 && op <= 15) || (op >= 48 && op <= 63) || op == 107 || op == 121 || (op >= 112 && op <= 118);
@@ -262,6 +250,8 @@ private:
       // The predicate and the branch decision change after the group.
       auto next_predicate = predicate_;
       auto next_state = state_;
+      auto next_address = address_;
+      auto next_address_set = address_set_;
       // All operations in a VLIW group read the old register file.
       for (unsigned j = 0; j < count; ++j) {
         const auto p = ops[j];
@@ -278,8 +268,8 @@ private:
           if (predicate_ == Unset) return fail("predicate never set");
           if ((predicate_ == True) != (selected == 3)) { skipped |= 1u << j; continue; }
         }
-        const float a = operand(clause, p.a, !three && (p.b & 1), i, end);
-        const float b = !three && one_input(op) ? 0.f : operand(clause, p.a >> 13, !three && (p.b & 2), i, end);
+        const float a = operand(clause, p, p.a, !three && (p.b & 1), i, end);
+        const float b = !three && one_input(op) ? 0.f : operand(clause, p, p.a >> 13, !three && (p.b & 2), i, end);
         // Which inputs are plain words: all of an integer operation's, and those a move or a choice passes on.
         const bool integers = three ? op >= 28 : integer_input(op);
         const bool passes_a = integers || (!three && op == 25), passes_b = integers || (three && op >= 24);
@@ -295,7 +285,7 @@ private:
         constexpr float most = std::numeric_limits<float>::max();
         float& value = result[unit[j]];
         if (three) {
-          const float c = operand(clause, p.b, false, i, end);
+          const float c = operand(clause, p, p.b, false, i, end);
           constexpr float after[] = {1, 2, 4, 0.5f};
           if (absent(c) || (op < 24 && !std::isfinite(c))) return fail("invalid ALU input or unbound uniform");
           switch (op) {
@@ -325,6 +315,15 @@ private:
           case 18: value = std::ceil(a); break;
           case 19: value = std::nearbyint(a); break;
           case 20: value = std::floor(a); break;
+          case 21: case 22: case 24: {
+            // An address is an integer from -256 to 255 in its own register, not in a general one.
+            if ((p.b & 16) || unit[j] == 4) return fail("general result of an address operation");
+            const double to = op == 24 ? double(ia) : op == 22 ? std::floor(double(a)) : std::nearbyint(double(a));
+            next_address[lane] = int(std::clamp(to, -256., 255.));
+            next_address_set |= 1u << lane;
+            value = 0;
+            break;
+          }
           case 25: value = a; break;
           case 30: case 31: decision = compare(op - 29, ua, ub); break;
           case 32: case 33: case 34: case 35: decision = compare(op - 32, a, b); break;
@@ -410,6 +409,7 @@ private:
       previous_scalar_ = result[4];
       predicate_ = next_predicate;
       state_ = next_state;
+      address_ = next_address; address_set_ = next_address_set;
       i += literals;
     }
     return true;
@@ -431,6 +431,31 @@ private:
       for (unsigned k = 0; k < 4; ++k) {
         const unsigned channel = (p.b >> (k * 3)) & 7;
         if (channel != 7) (*dst)[k] = select(reg(source + i), channel);
+      }
+    }
+    return true;
+  }
+  // Vertex fetches in the program itself read uniform blocks with an index from a register: matrix palettes, mostly.
+  bool fetch_block(Pair clause) {
+    if (!program_.contains(clause)) return fail("truncated vertex fetch clause");
+    for (unsigned i = 0; i < clause.units(); i += 2) {
+      const auto op = program_.read(clause.a + i);
+      const auto last = program_.read(clause.a + i + 1).a;
+      const unsigned block = (op.a >> 8 & 255) - 0x80;
+      if ((op.a & 31) || (op.a >> 5 & 3) != 2 || (op.a >> 23 & 1) || (op.b & 0x80) || !(op.b >> 21 & 1) || block >= DrawPacket::slots || last & 0x130000)
+        return fail("unsupported vertex fetch in a shader");
+      const float index = reg(op.a >> 16 & 127)[op.a >> 24 & 3];
+      if (absent(index)) return fail("vertex fetch with an unset index");
+      const int64_t at = int64_t(std::bit_cast<uint32_t>(index)) * 4 + (last & 65535) / 4;
+      if (last & 3) return fail("unaligned vertex fetch");
+      Vec raw;
+      for (unsigned k = 0; k < 4; ++k) raw[k] = block_word(block, at + k);
+      auto& dst = reg(op.b & 127);
+      for (unsigned k = 0; k < 4; ++k) {
+        const unsigned component = op.b >> (9 + k * 3) & 7;
+        if (component == 7) continue;
+        dst[k] = select(raw, component);
+        if (absent(dst[k])) return fail("vertex fetch outside its uniform block");
       }
     }
     return true;
@@ -584,6 +609,7 @@ private:
           if (active && !export_value(p, out)) return false;
           break;
         case 1: if (active && !texture(p)) return false; break;
+        case 2: case 3: if (active && !fetch_block(p)) return false; break;
         default: return fail("unsupported control flow");
       }
       if (p.end()) return depth_ || nested ? fail("program ends inside a branch") : true;

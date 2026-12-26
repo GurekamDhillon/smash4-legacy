@@ -88,8 +88,8 @@ int main() {
   check(pixel.pixel(input, color) && color[0] == .5625f, "MULADD");
   code(2, last | 254, mov);
   check(!pixel.pixel(input, color), "previous vector reset between fragments");
-  code(2, last, 0x15 << 7 | 16);
-  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "unsupported OP2 21", "unknown ALU opcode is named");
+  code(2, last, 0x24 << 7 | 16);
+  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "unsupported OP2 36", "unknown ALU opcode is named");
 
   // One operation on r0.x, or on r0.x and r0.y, checked against values worked out by hand.
   auto one = [&](unsigned op, float a, float b = 0) {
@@ -323,5 +323,41 @@ int main() {
   check(Shader(packet, 1).pixel(input, color) && color == Vec{2.f/3,0,1.f/3,.6f}, "BC2 first alpha");
   input[0][0] = 1.f/32;
   check(Shader(packet, 1).pixel(input, color) && color[3] == 1, "BC2 second alpha");
+  // Attribute formats, from bytes 80 01 7F FF 00 10 F0 00. A NaN result means the format or byte order is refused.
+  const uint8_t bytes[] = {0x80, 0x01, 0x7F, 0xFF, 0x00, 0x10, 0xF0, 0x00};
+  auto part = [&](uint32_t format, unsigned k, uint32_t endian = 3) {
+    const auto f = gfx::VertexFormat::of(format);
+    return f.supports(endian) && k < f.parts ? f.read(bytes, k, endian) : missing;
+  };
+  auto as_int = [](float v) { return std::bit_cast<int32_t>(v); };
+  check(as_int(part(0x10A, 0)) == 0x80 && as_int(part(0x30A, 0)) == -128 && as_int(part(0x10A, 0, 2)) == 0xFF, "UINT, SINT and byte order of 8_8_8_8");
+  check(part(0x20A, 0) == -1 && part(0x20A, 1) == 1 / 127.f && part(0x20A, 2) == 1 && part(0x80A, 0) == 128 && part(0xA0A, 3) == -1, "SNORM and scaled 8_8_8_8");
+  check(part(7, 0) == 32769 / 65535.f && part(0x207, 1) == 32767 / 32767.f && as_int(part(0x307, 0, 0)) == 0x180, "16_16 in both byte orders");
+  check(as_int(part(0x105, 0)) == int32_t(0x80017FFF) && as_int(part(0x105, 0, 0)) == int32_t(0xFF7F0180) && absent(part(5, 0)), "32-bit integers, and no 32-bit fractions");
+  check(as_int(part(0x10B, 0)) == 0x3FF && as_int(part(0x10B, 1)) == 0x05F && as_int(part(0x10B, 2)) == 0 && as_int(part(0x10B, 3)) == 2, "10_10_10_2");
+  check(absent(part(0x80A, 0, 1)) == false && absent(part(0x9, 0)) && absent(part(0x13F, 0)) && absent(part(0x906, 0)), "unknown formats");
+
+  // A palette of three rows, chosen by a register: with an address register, then with a fetch.
+  for (unsigned i = 0; i < 12; ++i) wr32(block + i * 4, ppc::swapped(std::bit_cast<uint32_t>(float(10 * (i / 4) + i % 4))));
+  ps.blocks[2] = {block, 48, 0};
+  packet.draw.shaders[1].program.bytes = 256;
+  Shader palette(packet, 1);
+  auto pick = [&](float x) { input[0] = {x, 0, 0, 1}; return palette.pixel(input, color) ? color : Vec{-1, -1, -1, -1}; };
+  code(0, 16 | (2u << 22) | (1u << 30), cf_alu(8, 5));
+  code(1, 0, done | swizzle);
+  code(16, last, 22u << 7 | y);                                      // MOVA_FLOOR AR.y = r0.x
+  for (unsigned i = 0; i < 4; ++i) code(17 + i, (i == 3 ? last : 0) | 128 | 512 | (i << 10) | (1u << 26), mov | (i << 29));
+  check(pick(0) == Vec{0, 1, 2, 3} && pick(1.9f) == Vec{10, 11, 12, 13} && pick(2) == Vec{20, 21, 22, 23}, "address register picks a row");
+  check(pick(3)[0] == -1 && pick(-1)[0] == -1, "row outside the block");
+  code(17, 128 | 512, mov);
+  check(pick(0)[0] == -1, "address register never set");
+  code(0, 16, cf_alu(8, 1));
+  code(1, 18, 2u << 23);
+  code(2, 0, done | swizzle);
+  code(16, last, 107u << 7 | 16);                                    // r0.x = int(r0.x)
+  code(18, 2u << 5 | (0x82u << 8), (swizzle << 9) | (1u << 21)); code(19, 0, 0);
+  check(pick(0) == Vec{0, 1, 2, 3} && pick(2) == Vec{20, 21, 22, 23}, "fetch picks a row");
+  check(pick(3)[0] == -1 && std::string(palette.fault) == "vertex fetch outside its uniform block", "fetch outside the block");
+  packet.draw.shaders[1].program.bytes = 128;
   std::printf("PASS %u shader checks\n", checks);
 }
