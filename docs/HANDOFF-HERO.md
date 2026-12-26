@@ -69,7 +69,7 @@ identical files. The script format is in `runtime/driver/script.h`.
 | 1, 2, 4 | Done |
 | 3. Menus | Design v9 ready. The three private Cemu comparisons are not made, and it is not in the game |
 | 5. Code to C++ | Decodes and matches Dolphin. **Not compiled** |
-| 6. Boot | 457 of 841 system functions, sound included. **Not started once.** 384 are missing: [TASK-6.md](TASK-6.md) |
+| 6. Boot | 767 of 841 system functions and variables. **Not started once.** 74 are missing: [TASK-6.md](TASK-6.md) |
 
 On a PC with the game, one command does the full build and the two runs, and writes a report without game data:
 
@@ -94,4 +94,14 @@ If the driver needs to change, ask, and Seimy's side changes it. For audio outpu
 - **The sound mix runs again when frames are played again**, because the game's own effects read it. As section 6 of
   the plan says, only the output is skipped. It adds to the 12 ms, and we have not measured it with real music.
 - The timing you measured is for the made-up game. The 12 ms goal needs the real one.
-- The unpublished `2c71167` is not part of this. These changes do not touch `tests/windows/`.
+- The unpublished `2c71167` is not part of this. We changed one line of `tests/windows/CMakeLists.txt`, the list of source
+  files, so a small conflict there is possible.
+- **Known fault:** see `os::native()` at the end of [TASK-6.md](TASK-6.md). It can make two online players' memory differ
+  if they first use sound or background downloads in a different order. It does not affect one program compared with itself.
+
+## What was tested, and where
+
+- Linux, everything together: all six system tests, the driver and one command from a made-up `.wua`.
+- Windows build, in Wine: everything compiles, and the made-up game gives the same log as on Linux. The full three-platform
+  run passed before the account, network and Miiverse functions were added. It has not been repeated since.
+- **Not tested on a real Windows PC:** everything after `f87d483`. Please run `tests\windows\run.bat rollback` and `os`.

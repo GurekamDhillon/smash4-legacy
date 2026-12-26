@@ -1,7 +1,7 @@
 # Task 6: boot without a picture
 
 **Status: started early, with Seimy's OK, while Task 5 waits to be compiled. The scheduler, save states and the
-first 457 system functions work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
+first 767 of 841 system functions and variables work with test programs. Smash 4 has not run. Task 6 is not done, and Task 7's proof needs a real
 match.**
 
 ## What is written
@@ -83,8 +83,10 @@ All decoded and their generated C++ compiled. No real-match data was used.
 
 ## System functions
 
-The game imports 841 things from 27 modules. **457 are written:** all of `snd_core` (59) and `snd_user` (11), 168 of `coreinit` (194), 156 of
-`gx2` (158), 28 of `padscore` (30), 11 of `nn_save` (12), and all of `vpad`, `proc_ui` and `nn_hpad`. One that is
+The game imports 841 things from 27 modules. **767 are written and tested.** Complete: `snd_core`,
+`snd_user`, `vpad`, `proc_ui`, `nn_hpad`, `nn_act`, `nn_ac`, `nn_fp`, `nn_ndm`, `nn_nfp`, `nn_temp`, `nn_uds`, `nsysnet` and
+`nlibcurl`. In part: `coreinit` 168 of 194 (7 are variables), `gx2` 156 of 158, `nn_olv2` 106 of 107, `nn_boss` 58 of 59,
+`padscore` 28 of 30, `nn_save` 11 of 12, `nn_aoc` 6 of 7. One that is
 missing stops the program and prints its name. Some do nothing on purpose, such as rumble and picture scaling.
 
 `tests/os/run.sh` runs a program made for the console's processor through the recompiler:
@@ -165,6 +167,16 @@ The comparison found two mistakes of ours in color buffers, both fixed.
 - Behavior follows Cemu. Not known, so approximate: the console's low-pass resampling filters (linear here) and
   `snd_user` volumes for the GamePad (same rule as the TV). Output is always stereo. No Wii Remote sound.
 
+## Account, network, Miiverse
+
+- One account in slot 1, with no Nintendo Network ID and a plain Mii of our own. **Nothing ever contacts a server.**
+- Calls that would need the network answer with the console's own errors, and those with a callback do call it, so the
+  game should not wait forever. Sockets and `curl` refuse to connect. There is no amiibo reader and no local wireless.
+- Downloadable content is not read from the `.wua` yet: the game is told there is none.
+- Tests: 117 checks (account, network) and 313 (Miiverse, background downloads). 23 faults added on purpose, all caught.
+- Many answers are guesses, because Cemu does not have the function or answers as if online. They are marked in
+  `runtime/os/network.cpp` and `runtime/os/online.cpp`. Look there first if the game behaves oddly at start.
+
 Choices to check when the game runs: `proc_ui` runs its exit callbacks on one core; the game is told there is no GPU
 time to measure, so it should not lower its resolution; libraries such as `erreula` answer "not found"; the size of the main heap is
 everything after the game's data, which is more than on the console.
@@ -181,8 +193,16 @@ everything after the game's data, which is more than on the console.
 
 ## Next in Task 6
 
-384 functions are missing. 315 belong to network, account and online services that will mostly answer "not available".
-The rest: `zlib125` (11), `h264` (13), `mic` (8), 26 of `coreinit`, and 11 others. A missing one stops the program with its name.
+74 are missing. A missing one stops the program with its name.
+
+- 69 in `zlib125`, `h264`, `mic`, `dmae`, `sysapp`, `coreinit`, `nn_save`, `padscore` and `gx2`. Most have a first version
+  in the branch `unfinished-compression-video-system`. It has no test program yet, so it is not in `main`.
+- 5 whose arguments nobody has documented: `ACPMiiWrap`, `ACPMiiUnwrap`, `AOC_DebugRealDeviceAccess`,
+  `UploadParamBase::GetDataTypeNum` and `TaskResult::ErrorCode` of `nn_boss`.
+
+**Known fault.** `os::native()` numbers our functions in the order they are first used, and that list is not part of a
+save state. If two online players first use sound or background downloads in a different order, their memory differs.
+Fix: register them all in `os::boot()`.
 
 `python tools/build_game.py --game <your .wua>` then does the rest on a PC that has the game: it compiles everything
 (Task 5's last proof), plays the same input twice, compares every frame and writes `private/evidence/report.txt`.

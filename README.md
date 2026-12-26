@@ -37,7 +37,7 @@ Double-clicking `tools/setup_windows.bat` starts the full installer. It uses Win
 | 3. Menus | Design v9 ready. Waiting for Hero, not in the game yet |
 | 4. Project setup | [File checks, local reference checks and Windows x64 compiler test passed](docs/TASK-4.md) |
 | 5. Code to C++ | Matches Dolphin, and all of the game's code decodes. Compiling it is left: [docs/TASK-5.md](docs/TASK-5.md) |
-| 6. Boot | Scheduler, save states, files, controllers, sound and 457 of 841 system functions work in test programs. Not the real game yet: [docs/TASK-6.md](docs/TASK-6.md) |
+| 6. Boot | Scheduler, save states, files, controllers, sound, the offline account and network, and 767 of the 841 system functions and variables work in test programs. Not the real game yet: [docs/TASK-6.md](docs/TASK-6.md) |
 | 7 to 12 | Not started |
 
 License: GPL-3.0-or-later. See [CREDITS.md](CREDITS.md).

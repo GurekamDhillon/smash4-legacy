@@ -44,6 +44,7 @@ if(CHECK_SCHEDULER)
     add_library(system_test STATIC
       "${rt}/os/threads.cpp" "${rt}/os/memory.cpp" "${rt}/os/system.cpp"
       "${rt}/os/files.cpp" "${rt}/os/gx2.cpp" "${rt}/os/pads.cpp"
+      "${rt}/os/sound.cpp" "${rt}/os/network.cpp" "${rt}/os/online.cpp"
       "${rt}/gfx/surface.cpp" "${rt}/files/content.cpp" "${rt}/files/disk.cpp"
       "${rt}/../third_party/zstd/zstddeclib.c")
     target_link_libraries(system_test PUBLIC scheduler)

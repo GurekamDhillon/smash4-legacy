@@ -16,7 +16,9 @@
 | Project | Why |
 |---|---|
 | [doldecomp/melee](https://github.com/doldecomp/melee) | Melee's mechanics |
-| Cemu | Hardware behavior |
+| Cemu | Hardware behavior. `tests/gfx` compares with its code from your own copy. Nothing copied |
+| [decaf-emu](https://github.com/decaf-emu/decaf-emu) | Where the fields of the Miiverse and background download classes are. Nothing copied |
+| [WiiUBrew](https://wiiubrew.org/wiki/Error_Codes), [NintendoClients](https://github.com/kinnay/NintendoClients/wiki/Wii-U-Error-Codes) | Meaning of the console's error codes |
 | [wut](https://github.com/devkitPro/wut) (zlib) | Layout and behavior of the console's locks and queues |
 | Smash4PC | Reference for graphics and shaders |
 | rpxrecomp, melee-hd | Ideas |

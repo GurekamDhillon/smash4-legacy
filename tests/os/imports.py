@@ -4,8 +4,17 @@ whole = open(sys.argv[1]).read()
 names = re.findall(r"API\([^,]+, (\w+),", whole.split("#define API")[1])
 names += [n for n in ("OSReport", "OSVReport", "OSTicksToCalendarTime", "OSCalendarTimeToTicks") if n in whole]
 data = {"MEMAllocFromDefaultHeapEx": 4, "MEMAllocFromDefaultHeap": 4, "MEMFreeToDefaultHeap": 4, "__gh_FOPEN_MAX": 4, "_iob": 1600, "__atexit_cleanup": 4, "__cpp_exception_init_ptr": 4, "__cpp_exception_cleanup_ptr": 4}
+SOCKETS = """bind freeaddrinfo getaddrinfo gethostbyname getsockname htonl htons inet_ntoa inet_pton mw_socket ntohl ntohs recv recvfrom select send sendto
+    sendto_multi set_resolver_allocator setsockopt shutdown socket_lib_finish socket_lib_init socketclose socketlasterr""".split()
 def module(n):
-    for start, m in (("SAVE", "nn_save"), ("GX2", "gx2"), ("VPAD", "vpad"), ("KPAD", "padscore"), ("WPAD", "padscore"), ("HPAD", "nn_hpad"), ("ProcUI", "proc_ui"), ("AX", "snd_core"), ("MIX", "snd_user")):
+    space = re.search(r"__Q\d_2nn(\d)(\w+)", n)       # a C++ name says its library: Finalize__Q2_2nn3actFv is in nn_act
+    if space:
+        name = "nn_" + space[2][:int(space[1])]
+        return "nn_olv2" if name == "nn_olv" else name
+    if n in SOCKETS or n.startswith("NSSL"):
+        return "nsysnet"
+    for start, m in (("SAVE", "nn_save"), ("GX2", "gx2"), ("VPAD", "vpad"), ("KPAD", "padscore"), ("WPAD", "padscore"), ("HPAD", "nn_hpad"), ("ProcUI", "proc_ui"), ("AX", "snd_core"), ("MIX", "snd_user"),
+                     ("AOC_", "nn_aoc"), ("TEMP", "nn_temp"), ("__sti___11_uds", "nn_uds"), ("curl_", "nlibcurl"), ("mw_curl", "nlibcurl")):
         if n.startswith(start):
             return m
     return "coreinit"
