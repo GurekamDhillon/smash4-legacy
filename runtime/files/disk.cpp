@@ -87,7 +87,12 @@ static const char* const HALF = ".s4part";                    // a file not comp
 static fs::path folder_on_pc;
 static uint32_t stored;
 static std::map<std::string, bool> on_pc;                     // what we put there or found there; true for folders
-static fs::path path_of(const std::string& s) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size())); }
+static fs::path path_of(const std::string& s) {
+  fs::path path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+  // Windows extended-length paths do not translate '/' in nested save names.
+  path.make_preferred();
+  return path;
+}
 static std::string text_of(const fs::path& p) { const std::u8string s = p.generic_u8string(); return std::string(reinterpret_cast<const char*>(s.data()), s.size()); }
 
 void flushed() { wr32(FLUSHES, rd32(FLUSHES) + 1); }
