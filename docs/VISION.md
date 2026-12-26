@@ -4,6 +4,8 @@ Use this with [the handoff plan](PLAN.md). The later decisions here supersede th
 
 ## Keep
 
+- The [launcher](../launcher/README.md) starts on Legacy. Vanilla is a distinct stock Wii U option with Direct Connect rollback. Share the unmodified source and transport, isolate saves and settings, and reject mixed-mode sessions. Vanilla never loads Legacy gameplay, timing helpers, custom menus or cosmetics. Verify both on real hardware and never treat a local peer test as a match.
+
 - A fast Smash 4 roster and identity, with Melee physics, the veteran moveset work, short landing recovery, precise movement and the competitive features of Project M and Legacy TE. Use the Melee decomp and a verified NTSC 1.02 disc as the primary gameplay references.
 - Wavedash, waveland, dash dance, shield drops, ledgedashes, reverse aerial rush, B-reverse, wavebounce, DACUS, perfect pivots and the individual switches and per-player buffer in the original plan. Validate combinations, both facings and interruptions. Use [the movement tests](../game/TECHNIQUES.md) as isolated input checks.
 - Automatic L-cancel by default, plus a per-player manual option with green success and red miss feedback matching Melee Unlocked. Preserve true autocancel windows. [Landing rules](../game/L-CANCEL.md) include flash and timing details. Default players should never need an extra input or see a miss.
@@ -30,5 +32,7 @@ Run `python tools/legacy_te_inventory.py --help` for the local archive inventory
 | Competition | Restrict debug tools, match rule checks, shared settings, stable rollback and reproducible tests |
 
 ## Continue from the branch
+
+The [major blockers](https://smash4-legacy.pages.dev/#blockers) show the next verification for each area. Run the bounded `tools/base_readiness.py` check before a title build. The short `tests/driver/probe_controls.py --quick` check and offline `--review` mode shorten iteration. Retain the full four-process comparison for acceptance.
 
 See [native startup](HANDOFF-NATIVE.md) for build commands and the blank-screen diagnosis. Prioritize complete base mounting, the first supported rendered frame, then a repeatable two-player match. Preserve both contributors' branches, keep local dumps and generated guest code private, and merge only reviewed source. Follow the [live checks](https://smash4-legacy.pages.dev/#tests) by evidence type. Counts reflect test coverage and can change as the scope grows.

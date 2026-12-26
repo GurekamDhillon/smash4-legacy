@@ -136,6 +136,7 @@ Hero decided these. The [December 26 owner update](VISION.md) records the newer 
 | Crouch cancel | Keep Melee pre-hit crouching. Check ASDI-down separately. |
 | Input buffer | 0 frames by default, adjustable from 0 to 10 per player |
 | Online | Rollback plus Melee Unlocked's early inputs (subframe rollback) |
+| Launcher | Default to Smash 4 Legacy. Keep a separate Vanilla Smash 4 choice with stock mechanics and presentation, isolated settings and saves, and Direct Connect rollback. Refuse mixed profiles before frame one. |
 | Must keep | Wavebounce, B-reverse, RAR, DACUS, run momentum, perfect pivots |
 | Menu style | Legacy TE across the full UI, including options, accessibility, stages and outfits. Keep the familiar Wii U flow. No 4XM branding. |
 | Portraits | **Retexture the original art. Never re-render from 3D models.** |
