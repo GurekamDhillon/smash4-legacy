@@ -30,6 +30,8 @@ public:
     if (sink == receive) sink = previous_;
     current_ = nullptr;
   }
+  bool inspect(uint32_t structure, std::vector<uint64_t>& pixels) { return scan_.inspect(structure, pixels); }
+  void use(Card* card) { scan_.card = card; }     // before the first command
   bool submit(const uint32_t* words, size_t count) {
     remaining_ = 4 * 1024 * 1024;
     if (!words || !count || count > 1026) return reject("invalid sink packet size");

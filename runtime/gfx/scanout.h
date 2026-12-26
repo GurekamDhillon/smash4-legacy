@@ -22,8 +22,44 @@
 #include <vector>
 
 namespace gfx {
+struct Surface {
+  uint32_t address = 0, pitch = 0, rows = 0, mode = 0, swizzle = 0, format = 0;
+  bool operator==(const Surface&) const = default;
+  uint32_t bytes() const { return pitch * rows * color::bytes(format); }
+  // The address the chip is given, with the bank and pipe bits mixed in.
+  uint32_t base() const { return address | swizzle << 8; }
+  aperture::Slice slice() const { return {pitch, rows, color::bytes(format), mode, 0, swizzle, 0, 0}; }
+};
+// A graphics card that can do the drawing. Pixels exist here, on the card, or both. Each side says when its copy is the
+// newer one, and the other fetches it only when it needs it. Without a card the CPU draws.
+struct CardCopy { uint64_t id = 0; bool stale = true, newer = false; };       // stale: the card's copy is old. newer: ours is
+struct ColorSurface { Surface s; uint64_t used = 0; bool dirty = false; std::vector<uint64_t> pixels; CardCopy card; };
+struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0; uint64_t used = 0; bool dirty = false; latte::DepthTarget pixels; CardCopy card; };
+struct CardDraw {
+  std::array<ColorSurface*, 8> color{};
+  std::array<bool, 8> srgb{};
+  DepthSurface* depth = nullptr;
+  const latte::Sampler::Targets* textures = nullptr;
+  std::array<ColorSurface, 20>* surfaces = nullptr;
+  const GpuMemory* memory = nullptr;
+};
+class Card {
+public:
+  virtual ~Card() = default;
+  virtual bool draw(const DrawPacket& packet, const CardDraw& to) = 0;
+  virtual const char* fault() const = 0;
+  virtual bool read(ColorSurface& c) = 0;        // the card's pixels into ours
+  virtual bool read(DepthSurface& d) = 0;
+  virtual void drop(uint64_t id) = 0;            // the surface is gone
+};
+
 class Scanout {
 public:
+  Card* card = nullptr;
+  Scanout() = default;
+  Scanout(const Scanout&) = delete;
+  Scanout& operator=(const Scanout&) = delete;
+  ~Scanout() { for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
   // Visible source pixels before screen scaling, packed as 0xRRGGBBAA.
   struct Image { uint32_t width = 0, height = 0; std::vector<uint32_t> rgba; };
 
@@ -124,13 +160,21 @@ public:
       const auto& c = colors_[i];
       if (!c.s.address) continue;
       const bool drawn = std::find(color.begin(), color.end(), &c) != color.end();
-      pictures[i] = {c.pixels.data(), c.s.base(), c.s.pitch, c.s.rows, c.s.format, c.s.mode};
+      pictures[i] = {c.pixels.data(), c.s.base(), c.s.pitch, c.s.rows, c.s.format, c.s.mode, i + 1};
       ranges[i] = {c.s.address, c.s.bytes(), drawn ? nullptr : &pictures[i], !c.dirty && !drawn};
     }
     for (size_t i = 0; i < depths_.size(); ++i) if (depths_[i].address)
       ranges[colors + i] = {depths_[i].address, depths_[i].bytes, nullptr, !depths_[i].dirty && &depths_[i] != depth};
     targets.textures = &ranges;
     targets.memory = &memory_;
+    if (card) {
+      CardDraw to{color, {}, depth, &ranges, &colors_, &memory_};
+      for (unsigned i = 0; i < 8; ++i) to.srgb[i] = targets.color[i].srgb;
+      if (!card->draw(packet, to)) return block(card->fault());
+      for (auto* c : color) if (c) { c->dirty = true; c->card.newer = true; c->card.stale = false; }
+      if (depth) { depth->dirty = true; depth->card.newer = true; depth->card.stale = false; }
+      return true;
+    }
     latte::Raster raster(packet);
     if (!raster.submit(targets)) return block(raster.fault);
     for (auto* c : color) if (c) c->dirty = true;
@@ -139,22 +183,20 @@ public:
     approximate_ += raster.approximate();
     return true;
   }
+  // For tests: every pixel of a GX2 color buffer, rows of its full width.
+  bool inspect(uint32_t structure, std::vector<uint64_t>& pixels) {
+    const auto* d = flat(structure, 0x80);
+    Surface s;
+    return valid_ && d && describe(s, d) && contents(s, pixels);
+  }
   const char* render_error() const { return error_; }
   uint64_t fragments() const { return fragments_; }
   uint64_t approximate_draws() const { return approximate_; }
   uint64_t streamed() const { return streamed_; }
 
 private:
-  struct Surface {
-    uint32_t address = 0, pitch = 0, rows = 0, mode = 0, swizzle = 0, format = 0;
-    bool operator==(const Surface&) const = default;
-    uint32_t bytes() const { return pitch * rows * color::bytes(format); }
-    // The address the chip is given, with the bank and pipe bits mixed in.
-    uint32_t base() const { return address | swizzle << 8; }
-    aperture::Slice slice() const { return {pitch, rows, color::bytes(format), mode, 0, swizzle, 0, 0}; }
-  };
-  struct Color { Surface s; uint64_t used = 0; bool dirty = false; std::vector<uint64_t> pixels; };
-  struct Depth { uint32_t address, bytes, size, mode; uint64_t used; bool dirty; latte::DepthTarget pixels; };
+  using Color = ColorSurface;
+  using Depth = DepthSurface;
   struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
   static constexpr size_t colors = 20, depths = 8;
   std::array<Color, colors> colors_{};
@@ -185,9 +227,19 @@ private:
     const bool macro = surface::macro_tiled(mode);
     return {macro ? base & ~2047u : base, pitch, uint32_t(uint64_t(tiles) * 64 / pitch), mode, macro ? base >> 8 & 7 : 0, format};
   }
+  // Our pixels, up to date.
+  template <typename T> bool sync(T& t) {
+    if (!t.card.newer) return true;
+    if (!card || !card->read(t)) return false;
+    t.card.newer = false; t.card.stale = false;
+    return true;
+  }
+  template <typename T> void changed(T& t) { t.dirty = true; t.card.stale = true; t.card.newer = false; }
+  template <typename T> void let_go(T& t) { if (card && t.card.id) card->drop(t.card.id); t = {}; }
   // Puts a color surface back into memory in the console's layout.
   bool store(Color& c) {
     if (!c.dirty) return true;
+    if (!sync(c)) return false;
     const aperture::Slice slice = c.s.slice();
     const aperture::Addressing layout(slice);
     tiled_.resize(slice.size());
@@ -204,6 +256,7 @@ private:
     if (!d.dirty) return true;
     d.dirty = false;
     const auto& p = d.pixels;
+    if ((p.kind == 1 || p.kind == 6) && !sync(d)) return false;
     if ((p.kind != 1 && p.kind != 6) || p.depth.empty()) return memory_.lose(d.address, d.bytes);
     const aperture::Slice slice{p.width, p.height, p.kind == 1 ? 2u : 4u, d.mode, 0, 0, 1, 0};
     if (!slice.valid()) return memory_.lose(d.address, d.bytes);
@@ -216,10 +269,10 @@ private:
     return memory_.write(d.address, tiled_.data(), (uint32_t)slice.size());
   }
   // Another use of this memory: whatever we hold there goes back, and is let go unless it is only being looked at.
-  bool release(uint32_t at, uint32_t bytes, bool let_go = true) {
+  bool release(uint32_t at, uint32_t bytes, bool forget = true) {
     bool ok = true;
-    for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { ok &= store(c); if (let_go) c = {}; }
-    for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) { ok &= store(d); if (let_go) d = {}; }
+    for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { ok &= store(c); if (forget) let_go(c); }
+    for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) { ok &= store(d); if (forget) let_go(d); }
     return ok;
   }
   static bool sensible(const Surface& s) {
@@ -236,7 +289,7 @@ private:
       slot = &*std::min_element(colors_.begin(), colors_.end(), [](auto& a, auto& b) { return a.used < b.used; });
       if (!store(*slot)) return nullptr;
     }
-    *slot = {};
+    let_go(*slot);
     if (contents && !load(s, slot->pixels)) return nullptr;
     if (!contents) slot->pixels.assign(size_t(s.pitch) * s.rows, 0);
     slot->s = s; slot->used = clock_;
@@ -284,7 +337,8 @@ private:
       slot = &*std::min_element(depths_.begin(), depths_.end(), [](auto& a, auto& b) { return a.used < b.used; });
       if (!store(*slot)) return nullptr;
     }
-    *slot = {address, bytes, size, mode, clock_, false, {}};
+    let_go(*slot);
+    slot->address = address; slot->bytes = bytes; slot->size = size; slot->mode = mode; slot->used = clock_;
     slot->pixels.kind = kind; slot->pixels.width = pitch; slot->pixels.height = rows;
     slot->pixels.depth = std::move(depth);
     return slot;
@@ -336,7 +390,7 @@ private:
     Color* c = target(s, false);
     if (!c) return false;
     std::fill(c->pixels.begin(), c->pixels.end(), color::pack(s.format, value));
-    c->dirty = true;
+    changed(*c);
     return true;
   }
   // A depth buffer we cannot describe is only put aside: a later draw that tests against it is refused by name.
@@ -351,16 +405,17 @@ private:
     const auto l = plain ? surface::level(shape, 0) : surface::Level{};
     const float z = std::bit_cast<float>(value);
     if (!plain || !l.size || l.size > 256 * 1024 * 1024 || !std::isfinite(z)) {
-      for (auto& k : depths_) if (k.address && k.address == image) k = {};
+      for (auto& k : depths_) if (k.address && k.address == image) let_go(k);
       return true;
     }
     ++clock_;
     Depth* slot = depth_target(image, size_word(l.pitch, l.height), shape.mode, kind, false);
     if (!slot) return true;
     const size_t n = size_t(l.pitch) * l.height;
+    if (which != 3 && !sync(*slot)) return false;
     if (which & 1) slot->pixels.depth.assign(n, slot->pixels.encode(z));
     if ((which & 2) && slot->pixels.has_stencil()) slot->pixels.stencil.assign(n, (uint8_t)stencil);
-    slot->dirty = true;
+    changed(*slot);
     return true;
   }
   // GX2CopySurface between two whole pictures of the same size and format. The tile layouts may differ.
@@ -375,14 +430,14 @@ private:
     std::vector<uint64_t> pixels;
     if (!contents(a, pixels)) { error_ = "copy source is not readable"; return false; }
     Color* c = target(b);
-    if (!c) { error_ = "copy destination layout or memory"; return false; }
+    if (!c || !sync(*c)) { error_ = "copy destination layout or memory"; return false; }
     for (uint32_t y = 0; y < height; ++y) std::copy_n(&pixels[size_t(y) * a.pitch], width, &c->pixels[size_t(y) * b.pitch]);
-    c->dirty = true;
+    changed(*c);
     return true;
   }
   // What a surface holds now, without making it a target.
   bool contents(const Surface& s, std::vector<uint64_t>& pixels) {
-    for (const auto& c : colors_) if (c.s == s) { pixels = c.pixels; return true; }
+    for (auto& c : colors_) if (c.s == s) { if (!sync(c)) return false; pixels = c.pixels; return true; }
     return release(s.address, s.bytes(), false) && load(s, pixels);
   }
   bool queue(const uint32_t* w) {

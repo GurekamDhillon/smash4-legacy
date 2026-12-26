@@ -10,13 +10,15 @@
 #include "gpu_memory.h"
 #include <cmath>
 
+namespace gfx { class VulkanDraw; }
 namespace gfx::latte {
 class Sampler {
+  friend class gfx::VulkanDraw;
 public:
   using Pixel = std::array<float, 4>;
   // Memory whose newest contents are in the renderer. A texture that is exactly that surface reads the pixels directly.
   // Written: the same contents are in the chip's memory too, so any other view can read them there.
-  struct Picture { const uint64_t* pixels; uint32_t base, pitch, rows, format, mode; };
+  struct Picture { const uint64_t* pixels; uint32_t base, pitch, rows, format, mode; uint64_t id = 0; };
   struct Range { uint32_t address, bytes; const Picture* picture = nullptr; bool written = false; };
   using Targets = std::array<Range, 32>;
 
@@ -63,12 +65,12 @@ public:
       to.slice = {l.pitch, l.height, l.bits / 8, l.mode, 0, tiled ? given >> 8 & 7 : 0, deep ? 1u : 0u, 0};
       if (!base || !to.slice.valid() || to.slice.size() > 64 * 1024 * 1024) return refuse("texture layout");
       const uint32_t size = (uint32_t)to.slice.size();
-      to.owned = nullptr;
+      to.owned = nullptr; to.id = 0;
       for (const auto& span : targets) {
         if (!span.bytes || uint64_t(base) >= uint64_t(span.address) + span.bytes || uint64_t(span.address) >= uint64_t(base) + size) continue;
         const auto* p = span.picture;
         if (p && !mip && p->base == given && p->pitch == l.pitch && p->rows == l.height && p->format == format_ && p->mode == l.mode && !deep)
-          to.owned = p->pixels;
+          { to.owned = p->pixels; to.id = p->id; }
         else if (!span.written) return refuse("texture overlaps a target being drawn");
       }
       if (!to.owned && !(to.bytes = chip_bytes(memory, base, size, to.copy))) return refuse("texture bytes not available");
@@ -84,6 +86,7 @@ public:
     if ((mag & 3) > 1 || (min & 3) > 1) return refuse("bicubic filter");
     mag_ = mag & 3; min_ = min & 3;
     approximate = (mag | min) & 4 || filter[0] >> 19 & 7;
+    ratio_ = filter[0] >> 19 & 7;
     mips_ = filter[0] >> 17 & 3;
     if (mips_ == 3) return refuse("mipmap filter");
     compare_ = filter[0] >> 26 & 7;
@@ -115,12 +118,13 @@ private:
     unsigned width = 0, height = 0;
     aperture::Slice slice{};
     const uint8_t* bytes = nullptr;
-    const uint64_t* owned = nullptr;
+    const uint64_t* owned = nullptr;            // the renderer's pixels for exactly this surface
+    uint64_t id = 0;                             // and the surface's number
     std::vector<uint8_t> copy;
   };
   std::array<Level, 14> levels_;
   std::array<unsigned, 4> channels_{};
-  unsigned count_ = 0, format_ = 0, sampler_ = 0, wrap_x_ = 0, wrap_y_ = 0, border_ = 0, mag_ = 0, min_ = 0, mips_ = 0, compare_ = 0;
+  unsigned count_ = 0, format_ = 0, sampler_ = 0, wrap_x_ = 0, wrap_y_ = 0, border_ = 0, mag_ = 0, min_ = 0, mips_ = 0, compare_ = 0, ratio_ = 0;
   float lowest_ = 0, highest_ = 0, bias_ = 0;
   bool srgb_ = false;
   bool refuse(const char* why) { fault = why; return false; }

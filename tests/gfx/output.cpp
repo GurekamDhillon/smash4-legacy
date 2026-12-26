@@ -1,7 +1,10 @@
 // What happens to a pixel after its shader: tests, blending, masks, and targets used again as textures.
 // Real GX2 entry points, synthetic shaders and pictures. Every expected color is worked out by hand.
+// With --card everything is drawn on the graphics card through Vulkan instead, and must come out the same. One step of
+// 255 is allowed there: cards may round either way.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../runtime/gfx/draw_bridge.h"
+#include "../../runtime/gfx/vulkan_draw.h"
 #include "../../runtime/os/os.h"
 #include "../../runtime/state/save.h"
 #include <cstdio>
@@ -17,6 +20,12 @@ constexpr uint32_t BASE = 0x10020000, COLOR = BASE, SECOND = BASE + 0x100, DEPTH
                    FETCH = BASE + 0xC00, VERTS = BASE + 0xD00, VIEW = BASE + 0xE00, SAMP = BASE + 0xE80, TABLE = BASE + 0xEC0,
                    IMAGE = 0x19000000, IMAGE2 = 0x19010000, ZIMAGE = 0x19020000;
 unsigned checks = 0, failures = 0;
+gfx::Card* card = nullptr;
+bool same(uint32_t a, uint32_t b) {
+  if (!card) return a == b;
+  for (int i = 0; i < 32; i += 8) if (std::abs(int(a >> i & 255) - int(b >> i & 255)) > 1) return false;
+  return true;
+}
 void check(bool ok, const std::string& what) {
   ++checks;
   if (!ok) { ++failures; std::fprintf(stderr, "FAIL %s\n", what.c_str()); }
@@ -56,6 +65,7 @@ void color_at(uint32_t at, uint32_t image, uint32_t format = 0x1A, uint32_t mode
 struct Stage {
   gfx::DrawBridge bridge;
   explicit Stage(Color back = {0, 0, 0, 1}, uint32_t format = 0x1A) {
+    bridge.use(card);
     if (!bridge.attach()) { std::fputs("a bridge is still attached\n", stderr); std::exit(2); }
     color_at(COLOR, IMAGE, format);
     color_at(SECOND, IMAGE2);
@@ -102,7 +112,7 @@ struct Stage {
     const auto* p = screen(from);
     if (!p) { check(false, what + ": no picture, " + (bridge.render_error() ? bridge.render_error() : "no reason")); return; }
     bool ok = p->size() == SIDE * SIDE;
-    for (uint32_t i = 0; ok && i < p->size(); ++i) ok = (*p)[i] == (i % SIDE < SIDE / 2 ? left_color : right_color);
+    for (uint32_t i = 0; ok && i < p->size(); ++i) ok = same((*p)[i], i % SIDE < SIDE / 2 ? left_color : right_color);
     if (!ok) std::fprintf(stderr, "  got %08X and %08X\n", (*p)[0], (*p)[SIDE - 1]);
     check(ok, what);
   }
@@ -489,8 +499,14 @@ void starting_state() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   if (!state::init()) return 2;
+  if (argc > 1 && std::string(argv[1]) == "--card") {
+    std::string why;
+    card = gfx::open_vulkan(why, true);
+    if (!card) { std::printf("SKIPPED: %s\n", why.c_str()); return 3; }
+    std::printf("drawing on %s\n", card->fault());
+  }
   set(VS + 0x0C, {1, 0xFFFFFF05}); set(VS + 0x40, {2, 3, 1}); set(VS + 0xD0, {24, PROG, 0});
   code(0, 0, 19u << 23);
   code(1, 60 | 1u << 13 | 1u << 15, DONE | XYZW);
@@ -507,6 +523,7 @@ int main() {
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);
   }
+  delete card;
   std::printf("%s %u output checks, %u failed\n", failures ? "BAD" : "PASS", checks, failures);
   return failures ? 1 : 0;
 }
