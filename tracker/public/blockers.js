@@ -8,10 +8,10 @@ const groups=[
    'The native run submitted 398,518 draws in 2,400 frames. All 4,314 inspected display sources were empty. Controller input changed the commands.',
    'Render the first supported draw and compare it with the reference. The quick check uses two runs and 282 records. Keep the four-run comparison for sign-off.'],
   ['03','Online rollback','rollback-budget',['rollback-budget','rewind-match','live-subframe','online-120ms'],
-   'A local UDP pair agreed on inputs. Nine of 10,000 synthetic rewind samples reached or exceeded the 12 ms limit. A live match is still required.',
+   'Two simulated peers matched offline play after packet loss and rematches. Nine of 10,000 synthetic rewind samples reached or exceeded 12 ms. A live match is still required.',
    'Measure seven-frame replays in a match. Require zero mismatches and every restore under 12 ms. Repeat with early input on two independent machines.'],
   ['04','Legacy and Vanilla','vanilla-match',['launcher-profiles','profile-sync','direct-handshake','vanilla-match','legacy-match','vanilla-direct','legacy-direct'],
-   'Legacy is the default. The local peers accepted matching profiles and rejected mixed ones. Vanilla ran without Legacy actions in simulation.',
+   'Legacy is the default. Vanilla matched the stock test guest for all 32 frames. Legacy recovered the same 32 frames after a seven-frame correction. Retail fighter bindings are still open.',
    'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.']
 ]
 const get=id=>document.getElementById(id)

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T06:58:22.612Z",
+  "updated": "2026-12-26T07:39:54.891Z",
   "results": {
     "update-check": {
       "state": "pass",
@@ -477,9 +477,14 @@
       "note": "Seven shared values have been converted. Complete source-offset verification is still pending."
     },
     "toolchain": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "Clang 23 and the Windows SDK built the native test runtime. Full toolchain validation is in progress."
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-26T07:35:11.856Z",
+      "revision": "bcb879993ae4cefe962e3c8665d37f3899616450",
+      "proof": "docs/SOURCE-PORT.md",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "The Windows x64 build ran the C++ comparison at both optimization levels. Git 2.28, Python 3.12.9, CMake 4.2.3, Ninja 1.13, Clang 23.1.7 and SDK 10.0.26100.0 are recorded."
     },
     "invalid-inputs": {
       "state": "active",
@@ -886,6 +891,42 @@
       "name": "Direct peer setup tested locally",
       "note": "Matching mode and invite pairs acknowledged each other. Mixed modes failed before gameplay. Remote matches remain open.",
       "at": "2026-12-26T06:58:22.612Z"
+    },
+    {
+      "id": "toolchain",
+      "name": "First native C++ replacements tested",
+      "note": "13 numeric routines matched the translated US update on 26,624 cases at both optimization levels. This compares CPU, memory and rollback writes. Retail gameplay still needs independent checks.",
+      "at": "2026-12-26T07:35:11.872Z"
+    },
+    {
+      "id": "direct-handshake",
+      "name": "Two simulated games and a rematch check",
+      "note": "A scripted Direct Connect pair recovered from dropped packets and reordering on loopback. Confirmed frames matched the offline simulation. A stalled guest failed the test.",
+      "at": "2026-12-26T07:35:11.872Z"
+    },
+    {
+      "id": "landing-fixture",
+      "name": "Landing feedback survives prediction changes",
+      "note": "TV and GamePad buffer tests checked manual green and red flashes on visible model pixels. Unassigned pixels stayed unchanged. Retail fighter identification is still pending.",
+      "at": "2026-12-26T07:35:11.872Z"
+    },
+    {
+      "id": "movement-interactions",
+      "name": "Legacy fighter inputs drive a test guest",
+      "note": "A seven-frame false prediction was corrected and all 32 frames matched the straight run. Vanilla matched the unmodified fixture on every frame.",
+      "at": "2026-12-26T07:35:11.872Z"
+    },
+    {
+      "id": "generated-compile",
+      "name": "Hybrid build matches 300 startup frames",
+      "note": "A full linked build with 13 native replacements matched the translated control from frame zero. All 150 display sources were blank. The partial base run gives no credit for a playable match.",
+      "at": "2026-12-26T07:39:54.267Z"
+    },
+    {
+      "id": "landing-fixture",
+      "name": "Five aerial and landing pairs identified",
+      "note": "The private motion table confirmed five pairs for one fighter. Only one landing has a dedicated gameplay script. Live ownership and timing still need verification.",
+      "at": "2026-12-26T07:39:54.890Z"
     }
   ]
 }
