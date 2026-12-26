@@ -14,6 +14,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--draws", action="store_true", help="exercise the draw bridge and synthetic bindings")
     mode.add_argument("--shader", action="store_true", help="exercise the straight-line Latte interpreter")
+    mode.add_argument("--card", action="store_true", help="the same as --output, drawn with Vulkan")
+    mode.add_argument("--shaders", action="store_true", help="random shaders on the CPU and with Vulkan, compared bit for bit")
     mode.add_argument("--output", action="store_true", help="exercise depth, stencil, blending, copies and reused targets")
     parser.add_argument("--fixture", type=Path, default=root / "build/driver-fixture/out",
                         help="Ninja Release fixture compiled with S4_CHECK_RETURNS")
@@ -33,12 +35,12 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         exe = Path(folder) / "aperture.exe"
         source = ["tests/gfx/latte.cpp"] if args.shader else [
-            "tests/gfx/output.cpp" if args.output else "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
+            "tests/gfx/output.cpp" if args.output or args.card else "tests/gfx/shaders.cpp" if args.shaders else "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
         subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",
                         "-ffp-contract=off", "-fno-strict-aliasing", "-I", "runtime/ppc", "-fuse-ld=lld-link",
                         *source, *objects, *native,
                         "-lshell32", "-o", exe], cwd=root, check=True)
-        subprocess.run([exe], check=True, timeout=120)
+        subprocess.run([exe, *(["--card"] if args.card else [])], check=True, timeout=600)
 
 
 if __name__ == "__main__":

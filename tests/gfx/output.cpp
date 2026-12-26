@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../runtime/gfx/draw_bridge.h"
 #include "../../runtime/gfx/vulkan_draw.h"
+#include "../../runtime/driver/pictures.h"
 #include "../../runtime/os/os.h"
 #include "../../runtime/state/save.h"
 #include <cstdio>
@@ -308,7 +309,14 @@ void reuse() {
     for (uint32_t i = 0; i < pitch * 8; ++i) wr32(IMAGE2 + i * 4, 0);  // the guest uses its memory again
     s.expect(0x11223344, 0x55667788, "copy of a picture from guest memory", TEX);
     for (uint32_t i = 0; i < 64; ++i) check(!os::rd32(0x19040000 + i * 4), "the copy is not written to guest memory"); }
-  { Stage s; call("GX2CopySurface", {COLOR, 1, 0, SECOND, 0, 0}); s.refused("unsupported surface copy"); }
+  { Stage s; call("GX2CopySurface", {COLOR, 1, 0, SECOND, 0, 0}); check(!s.screen(), "copy of a mipmap is refused"); }
+  { Stage s; s.left(RED); call("GX2ResolveAAColorBuffer", {COLOR, SECOND, 0, 0}); s.full(GREEN);
+    s.expect(R, K, "resolve without antialiasing is a copy", SECOND); }
+  { Stage s; depth_buffer(0x80E); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.left(RED, .25f); call("GX2ExpandDepthBuffer", {DEPTH});
+    surface_at(SECOND, 0x80E, 1, 0x19050000, 1); call("GX2ConvertDepthBufferToTextureSurface", {DEPTH, SECOND, 0, 0});
+    s.full(GREEN, .1f); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    sampling(0x19050000, 0x80E, 1); textured_full(s);
+    s.expect(0x400000FF, R, "depth buffer copied to a texture"); }
 }
 void ten_bits() {
   {
@@ -483,6 +491,53 @@ void chip_memory() {
   check(byte(48) == 100 && !memory.write(0x02, data, 0xFFFFFFFF), "written again");
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0);
 }
+void keep_going() {
+  Stage s; s.bridge.keep_going();
+  s.left(RED);
+  call("GX2SetColorControl", {0x66, 0, 0, 1}); s.full(GREEN); s.full(GREEN);
+  call("GX2SetColorControl", {0xCC, 0, 0, 1}); s.strip({{0, 1, 0, 1}, {0, -1, 0, 1}, {1, 1, 0, 1}, {1, -1, 0, 1}}, BLUE);
+  s.expect(R, B, "what cannot be drawn is left out");
+  const auto& out = s.bridge.left_out();
+  check(out.size() == 1 && out.begin()->first == "unsupported logic operation" && out.begin()->second == 2, "and counted by name");
+  call("GX2SetPixelUniformReg", {~0u, 4, VERTS});                    // a uniform the shader does not have
+  s.expect(R, B, "a uniform without a place is no command");
+}
+// What headless --draw does with a frame, up to the file on disk.
+driver::Pictures* listening = nullptr;
+void picture_files() {
+  namespace fs = std::filesystem;
+  const fs::path back = fs::current_path(), folder = fs::temp_directory_path() / ("s4-pictures-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directory(folder); fs::current_path(folder);
+  std::string why;
+  { driver::Pictures wrong; check(!wrong.open("cpu", "5,x", why) && !wrong.open("cpu", "-1", why) && !wrong.open("window", "", why), "wrong arguments are refused"); }
+  driver::Pictures p;
+  check(p.open(card ? "card" : "cpu", "7,9", why), "opened " + why);
+  listening = &p;
+  const auto before = gfx::sink;
+  gfx::sink = [](const uint32_t* w, size_t n) { listening->command(w, n); };
+  { Stage s;
+    s.left(RED); s.strip({{0, 1, 0, 1}, {0, -1, 0, 1}, {1, 1, 0, 1}, {1, 0, 0, 1}}, BLUE);
+    call("GX2SetColorControl", {0x66, 0, 0, 1}); s.full(GREEN);
+    call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
+    const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+    p.command(swap, 1); }
+  gfx::sink = before; listening = nullptr;
+  p.after(6); p.after(7);
+  check(p.saved == 1 && !p.unwritten && fs::exists("pictures/7-tv.bmp") && !fs::exists("pictures/7-gamepad.bmp") && !fs::exists("pictures/6-tv.bmp"), "only the frame asked for, and only the screen that shows something");
+  std::vector<uint8_t> file(54 + SIDE * SIDE * 4 + 1);
+  FILE* f = std::fopen("pictures/7-tv.bmp", "rb");
+  const size_t got = f ? std::fread(file.data(), 1, file.size(), f) : 0;
+  if (f) std::fclose(f);
+  auto word = [&](size_t at) { return file[at] | file[at + 1] << 8 | file[at + 2] << 16 | (uint32_t)file[at + 3] << 24; };
+  auto pixel = [&](uint32_t x, uint32_t y) { return word(54 + (y * SIDE + x) * 4) & 0xFFFFFF; };   // rows start at the top
+  check(got == file.size() - 1 && file[0] == 'B' && file[1] == 'M' && word(2) == got && word(10) == 54 && word(18) == SIDE && int(word(22)) == -int(SIDE) && word(26) == 0x200001, "a picture other programs can open");
+  check(pixel(0, 0) == 0xFF0000 && pixel(0, SIDE - 1) == 0xFF0000 && pixel(SIDE - 1, 0) == 0xFF && !pixel(SIDE - 1, SIDE - 1), "red on the left, blue at the top right, black under it");
+  check(p.drawn() == 2 && p.left_out() == 1, "two draws done and one left out");
+  fs::remove_all("pictures"); fs::create_directory("pictures/"); fs::create_directory("pictures/9-tv.bmp");
+  p.after(9);
+  check(p.saved == 1 && p.unwritten == 1, "a file that cannot be written is noticed");
+  fs::current_path(back); fs::remove_all(folder);
+}
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -518,7 +573,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

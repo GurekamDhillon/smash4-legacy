@@ -32,6 +32,8 @@ public:
   }
   bool inspect(uint32_t structure, std::vector<uint64_t>& pixels) { return scan_.inspect(structure, pixels); }
   void use(Card* card) { scan_.card = card; }     // before the first command
+  void keep_going() { scan_.keep_going = true; }  // see Scanout
+  const std::map<std::string, uint64_t>& left_out() const { return scan_.left_out(); }
   bool submit(const uint32_t* words, size_t count) {
     remaining_ = 4 * 1024 * 1024;
     if (!words || !count || count > 1026) return reject("invalid sink packet size");
@@ -43,6 +45,7 @@ public:
   uint64_t rendered() const { return occurrences(DrawIssue::Rendered); }
   uint64_t fragments() const { return scan_.fragments(); }
   uint64_t approximate_draws() const { return scan_.approximate_draws(); }
+  uint64_t draws_left_out() const { return scan_.draws_left_out(); }
   uint64_t streamed() const { return scan_.streamed(); }
   const char* render_error() const { return scan_.render_error(); }
   uint64_t lists() const { return lists_; }
@@ -77,6 +80,7 @@ private:
     self->submit(w, n);
   }
   bool reject(const char* reason) {
+    if (scan_.keep_going) { scan_.leave_out(reason); return true; }
     if (!failed_) failed_ = reason;
     scan_valid_ = false;
     return false;

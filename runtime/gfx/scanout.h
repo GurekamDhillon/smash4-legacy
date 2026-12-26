@@ -18,6 +18,8 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -56,6 +58,11 @@ public:
 class Scanout {
 public:
   Card* card = nullptr;
+  // Off: the first thing we cannot do ends the picture, so nothing wrong is ever shown. On, for finding out what a game
+  // needs: leave that one thing out, count it by name and go on. Pictures made this way may be wrong.
+  bool keep_going = false;
+  const std::map<std::string, uint64_t>& left_out() const { return left_out_; }
+  void leave_out(const char* why) { ++left_out_[why]; }
   Scanout() = default;
   Scanout(const Scanout&) = delete;
   Scanout& operator=(const Scanout&) = delete;
@@ -71,11 +78,17 @@ public:
         (words[0] & 4095) + 1 != count) return reject();
     const uint32_t op = words[0] >> 12 & 4095;
     const auto* w = words + 1;
+    error_ = nullptr; command_ = op;
     switch (op) {
       case CLEAR_COLOR: return (count == 6 && clear(w[0], w + 1)) || reject();
       case CLEAR_BOTH: return (count == 10 && clear(w[0], w + 2) && clear_depth(w[1], w[6], w[7], w[8])) || reject();
       case CLEAR_DEPTH: return (count == 5 && clear_depth(w[0], w[1], w[2], w[3])) || reject();
-      case COPY_SURFACE: return (count == 7 && copy(w)) || reject();
+      case COPY_SURFACE: return (count == 7 && !w[1] && !w[2] && !w[4] && !w[5] && copy(w[0], w[3])) || reject();
+      // Without antialiasing a resolve is a copy, and there is nothing to expand.
+      case RESOLVE: return (count == 5 && !w[2] && !w[3] && copy(w[0], w[1])) || reject();
+      case EXPAND_DEPTH: return true;
+      case EXPAND_COLOR: return (count >= 2 && flat(w[0], 0x74)) || reject();
+      case DEPTH_TO_TEXTURE: return (count == 5 && !w[2] && !w[3] && depth_to_texture(w[0], w[1])) || reject();
       case TO_SCREEN: return (count == 10 && queue(w)) || reject();
       case SWAP:
         if (count != 1) return reject();
@@ -115,11 +128,31 @@ public:
   // The bridge supplies the complete state after expanding display lists. An unsupported
   // operation invalidates all output, including any partial raster writes.
   bool draw(const DrawPacket& packet) {
+    const bool ok = attempt(packet);
+    draws_left_out_ += ok && error_;
+    return ok;
+  }
+  uint64_t draws_left_out() const { return draws_left_out_; }
+  // For tests: every pixel of a GX2 color buffer, rows of its full width.
+  bool inspect(uint32_t structure, std::vector<uint64_t>& pixels) {
+    const auto* d = flat(structure, 0x80);
+    Surface s;
+    return valid_ && d && describe(s, d) && contents(s, pixels);
+  }
+  const char* render_error() const { return error_; }
+  uint64_t fragments() const { return fragments_; }
+  uint64_t approximate_draws() const { return approximate_; }
+  uint64_t streamed() const { return streamed_; }
+
+private:
+  bool attempt(const DrawPacket& packet) {
     if (!valid_) return false;
+    error_ = nullptr;
     if (packet.draw.issue != DrawIssue::ShaderExecution) return block(explain(packet.draw.issue));
     const auto& b = packet.bindings;
     if (b.stream_out) {
       if (!stream(packet)) return false;
+      if (error_) return true;                                        // left out, see keep_going
       if (b.clip >> 22 & 1) return true;                              // only the vertices were wanted
     } else if (b.clip >> 22 & 1) return true;                         // nothing can come out of this
     ++clock_;
@@ -183,18 +216,7 @@ public:
     approximate_ += raster.approximate();
     return true;
   }
-  // For tests: every pixel of a GX2 color buffer, rows of its full width.
-  bool inspect(uint32_t structure, std::vector<uint64_t>& pixels) {
-    const auto* d = flat(structure, 0x80);
-    Surface s;
-    return valid_ && d && describe(s, d) && contents(s, pixels);
-  }
-  const char* render_error() const { return error_; }
-  uint64_t fragments() const { return fragments_; }
-  uint64_t approximate_draws() const { return approximate_; }
-  uint64_t streamed() const { return streamed_; }
 
-private:
   using Color = ColorSurface;
   using Depth = DepthSurface;
   struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
@@ -207,11 +229,17 @@ private:
   std::array<Image, 2> pending_{}, front_{};
   bool valid_ = true;
   const char* error_ = nullptr;
-  uint64_t fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0;
+  uint32_t command_ = 0;
+  std::map<std::string, uint64_t> left_out_;
+  uint64_t draws_left_out_ = 0, fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0;
   std::vector<uint8_t> scratch_, tiled_;
 
   bool block(const char* reason) { error_ = reason; return reject(); }
-  bool reject() { valid_ = false; return false; }
+  bool reject() {
+    if (keep_going) { ++left_out_[error_ ? std::string(error_) : "graphics command " + std::to_string(command_)]; return true; }
+    valid_ = false;
+    return false;
+  }
   static uint32_t read(const uint8_t* p) {
     uint32_t word;
     std::memcpy(&word, p, 4);
@@ -419,10 +447,10 @@ private:
     return true;
   }
   // GX2CopySurface between two whole pictures of the same size and format. The tile layouts may differ.
-  bool copy(const uint32_t* w) {
-    const auto *from = flat(w[0], 0x74), *to = flat(w[3], 0x74);
+  bool copy(uint32_t source, uint32_t destination) {
+    const auto *from = flat(source, 0x74), *to = flat(destination, 0x74);
     Surface a, b;
-    if (w[1] || w[2] || w[4] || w[5] || !from || !to || !describe(a, from) || !describe(b, to) || a.format != b.format ||
+    if (!from || !to || !describe(a, from) || !describe(b, to) || a.format != b.format ||
         read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8)) { error_ = "unsupported surface copy"; return false; }
     if (touches(a.address, a.bytes(), b.address, b.bytes())) return a == b || (error_ = "copy between overlapping surfaces", false);
     ++clock_;
@@ -432,6 +460,23 @@ private:
     Color* c = target(b);
     if (!c || !sync(*c)) { error_ = "copy destination layout or memory"; return false; }
     for (uint32_t y = 0; y < height; ++y) std::copy_n(&pixels[size_t(y) * a.pitch], width, &c->pixels[size_t(y) * b.pitch]);
+    changed(*c);
+    return true;
+  }
+  // A depth buffer's values as an ordinary picture of the same format.
+  bool depth_to_texture(uint32_t source, uint32_t destination) {
+    const auto *from = flat(source, 0x80), *to = flat(destination, 0x74);
+    Surface b;
+    if (!from || !to || !describe(b, to) || (b.format != color::R32F && b.format != color::R16) || (read(from + 20) & 63) != b.format ||
+        read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8)) { error_ = "unsupported depth copy"; return false; }
+    const surface::Shape shape{surface::D2, read(from + 4), read(from + 8), 1, read(from + 20), 0, read(from + 48), false, false};
+    const auto l = surface::level(shape, 0);
+    ++clock_;
+    Depth* d = depth_target(read(from + 36), size_word(l.pitch, l.height), shape.mode, b.format == color::R16 ? 1 : 6);
+    if (!d || !sync(*d) || touches(d->address, d->bytes, b.address, b.bytes())) { error_ = "depth copy source"; return false; }
+    Color* c = target(b);
+    if (!c || !sync(*c)) { error_ = "copy destination layout or memory"; return false; }
+    for (uint32_t y = 0; y < shape.height; ++y) std::copy_n(&d->pixels.depth[size_t(y) * d->pixels.width], shape.width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
     return true;
   }
@@ -450,7 +495,7 @@ private:
       w = direct;
     }
     Surface s;
-    if (w[6] || w[7] != 0x1A || w[1] > 1920 || w[2] > 1080 || !describe(s, w[0], w[1], w[2], w[3], w[4], w[5], w[7])) return false;
+    if (w[6] || (w[7] != 0x1A && w[7] != 0x41A) || w[1] > 1920 || w[2] > 1080 || !describe(s, w[0], w[1], w[2], w[3], w[4], w[5], w[7])) return false;
     // Snapshot when the copy is submitted. The guest can reuse its source
     // before the next swap. Never return row or tile padding as pixels.
     std::vector<uint64_t> pixels;

@@ -7,6 +7,8 @@ fixture described by [aperture.py](aperture.py).
 python tests/gfx/aperture.py --shader
 python tests/gfx/aperture.py --draws
 python tests/gfx/aperture.py --output
+python tests/gfx/aperture.py --card
+python tests/gfx/aperture.py --shaders
 python tests/gfx/aperture.py
 ```
 
@@ -83,39 +85,68 @@ pictures. Draw inspection continues independently.
 
 ## CPU rendering limits
 
-Outside the diagnostic mode, a bridge can execute supported draws against a
-matching, previously cleared single-sample RGBA8 or R10G10B10A2 color target. The raw
+Outside the diagnostic mode, a bridge can execute supported draws. The raw
 `Scanout::submit` method still rejects draws without binding state. A successful
 bridge draw increments `rendered()` and records `DrawIssue::Rendered`.
 `fragments()` counts completed pixel writes. An unsupported operation
 invalidates the stream. Check `render_error()`, `first_unrendered()` and
 `stream_error()` before interpreting results.
 
-The CPU path supports straight-line fetch, arithmetic, position and parameter
-exports, single-level point and bilinear sampling for selected UNORM formats,
-pixel exports, unculled triangle lists, strips, fans and quads. It uses GPU
+The CPU path supports fetch, arithmetic, position and parameter exports, point
+and bilinear sampling, pixel exports, triangle lists, strips, fans and quads. It uses GPU
 byte order for [uniform blocks](https://github.com/aboood40091/rio#uniformblock)
 and obeys explicit attribute byte order. There are
 [18 hardware sampler slots](https://docs.amd.com/api/khub/documents/_8iTi6Mi8l0HpFCy7MHNEA/content#page=29)
 per stage. Varyings follow the
 [shader interpolation registers](https://github.com/decaf-emu/decaf-emu/blob/master/src/libgpu/latte/latte_registers_spi.h).
-Straight-line arithmetic is a limited CPU implementation. Hardware rounding
-and full instruction equivalence remain unverified.
+Hardware rounding and full instruction equivalence remain unverified.
 
 After the shader a pixel goes through kill, alpha test, stencil, depth, blending
-and the channel mask. Depth needs a depth buffer that was cleared first: D16,
-D24S8, D32F or D32F with stencil. Triangles are cut at the depth limits. A
-finished color target can be used as a texture when address, size, pitch,
-format and tile layout are the same. `GX2CopySurface` works between whole
-pictures of the same size and format, and never writes to guest memory.
+and the channel mask. Triangles are cut at the depth limits. Up to eight color
+targets can be drawn at once.
+
+`scanout.h` keeps the surfaces. A target does not have to be cleared: its first
+use reads what memory has. When two surfaces, formats or tile layouts share
+memory, pixels go back to bytes in the console's layout, so all of them agree.
+Those bytes live in `gpu_memory.h`, never in guest memory. What the game writes
+over them counts again, one cache line of 32 bytes at a time. Vertices streamed
+out by a shader (how the game bends its characters) go the same way.
+
 `GX2SetDefaultState` sets the values listed in
 [decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
 After a context change, state the game does not set again is unknown and the
 draw is refused.
 
-Not supported, and refused by name: multisample resolves, more than one color
-target, floating-point color targets, sRGB, mipmaps, sampling a depth buffer,
-polygon offset, alpha to mask, dual-source blending, logic operations, geometry
-shaders, SIN and COS, integer operations, and jumps and loops in shaders. Blending and
-depth use ordinary rounding for these formats. They have not been compared with
-Cemu or a console. Nothing here has drawn a real game frame yet.
+Shaders can branch, loop, use integers, address registers and the matrices of a
+uniform block by index. Textures can have mipmaps, sRGB colors and depth
+comparison.
+
+Not supported, and refused by name: antialiased targets, geometry shaders,
+loops counted by a loop constant, subroutines, 3D, cube and array textures,
+texel loads and gathers, polygon offset, alpha to mask, dual-source blending
+and logic operations.
+
+## Drawing on the graphics card
+
+`vulkan_draw.cpp` does the same work with Vulkan 1.3. `latte_spirv.h` translates
+the shaders. `Scanout` still decides which surface is where, and fetches pixels
+from the card only when somebody needs their bytes.
+
+```
+python tests/gfx/aperture.py --card
+python tests/gfx/aperture.py --shaders
+```
+
+The first repeats every check of `--output` on the card. One step of 255 is
+allowed. The second runs random programs through the interpreter and the card
+and compares all 32 bits of the registers they leave. The SPIR-V was also
+checked with the official validator, `spirv-val`.
+
+Tried so far on Linux with a software driver (llvmpipe) and made-up data only.
+Not tried: a real graphics card, Windows, a real frame, or a comparison with
+Cemu. Known to be slow: every draw copies its vertices, streamed vertices are
+still made on the CPU, and depth used as a texture goes through memory.
+
+To see the game, add `--draw card --pictures 1500,2940` to `headless`, or use
+`tools/card_check.py`. There, what cannot be drawn is left out and counted by
+name instead of ending the picture.
