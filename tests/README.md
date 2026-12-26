@@ -12,6 +12,8 @@ No game file is needed for any of these.
 | `tests\windows\run.bat rollback` | Adds two independent 2,000-frame logs and a seven-frame rollback test with 10,000 confirmed frames |
 | `tests\windows\run.bat os` | Runs synthetic display, controller and storage tests. Checks the save tree twice |
 | `tests\windows\run.bat core` | Runs the general OS guest, checks all 1,185 assertions and guest shutdown, then verifies 1,000 seven-frame rollbacks |
+| `python tests/gfx/aperture.py --output`, `--card`, `--shaders` | Depth, stencil, blending, surfaces and streamed vertices on the CPU, the same with Vulkan, and random shaders compared bit for bit. See `tests/gfx/draw_bridge.md` |
+| `python tools/card_check.py private/complete "<your .wua>"` | Plays the scripted match without a window, draws it with the new renderer, saves pictures in `private/` and lists what is still missing. Needs a real build. Not run on the real game yet |
 | `python3 tests/preview/run.py` | Draws a synthetic triangle in the optional CPU preview from 18 camera directions and refuses flat or broken matrices. Linux only so far |
 | `tests/oracle/run.sh <dolphin source> 3000` | Every instruction gives the same bits as Dolphin's interpreter |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
