@@ -4,6 +4,11 @@ Use a Windows x64 developer shell after building the synthetic engine fixture.
 Pass a local third_party directory with the ENet and Monocypher source trees.
 The tested layout is the Windows Melee Unlocked checkout's port/third_party.
 The test contains no vendored binaries, user identity or matchmaking dependency.
+Both clients must report the same full revision as the headless reference.
+On a Unix host use the same CMake project with Clang, a compatible ENet
+tree containing unix.c, iconv, getentropy and threads. Unix sessions use
+ephemeral identity keys. The persistent Windows file path is disabled there.
+For separate build layouts supply --bin-dir and --headless-dir to pair.py.
 
 ```powershell
 $revision = git rev-parse HEAD
