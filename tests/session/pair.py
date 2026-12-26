@@ -29,6 +29,18 @@ def finish(child):
     child.wait(timeout=10)
     child.stdout.close()
     child.stderr.close()
+    if child.stdin:
+        child.stdin.close()
+
+
+def terminal(child):
+    """Read only the terminal control run. Keep both sockets alive until then."""
+    records = []
+    for line in child.stdout:
+        records.append(line)
+        if line.startswith("REFUSED "):
+            break
+    return "".join(records)
 
 
 def open_pair(paths, delay, count, games, mode):
@@ -36,9 +48,11 @@ def open_pair(paths, delay, count, games, mode):
     content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
     with ExitStack() as stack:
         children, port = [], 0
+        control = mode in ("mismatch", "desync")
         for slot, path in enumerate(paths):
             p = subprocess.Popen([OUT / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
                                   str(delay), str(count), str(games), mode, content, token],
+                                 stdin=subprocess.PIPE if control else subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="ascii")
             children.append(p)
             stack.callback(finish, p)
@@ -53,7 +67,9 @@ def open_pair(paths, delay, count, games, mode):
             if not 1 <= port <= 65535:
                 raise Failed("invalid ephemeral port")
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda p: p.communicate(), children))
+            prefix = list(pool.map(terminal, children)) if control else ["", ""]
+            suffixes = list(pool.map(lambda p: p.communicate("Q" if control else None), children))
+            results = [(a + b, err) for a, (b, err) in zip(prefix, suffixes)]
         for slot, (p, (data, err)) in enumerate(zip(children, results)):
             if p.returncode:
                 raise Failed(f"{delay} ms {mode}, slot {slot}, exit {p.returncode}: "

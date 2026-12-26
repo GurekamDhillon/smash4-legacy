@@ -5,16 +5,18 @@
 #include "driver_peer.h"
 #include "rollback_session.h"
 #include "../host/confirmed_audio.h"
+#include "../game/controls.h"
 
 namespace s4net {
 struct Completed {
     int number = 0;
     uint32_t pictures = 0;
     driver::Hashes hashes{};
+    uint32_t actions = 0;
 
     // A short equality check for the existing COMMIT field. Zero means absent.
     uint32_t check() const {
-        uint32_t h = 2166136261u;
+        uint32_t h = 2166136261u ^ actions;
         for (auto x : {uint64_t(number), uint64_t(pictures), hashes.memory, hashes.threads, hashes.drawn, hashes.heard}) {
             h = (h ^ uint32_t(x)) * 16777619u;
             h = (h ^ uint32_t(x >> 32)) * 16777619u;
@@ -29,6 +31,13 @@ class DriverMatch {
     host::ConfirmedAudio audio;
     mu_net::InputTransport inputs;
     std::array<Completed, horizon + 2> frames{};
+    struct ControlFrame {
+        int number = -1;
+        gameplay::Controls state{};
+    };
+    // A correction can replay seven frames and add one new frame. Retain
+    // their predecessor as well, including edges already consumed in it.
+    std::array<ControlFrame, horizon + 2> controls{};
     uint32_t last_check = 0;
     int submitted = 0, advertised = 0;
     bool ready = false;
@@ -37,6 +46,13 @@ public:
     bool start() {
         if (ready || session.state() != mu_net::SessionState::Ready || driver::frame() ||
             session.descriptor().input_delay != 0 || !audio.install()) return false;
+        const auto& d = session.descriptor();
+        auto& base = controls[0];
+        base.number = 0;
+        for (int i = 0; i < driver::PLAYERS; ++i)
+            if (!base.state.buttons[i].configure(d.action_buffer[i])) return false;
+        const auto mask = d.cancel_switches;
+        base.state.switches = {bool(mask & 1), bool(mask & 2), bool(mask & 4), bool(mask & 8), bool(mask & 16)};
         ready = true;
         return true;
     }
@@ -60,16 +76,31 @@ public:
     }
     template<class Observe, class Play>
     bool advance(const os::Pad* pad, Observe observe, Play play) {
+        return advance(pad, observe, play, [](int, gameplay::Controls&) -> uint32_t { return 0; });
+    }
+    // Return a deterministic digest of the actions taken at this tick. The
+    // caller can use the checkpointed controls in a simulation-only hook.
+    template<class Observe, class Play, class Actions>
+    bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions) {
         Bytes bytes;
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
         if (!session.driver_exchange(submitted + int(pad != nullptr), pad ? bytes.data() : nullptr,
                                      confirmed(), last_check, inputs)) return ready = false;
         advertised = confirmed();
         if (pad) ++submitted;
-        auto begin = [&](int n) { if (!audio.begin(n)) ready = false; };
+        uint32_t applied = 0;
+        auto begin = [&](int n, const driver::Pads& pads) {
+            const auto& before = controls[(n - 1) % controls.size()];
+            if (!ready || before.number != n - 1 || !audio.begin(n)) { ready = false; return; }
+            auto& current = controls[n % controls.size()];
+            current.number = n;
+            current.state = before.state;
+            current.state.push(pads);
+            applied = actions(n, current.state);
+        };
         auto record = [&](int n) {
             if (!audio.finish()) ready = false;
-            frames[n % frames.size()] = {n, driver::pictures(), driver::hashes()};
+            frames[n % frames.size()] = {n, driver::pictures(), driver::hashes(), applied};
         };
         auto publish = [&](int n) {
             const auto& frame = frames[n % frames.size()];

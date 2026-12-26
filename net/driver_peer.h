@@ -59,7 +59,7 @@ public:
             used[n % used.size()] = remote;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
-            begin(n);
+            begin(n, pads);
             if (driver::step(pads) != driver::Step::Done || driver::frame() != uint64_t(n)) return false;
             observe(n);
         }

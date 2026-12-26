@@ -11,7 +11,7 @@ namespace mu_net {
 // no fallback between versions inside one session.
 // Provisional S4 application ID. Eight packed S4 bytes have a different
 // meaning than eight Melee bytes. Refuse a legacy session before any input.
-constexpr uint16_t kProtocolVersion = 0x5301;
+constexpr uint16_t kProtocolVersion = 0x5302;
 constexpr char kPadSchema[] = "s4-pad1/";
 // The revision inside version 1. It never changes a layout or a rule of game 1, so it is not in the
 // handshake: a peer says it in INFO, and a peer that says nothing is revision 0. Revision 1 adds
@@ -20,7 +20,7 @@ constexpr char kPadSchema[] = "s4-pad1/";
 // sender has not committed yet, sent only to a peer of revision 2 or later and used by the receiver
 // for prediction alone.
 constexpr uint8_t kProtocolMinor = 2;
-constexpr uint16_t kDescriptorFormat = 1;   // the canonical serialization below
+constexpr uint16_t kDescriptorFormat = 2;   // per-slot action buffers and optional cancel switches
 // Wire frame numbers of game k of a session start at (k - 1) x kGameFrameSpan, so an input message
 // still in flight from a finished game can never be read as a frame of the next one.
 constexpr int32_t kGameFrameSpan = 1 << 24;
@@ -72,6 +72,8 @@ struct SessionDescriptor {
   uint8_t alt_stage = 0;
   uint32_t rng_seed = 0;
   uint8_t input_delay = 0;
+  uint8_t action_buffer[2] = {}; // age of eligible presses, independent of network delay
+  uint8_t cancel_switches = 0;   // grab, up smash, glide toss, teeter, taunt
   uint8_t rollback_horizon = kRollbackHorizon;
   uint8_t stocks = 4;
   uint32_t timer_seconds = 8 * 60;

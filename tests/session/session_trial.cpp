@@ -60,6 +60,15 @@ struct Trial {
     Trial(int ms, int slot, int frames, int games, const char* image, const char* mode)
         : network(ms), slot(slot), frames(frames), games(games), image(image), mode(mode) {}
 
+    void refused(const char* why) {
+        // Keep the socket open until both peers independently reached the
+        // expected terminal state. The parent communicates no match data.
+        network.flush();
+        std::printf("REFUSED %s\n", why);
+        std::fflush(stdout);
+        need(std::getchar() == 'Q', "missing shutdown barrier");
+    }
+
     template<class Done> void until(Done done, const char* phase) {
         const auto limit = Clock::now() + 15s;
         while (!done()) {
@@ -75,7 +84,9 @@ struct Trial {
         d.players[0].present = d.players[1].present = true;
         d.players[0].name = "A";
         d.players[1].name = "B";
-        d.rules_profile = mode == "mismatch" ? slot : 0;
+        d.action_buffer[0] = mode == "mismatch" ? uint8_t(slot) : 3;
+        d.action_buffer[1] = 10;
+        d.cancel_switches = 21;
         need(from_hex(content.data(), content.size(), d.content_hash.data(), d.content_hash.size()) &&
              from_hex(match.data(), match.size(), d.match_id.data(), d.match_id.size()), "content or match id");
         auto other = d;
@@ -84,6 +95,17 @@ struct Trial {
         other = d;
         other.build_id = "legacy";
         need(!validate(other, nullptr), "wrong pad schema accepted");
+        other = d;
+        other.action_buffer[1] = 11;
+        need(!validate(other, nullptr), "unplayable action buffer accepted");
+        other = d;
+        other.cancel_switches = 32;
+        need(!validate(other, nullptr), "reserved switch accepted");
+        std::vector<uint8_t> canonical;
+        serialize(d, canonical);
+        need(parse(canonical.data(), canonical.size(), other) && validate(other, nullptr) &&
+             other.action_buffer[1] == 10 && other.action_buffer[0] == d.action_buffer[0] &&
+             other.cancel_switches == 21, "settings round trip");
         std::string why;
         need(network.socket.open(0, &why, true), "loopback bind " + why);
         std::vector<Endpoint> destinations;
@@ -111,7 +133,7 @@ struct Trial {
         if (mode == "mismatch") {
             need(session.state() == SessionState::Failed && session.failure_text().find("match setup") != std::string::npos,
                  "wrong setup not explicitly rejected: " + session.failure_text());
-            std::puts("REFUSED setup");
+            refused("setup");
         } else {
             need(session.state() == SessionState::Ready, "handshake");
         }
@@ -125,8 +147,23 @@ struct Trial {
         const auto start = Clock::now();
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
+        gameplay::ButtonBuffer linear;
+        need(linear.configure(slot ? 10 : 3), "local press setup");
+        auto consume = [](int n, gameplay::ButtonBuffer& buttons) -> uint32_t {
+            gameplay::Press press;
+            if (n % 4 != 0 || !buttons.take(os::PAD_A | os::PAD_B | os::PAD_X, press)) return 0;
+            return press.buttons | (press.age << 4);
+        };
+        auto actions = [&](int n, gameplay::Controls& state) {
+            const auto& s = state.switches;
+            need(s.jump_grab && !s.jump_up_smash && s.glide_toss && !s.teeter_cancel && s.taunt_cancel &&
+                 state.buttons[0].frames() == 3 && state.buttons[1].frames() == 10, "negotiated controls");
+            return consume(n, state.buttons[0]) | (consume(n, state.buttons[1]) << 8);
+        };
         auto confirmed = [&](const s4net::Completed& f) {
             need(f.number == ++count, "nonconsecutive release");
+            linear.push(script.at(f.number - 1).player[slot]);
+            need(consume(f.number, linear) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
             auto h = f.hashes;
             std::printf("H %d %d %u %016llX %016llX %016llX %016llX\n", game, f.number - 1,
                         f.pictures, (unsigned long long)h.memory, (unsigned long long)h.threads,
@@ -139,11 +176,10 @@ struct Trial {
             int n = match.local();
             bool commit = n < frames && match.can_sample();
             os::Pad current = script.at(n).player[slot];
-            if (!match.advance(commit ? &current : nullptr, confirmed, muted)) {
+            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions)) {
                 auto c = session.counters();
                 if (mode == "desync" && c.desync && c.checksum_mismatches) {
-                    std::this_thread::sleep_for(250ms); // let the other endpoint receive its final check
-                    std::puts("REFUSED state");
+                    refused("state");
                     return;
                 }
                 need(false, "exchange at " + std::to_string(n) + " " + session.failure_text());
