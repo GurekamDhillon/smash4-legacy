@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "driver.h"
 #include "../gfx/commands.h"
+#include "../sound/output.h"
 #include "../state/save.h"
 #include <cstdio>
 #include <deque>
 
 namespace driver {
 static bool started;
-static uint64_t number, drawn;
-struct Capture { uint64_t frame, drawn; };
+static uint64_t number, drawn, heard;
+struct Capture { uint64_t frame, drawn, heard; };
 static std::deque<Capture> captures;                     // what state:: does not know about each of its saves
 
 static void draw(const uint32_t* w, size_t n) { for (size_t i = 0; i < n; ++i) { drawn = (drawn ^ w[i]) * 0x100000001B3ull; drawn ^= drawn >> 31; } }
+static void listen(sound::Device d, const int16_t* s) { for (int i = 0; i < sound::PAIRS * 2; ++i) { heard = (heard ^ (uint16_t)s[i] ^ (uint64_t)d << 16) * 0x100000001B3ull; heard ^= heard >> 31; } }
 static uint64_t end_of(uint64_t frame) { return (frame + 1) * sched::TICKS_PER_SECOND * 1001 / 60000; }
 
 bool start(const char* image, const os::Options& options) {
-  started = false; number = 0; drawn = 0;
+  started = false; number = 0; drawn = heard = 0;
   captures.clear();
-  gfx::sink = draw;
+  gfx::sink = draw; sound::sink = listen;
   if (!os::boot(image, options)) return false;
   state::keep(MOST_CAPTURES);
   for (int i = 0; i < os::MAX_PADS; ++i) os::set_pad(i, {});
@@ -28,7 +30,7 @@ Step step(const Pads& pads) {
   if (!started) return Step::Not_started;
   if (os::finished(nullptr)) return Step::Ended;
   for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
-  drawn = 0;
+  drawn = heard = 0;
   const sched::Ran ran = sched::run(end_of(number));
   if (os::finished(nullptr)) return Step::Ended;
   if (ran == sched::Ran::Deadlock) return Step::Stuck;
@@ -42,12 +44,12 @@ Step step(const Pads& pads) {
 }
 uint64_t frame() { return number; }
 uint32_t pictures() { return started ? os::swaps() : 0; }
-Hashes hashes() { return started ? Hashes{state::hash_memory(), sched::hash(), drawn} : Hashes{}; }
+Hashes hashes() { return started ? Hashes{state::hash_memory(), sched::hash(), drawn, heard} : Hashes{}; }
 void capture() {
   if (!started) return;
   while (!captures.empty() && captures.back().frame >= number) captures.pop_back();
   state::save(number);
-  captures.push_back({number, drawn});
+  captures.push_back({number, drawn, heard});
   while (captures.size() > MOST_CAPTURES) captures.pop_front();
 }
 bool restore(uint64_t frame) {
@@ -56,7 +58,7 @@ bool restore(uint64_t frame) {
   for (const Capture& k : captures) found |= k.frame == frame;
   if (!found || !state::load(frame)) return false;
   while (captures.back().frame != frame) captures.pop_back();
-  number = frame; drawn = captures.back().drawn;
+  number = frame; drawn = captures.back().drawn; heard = captures.back().heard;
   return true;
 }
 std::string threads() {

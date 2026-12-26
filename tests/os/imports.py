@@ -5,7 +5,7 @@ names = re.findall(r"API\([^,]+, (\w+),", whole.split("#define API")[1])
 names += [n for n in ("OSReport", "OSVReport", "OSTicksToCalendarTime", "OSCalendarTimeToTicks") if n in whole]
 data = {"MEMAllocFromDefaultHeapEx": 4, "MEMAllocFromDefaultHeap": 4, "MEMFreeToDefaultHeap": 4, "__gh_FOPEN_MAX": 4, "_iob": 1600, "__atexit_cleanup": 4, "__cpp_exception_init_ptr": 4, "__cpp_exception_cleanup_ptr": 4}
 def module(n):
-    for start, m in (("SAVE", "nn_save"), ("GX2", "gx2"), ("VPAD", "vpad"), ("KPAD", "padscore"), ("WPAD", "padscore"), ("HPAD", "nn_hpad"), ("ProcUI", "proc_ui")):
+    for start, m in (("SAVE", "nn_save"), ("GX2", "gx2"), ("VPAD", "vpad"), ("KPAD", "padscore"), ("WPAD", "padscore"), ("HPAD", "nn_hpad"), ("ProcUI", "proc_ui"), ("AX", "snd_core"), ("MIX", "snd_user")):
         if n.startswith(start):
             return m
     return "coreinit"

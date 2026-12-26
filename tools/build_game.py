@@ -78,7 +78,7 @@ def compare(a, b):
     x, y = (p.read_text("ascii").splitlines() for p in (a, b))
     for n, (p, q) in enumerate(zip(x, y)):
         if p != q:
-            names = ["frame", "pictures", "memory", "threads", "drawn"]
+            names = ["frame", "pictures", "memory", "threads", "drawn", "heard"]
             if p[:1].isdigit() and q[:1].isdigit():
                 which = [k for k, s, t in zip(names, p.split(), q.split()) if s != t]
                 return "frame %s differs first: %s" % (p.split()[0], ", ".join(which))

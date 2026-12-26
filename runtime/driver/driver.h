@@ -26,6 +26,7 @@ struct Hashes {
   uint64_t memory;                                       // guest memory, of all pages marked as written
   uint64_t threads;                                      // registers, states and waits of every game thread
   uint64_t drawn;                                        // everything sent to the graphics chip during the frame
+  uint64_t heard;                                        // the finished sound of the frame, TV and GamePad
   bool operator==(const Hashes&) const = default;
 };
 enum class Step {

@@ -33,12 +33,14 @@ constexpr uint32_t FILE_THREAD = OS_AREA + 0x4800;       // runs file commands t
 constexpr uint32_t FS_STATE = OS_AREA + 0x10000;
 constexpr uint32_t GX2_STATE = OS_AREA + 0x20000, SCREEN_THREAD = OS_AREA + 0x21000;
 constexpr uint32_t PAD_STATE = OS_AREA + 0x22000, PAD_THREAD = OS_AREA + 0x24000;
+constexpr uint32_t SOUND_THREAD = OS_AREA + 0x30000, MIXER_STATE = OS_AREA + 0x80000, SOUND_STATE = OS_AREA + 0x40000, SOUND_SIZE = 0x40000;
+constexpr uint32_t MIXER_SIZE = 0x11000;
 constexpr uint32_t ACCOUNT = 0x80000001;                 // the one player account's number, as in a folder name
 constexpr uint32_t STACKS = 0x00200000, STACK_STEP = 0x00100000;
 
 struct Entry { const char* name; ppc::Fn fn; };
 struct Module { const char* name; const Entry* list; int count; };
-extern const Module threads_module, memory_module, system_module, files_module, saves_module, gx2_module, vpad_module, padscore_module, hpad_module, proc_ui_module;
+extern const Module threads_module, memory_module, system_module, files_module, saves_module, gx2_module, vpad_module, padscore_module, hpad_module, proc_ui_module, sound_module, mixer_module;
 
 // ---- for writing them: arguments and results where the console puts them ----
 inline uint32_t arg(Context& c, int n) { return c.r[3 + n]; }

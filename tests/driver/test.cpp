@@ -40,6 +40,9 @@ int main(int argc, char** argv) {
   bool differ = true;
   for (uint32_t f = 11; f < N; ++f) differ &= truth[f].memory != truth[f - 1].memory;
   check("no two frames in a row are the same", differ);
+  bool sound = true;
+  for (uint32_t f = 11; f < N; ++f) sound &= truth[f].heard != truth[f - 1].heard;
+  check("the sound is in the hashes", sound);
 
   start(image, {});
   uint32_t wrong = 0, compared = 0;

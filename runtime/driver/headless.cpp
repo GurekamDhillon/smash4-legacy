@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
   if (!driver::start(image, options)) return 1;
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
-  std::fprintf(log, "s4 frame log 1\nrevision %s\nbuild %s\nplatform %s\nstart_memory %016llX\nscript %016llX\nstart_time %llu\nfrom %llu\nframes %llu\nsystem_functions_missing %d\nframe pictures memory threads drawn\n", S4_REVISION, S4_BUILD, platform(),
+  std::fprintf(log, "s4 frame log 1\nrevision %s\nbuild %s\nplatform %s\nstart_memory %016llX\nscript %016llX\nstart_time %llu\nfrom %llu\nframes %llu\nsystem_functions_missing %d\nframe pictures memory threads drawn heard\n", S4_REVISION, S4_BUILD, platform(),
                (unsigned long long)driver::hashes().memory, (unsigned long long)script.id, (unsigned long long)time, (unsigned long long)from, (unsigned long long)frames, missing);
   std::fflush(log);
   const auto t0 = std::chrono::steady_clock::now();
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     }
     if (f < from && !every) continue;                    // hashing takes time
     last = driver::hashes();
-    if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn);
+    if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0) std::fflush(log);
     if (every && driver::frame() % every == 0) {
       if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }

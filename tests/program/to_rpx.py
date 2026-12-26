@@ -18,7 +18,8 @@ FAR = {".fimport_testlib": 0xC0000000, ".dimport_testlib": 0xC1000000, ".fimport
        ".fimport_vpad": 0xC6000000,
        ".fimport_padscore": 0xC7000000,
        ".fimport_nn_hpad": 0xC8000000,
-       ".fimport_proc_ui": 0xC9000000}
+       ".fimport_proc_ui": 0xC9000000,
+       ".fimport_snd_core": 0xC9100000, ".fimport_snd_user": 0xC9200000, ".fimport_zlib125": 0xC9300000, ".fimport_nn_act": 0xC9400000, ".fimport_nn_ac": 0xC9500000, ".fimport_nn_acp": 0xC9600000, ".fimport_nn_aoc": 0xC9700000, ".fimport_nn_boss": 0xC9800000, ".fimport_nn_fp": 0xC9900000, ".fimport_nn_ndm": 0xC9A00000, ".fimport_nn_nfp": 0xC9B00000, ".fimport_nn_olv2": 0xC9C00000, ".fimport_nn_temp": 0xC9D00000, ".fimport_nn_uds": 0xC9E00000, ".fimport_nsysnet": 0xC9F00000, ".fimport_nlibcurl": 0xCA000000, ".fimport_h264": 0xCA100000, ".fimport_mic": 0xCA200000, ".fimport_dmae": 0xCA300000, ".fimport_sysapp": 0xCA400000}
 for i, h in enumerate(heads):
     n = text(names, h[0])
     if h[2] & 2 and h[1] in (1, 8):

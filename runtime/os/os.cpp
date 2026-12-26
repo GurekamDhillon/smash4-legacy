@@ -34,7 +34,7 @@ uint32_t call_guest(Context& c, uint32_t fn, uint32_t a, uint32_t b, uint32_t d)
 }
 uint32_t game_data_end() { return game::data_end; }
 
-static const Module* const modules[] = {&threads_module, &memory_module, &system_module, &files_module, &saves_module, &gx2_module, &vpad_module, &padscore_module, &hpad_module, &proc_ui_module};
+static const Module* const modules[] = {&threads_module, &memory_module, &system_module, &files_module, &saves_module, &gx2_module, &vpad_module, &padscore_module, &hpad_module, &proc_ui_module, &sound_module, &mixer_module};
 static ppc::Fn find(const char* module, const char* name) {
   for (const Module* m : modules)
     if (!std::strcmp(m->name, module)) for (int i = 0; i < m->count; ++i) if (!std::strcmp(m->list[i].name, name)) return m->list[i].fn;
