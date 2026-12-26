@@ -12,7 +12,11 @@ Pages Functions run from this directory with `public` as the only static root. K
 
 The public progress endpoint reads GitHub main and hero/full-build, the Relay project feed and read-only project 1 records for both members. It merges published commits by SHA. The private endpoint checks a separate read-only credential and returns the filtered activity summaries for 24 hours. The client keeps the credential in its session and immediately removes the URL fragment. Never post those links. Unpublished branch and member details stay out of the public response.
 
-One pass earns one check. An active check earns 0.25 estimated credit plus 0.15 for a relevant non-merge commit within seven days and 0.10 per member with recent matching local activity. Repeated pushes do not multiply credit. These values are checklist estimates, not elapsed time. Public results refresh while the page is visible. Private local activity depends on each machine reporting to Relay.
+The headline sums weighted workstreams in public/team-score.mjs. Hero owns 39 points, Seimy 36 and Peace 25. Only open scope moved to Peace. The original 44% report covers Seimy’s former 50 points. We take the larger of 22 reported points and her weighted check estimate to avoid counting her work twice. This assumes the message refers to her original half. Update seimyOriginalPercent only for reports on that same original basis. Remove that field when superseded by a reviewed breakdown. Only passed checks affect the verified counter.
+
+Run node test-team.mjs from tracker/ to verify exclusive ownership, totals and every release gate. Peace’s merged work feeds the public tracker through main. Only the two existing devices supply private Relay snapshots.
+
+Within each group, one pass earns one check. An active check earns 0.25 estimated credit plus 0.15 for a relevant non-merge commit within seven days and 0.10 per member with recent matching local activity. Repeated pushes do not multiply credit. These values are checklist estimates, not elapsed time. Public results refresh while the page is visible. Private local activity depends on each machine reporting to Relay.
 
 Only recorded evidence can change verification. A newer reviewed report can travel through GitHub for the same pinned course. A criteria change requires review of the full JSON, a new fingerprint, updated negative tests and a redeploy. No build can reach 100% while a required check is missing, failed, stale, blocked or unsigned.
 

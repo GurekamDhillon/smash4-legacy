@@ -1,3 +1,4 @@
+import {teamScore} from './team-score.mjs'
 import {score,labels,kinds,fingerprint,git} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
@@ -13,7 +14,7 @@ const tag=(state,name=labels[state])=>'<span class="tag '+state+'"><i class="dot
 const tint=['#4bf0c8','#66c9ff','#ffa67f','#c49aff','#54e3ef','#ffd477','#fe8998','#73adff','#57ecc5','#ffcc63']
 const pages=['overview','tests','activity','defense']
 const refreshCircuit=circuit(tint,icon)
-let board, course, digest, commits=[], latest, rows=[], feed='all', units=0, relay=false, access=false, branchOnline=false
+let board, course, digest, commits=[], latest, rows=[], feed='all', signals={}, relay=false, access=false, branchOnline=false
 const scoped='legacy-readonly'
 const start=location.hash.slice(1)
 if(/^view=[0-9a-f]{64}$/.test(start)){
@@ -28,8 +29,9 @@ const link=(path,text)=>'<a class="action" href="'+git+'/'+path+'" target="_blan
 
 function overview(){
   const {totals:t,checks}=board
-  const partial=Math.min(t.active*60,Math.max(0,units))
-  const percent=t.pass===checks.length?100:Math.min(99.9,Math.floor((100*t.pass+partial)*10/checks.length)/10)
+  const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
+  $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
+    '<div style="--ink:'+['#55edda','#ffab73','#86bdff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
   $('#hero').style.setProperty('--point',percent+'%')
   $('#major').textContent=Math.floor(percent)
   $('#minor').textContent=percent===100?'':percent.toFixed(1).slice(-2)
@@ -37,7 +39,7 @@ function overview(){
   $('#meter').setAttribute('aria-label','Estimated progress')
   $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
   $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
-  $('#basis').textContent='How the estimate works ↗'
+  $('#basis').textContent='How the team total works ↗'
   $('#age').textContent='Updated '+date(board.updated,true)
   const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
   $('#summary').style.setProperty('--states',states.length)
@@ -132,7 +134,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Estimated</strong> adds 0.25 for each check marked in progress. In that checkpoint, a matching public commit within seven days adds 0.15 and relevant local activity in the last day adds 0.10 per person. Multiple commits earn no extra points. Blocked, failed and untested checks earn zero.</p><p>The estimate can fall as activity ages out. It measures progress through the checklist, not hours worked. Both totals round down. Only a fully verified release reaches 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (39), Seimy (36) and Peace (25). The split transfers 14 open points from Seimy and 11 from Hero. We estimate scope, not individual hours or commit counts.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 7 online, 9 mechanics, 9 roster, 4 devices and 4 release. Peace has 12 content, 2 menu integration and 11 options. Each check belongs to one group. A pass earns its share. Active checks earn 25%, plus 15% for related GitHub work this week and 10% per active Relay member today. Other states earn zero. Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return
@@ -251,7 +253,7 @@ async function sync() {
     commits=data.commits.filter(c=>/^[a-f0-9]{40}$/.test(c.sha)&&typeof c.title==='string'&&Number.isFinite(Date.parse(c.at)))
     relay=!!data.relay
     branchOnline=!!data.branchOnline
-    units=Number.isSafeInteger(data.units)?data.units:board.totals.active*25
+    signals=data.signals||{}
     overview()
     activity()
     if(!data.report)throw Error('No report received')

@@ -27,8 +27,9 @@ export async function onRequestGet({env}){
   }))
   const commits=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
-  const units=estimate(course,report,commits,rows||[],Date.now())
-  return Response.json({report,commits,units,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale},{
+  const signals={}
+  const units=estimate(course,report,commits,rows||[],Date.now(),signals)
+  return Response.json({report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale},{
     headers:{'Cache-Control':'public, max-age=45, s-maxage=60','X-Content-Type-Options':'nosniff'}
   })
 }

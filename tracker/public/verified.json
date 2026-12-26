@@ -1,7 +1,8 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T21:06:28.928Z",
+  "updated": "2026-12-26T21:13:40.960Z",
+  "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
       "state": "pass",

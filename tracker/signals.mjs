@@ -30,7 +30,7 @@ export function localRows(people,activity,now){
   }
   return rows.sort((a,b)=>b.at-a.at)
 }
-export function estimate(course,report,commits,rows,now){
+export function estimate(course,report,commits,rows,now,signals={}){
   const within=commits.filter(c=>now-Date.parse(c.at)<7*86400000 && Date.parse(c.at)<=now)
   let units=0
   for(const s of course.stages){
@@ -41,7 +41,8 @@ export function estimate(course,report,commits,rows,now){
       (r.type==='commit'||r.type==='activity'||r.changed>0||r.ahead>0||r.outside>0)).map(r=>r.who))
     for(const check of s.checks){
       if(report.results?.[check.id]?.state!=='active')continue
-      units+=25+(published?15:0)+machines.size*10
+      signals[check.id]=25+(published?15:0)+machines.size*10
+      units+=signals[check.id]
     }
   }
   return units
