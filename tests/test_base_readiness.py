@@ -73,6 +73,34 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(preflight.inspect(self.update, self.loose)["route"], "partial_probe_only")
         self.assertEqual(preflight.inspect(self.update)["route"], "blocked")
 
+    def test_recovery_separates_the_loose_files_from_the_missing_files(self):
+        _, report = self.run_cli()
+        recovery = report["base_recovery"]
+        self.assertEqual(recovery["loose_copies_available"],
+                         ["content/" + name for name in preflight.ARCHIVES])
+        self.assertEqual(recovery["still_missing_from_base_inputs"], [
+            "code/app.xml", "code/cross_f.rpx", "content/movie/", "content/sound/"])
+        self.assertTrue(recovery["update_supplies_executable"])
+        self.assertFalse(recovery["recognized_base"])
+        self.assertEqual(set(recovery["observed_media_paths"].values()), {"missing"})
+        (self.loose / "ls").unlink()
+        _, report = self.run_cli()
+        self.assertIn("content/ls", report["base_recovery"]["still_missing_from_base_inputs"])
+
+    def test_media_probes_are_exact_and_follow_the_overlay(self):
+        base = title(self.dump / "base", "base", 0)
+        movie, menu, other = preflight.STARTUP_MEDIA
+        for root, path in [(base, movie), (self.update, movie), (base, menu)]:
+            (root / path).parent.mkdir(exist_ok=True, parents=True)
+            (root / path).write_bytes(b"synthetic")
+        (base / other).write_bytes(b"")
+        _, report = self.run_cli()
+        self.assertEqual(report["base_recovery"]["observed_media_paths"],
+                         {movie: "update", menu: "base", other: "missing"})
+        self.assertEqual(report["base_recovery"]["still_missing_from_base_inputs"], [])
+        self.assertEqual(report["base_recovery"]["loose_copies_available"], [])
+        self.assertFalse(report["complete_content_verified"])
+
     def test_candidate_without_dlc_or_loose_archives(self):
         base = title(self.dump / "base", "base", 16)
         result, report = self.run_cli()

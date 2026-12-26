@@ -26,6 +26,13 @@ else:
 TITLE_IDS = {"base": "0005000010144F00", "update": "0005000E10144F00",
              "dlc": "0005000C10144F00"}
 ARCHIVES = ("dt00", "dt01", "ls", "resource")
+# File opens observed on the US startup path. These are examples, not a
+# manifest. Other languages and optional fallbacks need independent checks.
+STARTUP_MEDIA = (
+    "content/movie/crs-f_mov_01_OP_EN.mp4",
+    "content/sound/bgm/snd_bgm_CRS01_Menu.nus3bank",
+    "content/sound/bgm/snd_bgm_Z57_J_Youso01.nus3bank",
+)
 EXPECTED = {
     "base": ("code/cross_f.rpx", "content/", *("content/" + s for s in ARCHIVES),
              "content/movie/", "content/sound/"),
@@ -160,12 +167,31 @@ def inspect(game, archives=None):
                update["version"] == 304 and update["rpx_matches_target"] and
                not update["missing_or_invalid"] and not gaps)
     candidate = not issues and all(not report[k]["missing_or_invalid"] for k in ("base", "update"))
+    base = selected["base"]
+    missing_base = report["base"]["missing_or_invalid"]
+    # Separate the original title layout from the subset that a local
+    # diagnostic can use. A loose file never supplies title metadata, and
+    # checking a directory alone says nothing about the media it contains.
+    available = ["content/" + name for name in ARCHIVES
+                 if name not in gaps and "content/" + name in missing_base]
+    unchecked = [p for p in missing_base if p != "content/" and p not in available]
+    media = {}
+    for path in STARTUP_MEDIA:
+        media[path] = next((layer for layer in ("update", "base")
+                            if _has(selected[layer], path)), "missing")
     return {
         "route": "layout_candidate" if candidate else "partial_probe_only" if partial else "blocked",
         "titles": report,
         "issues": issues,
         "loose_archives": {"supplied": loose is not None, "present": len(ARCHIVES)-len(gaps),
                            "missing_or_invalid": gaps},
+        "base_recovery": {
+            "loose_copies_available": available,
+            "still_missing_from_base_inputs": unchecked,
+            "recognized_base": base is not None,
+            "update_supplies_executable": update["rpx_matches_target"],
+            "observed_media_paths": media,
+        },
         "complete_content_verified": False,
         "scope": "Paths and update RPX only. DLC is reported separately. No base payload or boot verification.",
     }
