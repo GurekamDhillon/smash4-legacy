@@ -102,11 +102,11 @@ void single_step() {
     }
     // Frozen steps and plain play give the same game.
     Room a;
-    for (int i = 0; i < 30; ++i) a.frame(i % 3 ? PAD_A : 0, PAD_B);
+    for (int i = 0; i < 30; ++i) a.frame(i % 3 ? uint32_t(PAD_A) : 0u, PAD_B);
     const auto plain = driver::hashes();
     Room b;
     b.frame(PAD_PLUS);
-    for (int i = 0; i < 30; ++i) { b.frame((i % 3 ? PAD_A : 0) | PAD_ZR, PAD_B); b.frame(0, 0); }
+    for (int i = 0; i < 30; ++i) { b.frame((i % 3 ? uint32_t(PAD_A) : 0u) | PAD_ZR, PAD_B); b.frame(0, 0); }
     CHECK(driver::frame() == 30 && driver::hashes() == plain);
 }
 void menu() {
