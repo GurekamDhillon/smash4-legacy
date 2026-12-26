@@ -7,13 +7,29 @@
 #include <fstream>
 #include <iterator>
 #include <system_error>
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace mu_net {
 
 bool random_bytes(void* out, size_t size) {
+#ifdef _WIN32
+  if (size > ULONG_MAX) return false;
   return BCryptGenRandom(nullptr, static_cast<PUCHAR>(out), static_cast<ULONG>(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0;
+#else
+  auto* bytes = static_cast<unsigned char*>(out);
+  while (size) {
+    const size_t count = size > 256 ? 256 : size;
+    if (getentropy(bytes, count) != 0) return false;
+    bytes += count;
+    size -= count;
+  }
+  return true;
+#endif
 }
 
 void PeerIdentity::wipe() {
@@ -65,6 +81,11 @@ bool seed_from_json(const std::string& text, Bytes32& seed) {
 
 IdentityFile load_or_create_identity(const std::string& path_utf8, PeerIdentity& out, std::string* error) {
   auto fail = [&](const char* text) { if (error) *error = text; return IdentityFile::Failed; };
+#ifndef _WIN32
+  // This backend uses fresh identities. Windows' persistent file writer
+  // relies on inherited ACLs and must not create a world-readable POSIX file.
+  return fail("Select an ephemeral session identity on this platform");
+#else
   try {
     const auto path = std::filesystem::u8path(path_utf8);
     std::error_code ec;
@@ -110,6 +131,7 @@ IdentityFile load_or_create_identity(const std::string& path_utf8, PeerIdentity&
   } catch (...) {
     return fail("The identity file could not be read or written");
   }
+#endif
 }
 
 }  // namespace mu_net
