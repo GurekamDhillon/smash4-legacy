@@ -72,6 +72,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_SESSION
         if (key == "--session" && !session) { session = true; continue; }
         if (key == "--stress" && !sim.stress) { sim.stress = true; continue; }
+        if (key == "--synthetic-pads" && !sim.synthetic_pads) { sim.synthetic_pads = true; continue; }
 #endif
         if (key == "--loopback" || key == "--direct") {
             if (mode) return false;
@@ -106,7 +107,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
         } else return false;
     }
 #ifdef S4_DIRECT_SESSION
-    if (!session || !sim.image || !sim.script || !sim.frames || !sim.games ||
+    if (!session || !sim.image || bool(sim.script) == sim.synthetic_pads || !sim.frames || !sim.games ||
         (sim.stress && !opts.loopback)) return false;
 #endif
     return profile && mode && opts.slot >= 0 && opts.port && endpoint(peer, opts);
@@ -140,13 +141,41 @@ uint64_t micros() {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
 }
 
+bool acknowledge(RollbackSession& session, PeerConnector& link) {
+    const auto deadline = Clock::now() + 10s;
+    while (Clock::now() < deadline) {
+        session.tick();
+        // INFO follows a verified descriptor on the ordered channel. Require
+        // both its receipt and acknowledgement of our own reliable messages.
+        if (session.state() == SessionState::Ready && session.peer_takes_early_pads()) {
+            link.flush();
+            if (!link.reliable_pending()) return true;
+        }
+        if (session.state() == SessionState::Failed) break;
+        std::this_thread::sleep_for(4ms);
+    }
+    return false;
+}
+
+// Only a closing peer needs this grace period. A running peer continues to
+// pump the same connection in DriverMatch. Never delay driver validation here:
+// a peer rejecting its own image can send BYE while we are processing acks.
+void finish_setup(RollbackSession& session) {
+    const auto deadline = Clock::now() + 200ms;
+    while (session.state() == SessionState::Ready && Clock::now() < deadline) {
+        session.tick();
+        std::this_thread::sleep_for(4ms);
+    }
+    session.stop();
+}
+
 int run(Options& opts) {
     SessionDescriptor descriptor;
     descriptor.profile = opts.profile;
     descriptor.build_id = std::string(kPadSchema) + S4_REVISION;
 #ifdef S4_DIRECT_SESSION
     if (!opts.simulation.prepare(descriptor, opts.slot)) {
-        std::fputs("Expected a readable local image and one valid input script for this slot.\n", stderr);
+        std::fputs("Expected a readable fixture image and one valid input source for this slot.\n", stderr);
         return 2;
     }
 #endif
@@ -196,39 +225,16 @@ int run(Options& opts) {
         return 3;
     }
 
-    const auto deadline = Clock::now() + 10s;
-    auto ack = Clock::time_point::max();
-    bool agreed = false;
-    while (Clock::now() < deadline) {
-        session.tick();
-        // INFO is sent only after the peer accepts our matching descriptor.
-        // Its authenticated revision-2 advertisement proves remote Ready.
-        // No input is requested or sent here.
-        if (session.state() == SessionState::Ready && session.peer_takes_early_pads()) {
-            link.flush();
-            if (!link.reliable_pending()) {
-                agreed = true;
-                // A preflight partner can leave as soon as it has proof.
-                // Keep servicing its acks without discarding our own proof
-                // when the peer's normal goodbye arrives during this grace.
-                if (ack == Clock::time_point::max()) ack = Clock::now();
-                if (Clock::now() - ack >= 200ms) break;
-            }
-        }
-        if (session.state() == SessionState::Failed) break;
-        std::this_thread::sleep_for(4ms);
-    }
-#ifdef S4_DIRECT_SESSION
-    agreed = agreed && session.state() == SessionState::Ready;
-#endif
-    if (!agreed) {
+    if (!acknowledge(session, link)) {
         std::fputs("Peer did not confirm. Check the invitation, opposite slots, build, profile, endpoint and setup.\n", stderr);
         return 4;
     }
 #ifdef S4_DIRECT_SESSION
-    return opts.simulation.run(session, link, test_link, opts.slot, opts.profile);
+    const int result = opts.simulation.run(session, link, test_link, opts.slot, opts.profile);
+    if (session.state() == SessionState::Ready) finish_setup(session);
+    return result;
 #else
-    session.stop();
+    finish_setup(session);
     std::printf("{\"status\":\"acknowledged\",\"profile\":\"%s\",\"slot\":%d,\"playable\":false}\n",
                 opts.profile == GameplayProfile::Legacy ? "legacy" : "vanilla", opts.slot);
     return 0;
@@ -240,7 +246,7 @@ int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
 #ifdef S4_DIRECT_SESSION
-        std::fputs("Usage: s4_direct_session --session --image FILE --script FILE --frames N --games N "
+        std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads) --frames N --games N "
                    "--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port --loopback|--direct [--stress]\n", stderr);
 #else
         std::fputs("Usage: s4_direct --profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port "

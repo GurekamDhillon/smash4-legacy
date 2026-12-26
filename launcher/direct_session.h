@@ -8,7 +8,7 @@ struct Simulation {
     const char* image = nullptr;
     const char* script = nullptr;
     uint16_t frames = 0, games = 0;
-    bool stress = false;
+    bool stress = false, synthetic_pads = false;
     bool prepare(mu_net::SessionDescriptor&, int slot);
     int run(mu_net::RollbackSession&, mu_net::PeerConnector&, mu_net::FaultLink&, int slot,
             mu_net::GameplayProfile) const;

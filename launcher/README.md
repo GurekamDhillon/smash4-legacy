@@ -13,7 +13,7 @@ The launcher is a development build. It can test native boot, run a local rollba
 - Use the [network build instructions](../tests/session/README.md) with the synthetic fixture in `build/driver-fixture/gen`. Configure both peers with the same source revision. If you change revisions, refresh `S4_REVISION` before building. Build the launcher targets alongside the session trial and its offline reference.
 
 ```text
-cmake --build build/session --target session_trial headless s4_direct s4_direct_session --parallel 1
+cmake --build build/session --target session_trial headless s4_direct s4_direct_session s4_session_io_test --parallel 1
 ```
 
 ## Check two peers
@@ -21,7 +21,8 @@ cmake --build build/session --target session_trial headless s4_direct s4_direct_
 Choose the same mode, build and test. One person chooses P1 and the other chooses P2. Each enters their own local UDP port and the other person's IPv4 address and port. Generate a fresh invitation and share it privately for that attempt. The launcher contacts only the specified endpoint. The remote address and invitation stay out of saved settings. Both peers need reachable UDP ports.
 
 - **Check peer** closes the connection after both sides acknowledge setup. It does not load an image or exchange pad inputs.
-- **Run peer simulation** keeps the connection open for 60 frames and a second 60-frame game. Each peer creates its own temporary input script. The native driver sends provisional samples and committed pads, corrects past predictions, and confirms the final frame and input transcript before each game can pass. Both peers must agree on the build, profile, fixture image and simulation settings. The fixture uses no retail files, live controllers, display or sound device.
+- **Run peer simulation** keeps the connection open for 60 frames and a second 60-frame game. By default each peer creates its own temporary input script. The native driver sends provisional samples and committed pads, corrects past predictions, and confirms the final frame and input transcript before each game can pass. Both peers must agree on the build, profile, fixture image and simulation settings. The fixture uses no retail files, live controllers, display or sound device.
+- **Poll synthetic pads** switches the simulation to changing synthetic GameCube and Pro controller reports. Select it on both peers, or add `--synthetic-pads` to both commands below. Each peer samples the upcoming frame at two points before the final input. A replay reuses the original committed input. It never polls a controller again for that frame.
 
 For the same simulation on one computer, start these commands in separate terminals. Supply the same fresh 64-digit hexadecimal invitation at the private prompts. The launcher passes it to each helper through standard input.
 
@@ -33,13 +34,18 @@ python -m launcher.client --profile legacy --slot 1 --port 51421 --session 127.0
 ### Automated verification
 
 ```text
+build/session/s4_session_io_test
 python tests/launcher_connect.py
 python tests/session/direct_session.py
 ```
 
-The second command launches independent loopback peers using temporary ports. It compares every confirmed frame against a separate two-controller offline run, including memory, threads, drawing and sound. It checks both modes, a rematch, recovery after measured packet drops and reordering, setup mismatches, malformed input and stalled or exited guests. The synthetic guest should request exactly one picture per frame. A clock that advances after the guest stops drawing fails this test.
+The first command verifies the controller and presentation interfaces in memory. The last command launches independent loopback peers using temporary ports. It compares every confirmed frame against a separate two-controller offline run, including memory, threads, drawing and sound. It checks both input providers in both modes, a rematch, recovery after measured packet drops and reordering, setup mismatches, malformed input and stalled or exited guests.
 
-For custom fixture scripts, `s4_direct_session` requires `--session --image FILE --script FILE --frames N --games N`, plus `--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port` and one of `--loopback` or `--direct`. Reserve `--direct` for a player initiating a connection to a specific non-loopback peer. The optional `--stress` injects packet faults on loopback only. Use 16 to 10,000 frames and one to five games. Each [script](../runtime/driver/script.h) starts at frame zero and contains strictly increasing changes for its own player only. Slot 0 uses player 1, slot 1 uses player 2. Repeated games reuse that local script.
+Each replay replaces the corresponding pending graphics commands. Only confirmed frames deliver those commands alongside corrected TV and GamePad sound blocks. The consumer checks the order and digests the delivered commands and PCM after passing the samples through memory queues. The test compares that digest to the offline trace. The synthetic guest should request exactly one picture per frame. A clock that advances after the guest stops drawing fails this test.
+
+This output path accepts only the synthetic guest's self-contained alpha-test and swap commands. CMake checks the generated guest against the local fixture and pins its image digest. A matching pair of other images still fails before startup. Retail graphics commands can reference mutable guest resources. A real renderer will need to capture those resources safely before restoring or replacing their frame.
+
+For custom fixture scripts, `s4_direct_session` requires `--session --image FILE --script FILE --frames N --games N`, plus `--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port` and one of `--loopback` or `--direct`. Replace `--script FILE` with `--synthetic-pads` to poll a synthetic controller. Reserve `--direct` for a player initiating a connection to a specific non-loopback peer. The optional `--stress` injects packet faults on loopback only. Use 16 to 10,000 frames and one to five games. Each [script](../runtime/driver/script.h) starts at frame zero and contains strictly increasing changes for its own player only. Slot 0 uses player 1, slot 1 uses player 2. Repeated games reuse that local script.
 
 The helper reads the invitation from redirected standard input. It emits a single JSON receipt with `status=simulated` and `playable=false` only after all games pass. Exit codes distinguish invalid input (2), local setup failure (3), unconfirmed setup (4), driver startup (5), input exchange or guest failure (6), and result disagreement or incomplete verification (7). No result is posted to a service.
 

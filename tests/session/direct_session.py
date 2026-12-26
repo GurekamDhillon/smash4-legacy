@@ -15,8 +15,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "rollback"))
 sys.path.insert(0, str(HERE.parents[1]))
-from peers import IMAGE, EXT, scripts
-from launcher.client import FLAGS, SESSION, Profile, Unavailable, simulation_summary
+from peers import IMAGE, EXT, scripts, read_trace
+from launcher.client import FLAGS, SESSION, Profile, Unavailable, simulated_script, simulation_summary
 
 FRAMES = 60
 
@@ -35,9 +35,16 @@ def local_ports():
 
 def offline_digest(trace):
     h = hashlib.blake2b(digest_size=32)
+    delivered = hashlib.blake2b(digest_size=32)
     for frame, pictures, *hashes in trace:
         h.update(struct.pack("<IIQQQQ", int(frame), int(pictures), *(int(x, 16) for x in hashes)))
-    return h.hexdigest()
+        delivered.update(struct.pack("<IQQ", int(frame), int(hashes[2], 16), int(hashes[3], 16)))
+    return h.hexdigest(), delivered.hexdigest()
+
+
+def poll_instead(cmd):
+    i = cmd.index("--script")
+    cmd[i:i+2] = ["--synthetic-pads"]
 
 
 def invoke(command, key):
@@ -55,6 +62,16 @@ class Trial:
         self.tmp = tmp
         self.paths, _, trace = scripts(tmp, FRAMES, bins / "driver")
         self.oracle = offline_digest(trace)
+        # Build the independently scripted final positions of the polling
+        # providers. Neither network peer sees this file or its output.
+        rows = [row for i in range(2) for row in simulated_script(i).splitlines()[1:]]
+        rows.sort(key=lambda row: int(row.split()[0]))
+        script = tmp / "polled.txt"
+        script.write_text("s4 input script 1\n" + "\n".join(rows) + "\n", encoding="ascii")
+        log = tmp / "polled.log"
+        subprocess.run([bins / "driver" / ("headless" + EXT), "--image", IMAGE, "--script", script,
+                        "--frames", str(FRAMES), "--log", log], check=True, timeout=60, creationflags=FLAGS)
+        self.polled = offline_digest(read_trace(log, 0, FRAMES, 0)[1])
 
     def commands(self, profile="legacy", stress=False):
         ports = local_ports()
@@ -72,16 +89,28 @@ class Trial:
         check(codes == [expect, expect], f"Expected both peers to exit {expect}, got {codes}")
         if expect:
             check(all(not p.stdout and p.stderr for p in runs), "Partial success after rejection")
+            if expect == 5:
+                check(all("requires its original synthetic fixture image" in p.stderr for p in runs),
+                      "Wrong refusal phase for matching non-fixture images")
             return []
         return [json.loads(p.stdout) for p in runs]
 
-    def success(self, profile, stress):
-        results = self.pair(self.commands(profile, stress), 0)
+    def success(self, profile, stress, synthetic=False):
+        cmds = self.commands(profile, stress)
+        if synthetic:
+            for cmd in cmds:
+                poll_instead(cmd)
+        expected = self.polled if synthetic else self.oracle
+        results = self.pair(cmds, 0)
         rows = []
         for slot, receipt in enumerate(results):
-            simulation_summary(receipt, profile, slot)
+            simulation_summary(receipt, profile, slot, synthetic_pads=synthetic)
             for game in receipt["games"]:
-                check(game["state_digest"] == self.oracle, "Confirmed frames differ from offline simulation")
+                check((game["state_digest"], game["output_digest"]) == expected,
+                      "Confirmed state or presented graphics/audio differ from offline simulation")
+                check(game["revised_changes"] == ((11 if slot else 15) if synthetic else 0) and
+                      game["final_changes"] == ((3 if slot else 4) if synthetic else 0),
+                      "Missing controller updates between sample deadlines")
                 check(game["samples"] > 0, "No provisional samples received")
                 check(0 <= game["depth"] <= 7 and game["rewinds"] <= game["replayed"],
                       "Invalid rollback depth or replay count")
@@ -93,14 +122,16 @@ class Trial:
             check(all(totals.values()), "No measured loss, reordering or recovery")
         else:
             check(not totals["dropped"] and not totals["reordered"], "Unexpected injected faults")
-        print("PASS", profile, "two games matched offline and each other", totals, flush=True)
+        print("PASS", profile, results[0]["input"], "two games matched offline state and output", totals, flush=True)
         # Prove the launcher fails closed even if the child returns status 0.
         for field, bad in (("agreement", False), ("confirmed", FRAMES-1), ("checksums", 0),
+                           ("presented", FRAMES+1), ("pad_blocks", 0), ("replaced", -1),
+                           ("output_digest", ""), ("commits", 0), ("revisions", -1),
                            ("transcript", results[0]["games"][0]["transcript"])):
             altered = dict(results[0])
             altered["games"] = [results[0]["games"][0], {**results[0]["games"][1], field: bad}]
             try:
-                simulation_summary(altered, profile, 0)
+                simulation_summary(altered, profile, 0, synthetic_pads=synthetic)
             except Unavailable:
                 continue
             raise RuntimeError("Incomplete receipt accepted for " + field)
@@ -122,6 +153,18 @@ class Trial:
                 right[right.index(flag) + 1] = value
             self.pair(cmds, 4)
             print("PASS both rejected", flag, "mismatch", flush=True)
+        cmds = self.commands()
+        poll_instead(cmds[1])
+        self.pair(cmds, 4)
+        print("PASS mixed input providers rejected", flush=True)
+        for polled in (False, True):
+            cmds = self.commands()
+            for cmd in cmds:
+                cmd[cmd.index("--image") + 1] = other
+                if polled:
+                    poll_instead(cmd)
+            self.pair(cmds, 5)
+        print("PASS both refused matching non-fixture images with both providers", flush=True)
 
     def invalid(self):
         base = self.commands()[0]
@@ -132,6 +175,8 @@ class Trial:
             check(result.returncode == 2 and result.stderr and not result.stdout, "Bad arguments accepted")
         reject([arg for arg in base if arg != "--session"])
         reject(base + ["--session"])
+        reject(base + ["--synthetic-pads"])
+        reject([arg for arg in base if arg != "--script" and arg != self.paths[0]])
         for flag, value in (("--games", "0"), ("--games", "6"), ("--frames", "15"),
                             ("--frames", "10001"), ("--script", self.paths[1]),
                             ("--image", self.tmp / "absent.bin")):
@@ -143,7 +188,7 @@ class Trial:
         for text in ("", row + row, "1" + row, row + "6" + row, row + "2 2 pro a 0 0 0 0 0 0\n"):
             bad.write_text("s4 input script 1\n" + text, encoding="ascii")
             reject(base)
-        print("PASS 13 invalid arguments, image and script cases", flush=True)
+        print("PASS 15 invalid arguments, image and script cases", flush=True)
 
     def guest_failure(self):
         # Start waits forever, Start+A exits. Trigger after normal frames
@@ -157,19 +202,19 @@ class Trial:
             self.pair(cmds, 6)
         print("PASS stalled and exited guests produced no success or rematch", flush=True)
 
-    def launcher(self):
+    def launcher(self, synthetic=False):
         storage = self.tmp / "profiles"
         ports = local_ports()
         key = secrets.token_hex(32)
         def peer(slot):
             return Profile("legacy", storage).session(
-                ports[slot], f"127.0.0.1:{ports[1-slot]}", slot, key, self.bins)
+                ports[slot], f"127.0.0.1:{ports[1-slot]}", slot, key, self.bins, synthetic_pads=synthetic)
         with ThreadPoolExecutor(max_workers=2) as pool:
             summaries = list(pool.map(peer, (0, 1)))
         check(all("120 confirmed frames" in msg and key not in msg for msg in summaries),
               "Incomplete launcher confirmation")
         check(not storage.exists(), "Simulation persisted private data")
-        print("PASS launcher connected with independent temporary local scripts", flush=True)
+        print("PASS launcher used", "polled pads" if synthetic else "temporary scripts", flush=True)
 
 
 if __name__ == "__main__":
@@ -181,6 +226,9 @@ if __name__ == "__main__":
         run.invalid()
         run.success("legacy", True)
         run.success("vanilla", False)
+        run.success("legacy", True, True)
+        run.success("vanilla", False, True)
         run.launcher()
+        run.launcher(True)
         run.mismatches()
         run.guest_failure()

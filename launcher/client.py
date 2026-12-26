@@ -82,10 +82,11 @@ def simulated_script(slot):
     return "\n".join(rows) + "\n"
 
 
-def simulation_summary(answer, profile, slot):
+def simulation_summary(answer, profile, slot, *, synthetic_pads=False):
     error = "The peers did not confirm the complete simulation and rematch."
     if (not isinstance(answer, dict) or answer.get("profile") != profile
             or answer.get("slot") != slot or answer.get("playable") is not False
+            or answer.get("input") != ("synthetic" if synthetic_pads else "script")
             or answer.get("status") != "simulated" or not isinstance(answer.get("games"), list)
             or len(answer["games"]) != SIM_GAMES):
         raise Unavailable(error)
@@ -94,9 +95,16 @@ def simulation_summary(answer, profile, slot):
     for number, game in enumerate(answer["games"], 1):
         if (not isinstance(game, dict) or game.get("number") != number
                 or game.get("agreement") is not True
-                or not all(game.get(k) == SIM_FRAMES for k in ("frames", "confirmed", "acknowledged"))
+                or not all(game.get(k) == SIM_FRAMES
+                           for k in ("frames", "confirmed", "acknowledged", "commits", "presented"))
+                or game.get("early_polls") != SIM_FRAMES-1
+                or game.get("revisions") != (SIM_FRAMES-1 if synthetic_pads else 0)
+                or type(game.get("replayed")) is not int or game["replayed"] < 0
+                or game.get("replaced") != game["replayed"]
+                or type(game.get("tv_blocks")) is not int or game["tv_blocks"] < SIM_FRAMES * 5
+                or game.get("pad_blocks") != game["tv_blocks"]
                 or not all(isinstance(game.get(k), str) and re.fullmatch("[0-9a-f]{64}", game[k])
-                           for k in ("transcript", "state_digest"))
+                           for k in ("transcript", "state_digest", "output_digest"))
                 or game["transcript"] in transcripts
                 or type(game.get("checksums")) is not int or game["checksums"] < 1
                 or type(game.get("rewinds")) is not int or game["rewinds"] < 0):
@@ -187,17 +195,21 @@ class Profile:
             raise Unavailable("The peer did not acknowledge the selected mode and slot.")
         return f"{self.mode.title()} peer check passed. Connection closed after setup. No match started."
 
-    def session(self, local, peer, slot, invite, binaries=SESSION):
+    def session(self, local, peer, slot, invite, binaries=SESSION, *, synthetic_pads=False):
         command, data = self._peer(local, peer, slot, invite, binaries, simulation=True)
         if not FIXTURE_IMAGE.is_file():
             raise Unavailable("Build the synthetic driver fixture before running a peer simulation.")
-        with tempfile.TemporaryDirectory(prefix="s4-peer-") as folder:
-            script = Path(folder) / "local.txt"
-            script.write_text(simulated_script(slot), encoding="ascii")
-            command.extend(["--session", "--image", FIXTURE_IMAGE, "--script", script,
-                            "--frames", SIM_FRAMES, "--games", SIM_GAMES])
+        command.extend(["--session", "--image", FIXTURE_IMAGE, "--frames", SIM_FRAMES, "--games", SIM_GAMES])
+        if synthetic_pads:
+            command.append("--synthetic-pads")
             answer = json.loads(run(command, data=data, timeout=120))
-        return simulation_summary(answer, self.mode, slot)
+        else:
+            with tempfile.TemporaryDirectory(prefix="s4-peer-") as folder:
+                script = Path(folder) / "local.txt"
+                script.write_text(simulated_script(slot), encoding="ascii")
+                command.extend(["--script", script])
+                answer = json.loads(run(command, data=data, timeout=120))
+        return simulation_summary(answer, self.mode, slot, synthetic_pads=synthetic_pads)
 
     def boot(self, game, native=NATIVE):
         if not game or not Path(game).exists():
@@ -240,9 +252,13 @@ def main():
     actions.add_argument("--connect", metavar="IP:PORT")
     actions.add_argument("--session", metavar="IP:PORT",
                          help="run a two-game peer simulation with synthetic controllers")
+    parser.add_argument("--synthetic-pads", action="store_true",
+                        help="poll changing synthetic controllers during --session")
     parser.add_argument("--port", type=port, default=51420)
     parser.add_argument("--slot", type=int, choices=[0, 1], default=0)
     args = parser.parse_args()
+    if args.synthetic_pads and args.session is None:
+        parser.error("--synthetic-pads requires --session")
     client = Profile(args.profile)
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))
@@ -250,9 +266,12 @@ def main():
         print(client.boot(args.boot_check))
     elif args.connect is not None or args.session is not None:
         import getpass
-        action = client.session if args.session is not None else client.connect
-        peer = args.session if args.session is not None else args.connect
-        print(action(args.port, peer, args.slot, getpass.getpass("Private invite code: "), args.bin_dir))
+        invite = getpass.getpass("Private invite code: ")
+        if args.session is not None:
+            print(client.session(args.port, args.session, args.slot, invite, args.bin_dir,
+                                 synthetic_pads=args.synthetic_pads))
+        else:
+            print(client.connect(args.port, args.connect, args.slot, invite, args.bin_dir))
     else:
         from .window import open_launcher
         open_launcher(client)

@@ -30,6 +30,7 @@ def open_launcher(initial):
     local = tk.StringVar()
     peer = tk.StringVar()
     slot = tk.IntVar(value=0)
+    synthetic = tk.BooleanVar(value=False)
     invite = tk.StringVar()
     status = tk.StringVar()
     events = SimpleQueue()
@@ -71,6 +72,7 @@ def open_launcher(initial):
         for val in (peer, invite):
             val.set("")
         slot.set(0)
+        synthetic.set(False)
         game.set("")
         local.set("51420")
         try:
@@ -108,12 +110,13 @@ def open_launcher(initial):
         # Read all Tk variables on the UI thread. A pending check uses one profile.
         obj, path = selected(), game.get().strip()
         args = (local.get(), peer.get(), slot.get(), invite.get())
+        poll_pads = synthetic.get()
         def worker():
             try:
                 if task == "connect":
                     answer = obj.connect(*args)
                 elif task == "session":
-                    answer = obj.session(*args)
+                    answer = obj.session(*args, synthetic_pads=poll_pads)
                 elif task == "boot":
                     answer = obj.boot(Path(path)) if path else "Select a WUA or title folder first."
                 elif task == "save":
@@ -197,7 +200,10 @@ def open_launcher(initial):
     button(line, "Test local rollback", lambda: start("rollback")).pack(side="left")
     button(line, "Check native boot", lambda: start("boot")).pack(side="left", padx=8)
     button(line, "Run peer simulation", lambda: start("session"), bg=SKY, fg=BG).pack(side="right")
-    label(line, "Synthetic inputs only", MUTED, 9).pack(side="right", padx=8)
+    poll = tk.Checkbutton(line, text="Poll synthetic pads", variable=synthetic, fg=WHITE, bg=BAR,
+                          activebackground=BAR, activeforeground=MINT, selectcolor=BG)
+    poll.pack(side="right", padx=8)
+    actions.append(poll)
     label(content, "Match play is still blocked by the incomplete base title and renderer.", SUN, 10, True,
           anchor="w").pack(fill="x", pady=(4, 2))
     label(content, "", MINT, 10, textvariable=status, wraplength=686, justify="left", anchor="w").pack(fill="x")
