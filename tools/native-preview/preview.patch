@@ -301,7 +301,7 @@
            case 80: case 81: value = a * b; ++dot; break;
 -          default: return fail("unsupported OP2");
 +          case 16:value=a-floorf(a);break;case 17:value=truncf(a);break;case 18:value=ceilf(a);break;case 19:value=nearbyintf(a);break;case 20:value=floorf(a);break;
-+          case 102:case 103:value=1/a;break;case 105:case 106:value=1/sqrtf(fabs(a));break;
++          case 102:value=1/a;break;case 103:case 105:value=1/sqrtf(fabs(a));break;case 106:value=sqrtf(fabs(a));break;
 +          default: {static thread_local char msg[48]; std::snprintf(msg,sizeof msg,"unsupported OP2 %u",p.op2());return fail(msg);}
          }
          if (!std::isfinite(value)) return fail("nonfinite ALU result");

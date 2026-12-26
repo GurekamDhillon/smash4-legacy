@@ -11,10 +11,21 @@ import shutil
 src = Path(__file__).resolve().parent
 sources = {'local_files.cpp': 'os/files.cpp', 'local_gx2.cpp': 'os/gx2.cpp', 'local_stack.cpp': 'sched/scheduler.cpp', 'draw_bridge.h': 'gfx/draw_bridge.h', 'draw_probe.h': 'gfx/draw_probe.h', 'latte.h': 'gfx/latte.h', 'scanout.h': 'gfx/scanout.h', 'latte_raster.h': 'gfx/latte_raster.h', 'latte_sampler.h': 'gfx/latte_sampler.h', 'latte_shader.h': 'gfx/latte_shader.h'}
 
+# The renderer in runtime/gfx moves on. The preview keeps the one its patch and its published pictures were made with.
+renderer = '17b258dd134847fd466f13082cd402dfbdc769c7'
+
+def original_text(repo, path):
+    if not path.startswith('gfx/'):
+        return (repo / 'runtime' / path).read_text(encoding='utf8')
+    shown = subprocess.run(['git', 'show', renderer + ':runtime/' + path], cwd=repo, capture_output=True)
+    if shown.returncode:
+        raise SystemExit('This copy of the repository does not have commit ' + renderer[:7] + '. Run: git fetch origin')
+    return shown.stdout.decode('utf8').replace('\r\n', '\n')
+
 def stage(repo, staging):
     """Write the patched private copies of the runtime sources. tests/preview/run.py uses the same ones."""
     for name, original in sources.items():
-        data = (repo / 'runtime' / original).read_text(encoding='utf8')
+        data = original_text(repo, original)
         (staging / name).write_text(data.rstrip() + '\n', encoding='utf8', newline='\n')
     subprocess.run(['git', 'apply', '--no-index', str(src / 'preview.patch')], cwd=staging, check=True)
     for name in ['preview.cpp', 'observe.h', 'bmp.h', 'mesh.h']:
