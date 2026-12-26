@@ -92,6 +92,26 @@ def compare(first, second):
             raise Failed(f"first disagreement at frame {a[0]} in {', '.join(changed)}")
 
 
+def validate_timings(stats, n):
+    """Check the native nearest-rank summary against the exact threshold count."""
+    over = stats["at_or_over_12"]
+    if (type(stats["samples"]) is not int or stats["samples"] != n
+            or type(over) is not int or not 0 <= over <= n):
+        raise Failed("invalid timing sample counts")
+    previous_rank, previous = 0, 0
+    for p, key in ((50, "p50"), (95, "p95"), (99, "p99"), (100, "max")):
+        rank = (n * p + 99) // 100
+        value = stats[key]
+        if (type(value) not in (int, float) or not 0 <= value <= sys.float_info.max
+                or value < previous or (rank == previous_rank and value != previous)):
+            raise Failed(f"invalid timing percentile {key}")
+        # Native output rounds to five decimals. Either side of the boundary
+        # can print 12.00000, so the unrounded count decides exact ties.
+        if value != 12 and (value > 12) != (rank > n - over):
+            raise Failed(f"timing threshold count contradicts {key}")
+        previous_rank, previous = rank, value
+
+
 def parse_trial(output, n):
     lines = output.splitlines()
     if len(lines) != 2:
@@ -104,12 +124,12 @@ def parse_trial(output, n):
         raise Failed("incomplete window or inert prediction")
     times = list(map(float, timing.groups()[1:5]))
     over = int(timing[6])
-    if int(timing[1]) != n or times != sorted(times) or not 0 <= over <= n:
-        raise Failed("timing sample counts or percentiles invalid")
+    stats = dict(zip(("p50", "p95", "p99", "max"), times),
+                 samples=int(timing[1]), at_or_over_12=over)
+    validate_timings(stats, n)
     return {"confirmed": done, "depth": depth, "replayed_endpoints": endpoints,
             "predicted_steps": guessed, "changed_draws": changed, "differences": 0,
-            "load_plus_seven_ms": dict(zip(("p50", "p95", "p99", "max"), times),
-                                       samples=n, at_or_over_12=over)}
+            "load_plus_seven_ms": stats, "all_windows_under_12_ms": over == 0}
 
 
 def run(args, folder):

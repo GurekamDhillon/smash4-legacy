@@ -56,7 +56,10 @@ See ../session/README.md for the additional native ENet tests.
   Only the first load and seven corrected steps are timed. Capturing, prediction,
   hashing and the sliding confirmation sit outside that timer. Every comparison
   covers frame, swap count, memory, threads, drawing commands and audio.
-  A correct replay can still miss the under-12-ms target.
+  A correct replay can still miss the under-12-ms target. The report's
+  `all_windows_under_12_ms` uses the count before rounding. A displayed
+  maximum of 12.00000 can fall on either side of the threshold. Both the
+  verifier and profiler reject inconsistent nearest ranks or overrun counts.
 
 ## Additional Windows diagnostics
 

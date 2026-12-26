@@ -59,6 +59,22 @@ complete
             with self.subTest(change=change), self.assertRaises(verify.Failed):
                 verify.parse_trial(result.replace(change, change.split("=")[0] + "=0"), 10)
 
+    def test_10000_window_budget_and_rounded_boundary(self):
+        line = ("confirmed=10000 depth=7 endpoints=10000 predicted=70000 divergent_draws=8 differences=0\n"
+                "load_plus_seven_ms n=10000 p50=1.0 p95=2.0 p99=3.0 max=12.00000 at_or_over_12=")
+        for over in (0, 1, 100):
+            result = verify.parse_trial(line + str(over), 10000)
+            self.assertEqual(result["all_windows_under_12_ms"], over == 0)
+        for invalid in [line + "101", line.replace("12.00000", "12.00001") + "0",
+                        line.replace("12.00000", "11.99999") + "1",
+                        line.replace("12.00000", "9" * 400 + ".0") + "1"]:
+            with self.assertRaises(verify.Failed):
+                verify.parse_trial(invalid, 10000)
+
+    def test_one_sample_cannot_have_multiple_percentile_values(self):
+        with self.assertRaises(verify.Failed):
+            verify.validate_timings(dict(samples=1, p50=1, p95=2, p99=2, max=2, at_or_over_12=0), 1)
+
 
 class FixtureTests(unittest.TestCase):
     def setUp(self):
