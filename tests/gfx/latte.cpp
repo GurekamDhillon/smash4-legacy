@@ -5,6 +5,7 @@
 #include "../../runtime/state/save.h"
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace {
 unsigned checks = 0;
@@ -87,8 +88,65 @@ int main() {
   check(pixel.pixel(input, color) && color[0] == .5625f, "MULADD");
   code(2, last | 254, mov);
   check(!pixel.pixel(input, color), "previous vector reset between fragments");
-  code(2, last, 0x10 << 7 | 16);
-  check(!pixel.pixel(input, color), "unknown ALU opcode");
+  code(2, last, 0x6E << 7 | 16);
+  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "unsupported OP2 110", "unknown ALU opcode is named");
+
+  // One operation on r0.x, or on r0.x and r0.y, checked against values worked out by hand.
+  auto one = [&](unsigned op, float a, float b = 0) {
+    code(0, 2, 8u << 26);
+    code(2, last | (1u << 23), op << 7 | 16);        // second input: r0.y
+    input[0] = {a, b, 0, 1};
+    return pixel.pixel(input, color) ? color[0] : -99.f;
+  };
+  check(one(16, 1.75f) == .75f && one(16, -.25f) == .75f, "FRACT");
+  check(one(17, -1.75f) == -1 && one(18, -1.75f) == -1 && one(20, -1.75f) == -2, "TRUNC, CEIL and FLOOR");
+  check(one(19, 2.5f) == 2 && one(19, 3.5f) == 4, "RNDNE rounds halves to even");
+  check(one(8, 2, 2) == 1 && one(8, 2, 3) == 0 && one(11, 2, 3) == 1, "SETE and SETNE");
+  check(one(9, 2, 2) == 0 && one(10, 2, 2) == 1 && one(9, 3, 2) == 1, "SETGT and SETGE");
+  check(one(97, 3) == 8 && one(99, 8) == 3 && one(102, 4) == .25f, "EXP, LOG and RECIP");
+  check(one(105, 16) == .25f && one(106, 16) == 4, "RECIPSQRT and SQRT are different operations");
+  check(one(101, 0) == 0 && one(104, 0) == 0 && one(100, 0) == std::numeric_limits<float>::max(), "reciprocals of zero");
+  check(one(102, 0) == -99, "infinite result is refused");
+  auto three = [&](unsigned op, float a, float b, float c) {
+    code(0, 2, 8u << 26);
+    code(2, last | (1u << 23), (2u << 10) | op << 13);  // inputs r0.x, r0.y, r0.z
+    input[0] = {a, b, c, 1};
+    return pixel.pixel(input, color) ? color[0] : -99.f;
+  };
+  check(three(17, 2, 3, 1) == 14 && three(18, 2, 3, 1) == 28 && three(19, 2, 3, 1) == 3.5f, "scaled MULADD");
+  check(three(24, 0, 5, 7) == 5 && three(24, 1, 5, 7) == 7, "CNDE");
+  check(three(25, 0, 5, 7) == 7 && three(26, 0, 5, 7) == 5 && three(26, -1, 5, 7) == 7, "CNDGT and CNDGE");
+  check(three(27, 1, 1, 1) == -99 && std::string(pixel.fault) == "unsupported OP3 27", "unknown three-input opcode is named");
+  // Five operations at once: x, y, z, w and a scalar RECIP that also writes a component. Then PS reads it back.
+  input[0] = {4, 2, 3, 5};
+  code(0, 2, (8u << 26) | (5u << 18));
+  code(2, 1u << 10, mov);                                            // r0.x = old y
+  code(3, 0, mov | (1u << 29));                                      // r0.y = old x
+  code(4, 3u << 10, mov | (2u << 29));                               // r0.z = old w
+  code(5, last, (3u << 29) | (102u << 7) | 16);                      // r0.w = 1 / old x, scalar unit
+  code(6, 255, mov);                                                 // r0.x = previous scalar
+  code(7, last | 254 | (2u << 10), mov | (1u << 29));                // r0.y = previous vector z
+  check(pixel.pixel(input, color) && color == Vec{.25f, 5, 5, .25f}, "scalar unit, PS and PV");
+  // The same component twice in a group: the second goes to the scalar unit. A third has nowhere to go.
+  code(0, 2, (8u << 26) | (1u << 18));
+  code(2, 0, 25u << 7);                                              // no write, only PV
+  code(3, last | (1u << 10), mov);
+  check(pixel.pixel(input, color) && color[0] == 2, "second operation for one component");
+  code(0, 2, (8u << 26) | (2u << 18));
+  code(3, 0, 25u << 7); code(4, last, 25u << 7);
+  check(!pixel.pixel(input, color), "three operations for one component");
+  // MAX4 fills all components; a pixel kill reports no color.
+  code(0, 2, (8u << 26) | (3u << 18));
+  for (unsigned i = 0; i < 4; ++i) code(2 + i, (i == 3 ? last : 0) | (i << 10), (i << 29) | (83u << 7) | 16);
+  check(pixel.pixel(input, color) && color == Vec{5,5,5,5}, "MAX4");
+  code(0, 2, 8u << 26);
+  code(2, last | (1u << 23), 45u << 7);
+  input[0] = {1, 2, 0, 1};
+  check(pixel.pixel(input, color) && !pixel.killed && color[0] == 1, "KILLGT keeps the pixel");
+  input[0] = {3, 2, 0, 1};
+  check(pixel.pixel(input, color) && pixel.killed, "KILLGT drops the pixel");
+  input[0] = {1, 2, 0, 1};
+  check(pixel.pixel(input, color) && !pixel.killed, "a kill does not reach the next pixel");
   code(0, 0, 10u << 23);
   check(!pixel.pixel(input, color), "unsupported jump");
   // A single, microtiled RGBA8 texture. Its first horizontal neighbor is
@@ -142,5 +200,18 @@ int main() {
   wr32(texels + 8, 0x00FF0700);
   wr32(texels + 12, 0);
   check(Shader(packet, 1).pixel(input, color) && color == Vec{6.f/7,1,0,1}, "BC5 paired channels");
+  // BC3: eight-step alpha block, then a color block that must stay four-color although its first end is the smaller.
+  ps.textures[0][1] = 31u | (0x33u << 26);
+  wr32(texels, 0x00FF0200);                                          // ends 0 and 255: five steps, code 2 = 1/5
+  wr32(texels + 4, 0);
+  wr32(texels + 8, 0x1F0000F8);                                      // blue, red
+  wr32(texels + 12, 0x03000000);                                     // first pixel: code 3
+  check(Shader(packet, 1).pixel(input, color) && color == Vec{2.f/3,0,1.f/3,.2f}, "BC3 alpha and four-color block");
+  // BC2: the same colors with four plain bits of alpha per pixel.
+  ps.textures[0][1] = 31u | (0x32u << 26);
+  wr32(texels, 0xF9000000);
+  check(Shader(packet, 1).pixel(input, color) && color == Vec{2.f/3,0,1.f/3,.6f}, "BC2 first alpha");
+  input[0][0] = 1.f/32;
+  check(Shader(packet, 1).pixel(input, color) && color[3] == 1, "BC2 second alpha");
   std::printf("PASS %u shader checks\n", checks);
 }

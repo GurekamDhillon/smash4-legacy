@@ -27,7 +27,7 @@ public:
     if ((t[0] & 7) != surface::D2 || (t[0] & 128) || (t[1] & 0x3FFE000) ||
         (t[4] & 0xF0000FFF) || t[5] || (mode != 1 && mode != 2 && mode != 4) ||
         (format != 0x1A && format != 0x19 && format != 7 && format != 1 &&
-         format != 0x31 && format != 0x34 && format != 0x35)) return false;
+         format != 0x31 && format != 0x32 && format != 0x33 && format != 0x34 && format != 0x35)) return false;
     const auto l = surface::level({surface::D2,width_,height_,1,format,0,mode,false,false}, 0);
     if (l.pitch != pitch || l.pitch * block < width_ || l.height * block < height_ || l.mode != mode) return false;
     const uint32_t base = mode == 4 ? t[2] & ~2047u : t[2];
@@ -87,16 +87,17 @@ private:
     if (code > steps) return code == 7 ? 1.f : 0.f;
     return ((steps + 1 - code) * bytes[0] + (code - 1) * bytes[1]) / (steps * 255.f);
   }
-  static void bc1(const uint8_t* bytes, unsigned pixel, float* channels) {
+  // The color half of BC2 and BC3 always has four colors. Only BC1 has the three-color form with holes.
+  static void bc1(const uint8_t* bytes, unsigned pixel, float* channels, bool four = false) {
     const unsigned a = bytes[0] | (bytes[1] << 8), b = bytes[2] | (bytes[3] << 8);
     const unsigned code = (bytes[4 + pixel / 4] >> (pixel % 4 * 2)) & 3;
-    if (a <= b && code == 3) { std::fill_n(channels, 4, 0.f); return; }
+    if (!four && a <= b && code == 3) { std::fill_n(channels, 4, 0.f); return; }
     constexpr unsigned shifts[] = {11, 5, 0}, masks[] = {31, 63, 31};
     for (unsigned i = 0; i < 3; ++i) {
       const float lo = float((a >> shifts[i]) & masks[i]) / masks[i];
       const float hi = float((b >> shifts[i]) & masks[i]) / masks[i];
       if (code < 2) channels[i] = code ? hi : lo;
-      else if (a <= b) channels[i] = (lo + hi) * .5f;
+      else if (!four && a <= b) channels[i] = (lo + hi) * .5f;
       else channels[i] = code == 2 ? (lo * 2 + hi) / 3 : (lo + hi * 2) / 3;
     }
   }
@@ -113,6 +114,10 @@ private:
       values[0] = bc4(bytes, pixel);
       if (format_ == 0x35) values[1] = bc4(bytes + 8, pixel);
     } else if (format_ == 0x31) bc1(bytes, pixel, values);
+    else if (format_ == 0x32 || format_ == 0x33) {
+      bc1(bytes + 8, pixel, values, true);
+      values[3] = format_ == 0x33 ? bc4(bytes, pixel) : ((bytes[pixel / 2] >> (pixel % 2 * 4)) & 15) / 15.f;
+    }
     else if (format_ == 0x19) {
       uint32_t packed = 0;
       for (unsigned i = 0; i < 4; ++i) packed |= uint32_t(bytes[i]) << (i * 8);

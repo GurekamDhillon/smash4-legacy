@@ -1,10 +1,12 @@
 // Small, fail-closed interpreter for straight-line Latte programs.
 // It only reads guest memory. Missing inputs are tracked per component.
+// Opcode numbers: r600_opcodes_def.inl in https://gist.github.com/exjam/d4b596605f56ea1bc075
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "latte.h"
 #include "latte_sampler.h"
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace gfx::latte {
@@ -19,6 +21,18 @@ inline uint32_t guest(const uint8_t* data) {
   uint32_t value;
   std::memcpy(&value, data, 4);
   return ppc::swapped(value);
+}
+
+// Names the operation, so a report says what to write next. The text outlives every shader.
+inline const char* unsupported(bool three, unsigned op) {
+  using Text = std::array<char, 28>;
+  static const auto names = [] {
+    std::array<std::array<Text, 128>, 2> t{};
+    for (unsigned k = 0; k < 2; ++k) for (unsigned i = 0; i < 128; ++i)
+      std::snprintf(t[k][i].data(), t[k][i].size(), "unsupported OP%u %u", k + 2, i);
+    return t;
+  }();
+  return op < 128 ? names[three][op].data() : "unsupported ALU operation";
 }
 
 struct Output {
@@ -47,12 +61,15 @@ public:
     for (float v : out.position) if (!std::isfinite(v)) return fail("missing position export");
     return true;
   }
+  // True with killed set: the shader dropped this pixel and there is no color.
+  bool killed = false;
   bool pixel(const std::array<Vec, 8>& inputs, Vec& color) {
     if (stage_ != 1) return fail("wrong pixel shader stage");
     Output out;
-    live_.reset(); fault = nullptr;
+    live_.reset(); fault = nullptr; killed = false;
     for (unsigned i = 0; i < inputs.size(); ++i) reg(i) = inputs[i];
     if (!run(out)) return false;
+    if (killed) return true;
     for (float v : out.color) if (!std::isfinite(v)) return fail("missing pixel export");
     color = out.color;
     return true;
@@ -69,6 +86,7 @@ private:
   std::array<Vec, 128> regs_;
   std::bitset<128> live_;
   Vec previous_ = unbound;
+  float previous_scalar_ = missing;
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
   Vec& reg(unsigned i) {
     if (!live_[i]) { live_.set(i); regs_[i] = unbound; }
@@ -165,70 +183,115 @@ private:
       auto pair = program_.read(literal + component / 2);
       value = std::bit_cast<float>(component & 1 ? pair.b : pair.a);
     } else if (src == 254) value = previous_[component];
+    else if (src == 255) value = previous_scalar_;
     if (absolute) value = std::abs(value);
     if (input & 4096) value = -value;
     return value;
   }
+  // Operations only the fifth, scalar unit has.
+  static bool scalar_only(Pair p) { return !p.op3() && p.op2() >= 96 && p.op2() < 128; }
+  static bool one_input(unsigned op2) { return op2 == 25 || (op2 >= 16 && op2 <= 20) || (op2 >= 97 && op2 <= 106); }
+  static float limited(float v, float at_infinity) { return std::isinf(v) ? std::copysign(at_infinity, v) : v; }
   bool alu(Pair clause) {
     if (clause.alu_type() != 8 || (clause.b & (1u << 25)) || !program_.contains(clause))
       return fail("unsupported or truncated ALU clause");
-    previous_ = unbound;
+    previous_ = unbound; previous_scalar_ = missing;
     const unsigned end = clause.clause() + clause.units();
     for (unsigned i = clause.clause(); i < end;) {
-      std::array<Pair, 4> ops;
+      std::array<Pair, 5> ops;
+      std::array<unsigned, 5> unit{};
       unsigned count = 0, literals = 0;
       for (;;) {
-        if (i == end || count == ops.size()) return fail("unsupported ALU group or scalar slot");
+        if (i == end || count == ops.size()) return fail("unterminated ALU group");
         const auto p = ops[count++] = program_.read(i++);
         literals = std::max(literals, p.literals());
         if (p.last()) break;
       }
       if (literals > end - i) return fail("truncated ALU literals");
-      Vec result = unbound;
-      unsigned dot = 0;
+      // Units 0 to 3 are x, y, z, w. Unit 4 is the scalar one: it takes its own operations, and a second
+      // operation for a component whose unit is taken.
+      std::array<float, 5> result;
+      result.fill(missing);
+      unsigned used = 0, reduce = 0, reduction = 0;
       // All operations in a VLIW group read the old register file.
       for (unsigned j = 0; j < count; ++j) {
         const auto p = ops[j];
-        const unsigned lane = (p.b >> 29) & 3;
+        const unsigned lane = (p.b >> 29) & 3, op = p.op3() ? p.op3() : p.op2();
         if ((p.a & (3u << 29)) || (p.b & (1u << 28)) || (!p.op3() && (p.b & 12)))
           return fail("conditional or relative ALU write");
-        if (!p.op3() && p.op2() == 26) continue;
-        if (std::isfinite(result[lane])) return fail("unsupported ALU scalar slot");
+        if (!p.op3() && op == 26) continue;
+        unit[j] = scalar_only(p) || (used >> lane & 1) ? 4 : lane;
+        if (used >> unit[j] & 1) return fail("two operations for one ALU unit");
+        used |= 1u << unit[j];
         const float a = operand(clause, p.a, !p.op3() && (p.b & 1), i, end);
-        const float b = operand(clause, p.a >> 13, !p.op3() && (p.b & 2), i, end);
-        if (!std::isfinite(a) || ((p.op3() || p.op2() != 25) && !std::isfinite(b)))
-          return fail("invalid ALU input or unbound uniform");
-        float& value = result[lane];
+        const float b = !p.op3() && one_input(op) ? 0.f : operand(clause, p.a >> 13, !p.op3() && (p.b & 2), i, end);
+        if (!std::isfinite(a) || !std::isfinite(b)) return fail("invalid ALU input or unbound uniform");
+        constexpr float most = std::numeric_limits<float>::max();
+        float& value = result[unit[j]];
         if (p.op3()) {
-          if (p.op3() != 16 && p.op3() != 20) return fail("unsupported OP3");
-          value = a * b + operand(clause, p.b, false, i, end);
-        } else switch (p.op2()) {
+          const float c = operand(clause, p.b, false, i, end);
+          constexpr float after[] = {1, 2, 4, 0.5f};
+          switch (op) {
+            case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: value = (a * b + c) * after[op & 3]; break;
+            case 24: value = a == 0 ? b : c; break;
+            case 25: value = a > 0 ? b : c; break;
+            case 26: value = a >= 0 ? b : c; break;
+            default: return fail(unsupported(true, op));
+          }
+        } else switch (op) {
           case 0: value = a + b; break;
           case 1: case 2: value = a * b; break;
           case 3: case 5: value = std::max(a, b); break;
           case 4: case 6: value = std::min(a, b); break;
+          case 8: value = a == b; break;
+          case 9: value = a > b; break;
+          case 10: value = a >= b; break;
+          case 11: value = a != b; break;
+          case 16: value = a - std::floor(a); break;
+          case 17: value = std::trunc(a); break;
+          case 18: value = std::ceil(a); break;
+          case 19: value = std::nearbyint(a); break;
+          case 20: value = std::floor(a); break;
           case 25: value = a; break;
-          case 80: case 81: value = a * b; ++dot; break;
-          default: return fail("unsupported OP2");
+          case 44: case 45: case 46: case 47:
+            if (stage_ != 1) return fail("pixel kill outside a pixel shader");
+            value = op == 44 ? a == b : op == 45 ? a > b : op == 46 ? a >= b : a != b;
+            killed |= value != 0;
+            break;
+          case 80: case 81: case 83:
+            if (unit[j] == 4 || (reduce && reduction != op)) return fail("mixed four-part ALU operation");
+            value = op == 83 ? a : a * b; reduction = op; ++reduce; break;
+          case 97: value = std::exp2(a); break;
+          case 98: value = limited(std::log2(a), most); break;
+          case 99: value = std::log2(a); break;
+          case 100: value = limited(1 / a, most); break;
+          case 101: value = limited(1 / a, 0); break;
+          case 102: value = 1 / a; break;
+          case 103: value = limited(1 / std::sqrt(a), most); break;
+          case 104: value = limited(1 / std::sqrt(a), 0); break;
+          case 105: value = 1 / std::sqrt(a); break;
+          case 106: value = std::sqrt(a); break;
+          default: return fail(unsupported(false, op));
         }
         if (!std::isfinite(value)) return fail("nonfinite ALU result");
       }
-      if (dot) {
-        if (dot != 4) return fail("incomplete DOT4 group");
-        const float total = (result[0] + result[1]) + (result[2] + result[3]);
-        result.fill(total);
+      if (reduce) {
+        if (reduce != 4) return fail("incomplete four-part ALU operation");
+        const float total = reduction == 83 ? std::max(std::max(result[0], result[1]), std::max(result[2], result[3]))
+                                            : (result[0] + result[1]) + (result[2] + result[3]);
+        std::fill_n(result.begin(), 4, total);
       }
       for (unsigned j = 0; j < count; ++j) {
         const auto p = ops[j];
         if (!p.op3() && p.op2() == 26) continue;
-        const unsigned lane = (p.b >> 29) & 3;
-        float& value = result[lane];
+        float& value = result[unit[j]];
         constexpr float scale[] = {1, 2, 4, 0.5f};
         if (!p.op3()) value *= scale[(p.b >> 5) & 3];
         if (p.b >> 31) value = std::clamp(value, 0.f, 1.f);
-        if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[lane] = value;
+        if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[(p.b >> 29) & 3] = value;
       }
-      previous_ = result;
+      std::copy_n(result.begin(), 4, previous_.begin());
+      previous_scalar_ = result[4];
       i += literals;
     }
     return true;
