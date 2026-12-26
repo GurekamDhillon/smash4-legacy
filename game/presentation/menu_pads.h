@@ -10,7 +10,7 @@ namespace presentation {
 constexpr int PORTS = driver::PLAYERS;
 enum MenuButton : uint32_t {
     MENU_LEFT = 1, MENU_RIGHT = 2, MENU_NEXT = 4, MENU_PREVIOUS = 8,
-    MENU_JUMP = 16, MENU_JUMP_BACK = 32, MENU_CONFIRM = 64, MENU_CANCEL = 128
+    MENU_JUMP = 16, MENU_JUMP_BACK = 32, MENU_CONFIRM = 64, MENU_CANCEL = 128, MENU_RANDOM = 256
 };
 struct MenuInput {
     std::array<bool, PORTS> plugged{};
@@ -25,7 +25,8 @@ class MenuPads {
         struct Pair { uint32_t pad, menu; };
         static constexpr Pair map[] = {
             {os::PAD_LEFT, MENU_LEFT}, {os::PAD_RIGHT, MENU_RIGHT}, {os::PAD_X, MENU_NEXT}, {os::PAD_Y, MENU_PREVIOUS},
-            {os::PAD_R, MENU_JUMP}, {os::PAD_L, MENU_JUMP_BACK}, {os::PAD_A, MENU_CONFIRM}, {os::PAD_B, MENU_CANCEL}};
+            {os::PAD_R, MENU_JUMP}, {os::PAD_L, MENU_JUMP_BACK}, {os::PAD_A, MENU_CONFIRM}, {os::PAD_B, MENU_CANCEL},
+            {os::PAD_PLUS, MENU_RANDOM}};
         uint32_t now = 0;
         for (const auto& m : map) if (pad.buttons & m.pad) now |= m.menu;
         // The stick has to come most of the way back before the same side counts again.
