@@ -1,4 +1,5 @@
-// Small, fail-closed interpreter for straight-line Latte programs.
+// Small, fail-closed interpreter for Latte programs, one vertex or pixel at a time.
+// A branch does not jump: instructions on the side not taken are read and skipped. Only a loop goes back.
 // It only reads guest memory. Missing inputs are tracked per component.
 // Opcode numbers: r600_opcodes_def.inl in https://gist.github.com/exjam/d4b596605f56ea1bc075
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,6 +13,8 @@
 namespace gfx::latte {
 using Vec = std::array<float, 4>;
 constexpr float missing = std::numeric_limits<float>::quiet_NaN();
+// Registers also carry integers, and many of those look like NaN. Only this one word means "nobody wrote here".
+inline bool absent(float v) { return std::bit_cast<uint32_t>(v) == std::bit_cast<uint32_t>(missing); }
 constexpr Vec unbound{missing, missing, missing, missing};
 inline float select(const Vec& v, unsigned channel) {
   if (channel <= 3) return v[channel];
@@ -87,6 +90,12 @@ private:
   std::bitset<128> live_;
   Vec previous_ = unbound;
   float previous_scalar_ = missing;
+  // Left: this pixel has left the loop, or this turn of it, and no POP or ELSE brings it back.
+  enum class State : uint8_t { Active, Inactive, LeftTurn, LeftLoop };
+  State state_ = State::Active;
+  std::array<State, 32> stack_;
+  unsigned depth_ = 0;
+  enum : uint8_t { Unset, False, True } predicate_ = Unset;
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
   Vec& reg(unsigned i) {
     if (!live_[i]) { live_.set(i); regs_[i] = unbound; }
@@ -178,26 +187,46 @@ private:
       if (resources_.register_set[index]) value = std::bit_cast<float>(resources_.registers[index]);
     } else if (src == 248) value = 0;
     else if (src == 249) value = 1;
+    else if (src == 250) value = std::bit_cast<float>(1u);
+    else if (src == 251) value = std::bit_cast<float>(~0u);
     else if (src == 252) value = 0.5f;
     else if (src == 253 && literal + component / 2 < end) {
       auto pair = program_.read(literal + component / 2);
       value = std::bit_cast<float>(component & 1 ? pair.b : pair.a);
     } else if (src == 254) value = previous_[component];
     else if (src == 255) value = previous_scalar_;
+    if (absent(value)) return missing;
     if (absolute) value = std::abs(value);
     if (input & 4096) value = -value;
     return value;
   }
   // Operations only the fifth, scalar unit has.
-  static bool scalar_only(Pair p) { return !p.op3() && p.op2() >= 96 && p.op2() < 128; }
-  static bool one_input(unsigned op2) { return op2 == 25 || (op2 >= 16 && op2 <= 20) || (op2 >= 97 && op2 <= 106); }
+  static bool scalar_only(Pair p) {
+    const unsigned op = p.op2();
+    return !p.op3() && ((op >= 97 && op <= 111) || (op >= 115 && op <= 121));
+  }
+  static bool one_input(unsigned op) { return op == 25 || (op >= 16 && op <= 20) || op == 51 || (op >= 97 && op <= 111) || op == 121; }
+  static bool integer_input(unsigned op) {
+    return (op >= 48 && op <= 73) || op == 30 || op == 31 || op == 108 || op == 109 || (op >= 112 && op <= 118);
+  }
+  static bool integer_output(unsigned op) {
+    return (op >= 12 && op <= 15) || (op >= 48 && op <= 63) || op == 107 || op == 121 || (op >= 112 && op <= 118);
+  }
   static float limited(float v, float at_infinity) { return std::isinf(v) ? std::copysign(at_infinity, v) : v; }
+  static float word(uint32_t v) { return std::bit_cast<float>(v); }
+  static float truth(bool v) { return word(v ? ~0u : 0u); }
+  // The comparisons come in groups with the same four rules in the same order.
+  template <typename T> static bool compare(unsigned rule, T a, T b) {
+    return rule == 0 ? a == b : rule == 1 ? a > b : rule == 2 ? a >= b : a != b;
+  }
   bool alu(Pair clause) {
-    if (clause.alu_type() != 8 || (clause.b & (1u << 25)) || !program_.contains(clause))
+    if (clause.alu_type() < 8 || clause.alu_type() == 12 || (clause.b & (1u << 25)) || !program_.contains(clause))
       return fail("unsupported or truncated ALU clause");
     previous_ = unbound; previous_scalar_ = missing;
     const unsigned end = clause.clause() + clause.units();
+    bool decided = false;
     for (unsigned i = clause.clause(); i < end;) {
+      if (decided) return fail("ALU group after a branch decision");
       std::array<Pair, 5> ops;
       std::array<unsigned, 5> unit{};
       unsigned count = 0, literals = 0;
@@ -212,52 +241,96 @@ private:
       // operation for a component whose unit is taken.
       std::array<float, 5> result;
       result.fill(missing);
-      unsigned used = 0, reduce = 0, reduction = 0;
+      unsigned used = 0, reduce = 0, reduction = 0, skipped = 0;
+      // The predicate and the branch decision change after the group.
+      auto next_predicate = predicate_;
+      auto next_state = state_;
       // All operations in a VLIW group read the old register file.
       for (unsigned j = 0; j < count; ++j) {
         const auto p = ops[j];
-        const unsigned lane = (p.b >> 29) & 3, op = p.op3() ? p.op3() : p.op2();
-        if ((p.a & (3u << 29)) || (p.b & (1u << 28)) || (!p.op3() && (p.b & 12)))
-          return fail("conditional or relative ALU write");
-        if (!p.op3() && op == 26) continue;
+        const bool three = p.op3();
+        const unsigned lane = (p.b >> 29) & 3, op = three ? p.op3() : p.op2(), selected = (p.a >> 29) & 3;
+        const bool decides = !three && ((op >= 30 && op <= 35) || (op >= 66 && op <= 69));
+        if ((p.b & (1u << 28)) || selected == 1 || (!three && (p.b & 12) && !decides))
+          return fail("relative ALU write or unsupported predicate use");
+        if (!three && op == 26) { skipped |= 1u << j; continue; }
         unit[j] = scalar_only(p) || (used >> lane & 1) ? 4 : lane;
         if (used >> unit[j] & 1) return fail("two operations for one ALU unit");
         used |= 1u << unit[j];
-        const float a = operand(clause, p.a, !p.op3() && (p.b & 1), i, end);
-        const float b = !p.op3() && one_input(op) ? 0.f : operand(clause, p.a >> 13, !p.op3() && (p.b & 2), i, end);
-        if (!std::isfinite(a) || !std::isfinite(b)) return fail("invalid ALU input or unbound uniform");
+        if (selected) {
+          if (predicate_ == Unset) return fail("predicate never set");
+          if ((predicate_ == True) != (selected == 3)) { skipped |= 1u << j; continue; }
+        }
+        const float a = operand(clause, p.a, !three && (p.b & 1), i, end);
+        const float b = !three && one_input(op) ? 0.f : operand(clause, p.a >> 13, !three && (p.b & 2), i, end);
+        // Which inputs are plain words: all of an integer operation's, and those a move or a choice passes on.
+        const bool integers = three ? op >= 28 : integer_input(op);
+        const bool passes_a = integers || (!three && op == 25), passes_b = integers || (three && op >= 24);
+        if (absent(a) || absent(b) || (!passes_a && !std::isfinite(a)) || (!passes_b && !std::isfinite(b)))
+          return fail("invalid ALU input or unbound uniform");
+        const bool alone = !three && one_input(op);
+        const unsigned changed = (p.a & (1u << 12)) | (alone ? 0 : p.a & (1u << 25)) |
+                                 (three ? p.b & (1u << 12) : p.b & (alone ? 1 : 3));
+        if (integers && changed) return fail("sign change on an integer");
+        if (!three && op == 25 && (changed || (p.b & 0x60) || p.b >> 31) && !std::isfinite(a)) return fail("float change on an integer");
+        const uint32_t ua = std::bit_cast<uint32_t>(a), ub = std::bit_cast<uint32_t>(b);
+        const int32_t ia = int32_t(ua), ib = int32_t(ub);
         constexpr float most = std::numeric_limits<float>::max();
         float& value = result[unit[j]];
-        if (p.op3()) {
+        if (three) {
           const float c = operand(clause, p.b, false, i, end);
           constexpr float after[] = {1, 2, 4, 0.5f};
+          if (absent(c) || (op < 24 && !std::isfinite(c))) return fail("invalid ALU input or unbound uniform");
           switch (op) {
             case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: value = (a * b + c) * after[op & 3]; break;
             case 24: value = a == 0 ? b : c; break;
             case 25: value = a > 0 ? b : c; break;
             case 26: value = a >= 0 ? b : c; break;
+            case 28: value = ia == 0 ? b : c; break;
+            case 29: value = ia > 0 ? b : c; break;
+            case 30: value = ia >= 0 ? b : c; break;
             default: return fail(unsupported(true, op));
           }
-        } else switch (op) {
+          if (p.b >> 31 && !std::isfinite(value)) return fail("float change on an integer");
+          if (op < 24 && !std::isfinite(value)) return fail("nonfinite ALU result");
+          continue;
+        }
+        bool decision = false;
+        switch (op) {
           case 0: value = a + b; break;
           case 1: case 2: value = a * b; break;
           case 3: case 5: value = std::max(a, b); break;
           case 4: case 6: value = std::min(a, b); break;
-          case 8: value = a == b; break;
-          case 9: value = a > b; break;
-          case 10: value = a >= b; break;
-          case 11: value = a != b; break;
+          case 8: case 9: case 10: case 11: value = compare(op - 8, a, b); break;
+          case 12: case 13: case 14: case 15: value = truth(compare(op - 12, a, b)); break;
           case 16: value = a - std::floor(a); break;
           case 17: value = std::trunc(a); break;
           case 18: value = std::ceil(a); break;
           case 19: value = std::nearbyint(a); break;
           case 20: value = std::floor(a); break;
           case 25: value = a; break;
-          case 44: case 45: case 46: case 47:
+          case 30: case 31: decision = compare(op - 29, ua, ub); break;
+          case 32: case 33: case 34: case 35: decision = compare(op - 32, a, b); break;
+          case 66: case 67: case 68: case 69: decision = compare(op - 66, ia, ib); break;
+          case 44: case 45: case 46: case 47: case 64: case 65: case 70: case 71: case 72: case 73: {
             if (stage_ != 1) return fail("pixel kill outside a pixel shader");
-            value = op == 44 ? a == b : op == 45 ? a > b : op == 46 ? a >= b : a != b;
-            killed |= value != 0;
+            const bool kill = op < 48 ? compare(op - 44, a, b) : op < 66 ? compare(op - 63, ua, ub) : compare(op - 70, ia, ib);
+            value = kill;
+            killed |= kill;
             break;
+          }
+          case 48: value = word(ua & ub); break;
+          case 49: value = word(ua | ub); break;
+          case 50: value = word(ua ^ ub); break;
+          case 51: value = word(~ua); break;
+          case 52: value = word(ua + ub); break;
+          case 53: value = word(ua - ub); break;
+          case 54: value = word(uint32_t(std::max(ia, ib))); break;
+          case 55: value = word(uint32_t(std::min(ia, ib))); break;
+          case 56: value = word(std::max(ua, ub)); break;
+          case 57: value = word(std::min(ua, ub)); break;
+          case 58: case 59: case 60: case 61: value = truth(compare(op - 58, ia, ib)); break;
+          case 62: case 63: value = truth(compare(op - 61, ua, ub)); break;
           case 80: case 81: case 83:
             if (unit[j] == 4 || (reduce && reduction != op)) return fail("mixed four-part ALU operation");
             value = op == 83 ? a : a * b; reduction = op; ++reduce; break;
@@ -271,9 +344,35 @@ private:
           case 104: value = limited(1 / std::sqrt(a), 0); break;
           case 105: value = 1 / std::sqrt(a); break;
           case 106: value = std::sqrt(a); break;
+          case 107: value = word(a >= 2147483648.f ? 0x7FFFFFFFu : a < -2147483648.f ? 0x80000000u : uint32_t(int32_t(a))); break;
+          case 108: value = float(ia); break;
+          case 109: value = float(ua); break;
+          // The angle is in turns: decaf-emu, src/libgpu/src/spirv/spirv_alu_op2.cpp.
+          case 110: value = float(std::sin(double(a) * 6.283185307179586)); break;
+          case 111: value = float(std::cos(double(a) * 6.283185307179586)); break;
+          case 112: value = word(uint32_t(ia >> (ub & 31))); break;
+          case 113: value = word(ua >> (ub & 31)); break;
+          case 114: value = word(ua << (ub & 31)); break;
+          case 115: value = word(ua * ub); break;
+          case 116: value = word(uint32_t(uint64_t(int64_t(ia) * ib) >> 32)); break;
+          case 117: value = word(ua * ub); break;
+          case 118: value = word(uint32_t(uint64_t(ua) * ub >> 32)); break;
+          case 121: value = word(a >= 4294967296.f ? ~0u : a <= 0 ? 0u : uint32_t(a)); break;
           default: return fail(unsupported(false, op));
         }
-        if (!std::isfinite(value)) return fail("nonfinite ALU result");
+        if (decides) {
+          // The register gets the opposite of the decision: 0 when it holds.
+          if (p.b & 16) return fail("register result of a predicate");
+          value = 0;
+          if (p.b & 8) next_predicate = decision ? True : False;
+          if (p.b & 4) {
+            if (decided) return fail("two branch decisions in a group");
+            decided = true;
+            next_state = decision ? State::Active : State::Inactive;
+          }
+        }
+        if (integer_output(op) ? (p.b & 0x60) || p.b >> 31 : op != 25 && !std::isfinite(value))
+          return fail(integer_output(op) ? "float change on an integer" : "nonfinite ALU result");
       }
       if (reduce) {
         if (reduce != 4) return fail("incomplete four-part ALU operation");
@@ -283,15 +382,17 @@ private:
       }
       for (unsigned j = 0; j < count; ++j) {
         const auto p = ops[j];
-        if (!p.op3() && p.op2() == 26) continue;
+        if (skipped >> j & 1) continue;
         float& value = result[unit[j]];
         constexpr float scale[] = {1, 2, 4, 0.5f};
-        if (!p.op3()) value *= scale[(p.b >> 5) & 3];
+        if (!p.op3() && (p.b & 0x60)) value *= scale[(p.b >> 5) & 3];
         if (p.b >> 31) value = std::clamp(value, 0.f, 1.f);
         if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[(p.b >> 29) & 3] = value;
       }
       std::copy_n(result.begin(), 4, previous_.begin());
       previous_scalar_ = result[4];
+      predicate_ = next_predicate;
+      state_ = next_state;
       i += literals;
     }
     return true;
@@ -336,28 +437,88 @@ private:
     }
     return true;
   }
+  bool push() {
+    if (depth_ == stack_.size()) return fail("branch stack is full");
+    stack_[depth_++] = state_;
+    return true;
+  }
+  bool pop(unsigned count) {
+    if (count > depth_) return fail("branch stack is empty");
+    if (!count) return true;
+    depth_ -= count;
+    if (state_ != State::LeftTurn && state_ != State::LeftLoop) state_ = stack_[depth_];
+    return true;
+  }
+  bool other_side() {
+    if (!depth_) return fail("ELSE without a branch");
+    if (stack_[depth_ - 1] == State::Active) {
+      if (state_ == State::Active) state_ = State::Inactive;
+      else if (state_ == State::Inactive) state_ = State::Active;
+    }
+    return true;
+  }
+  void leave(State how) { if (state_ == State::Inactive) state_ = how; }
   bool run(Output& out) {
-    const unsigned limit = (unsigned)std::min<size_t>(program_.size(), 256);
+    struct Loop { uint32_t start; unsigned depth; };
+    std::array<Loop, 4> loops;
+    unsigned nested = 0, budget = 4096;
+    state_ = State::Active; depth_ = 0; predicate_ = Unset;
+    const unsigned limit = (unsigned)std::min<size_t>(program_.size(), 1024);
     for (instruction = 0; instruction < limit; ++instruction) {
+      if (!budget--) return fail("shader ran too long");
       const auto p = program_.read(instruction);
       if (p.alu()) {
-        if (!alu(p)) return false;
-      } else {
-        if (p.cf() < 32 && (p.b & (3u << 8))) return fail("conditional control flow");
-        switch (p.cf()) {
-          case 0: break;
-          case 19:
-            if (stage_) return fail("pixel shader fetch call");
-            if (!fetch()) return false;
-            break;
-          case 39: case 40:
-            if (!export_value(p, out)) return false;
-            break;
-          case 1: if (!texture(p)) return false; break;
-          default: return fail("unsupported control flow");
+        const auto type = p.alu_type();
+        if (type == 9 && !push()) return false;
+        const bool entered = state_ == State::Active;
+        if (entered && !alu(p)) return false;
+        if (type == 10 && !pop(1)) return false;
+        if (type == 11 && !pop(2)) return false;
+        if (type == 13 || type == 14) {
+          if (!nested) return fail("loop exit outside a loop");
+          if (entered) leave(type == 13 ? State::LeftTurn : State::LeftLoop);
         }
-        if (p.end()) return true;
+        if (type == 15 && !other_side()) return false;
+        continue;
       }
+      if (p.cf() < 32 && (p.b & (3u << 8))) return fail("conditional control flow");
+      const bool active = state_ == State::Active;
+      switch (p.cf()) {
+        case 0: break;
+        case 10: break;                          // JUMP over code that is skipped anyway
+        case 11: if (!push()) return false; break;
+        case 13: if (!other_side()) return false; break;
+        case 14: if (!pop(p.b & 7)) return false; break;
+        case 6:
+          if (nested == loops.size()) return fail("loops nested too deep");
+          if (!push()) return false;
+          loops[nested++] = {instruction, depth_};
+          if (!active) state_ = State::LeftLoop;
+          break;
+        case 5: {
+          if (!nested || loops[nested - 1].depth != depth_) return fail("unmatched loop end");
+          if (p.a != loops[nested - 1].start + 1) return fail("loop end goes somewhere else");
+          if (state_ == State::LeftTurn) state_ = State::Active;
+          if (state_ == State::Active) { instruction = loops[nested - 1].start; break; }
+          --nested;
+          state_ = stack_[--depth_];
+          break;
+        }
+        case 8: case 9:
+          if (!nested) return fail("loop exit outside a loop");
+          if (active) state_ = p.cf() == 8 ? State::LeftTurn : State::LeftLoop;
+          break;
+        case 19:
+          if (stage_) return fail("pixel shader fetch call");
+          if (active && !fetch()) return false;
+          break;
+        case 39: case 40:
+          if (active && !export_value(p, out)) return false;
+          break;
+        case 1: if (active && !texture(p)) return false; break;
+        default: return fail("unsupported control flow");
+      }
+      if (p.end()) return depth_ || nested ? fail("program ends inside a branch") : true;
     }
     return fail("unterminated or oversized program");
   }

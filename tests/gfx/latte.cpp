@@ -88,8 +88,8 @@ int main() {
   check(pixel.pixel(input, color) && color[0] == .5625f, "MULADD");
   code(2, last | 254, mov);
   check(!pixel.pixel(input, color), "previous vector reset between fragments");
-  code(2, last, 0x6E << 7 | 16);
-  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "unsupported OP2 110", "unknown ALU opcode is named");
+  code(2, last, 0x15 << 7 | 16);
+  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "unsupported OP2 21", "unknown ALU opcode is named");
 
   // One operation on r0.x, or on r0.x and r0.y, checked against values worked out by hand.
   auto one = [&](unsigned op, float a, float b = 0) {
@@ -135,6 +135,99 @@ int main() {
   code(0, 2, (8u << 26) | (2u << 18));
   code(3, 0, 25u << 7); code(4, last, 25u << 7);
   check(!pixel.pixel(input, color), "three operations for one component");
+  check(std::abs(one(110, .25f) - 1) < 1e-6f && std::abs(one(111, .5f) + 1) < 1e-6f, "SIN and COS take turns");
+
+  // Integers, and moves that carry them. Literals follow the group they belong to.
+  auto whole = [](int32_t v) { return std::bit_cast<float>(v); };
+  auto ints = [&](unsigned op, int32_t a, int32_t b) {
+    code(0, 2, (8u << 26) | (2u << 18));
+    code(2, last | (1u << 23), op << 7 | 16);
+    code(3, 248, mov | (1u << 29));                                  // the export wants plain numbers
+    code(4, last, 108u << 7 | 16);                                   // r0.x = float(r0.x)
+    input[0] = {whole(a), whole(b), 0, 1};
+    return pixel.pixel(input, color) ? color[0] : -99.f;
+  };
+  check(ints(52, -7, 4) == -3 && ints(53, -7, 4) == -11, "ADD_INT and SUB_INT");
+  check(ints(48, 12, 10) == 8 && ints(49, 12, 10) == 14 && ints(50, 12, 10) == 6 && ints(51, 12, 0) == -13, "AND, OR, XOR and NOT");
+  check(ints(54, -2, 1) == 1 && ints(56, -2, 1) == -2 && ints(57, -2, 1) == 1, "signed and unsigned limits");
+  check(ints(112, -8, 1) == -4 && ints(114, 3, 4) == 48 && ints(113, -8, 28) == 15, "shifts");
+  check(ints(115, -3, 5) == -15 && ints(116, 1 << 20, 1 << 14) == 4, "MULLO and MULHI");
+  check(ints(59, 1, -1) == -1 && ints(62, 1, -1) == 0, "true is minus one, signed and unsigned");
+  code(0, 2, (8u << 26) | (3u << 18));
+  code(2, last | (1u << 23), 13u << 7 | 16);                         // r0.x = r0.x > r0.y, all bits
+  code(3, last | (253u << 13), 48u << 7 | 16);                       // r0.x &= bits of 0.75
+  code(4, std::bit_cast<uint32_t>(.75f), 0);
+  code(5, last, mov);
+  input[0] = {2, 1, 0, 1};
+  check(pixel.pixel(input, color) && color[0] == .75f, "comparison mask keeps a float");
+  input[0] = {1, 2, 0, 1};
+  check(pixel.pixel(input, color) && color[0] == 0, "comparison mask clears a float");
+  code(0, 2, 8u << 26);
+  code(2, last | (1u << 12), 52u << 7 | 16);
+  check(!pixel.pixel(input, color), "a sign change on an integer is refused");
+
+  // if (r0.x > 0.5) r1 = (1, 0) else r1 = (0, 1). The clauses start at 16.
+  auto cf_alu = [](unsigned type, unsigned units) { return type << 26 | (units - 1) << 18; };
+  constexpr uint32_t one_r1 = mov | (1u << 21), y = 1u << 29, z = 2u << 29, w = 3u << 29;
+  packet.draw.shaders[1].program.bytes = 256;
+  Shader branch(packet, 1);
+  code(0, 16, cf_alu(9, 1));                                         // push, then decide
+  code(1, 3, 10u << 23 | 1);                                         // jump to the other side if nobody stays
+  code(2, 17, cf_alu(8, 2));
+  code(3, 5, 13u << 23 | 1);
+  code(4, 19, cf_alu(10, 2));                                        // the other side, then pop
+  code(5, 21, cf_alu(8, 2));
+  code(6, 1u << 15, done | swizzle);
+  code(16, last | (252u << 13), 33u << 7 | 4);                       // PRED_SETGT r0.x, 0.5
+  code(17, 249, one_r1); code(18, last | 248, one_r1 | y);
+  code(19, 248, one_r1); code(20, last | 249, one_r1 | y);
+  code(21, 248, one_r1 | z); code(22, last | 249, one_r1 | w);
+  auto taken = [&](float x) { input[0] = {x, 0, 0, 1}; return branch.pixel(input, color) ? color : Vec{-1, -1, -1, -1}; };
+  check(taken(.75f) == Vec{1, 0, 0, 1} && taken(.25f) == Vec{0, 1, 0, 1} && taken(.5f) == Vec{0, 1, 0, 1}, "both sides of a branch");
+  code(4, 19, cf_alu(8, 2));
+  check(taken(.75f)[0] == -1 && std::string(branch.fault) == "program ends inside a branch", "missing pop");
+  code(4, 19, cf_alu(11, 2));
+  check(taken(.75f)[0] == -1 && std::string(branch.fault) == "branch stack is empty", "one pop too many");
+  code(0, 16, cf_alu(9, 2));
+  check(taken(.75f)[0] == -1 && std::string(branch.fault) == "ALU group after a branch decision", "decision must come last");
+
+  // Predicate without a branch: r1.x = 1 where it holds, r1.y = 1 where it does not.
+  code(0, 16, cf_alu(8, 6));
+  code(1, 1u << 15, done | swizzle);
+  code(16, 248, one_r1); code(17, 248, one_r1 | y); code(18, 248, one_r1 | z); code(19, last | 249, one_r1 | w);
+  code(20, last | (252u << 13), 33u << 7 | 8);
+  code(21, last | 249 | (3u << 29), one_r1);
+  check(taken(.75f) == Vec{1, 0, 0, 1} && taken(.25f) == Vec{0, 0, 0, 1}, "selected when true");
+  code(21, last | 249 | (2u << 29), one_r1 | y);
+  check(taken(.75f) == Vec{0, 0, 0, 1} && taken(.25f) == Vec{0, 1, 0, 1}, "selected when false");
+  code(0, 21, cf_alu(8, 1));
+  check(taken(.75f)[0] == -1 && std::string(branch.fault) == "predicate never set", "predicate from nowhere");
+
+  // for (i = 0; i < 5; ) { ++i; if (i == 3) continue; r1.x += 1/8; }
+  code(0, 16, cf_alu(8, 4));
+  code(1, 6, 6u << 23);                                              // LOOP_START_DX10
+  code(2, 20, cf_alu(14, 2));                                        // break unless 5 > i
+  code(3, 22, cf_alu(8, 1));
+  code(4, 23, cf_alu(13, 2));                                        // continue unless i != 3
+  code(5, 25, cf_alu(8, 2));
+  code(6, 2, 5u << 23);                                              // LOOP_END
+  code(7, 1u << 15, done | swizzle);
+  code(16, 248, one_r1); code(17, 248, one_r1 | y); code(18, 248, one_r1 | z); code(19, last | 249, one_r1 | w);
+  code(20, last | 253 | (1u << 13) | (1u << 23), 67u << 7 | 4);      // PRED_SETGT_INT 5, r1.y
+  code(21, 5, 0);
+  code(22, last | 1 | (1u << 10) | (250u << 13), 52u << 7 | 16 | (1u << 21) | y);
+  code(23, last | 1 | (1u << 10) | (253u << 13), 69u << 7 | 4);      // PRED_SETNE_INT r1.y, 3
+  code(24, 3, 0);
+  code(25, last | 1 | (253u << 13), 16 | (1u << 21));                // r1.x += 0.125
+  code(26, std::bit_cast<uint32_t>(.125f), 0);
+  check(taken(0)[0] == .5f && std::bit_cast<int32_t>(color[1]) == 5, "loop with break and continue");
+  code(2, 0, 0);
+  check(taken(0)[0] == -1 && std::string(branch.fault) == "shader ran too long", "endless loop is stopped");
+  code(2, 20, cf_alu(14, 2)); code(6, 3, 5u << 23);
+  check(taken(0)[0] == -1 && std::string(branch.fault) == "loop end goes somewhere else", "loop end checked");
+  packet.draw.shaders[1].program.bytes = 128;
+  code(1, 0, done | swizzle);
+  input[0] = {4, 2, 3, 5};
   // MAX4 fills all components; a pixel kill reports no color.
   code(0, 2, (8u << 26) | (3u << 18));
   for (unsigned i = 0; i < 4; ++i) code(2 + i, (i == 3 ? last : 0) | (i << 10), (i << 29) | (83u << 7) | 16);
@@ -147,8 +240,8 @@ int main() {
   check(pixel.pixel(input, color) && pixel.killed, "KILLGT drops the pixel");
   input[0] = {1, 2, 0, 1};
   check(pixel.pixel(input, color) && !pixel.killed, "a kill does not reach the next pixel");
-  code(0, 0, 10u << 23);
-  check(!pixel.pixel(input, color), "unsupported jump");
+  code(0, 0, 18u << 23);
+  check(!pixel.pixel(input, color), "unsupported subroutine call");
   // A single, microtiled RGBA8 texture. Its first horizontal neighbor is
   // four bytes away. Verify point and linear samples plus channel routing.
   const unsigned texels = base + 0x1000;
