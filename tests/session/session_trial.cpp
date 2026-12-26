@@ -4,6 +4,7 @@
 #include "../../net/session_security.h"
 #include "../../runtime/driver/script.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -60,6 +61,14 @@ struct Trial {
     Trial(int ms, int slot, int frames, int games, const char* image, const char* mode)
         : network(ms), slot(slot), frames(frames), games(games), image(image), mode(mode) {}
 
+    bool setup_fault() const { return mode == "mismatch" || mode == "lcancel_mismatch"; }
+    uint8_t manual_mask() const {
+        if (mode == "lcancel_mismatch") return uint8_t(1u << slot);
+        if (mode == "noearly" || network.delay_us == 120000) return 2;
+        if (network.delay_us == 80000) return 1;
+        return network.delay_us == 40000 ? 3 : 0;
+    }
+
     void refused(const char* why) {
         // Keep the socket open until both peers independently reached the
         // expected terminal state. The parent communicates no match data.
@@ -73,7 +82,7 @@ struct Trial {
         const auto limit = Clock::now() + 15s;
         while (!done()) {
             session.tick();
-            if (session.state() == SessionState::Failed && mode != "mismatch") need(false, session.failure_text());
+            if (session.state() == SessionState::Failed && !setup_fault()) need(false, session.failure_text());
             need(Clock::now() < limit, std::string("timeout ") + phase + " " + session.failure_text());
             std::this_thread::sleep_for(4ms);
         }
@@ -87,10 +96,12 @@ struct Trial {
         d.action_buffer[0] = mode == "mismatch" ? uint8_t(slot) : 3;
         d.action_buffer[1] = 10;
         d.cancel_switches = 21;
+        need(d.manual_l_cancel == 0, "manual timing enabled by default");
+        d.manual_l_cancel = manual_mask();
         need(from_hex(content.data(), content.size(), d.content_hash.data(), d.content_hash.size()) &&
              from_hex(match.data(), match.size(), d.match_id.data(), d.match_id.size()), "content or match id");
         auto other = d;
-        other.protocol_version = 1;
+        other.protocol_version = 0x5302;
         need(!validate(other, nullptr), "old protocol accepted");
         other = d;
         other.build_id = "legacy";
@@ -102,10 +113,16 @@ struct Trial {
         other.cancel_switches = 32;
         need(!validate(other, nullptr), "reserved switch accepted");
         std::vector<uint8_t> canonical;
+        other = d;
+        other.manual_l_cancel = 4;
+        serialize(other, canonical);
+        need(!validate(other, nullptr) && !parse(canonical.data(), canonical.size(), other), "reserved timing bit");
         serialize(d, canonical);
         need(parse(canonical.data(), canonical.size(), other) && validate(other, nullptr) &&
              other.action_buffer[1] == 10 && other.action_buffer[0] == d.action_buffer[0] &&
-             other.cancel_switches == 21, "settings round trip");
+             other.cancel_switches == 21 && other.manual_l_cancel == d.manual_l_cancel, "settings round trip");
+        canonical[4] = 2;
+        need(!parse(canonical.data(), canonical.size(), other), "prior descriptor format accepted");
         std::string why;
         need(network.socket.open(0, &why, true), "loopback bind " + why);
         std::vector<Endpoint> destinations;
@@ -130,13 +147,39 @@ struct Trial {
         until([&] { return session.state() == SessionState::Failed ||
                            (session.state() == SessionState::Ready &&
                             (!opts.early_inputs || session.peer_takes_early_pads())); }, "setup");
-        if (mode == "mismatch") {
+        if (setup_fault()) {
             need(session.state() == SessionState::Failed && session.failure_text().find("match setup") != std::string::npos,
                  "wrong setup not explicitly rejected: " + session.failure_text());
-            refused("setup");
+            refused(mode == "lcancel_mismatch" ? "lcancel" : "setup");
         } else {
             need(session.state() == SessionState::Ready, "handshake");
         }
+    }
+
+    // Synthetic landing opportunities only. Pack an event (automatic, success,
+    // miss) and the current tint into one byte for every corrected input tick.
+    static gameplay::Controls::Hitlag hitlag(int n) {
+        return {n % 41 == 2, n % 41 == 14};
+    }
+    static uint32_t landing_sample(int n, gameplay::LCancel& state) {
+        uint32_t event = 0;
+        if (n % 12 == 5) {
+            gameplay::Parameters p{};
+            p.landingairn_lag = 19;
+            const float lag = state.land(p, gameplay::Aerial::Neutral);
+            const bool green = state.flash().g == 1 && state.flash().amount > 0;
+            event = !state.manual() ? 1 : green ? 2 : 3;
+            need(lag == (event == 3 ? 19 : 9), "landing duration disagrees with flash");
+        }
+        const auto tint = state.flash();
+        if (tint.amount == 0) {
+            need(event < 2, "manual landing produced no flash");
+            return event;
+        }
+        need(state.manual(), "automatic flash");
+        const auto intensity = uint32_t(std::lround(tint.amount * 4 / .85f));
+        need(intensity >= 1 && intensity <= 4, "invalid flash level");
+        return event | (intensity << 2) | (tint.r == 1 ? 32u : 0u);
     }
 
     void play(int game) {
@@ -148,6 +191,8 @@ struct Trial {
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
         gameplay::ButtonBuffer linear;
+        gameplay::LCancel linear_landing;
+        linear_landing.configure((manual_mask() & (1u << slot)) != 0);
         need(linear.configure(slot ? 10 : 3), "local press setup");
         auto consume = [](int n, gameplay::ButtonBuffer& buttons) -> uint32_t {
             gameplay::Press press;
@@ -158,16 +203,26 @@ struct Trial {
             const auto& s = state.switches;
             need(s.jump_grab && !s.jump_up_smash && s.glide_toss && !s.teeter_cancel && s.taunt_cancel &&
                  state.buttons[0].frames() == 3 && state.buttons[1].frames() == 10, "negotiated controls");
-            return consume(n, state.buttons[0]) | (consume(n, state.buttons[1]) << 8);
+            uint32_t combined = 0;
+            for (int i = 0; i < 2; ++i) {
+                need(state.l_cancel[i].manual() == bool(manual_mask() & (1u << i)), "manual timing changed");
+                combined |= consume(n, state.buttons[i]) << (8*i);
+                combined |= landing_sample(n, state.l_cancel[i]) << (16 + 8*i);
+            }
+            return combined;
         };
         auto confirmed = [&](const s4net::Completed& f) {
             need(f.number == ++count, "nonconsecutive release");
-            linear.push(script.at(f.number - 1).player[slot]);
+            const auto pad = script.at(f.number - 1).player[slot];
+            linear.push(pad);
+            linear_landing.push(pad, hitlag(f.number)[slot]);
             need(consume(f.number, linear) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
+            need(landing_sample(f.number, linear_landing) == ((f.actions >> (16 + slot * 8)) & 255),
+                 "landing history diverged");
             auto h = f.hashes;
-            std::printf("H %d %d %u %016llX %016llX %016llX %016llX\n", game, f.number - 1,
+            std::printf("H %d %d %u %016llX %016llX %016llX %016llX %08X\n", game, f.number - 1,
                         f.pictures, (unsigned long long)h.memory, (unsigned long long)h.threads,
-                        (unsigned long long)h.drawn, (unsigned long long)h.heard);
+                        (unsigned long long)h.drawn, (unsigned long long)h.heard, f.actions);
         };
         auto muted = [&](sound::Device d, const int16_t*) { ++sound[d]; };
         while (match.local() < frames || !match.synced()) {
@@ -176,7 +231,7 @@ struct Trial {
             int n = match.local();
             bool commit = n < frames && match.can_sample();
             os::Pad current = script.at(n).player[slot];
-            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions)) {
+            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions, hitlag)) {
                 auto c = session.counters();
                 if (mode == "desync" && c.desync && c.checksum_mismatches) {
                     refused("state");
@@ -191,6 +246,7 @@ struct Trial {
                 // The device sample can change before the commit boundary.
                 auto sample = script.at(match.local()).player[slot];
                 if (match.local() % 53 == 0) sample.left_x = sample.left_x > 0 ? -0.9f : 0.9f;
+                if (match.local() % 12 == 4) sample.buttons ^= os::PAD_ZR;
                 need(match.provisional(sample), "early sample");
             }
             std::this_thread::sleep_until(deadline - 4ms);
@@ -240,7 +296,7 @@ int main(int argc, char** argv) {
     need(trial.script.read(argv[2], why) && !trial.script.changes.empty(), "input script");
     for (const auto& c : trial.script.changes) need(c.player == slot, "remote data in local script");
     trial.connect(port, argv[9], argv[10]);
-    if (trial.mode != "mismatch")
+    if (!trial.setup_fault())
         for (int game = 1; game <= games; ++game) trial.play(game);
     return 0;
 }

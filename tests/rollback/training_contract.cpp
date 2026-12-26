@@ -52,6 +52,38 @@ void buffers() {
     test.push(up); test.push(tap); test.push({});
     check(!test.take(os::PAD_A, out) && !test.live().buttons, "stale disconnect");
 }
+void landing_controls() {
+    Controls c;
+    Parameters p{};
+    p.landingairn_lag = 19;
+    const os::Pad down{os::PadKind::GameCube, os::PAD_R};
+    const os::Pad up{os::PadKind::GameCube};
+    check(!c.reset(-1) && !c.reset(driver::PLAYERS), "out-of-range control reset");
+    c.buttons[0].configure(8);
+    c.l_cancel[0].configure(true);
+    c.switches.taunt_cancel = true;
+    c.push({{up, up}});
+    check(c.l_cancel[0].land(p, Aerial::Neutral) == 19 &&
+          c.l_cancel[1].land(p, Aerial::Neutral) == 9 &&
+          c.l_cancel[0].flash().r == 1 && c.l_cancel[0].flash().amount > 0 &&
+          c.l_cancel[1].flash().amount == 0, "independent manual and automatic modes");
+    c.l_cancel[1].configure(true);
+    c.push({{down, down}});
+    for (int i = 0; i < 7; ++i) c.push({{up, up}}, {true, false});
+    check(c.l_cancel[0].land(p, Aerial::Neutral) == 9 &&
+          c.l_cancel[1].land(p, Aerial::Neutral) == 19, "hitlag leaked across fighters");
+    auto saved = c.l_cancel[1];
+    check(c.reset(0) && c.l_cancel[0].flash().amount == 0 && c.l_cancel[0].manual() &&
+          c.l_cancel[1] == saved && c.buttons[0].frames() == 8 &&
+          c.buttons[0].live().kind == os::PadKind::None, "per-stock preference reset");
+    c.push({{down, down}});
+    c.push({{up, {}}});
+    check(c.l_cancel[1].manual() && c.l_cancel[1].flash().amount == 0 &&
+          c.l_cancel[0].land(p, Aerial::Neutral) == 9, "disconnect leaked across fighters");
+    c.reset();
+    check(c.switches.taunt_cancel && c.l_cancel[0].manual() && c.l_cancel[1].manual() &&
+          c.l_cancel[0].flash().amount == 0 && c.buttons[0].frames() == 8, "full control reset");
+}
 void actions() {
     Switches s;
     bool* options[] = {&s.jump_grab, &s.jump_up_smash, &s.glide_toss, &s.teeter_cancel, &s.taunt_cancel};
@@ -93,12 +125,24 @@ void slots(const char* image) {
     Training tr;
     check(tr.start(image, {34567}) && tr.load(0) == Load::Missing && !tr.save(4), "slot initialization");
     tr.state.controls.buttons[0].configure(10);
+    tr.state.controls.l_cancel[0].configure(true);
     tr.state.cpu = Tech::Random;
     tr.state.sequence = 721;
-    for (int i = 0; i < 24; ++i) check(tr.step(input(i)), "warm-up");
+    Parameters stats{};
+    stats.landingairn_lag = 19;
+    for (int i = 0; i < 24; ++i) {
+        auto pads = input(i);
+        if (i == 16) pads.player[0].buttons |= os::PAD_L;
+        check(tr.step(pads), "warm-up");
+        if (i == 16) check(tr.state.controls.l_cancel[0].land(stats, Aerial::Neutral) == 9, "training landing");
+    }
+    const auto feedback = tr.state.controls.l_cancel;
+    check(feedback[0].flash().amount == .85f * .75f && feedback[1].flash().amount == 0, "training fade");
     check(tr.save(0), "save");
     auto saved = driver::hashes();
-    check(tr.step(input(24)) && tr.load(0) == Load::Checkpoint && driver::hashes() == saved, "quick load");
+    check(tr.step(input(24)) && tr.state.controls.l_cancel != feedback &&
+          tr.load(0) == Load::Checkpoint && driver::hashes() == saved &&
+          tr.state.controls.l_cancel == feedback, "quick load including timing and flash");
     Press p;
     check(tr.state.controls.buttons[0].take(os::PAD_A, p), "buffer omitted from snapshot");
     auto age = p.age;
@@ -111,7 +155,8 @@ void slots(const char* image) {
     const auto branch = driver::hashes();
     auto sequence = tr.state.sequence;
     check(sequence != 721 && tr.save(1), "save long branch");
-    check(tr.load(0) == Load::Replayed && driver::hashes() == saved && tr.state.sequence == 721,
+    check(tr.load(0) == Load::Replayed && driver::hashes() == saved && tr.state.sequence == 721 &&
+          tr.state.controls.l_cancel == feedback,
           "expired checkpoint recovery");
     drill();
     check(driver::hashes() == branch && sequence == tr.state.sequence, "CPU choices changed after reload");
@@ -131,7 +176,8 @@ void slots(const char* image) {
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     buffers();
+    landing_controls();
     actions();
     slots(argv[1]);
-    std::puts("PASS: 143 buffer boundaries, independent controls, gesture windows, training branches, CPU replay and restart");
+    std::puts("PASS: 143 buffer boundaries, per-player L-cancel, restored fades, gesture windows, training branches, CPU replay and restart");
 }

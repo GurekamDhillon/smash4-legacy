@@ -20,6 +20,7 @@ bool validate(const SessionDescriptor& d, std::string* why) {
   if (d.input_delay > kMaxInputDelay) return refuse("The input delay is outside 0 to 15 frames");
   if (d.action_buffer[0] > 10 || d.action_buffer[1] > 10) return refuse("Action buffer outside 0 to 10");
   if (d.cancel_switches & ~31u) return refuse("Unknown cancel switch");
+  if (d.manual_l_cancel & ~3u) return refuse("Manual L-cancel applies only to the first two players");
   if (d.rollback_horizon != kRollbackHorizon) return refuse("The rollback window is not the 7 frames this build plays");
   if (d.features & ~kKnownFeatures) return refuse("The match asks for a feature this build does not have");
   // The reserved bit is refused on purpose: nothing in this build acts on SAMPLE messages, so a
@@ -59,6 +60,7 @@ void serialize(const SessionDescriptor& d, std::vector<uint8_t>& out) {
   w.u8(d.input_delay);
   for (uint8_t frames : d.action_buffer) w.u8(frames);
   w.u8(d.cancel_switches);
+  w.u8(d.manual_l_cancel);
   w.u8(d.rollback_horizon);
   w.u8(d.stocks);
   w.u32(d.timer_seconds);
@@ -94,6 +96,8 @@ bool parse(const uint8_t* data, size_t size, SessionDescriptor& out) {
   d.input_delay = r.u8();
   for (auto& frames : d.action_buffer) frames = r.u8();
   d.cancel_switches = r.u8();
+  d.manual_l_cancel = r.u8();
+  if (d.manual_l_cancel & ~3u) return false;
   d.rollback_horizon = r.u8();
   d.stocks = r.u8();
   d.timer_seconds = r.u32();

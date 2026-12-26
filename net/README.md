@@ -8,16 +8,24 @@ simulations. The transport checks every packed pad before accepting the packet. 
 provisional input buffer in `../host/early_input_rules.h` uses the same revision and
 trust rules as the original with the new controller fields. See `../tests/rollback/`.
 
-**Local test only.** The native driver uses `driver_match.h`, protocol 0x5302,
+**Local test only.** The native driver uses `driver_match.h`, protocol 0x5303,
 descriptor tag S4SD and build prefix `s4-pad1/`. It never sends an old game command
 to interpret the new pads. The host supplies exactly one pad or a heartbeat per tick.
 The matcher precludes hidden setup delay, caps prediction at seven and releases
 audio only after confirmation. The separate native session test in
 `tests/session/` links installed ENet and Monocypher libraries and exercises actual
 sessions. The provisional identifiers still need agreement before a public connection.
-Descriptor format 2 includes a 0–10 press window for each player and five
-optional cancel switches, all initially zero. They never change tick delivery.
+Descriptor format 3 includes a 0–10 press window for each player, five
+optional cancel switches and the `manual_l_cancel` byte, all initially zero.
+The low two bits select manual timing for players one and two respectively.
+Zero gives both players automatic timing. Reserved bits are rejected.
+Both peers agree on these settings before play and retain them on rematch.
+They never change tick delivery.
 The action hook may run again during correction. Modify only checkpointed
 state there and defer irreversible effects until the confirmation callback.
+An optional hitlag callback supplies one flag per fighter before each input
+tick, including replayed ticks. Use the restored simulation to supply it.
+The caller raises eligible landing events and reads the corrected fighter
+tint as described in [the L-cancel notes](../game/L-CANCEL.md).
 Earlier test binaries require a rebuild on both sides.
 `nat_discovery.cpp` uses Winsock and still needs platform work for Linux, Mac and iOS.

@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE.parent / "rollback"))
 from peers import IMAGE, EXT, Failed, scripts, check_frame
 
 OUT = HERE.parents[1] / "build/session"
+REFUSALS = {"mismatch": "setup", "lcancel_mismatch": "lcancel", "desync": "state"}
 FIELDS = ("game", "count", "rewinds", "replayed", "max_depth", "stalls", "early",
           "checksums", "samples", "ping_us", "audio_blocks")
 
@@ -48,7 +49,7 @@ def open_pair(paths, delay, count, games, mode, revision, bins=OUT):
     content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
     with ExitStack() as stack:
         children, port = [], 0
-        control = mode in ("mismatch", "desync")
+        control = mode in REFUSALS
         for slot, path in enumerate(paths):
             p = subprocess.Popen([bins / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
                                   str(delay), str(count), str(games), mode, content, token],
@@ -79,13 +80,17 @@ def open_pair(paths, delay, count, games, mode, revision, bins=OUT):
 
 def verify(lines, expected, games, slot, mode):
     completed = []
+    actions = []
     position = 0
     for line in lines:
         words = line.split()
         if not words:
             raise Failed("empty record")
-        if words[0] == "H" and int(words[1]) == len(completed) + 1:
-            check_frame(words[2:], expected, slot, position)
+        if words[0] == "H" and len(words) >= 3 and int(words[1]) == len(completed) + 1:
+            check_frame(words[2:-1], expected, slot, position)
+            if not re.fullmatch("[0-9A-F]{8}", words[-1]):
+                raise Failed("missing action result")
+            actions.append(int(words[-1], 16))
             position += 1
         elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
             result = dict(zip(FIELDS, map(int, words[1:-2])))
@@ -96,13 +101,43 @@ def verify(lines, expected, games, slot, mode):
                 raise Failed("incomplete or out-of-order report")
             if not re.fullmatch("[0-9a-f]{64}", words[-2]) or not re.fullmatch("[0-9a-f]{32}", words[-1]):
                 raise Failed("missing transcript or game identity")
-            completed.append((result, words[-2:]))
+            completed.append((result, words[-2:], actions))
+            actions = []
             position = 0
         else:
             raise Failed("unrecognized session record")
-    if position or len(completed) != games or len({pair[1] for _, pair in completed}) != games:
+    if position or len(completed) != games or len({pair[1] for _, pair, _ in completed}) != games:
         raise Failed("wrong number of games or reused game identity")
     return completed
+
+
+def check_landings(actions, ms, mode):
+    """Check both fighters' confirmed landing events and every flash sample."""
+    mask = 2 if mode == "noearly" else {0: 0, 40: 3, 80: 1, 120: 2}[ms]
+    players = []
+    for slot in range(2):
+        manual = bool(mask & (1 << slot))
+        counts = [0, 0, 0, 0]
+        last = 0
+        for n, action in enumerate(actions, 1):
+            sample = (action >> (16 + slot * 8)) & 255
+            event = sample & 3
+            age = (n - 5) % 12
+            if age == 0:
+                if event not in ((2, 3) if manual else (1,)):
+                    raise Failed(f"wrong L-cancel mode for slot {slot} at {n}")
+                last = event
+                counts[event] += 1
+            elif event:
+                raise Failed("extra L-cancel event")
+            level = min(4, max(0, 10 - age)) if last in (2, 3) else 0
+            expected = event | (level << 2) | (32 if level and last == 3 else 0)
+            if sample != expected:
+                raise Failed(f"wrong L-cancel flash for slot {slot} at {n}")
+        if manual and not (counts[2] and counts[3]):
+            raise Failed("missing manual success or miss")
+        players.append(dict(manual=manual, automatic=counts[1], successes=counts[2], misses=counts[3]))
+    return players
 
 
 def main():
@@ -117,11 +152,12 @@ def main():
     runs = []
     with tempfile.TemporaryDirectory() as tmp:
         paths, meta, expected = scripts(Path(tmp), args.frames, args.headless_dir or args.bin_dir / "driver")
-        for ms, games, mode in [(0, 1, "mismatch"), (0, 1, "desync"), (0, 1, "play"),
+        for ms, games, mode in [(0, 1, "mismatch"), (0, 1, "lcancel_mismatch"),
+                                 (0, 1, "desync"), (0, 1, "play"),
                                  (40, 1, "play"), (80, 2, "play"), (120, 1, "play"), (80, 1, "noearly")]:
             logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir)
-            if mode in ("mismatch", "desync"):
-                expected_msg = "REFUSED " + ("setup" if mode == "mismatch" else "state")
+            if mode in REFUSALS:
+                expected_msg = "REFUSED " + REFUSALS[mode]
                 if not all(lines and lines[-1] == expected_msg for lines in logs):
                     raise Failed("a control did not reject its injected fault")
                 runs.append({"test": mode, "refused_by_both": True})
@@ -130,13 +166,16 @@ def main():
             left, right = [verify(log, expected, games, slot, mode) for slot, log in enumerate(logs)]
             if any(a[1] != b[1] for a, b in zip(left, right)):
                 raise Failed("peer transcripts or game identities disagree")
-            for (a, _), (b, _) in zip(left, right):
+            for (a, _, actions), (b, _, other_actions) in zip(left, right):
+                if actions != other_actions:
+                    raise Failed("peers reported different confirmed actions")
+                landings = check_landings(actions, ms, mode)
                 if ms and not (a["rewinds"] + b["rewinds"]):
                     raise Failed("delay failed to exercise rollback")
                 if ms and mode == "play" and not (a["early"] + b["early"]):
                     raise Failed("provisional input never used")
                 runs.append({"test": mode, "one_way_ms": ms, "game": a["game"], "peers": [a, b],
-                             "transcripts_equal": True, "differences": 0})
+                             "synthetic_landings": landings, "transcripts_equal": True, "differences": 0})
                 print(f"PASS {ms}ms {mode} game {a['game']}, 2 x {args.frames}, "
                       f"rewinds {a['rewinds']}/{b['rewinds']}, depth {a['max_depth']}/{b['max_depth']}", flush=True)
     with args.report.open("x", encoding="utf-8") as f:

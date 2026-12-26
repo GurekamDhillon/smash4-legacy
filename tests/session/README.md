@@ -25,14 +25,22 @@ traffic and ENet acknowledgments use the local connection's own timing.
 The test moves no inputs through the Python parent. That process compares
 each confirmed output to a third simulation with both scripts.
 
-Two controls change one player's action buffer and a guest scratch word
-independently. Both processes keep their sockets open until they have each
+Three negative controls change one player's action buffer, the manual
+L-cancel mask and a guest scratch word independently. Both processes
+keep their sockets open until they have each
 reported a refusal. The parent then releases them to exit. Each normal
 peer checks corrected action consumption against its own linear input script.
-A run fails if either peer accepts either change. Normal sessions require
+A run fails if either peer accepts any change. Normal sessions require
 matching input transcripts, a matching final state check, zero mismatches,
 all frames, audio for both devices, and independent agreement after a rematch.
 The 80 ms control disables provisional input. A provisional report samples
 the scripted controller ahead of a commit, with deliberate corrections.
+Across the six runs the fixture covers all four player timing combinations.
+It schedules synthetic aerial landings every 12 ticks from tick 5. Each
+client checks its corrected landing lag and feedback against its own linear
+script. The parent compares every confirmed action and checks the complete
+green or red fade, including zero feedback in automatic mode. The summary
+counts these events by player in `synthetic_landings`. No fighter graphics
+or real landing transitions are exercised here.
 No live hardware, external connection, game content or actual latency measurement
 is involved. Do not use this test as release or real-match acceptance.

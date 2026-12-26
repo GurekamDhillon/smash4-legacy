@@ -2,6 +2,7 @@
 // One instance per simulation. Include this value in the frame checkpoint.
 // Raw sticks, releases and held buttons are never delayed by the action buffer.
 #pragma once
+#include "l_cancel.h"
 #include "../runtime/driver/driver.h"
 #include <array>
 #include <cstdint>
@@ -81,24 +82,30 @@ enum class Turn { None, ReverseDash, PivotSlide, ReverseJump };
 struct DashTurn {
     bool pending = false;
     Turn update(bool can_turn, bool opposite_flick, bool neutral, bool jump, bool can_pivot) {
-        if (pending && jump) { pending = false; return Turn::ReverseJump; }
-        if (pending && neutral && can_pivot) { pending = false; return Turn::PivotSlide; }
-        if (can_turn && opposite_flick) {
-            pending = !jump;
+        // A new edge supersedes the old reversal, including when the new
+        // action is unavailable. Never consume it as an old neutral return.
+        if (opposite_flick) {
+            pending = can_turn && can_pivot && !jump;
+            if (!can_turn) return Turn::None;
             return jump ? Turn::ReverseJump : Turn::ReverseDash;
         }
         if (!can_pivot) pending = false;
+        if (pending && jump) { pending = false; return Turn::ReverseJump; }
+        if (pending && neutral) { pending = false; return Turn::PivotSlide; }
         return Turn::None;
     }
 };
 
+enum class SpecialPhase { Outside, Before, Start, After };
 struct SpecialTurn {
     int original_facing = 1;
     bool before = false, open = false;
+    int held = 0, lead = 0;
     void start(int facing, bool back_before, bool reversible) {
         original_facing = facing;
         before = back_before;
-        open = reversible;
+        open = reversible && (facing == -1 || facing == 1);
+        lead = 0;
     }
     // The gesture window comes from the move. A held direction cannot
     // repeatedly reverse a special, and excluded moves cannot reverse at all.
@@ -110,20 +117,58 @@ struct SpecialTurn {
         speed = -speed;
         return true;
     }
+    // One calibrated horizontal sample per input tick, including outside
+    // the move. The move supplies both timing windows and one Start event.
+    // A wavebounce's second back tap is relative to its turned facing.
+    bool sample(SpecialPhase phase, bool left, bool right, bool reversible,
+                int& facing, float& speed) {
+        constexpr int conflict = 2;
+        const int side = left && right ? conflict : int(right) - int(left);
+        const bool flick = side && side != held && held != conflict;
+        held = side;
+        if (phase == SpecialPhase::Outside || side == conflict) {
+            open = false;
+            lead = 0;
+        } else if (phase == SpecialPhase::Before) {
+            open = false;
+            if (flick) lead = side;
+        } else if (phase == SpecialPhase::Start) {
+            start(facing, lead == -facing, reversible);
+        } else {
+            lead = 0;
+            const int required = before ? original_facing : -original_facing;
+            return finish(reversible, flick && side == required, facing, speed);
+        }
+        return false;
+    }
 };
 
 struct Controls {
+    using Hitlag = std::array<bool, driver::PLAYERS>;
     std::array<ButtonBuffer, driver::PLAYERS> buttons{};
     std::array<DashTurn, driver::PLAYERS> turn{};
     std::array<SpecialTurn, driver::PLAYERS> special{};
+    std::array<LCancel, driver::PLAYERS> l_cancel{};
     Switches switches{};
-    void push(const driver::Pads& pads) {
+    // New stock or controller. Keep the player's window and landing preference.
+    bool reset(int slot) {
+        if (slot < 0 || slot >= driver::PLAYERS) return false;
+        const int window = buttons[slot].frames();
+        buttons[slot] = {};
+        buttons[slot].configure(window);
+        turn[slot] = {};
+        special[slot] = {};
+        l_cancel[slot].reset();
+        return true;
+    }
+    void reset() {
+        for (int slot = 0; slot < driver::PLAYERS; ++slot) reset(slot);
+    }
+    void push(const driver::Pads& pads, const Hitlag& hitlag = {}) {
         for (int slot = 0; slot < driver::PLAYERS; ++slot) {
-            if (pads.player[slot].kind != buttons[slot].live().kind) {
-                turn[slot] = {};
-                special[slot] = {};
-            }
+            if (pads.player[slot].kind != buttons[slot].live().kind) reset(slot);
             buttons[slot].push(pads.player[slot]);
+            l_cancel[slot].push(pads.player[slot], hitlag[slot]);
         }
     }
 };

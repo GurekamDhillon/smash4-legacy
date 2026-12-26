@@ -49,8 +49,10 @@ public:
         const auto& d = session.descriptor();
         auto& base = controls[0];
         base.number = 0;
-        for (int i = 0; i < driver::PLAYERS; ++i)
+        for (int i = 0; i < driver::PLAYERS; ++i) {
             if (!base.state.buttons[i].configure(d.action_buffer[i])) return false;
+            base.state.l_cancel[i].configure((d.manual_l_cancel & (1u << i)) != 0);
+        }
         const auto mask = d.cancel_switches;
         base.state.switches = {bool(mask & 1), bool(mask & 2), bool(mask & 4), bool(mask & 8), bool(mask & 16)};
         ready = true;
@@ -82,6 +84,12 @@ public:
     // caller can use the checkpointed controls in a simulation-only hook.
     template<class Observe, class Play, class Actions>
     bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions) {
+        return advance(pad, observe, play, actions, [](int) { return gameplay::Controls::Hitlag{}; });
+    }
+    // Resolve hitlag from the restored simulation for each corrected frame.
+    // A display tick can cover several different fighter states.
+    template<class Observe, class Play, class Actions, class Hitlag>
+    bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag) {
         Bytes bytes;
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
         if (!session.driver_exchange(submitted + int(pad != nullptr), pad ? bytes.data() : nullptr,
@@ -95,7 +103,7 @@ public:
             auto& current = controls[n % controls.size()];
             current.number = n;
             current.state = before.state;
-            current.state.push(pads);
+            current.state.push(pads, hitlag(n));
             applied = actions(n, current.state);
         };
         auto record = [&](int n) {
