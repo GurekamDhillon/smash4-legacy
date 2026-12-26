@@ -16,6 +16,8 @@ PROFILES = ("legacy", "vanilla")
 EXT = ".exe" if os.name == "nt" else ""
 FLAGS = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == "nt" else 0
 SESSION = ROOT / "build/session"
+FIXTURE_IMAGE = ROOT / "build/driver-fixture/gen/image.bin"
+SIM_FRAMES, SIM_GAMES = 60, 2
 PRIVATE = ROOT / "private/launcher"
 NATIVE = ROOT / "private/full"
 
@@ -67,6 +69,42 @@ def run(argv, *, data=None, timeout=180, cwd=ROOT):
         text = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
         raise Unavailable(text[-420:] if text else f"Process stopped with status {proc.returncode}.")
     return proc.stdout.decode("utf-8", "replace")
+
+
+def simulated_script(slot):
+    """One local controller. Only the peer supplies the other player's input."""
+    kind = ("gamecube", "pro")[slot]
+    rows = ["s4 input script 1"]
+    for n, frame in enumerate(range(0, SIM_FRAMES, 3 + slot)):
+        button = ("none", "a", "b", "x", "down")[n % 5]
+        x = ((frame + slot) * 19) % 201 - 100
+        rows.append(f"{frame} {slot + 1} {kind} {button} {x} 0 0 0 0 0")
+    return "\n".join(rows) + "\n"
+
+
+def simulation_summary(answer, profile, slot):
+    error = "The peers did not confirm the complete simulation and rematch."
+    if (not isinstance(answer, dict) or answer.get("profile") != profile
+            or answer.get("slot") != slot or answer.get("playable") is not False
+            or answer.get("status") != "simulated" or not isinstance(answer.get("games"), list)
+            or len(answer["games"]) != SIM_GAMES):
+        raise Unavailable(error)
+    transcripts = set()
+    rewinds = 0
+    for number, game in enumerate(answer["games"], 1):
+        if (not isinstance(game, dict) or game.get("number") != number
+                or game.get("agreement") is not True
+                or not all(game.get(k) == SIM_FRAMES for k in ("frames", "confirmed", "acknowledged"))
+                or not all(isinstance(game.get(k), str) and re.fullmatch("[0-9a-f]{64}", game[k])
+                           for k in ("transcript", "state_digest"))
+                or game["transcript"] in transcripts
+                or type(game.get("checksums")) is not int or game["checksums"] < 1
+                or type(game.get("rewinds")) is not int or game["rewinds"] < 0):
+            raise Unavailable(error)
+        transcripts.add(game["transcript"])
+        rewinds += game["rewinds"]
+    return (f"{profile.title()} peer simulation passed. {SIM_FRAMES * SIM_GAMES} confirmed frames, "
+            f"{rewinds} local rewinds and one rematch. Synthetic inputs only.")
 
 
 @dataclass(frozen=True)
@@ -129,20 +167,37 @@ class Profile:
             raise Unavailable("The native report did not prove the selected profile.")
         return f"{self.mode.title()} passed local rollback and mixed-mode rejection. Synthetic game only."
 
-    def connect(self, local, peer, slot, invite, binaries=SESSION):
+    def _peer(self, local, peer, slot, invite, binaries, *, simulation=False):
         target, loopback = address(peer)
         if slot not in (0, 1):
             raise Unavailable("Choose player 1 or player 2.")
-        if not re.fullmatch(r"[0-9a-f]{64}", invite.strip()):
+        if not re.fullmatch(r"[0-9a-f]{64}", invite.strip()) or invite.strip() == "0" * 64:
             raise Unavailable("Both players need the same 64-character invitation code.")
-        command = [binaries / ("s4_direct" + EXT), "--profile", self.mode, "--port", port(local),
+        target_name = "s4_direct_session" if simulation else "s4_direct"
+        command = [binaries / (target_name + EXT), "--profile", self.mode, "--port", port(local),
                    "--peer", target, "--slot", slot]
         command.append("--loopback" if loopback else "--direct")
-        answer = json.loads(run(command, data=(invite.strip() + "\n").encode("ascii"), timeout=20))
+        return command, (invite.strip() + "\n").encode("ascii")
+
+    def connect(self, local, peer, slot, invite, binaries=SESSION):
+        command, data = self._peer(local, peer, slot, invite, binaries)
+        answer = json.loads(run(command, data=data, timeout=20))
         if (answer.get("profile") != self.mode or answer.get("slot") != slot
                 or answer.get("status") != "acknowledged" or answer.get("playable") is not False):
             raise Unavailable("The peer did not acknowledge the selected mode and slot.")
         return f"{self.mode.title()} peer check passed. Connection closed after setup. No match started."
+
+    def session(self, local, peer, slot, invite, binaries=SESSION):
+        command, data = self._peer(local, peer, slot, invite, binaries, simulation=True)
+        if not FIXTURE_IMAGE.is_file():
+            raise Unavailable("Build the synthetic driver fixture before running a peer simulation.")
+        with tempfile.TemporaryDirectory(prefix="s4-peer-") as folder:
+            script = Path(folder) / "local.txt"
+            script.write_text(simulated_script(slot), encoding="ascii")
+            command.extend(["--session", "--image", FIXTURE_IMAGE, "--script", script,
+                            "--frames", SIM_FRAMES, "--games", SIM_GAMES])
+            answer = json.loads(run(command, data=data, timeout=120))
+        return simulation_summary(answer, self.mode, slot)
 
     def boot(self, game, native=NATIVE):
         if not game or not Path(game).exists():
@@ -183,6 +238,8 @@ def main():
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
     actions.add_argument("--connect", metavar="IP:PORT")
+    actions.add_argument("--session", metavar="IP:PORT",
+                         help="run a two-game peer simulation with synthetic controllers")
     parser.add_argument("--port", type=port, default=51420)
     parser.add_argument("--slot", type=int, choices=[0, 1], default=0)
     args = parser.parse_args()
@@ -191,9 +248,11 @@ def main():
         print(client.rollback(args.bin_dir, args.full_check))
     elif args.boot_check:
         print(client.boot(args.boot_check))
-    elif args.connect:
+    elif args.connect is not None or args.session is not None:
         import getpass
-        print(client.connect(args.port, args.connect, args.slot, getpass.getpass("Private invite code: "), args.bin_dir))
+        action = client.session if args.session is not None else client.connect
+        peer = args.session if args.session is not None else args.connect
+        print(action(args.port, peer, args.slot, getpass.getpass("Private invite code: "), args.bin_dir))
     else:
         from .window import open_launcher
         open_launcher(client)

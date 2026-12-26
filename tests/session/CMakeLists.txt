@@ -59,3 +59,18 @@ endif()
 add_executable(s4_direct EXCLUDE_FROM_ALL "${root}/launcher/direct.cpp")
 target_compile_definitions(s4_direct PRIVATE S4_REVISION="${S4_REVISION}")
 target_link_libraries(s4_direct PRIVATE s4_net s4_mono)
+
+# Keep the scripted driver out of the standalone connection check.
+add_executable(s4_direct_session EXCLUDE_FROM_ALL
+    "${root}/launcher/direct.cpp" "${root}/launcher/direct_session.cpp"
+    "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+target_include_directories(s4_direct_session PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
+target_compile_definitions(s4_direct_session PRIVATE S4_DIRECT_SESSION S4_REVISION="${S4_REVISION}")
+target_compile_options(s4_direct_session PRIVATE -ffp-contract=off -fno-strict-aliasing)
+if(S4_CHECK_RETURNS)
+  target_compile_definitions(s4_direct_session PRIVATE S4_CHECK_RETURNS)
+endif()
+target_link_libraries(s4_direct_session PRIVATE s4_net s4_mono content)
+if(WIN32)
+  target_link_libraries(s4_direct_session PRIVATE shell32)
+endif()

@@ -112,6 +112,8 @@ def open_launcher(initial):
             try:
                 if task == "connect":
                     answer = obj.connect(*args)
+                elif task == "session":
+                    answer = obj.session(*args)
                 elif task == "boot":
                     answer = obj.boot(Path(path)) if path else "Select a WUA or title folder first."
                 elif task == "save":
@@ -125,6 +127,7 @@ def open_launcher(initial):
             btn.config(state="disabled")
         running = True
         status.set(NAME[obj.mode] + "    /    " + {"connect": "Waiting for the other player…", "boot": "Checking native startup…",
+                                                 "session": "Synchronizing synthetic inputs and testing a rematch…",
                                                  "save": "Saving…", "rollback": "Testing two local peers…"}[task])
         Thread(target=worker, daemon=False).start()
         root.after(180, finish)
@@ -173,8 +176,8 @@ def open_launcher(initial):
     panel.pack(fill="x", padx=15, pady=11)
     line = row(panel)
     label(line, "Direct Connect", WHITE, 15, True).pack(side="left")
-    label(line, "ROLLBACK  /  PEER CHECK", SKY, 9, True).pack(side="right")
-    label(panel, "Choose opposite player slots and share a private invite. This checks the connection, then disconnects.",
+    label(line, "ROLLBACK  /  SIMULATION", SKY, 9, True).pack(side="right")
+    label(panel, "Choose opposite slots and share a private invite. Both players must choose the same test.",
           MUTED, 10, wraplength=680, justify="left").pack(anchor="w", pady=(1, 5))
     line = row(panel)
     for n in (0, 1):
@@ -193,7 +196,8 @@ def open_launcher(initial):
     line = row(panel)
     button(line, "Test local rollback", lambda: start("rollback")).pack(side="left")
     button(line, "Check native boot", lambda: start("boot")).pack(side="left", padx=8)
-    label(line, "Local tests run without a game window.", MUTED, 9).pack(side="right")
+    button(line, "Run peer simulation", lambda: start("session"), bg=SKY, fg=BG).pack(side="right")
+    label(line, "Synthetic inputs only", MUTED, 9).pack(side="right", padx=8)
     label(content, "Match play is still blocked by the incomplete base title and renderer.", SUN, 10, True,
           anchor="w").pack(fill="x", pady=(4, 2))
     label(content, "", MINT, 10, textvariable=status, wraplength=686, justify="left", anchor="w").pack(fill="x")

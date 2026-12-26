@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// One bounded pre-match exchange. No gameplay, lobby, relay or discovery.
+// Exact-endpoint setup shared by the preflight and scripted session targets.
 #include "../net/rollback_session.h"
+#ifdef S4_DIRECT_SESSION
+#include "direct_session.h"
+#endif
 #include "monocypher.h"
 #include <charconv>
 #include <chrono>
@@ -24,6 +27,9 @@ struct Options {
     int slot = -1;
     GameplayProfile profile = GameplayProfile::Legacy;
     bool loopback = false;
+#ifdef S4_DIRECT_SESSION
+    launcher::Simulation simulation;
+#endif
 };
 
 bool number(std::string_view text, uint16_t& out) {
@@ -53,11 +59,20 @@ bool endpoint(std::string_view text, Options& opts) {
 }
 
 bool parse_args(int argc, char** argv, Options& opts) {
+#ifdef S4_DIRECT_SESSION
+    bool session = false;
+    auto& sim = opts.simulation;
+#else
     if (argc != 10) return false;
+#endif
     std::string_view peer;
     bool mode = false, profile = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view key = argv[i];
+#ifdef S4_DIRECT_SESSION
+        if (key == "--session" && !session) { session = true; continue; }
+        if (key == "--stress" && !sim.stress) { sim.stress = true; continue; }
+#endif
         if (key == "--loopback" || key == "--direct") {
             if (mode) return false;
             mode = true;
@@ -66,6 +81,19 @@ bool parse_args(int argc, char** argv, Options& opts) {
         }
         if (++i == argc) return false;
         const std::string_view value = argv[i];
+        if (value.empty()) return false;
+#ifdef S4_DIRECT_SESSION
+        if (key == "--image" && !sim.image) { sim.image = argv[i]; continue; }
+        if (key == "--script" && !sim.script) { sim.script = argv[i]; continue; }
+        if (key == "--frames" && !sim.frames) {
+            if (!number(value, sim.frames) || sim.frames < 16 || sim.frames > 10000) return false;
+            continue;
+        }
+        if (key == "--games" && !sim.games) {
+            if (!number(value, sim.games) || !sim.games || sim.games > 5) return false;
+            continue;
+        }
+#endif
         if (key == "--slot" && opts.slot < 0 && (value == "0" || value == "1")) {
             opts.slot = value == "1";
         } else if (key == "--profile" && !profile && (value == "legacy" || value == "vanilla")) {
@@ -77,6 +105,10 @@ bool parse_args(int argc, char** argv, Options& opts) {
             if (!number(value, opts.port) || !opts.port) return false;
         } else return false;
     }
+#ifdef S4_DIRECT_SESSION
+    if (!session || !sim.image || !sim.script || !sim.frames || !sim.games ||
+        (sim.stress && !opts.loopback)) return false;
+#endif
     return profile && mode && opts.slot >= 0 && opts.port && endpoint(peer, opts);
 }
 
@@ -108,22 +140,37 @@ uint64_t micros() {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
 }
 
-int run(const Options& opts) {
+int run(Options& opts) {
+    SessionDescriptor descriptor;
+    descriptor.profile = opts.profile;
+    descriptor.build_id = std::string(kPadSchema) + S4_REVISION;
+#ifdef S4_DIRECT_SESSION
+    if (!opts.simulation.prepare(descriptor, opts.slot)) {
+        std::fputs("Expected a readable local image and one valid input script for this slot.\n", stderr);
+        return 2;
+    }
+#endif
     Bytes32 invite{};
     if (!invitation(invite)) {
         crypto_wipe(invite.data(), invite.size());
         std::fputs("Expected a private invitation on redirected stdin (64 hex digits and newline).\n", stderr);
         return 2;
     }
-    SessionDescriptor descriptor;
-    descriptor.profile = opts.profile;
-    descriptor.build_id = std::string(kPadSchema) + S4_REVISION;
-    // This preflight has no game image. Leave content_hash unset.
     derive(invite, "s4/direct/preflight/match/v1", descriptor.match_id.data(), descriptor.match_id.size());
     PeerConnector link;
+#ifdef S4_DIRECT_SESSION
+    FaultLink test_link(link, {uint32_t(opts.slot + 1)});
+    Link& transport = opts.simulation.stress ? static_cast<Link&>(test_link) : link;
+#else
+    Link& transport = link;
+#endif
     RollbackSession session;
     SessionOptions config;
     config.pump_thread = false;
+#ifdef S4_DIRECT_SESSION
+    config.max_games = opts.simulation.games;
+    config.time_sync = false;
+#endif
     SessionCallbacks callbacks;
     callbacks.now_us = micros;
     session.configure(callbacks, config);
@@ -144,43 +191,61 @@ int run(const Options& opts) {
     if (std::string_view(S4_REVISION).empty() || std::string_view(S4_REVISION) == "unknown" ||
         !validate(descriptor, nullptr) || !link.open(opts.port, nullptr, opts.loopback) ||
         !link.connect_exact(opts.peer, micros(), nullptr) ||
-        !session.start(descriptor, opts.slot, link, &descriptor.players[1-opts.slot].identity_key)) {
+        !session.start(descriptor, opts.slot, transport, &descriptor.players[1-opts.slot].identity_key)) {
         std::fputs("Could not initialize Direct Connect. Check the local UDP port and build.\n", stderr);
         return 3;
     }
 
     const auto deadline = Clock::now() + 10s;
     auto ack = Clock::time_point::max();
+    bool agreed = false;
     while (Clock::now() < deadline) {
         session.tick();
         // INFO is sent only after the peer accepts our matching descriptor.
         // Its authenticated revision-2 advertisement proves remote Ready.
-        // No input is requested or sent. Keep servicing reliable acks briefly.
+        // No input is requested or sent here.
         if (session.state() == SessionState::Ready && session.peer_takes_early_pads()) {
-            if (ack == Clock::time_point::max()) ack = Clock::now();
             link.flush();
-            if (!link.reliable_pending() && Clock::now() - ack >= 200ms) break;
+            if (!link.reliable_pending()) {
+                agreed = true;
+                // A preflight partner can leave as soon as it has proof.
+                // Keep servicing its acks without discarding our own proof
+                // when the peer's normal goodbye arrives during this grace.
+                if (ack == Clock::time_point::max()) ack = Clock::now();
+                if (Clock::now() - ack >= 200ms) break;
+            }
         }
         if (session.state() == SessionState::Failed) break;
         std::this_thread::sleep_for(4ms);
     }
-    const bool agreed = ack != Clock::time_point::max();
-    session.stop();
+#ifdef S4_DIRECT_SESSION
+    agreed = agreed && session.state() == SessionState::Ready;
+#endif
     if (!agreed) {
-        std::fputs("Peer did not confirm. Check the invitation, opposite slots, build, profile and endpoint.\n", stderr);
+        std::fputs("Peer did not confirm. Check the invitation, opposite slots, build, profile, endpoint and setup.\n", stderr);
         return 4;
     }
+#ifdef S4_DIRECT_SESSION
+    return opts.simulation.run(session, link, test_link, opts.slot, opts.profile);
+#else
+    session.stop();
     std::printf("{\"status\":\"acknowledged\",\"profile\":\"%s\",\"slot\":%d,\"playable\":false}\n",
                 opts.profile == GameplayProfile::Legacy ? "legacy" : "vanilla", opts.slot);
     return 0;
+#endif
 }
 } // namespace
 
 int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
+#ifdef S4_DIRECT_SESSION
+        std::fputs("Usage: s4_direct_session --session --image FILE --script FILE --frames N --games N "
+                   "--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port --loopback|--direct [--stress]\n", stderr);
+#else
         std::fputs("Usage: s4_direct --profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port "
                    "--loopback|--direct\n", stderr);
+#endif
         return 2;
     }
     return run(opts);
