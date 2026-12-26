@@ -1,5 +1,9 @@
 # game
 
+The [runtime adapter](RUNTIME.md) combines these helpers with per-player
+fighter events, stock input bypass and driver checkpoints. The linked test
+uses the project's synthetic guest. Retail fighter bindings remain open.
+
 These are offline controls and practice helpers for the two-player driver.
 Each simulation owns a Controls value. Push the actual pads once per tick.
 Use the live pad for sticks, holds and releases. Consume a button edge with

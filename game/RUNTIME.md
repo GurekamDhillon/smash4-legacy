@@ -1,0 +1,88 @@
+# Fighter input and state adapter
+
+[RuntimeAdapter](runtime_adapter.h) runs on the simulation thread. It joins
+the two canonical controller samples with events from the fighter and stage
+code. All state is per match. No controller, clock or process-global game
+state is polled.
+
+## Input and effects
+
+Start one adapter per match or rematch. Supply the agreed
+`mu_net::SessionDescriptor`. Legacy also needs a `MatchSetup` with imported
+`Rules`, both players' `Parameters`, calibrated flick and neutral gates, and
+the buttons mapped to jump and dodge. Gate values in the tests are synthetic.
+Vanilla needs no setup. It rejects every Legacy assist in the descriptor,
+ignores all fighter events and passes the original pad object to the driver.
+
+Supply one `FighterEvents` record per player per simulated tick. Set
+`present` only for a mapped fighter. Missing actors, a new stock and a
+controller change clear that player's previous edges and effects. The action
+buffer age and manual L-cancel choice survive a reset.
+
+| Signal supplied by the game | Effect returned to the simulation |
+| --- | --- |
+| Eligible buffered buttons and optional cancel | One fresh or buffered press with its direction and age |
+| Facing, speed, dash and special windows | Turn request, up-smash cancellation or a changed facing and velocity |
+| Lagged aerial landing entry | Player-specific landing lag and optional green or red tint |
+| Eligible air dodge and resolved contact | Dodge velocity or special landing with horizontal speed and lag |
+| Ordinary impact and pre-hit pose | Knockback and victim hitlag before damage-state selection |
+| Subsequent damage freeze and release | SDI or ASDI displacement, then the eligible launch vector |
+
+Pass the exact move and contact transitions, including ticks with no action.
+Ordinary landings and auto-cancel windows omit `landing`. A wall or rejected
+platform crossing cannot produce a dodge landing. Feed the resolved launch
+velocity on release. Route displacement through stage collision before
+applying launch. When collision changes the launch vector, use the staged
+procedure in [Defense](DEFENSE.md). Do not run both DI paths. Caller-owned
+effects must be rollback-safe. Present the tint from the corrected frame.
+
+## Existing entry points
+
+- **Local simulation.** After `driver::start`, call `adapter.start` at frame
+  zero. Call `adapter.drive(pads, events, apply)` in place of the outer
+  capture and step pair. It captures before invoking the Legacy-only effect
+  callback, then calls `driver::step` with the unchanged pads. Call
+  `adapter.rewind(n)` to restore both histories to completed frame n. A
+  failed step attempts the same restoration. Only write checkpointed state
+  from `apply`. Draws, audio and saves belong on the confirmation path.
+- **Network simulation.** `net/driver_peer.h` already captures and steps
+  the driver. Use the two callbacks of `DriverMatch::advance` instead of
+  `drive`. In the hitlag callback read the restored state for wire tick n,
+  save its two event records and return their hitlag flags. In the action
+  callback call `adapter.corrected(n, controls, events, effects)` with the
+  already sampled controls. Reject a false result. Apply the effects to the
+  simulation and return the action digest required by the matcher. Tick 1
+  starts at driver frame 0. Replayed ticks automatically recover the
+  corresponding input history. Vanilla bypasses both Legacy callbacks.
+- **Trace comparison.** `tick(n, pads, events, effects)` runs without the
+  guest. Here n is the number of completed frames. `restore(n)` discards
+  later checkpoints, bounded by `driver::MOST_CAPTURES`. This path does
+  not advance or restore the guest.
+
+The verified controller bridge is `driver::step` → `os::set_pad` →
+`VPADRead`, `KPADReadEx` or `HPADRead`. These functions expose controller
+samples. They do not expose fighter actions or collision results. The
+production guest still needs a verified per-fighter state reader, an
+eligible action callback and a fighter-specific tint sink. The address
+used by the test belongs solely to the project's synthetic guest.
+
+## Reproduce the checks
+
+With Clang in an x64 developer shell, run from the repository root.
+
+```powershell
+New-Item -ItemType Directory build/adapter-check -Force | Out-Null
+clang++ -std=c++20 -O2 -ffp-contract=off -Wall -Wextra -Werror -I runtime/ppc tests/game/runtime_adapter.cpp -o build/adapter-check/trace.exe
+if ($LASTEXITCODE -eq 0) { & .\build\adapter-check\trace.exe }
+python tests/game/adapter_fixture.py
+```
+
+The last command reuses the [native session test build](../tests/session/README.md).
+It checks the synthetic ELF for the 24-byte `who` array declared in
+`tests/driver/guest.c`. Only the test sink reads and writes those actors'
+horizontal positions and velocities through `os::rd32` and `os::wr32`.
+The guest consumes those values in movement, graphics and audio. The test
+compares a raw 32-frame run to Vanilla, verifies Legacy changes memory
+and graphics, then checks all four hashes on every frame of a corrected
+Legacy run against a straight run. It also tests guest exit and recovery.
+The fixture has no real aerial animations, combat collisions or player models.
