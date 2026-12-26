@@ -89,9 +89,11 @@ struct DashTurn {
             if (!can_turn) return Turn::None;
             return jump ? Turn::ReverseJump : Turn::ReverseDash;
         }
-        if (!can_pivot) pending = false;
-        if (pending && jump) { pending = false; return Turn::ReverseJump; }
-        if (pending && neutral) { pending = false; return Turn::PivotSlide; }
+        // Playtest rule: only the very next tick may convert this turn.
+        const bool follow_up = pending && can_pivot;
+        pending = false;
+        if (follow_up && jump) return Turn::ReverseJump;
+        if (follow_up && neutral) return Turn::PivotSlide;
         return Turn::None;
     }
 };
