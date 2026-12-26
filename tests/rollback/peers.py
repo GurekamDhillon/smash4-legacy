@@ -23,7 +23,8 @@ EXT = ".exe" if sys.platform == "win32" else ""
 IMAGE = FIXTURE / "gen/image.bin"
 BINS = FIXTURE / "out"
 STATS = ("confirmed", "ack", "rewinds", "replayed", "deepest", "stalls", "early_used",
-         "predicted", "samples_judged", "samples_exact", "commits_received", "acks_received")
+         "predicted", "samples_judged", "samples_exact", "commits_received", "acks_received",
+         "tv_blocks", "gamepad_blocks")
 
 
 def scripts(folder, frames):
@@ -165,6 +166,8 @@ def match(paths, expected, ms, early, faults):
             s = dict(zip(STATS, map(int, words[1:])))
             if s["confirmed"] != frames or s["ack"] != frames or s["deepest"] > 7:
                 raise Failed("invalid confirmation count or excessive rewind")
+            if s["tv_blocks"] != s["gamepad_blocks"] or not 5 * frames <= s["tv_blocks"] <= 6 * frames:
+                raise Failed("incomplete or duplicated output blocks")
             if ms and not (s["rewinds"] and s["predicted"] and s["replayed"]):
                 raise Failed("delay did not exercise rollback")
             if ms and early and not (s["early_used"] and s["samples_judged"] > s["samples_exact"]):

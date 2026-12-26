@@ -25,8 +25,8 @@ public:
 
     // Wire frame n starts at driver frame n-1. A sample may correct a prediction,
     // but cannot release a single frame to the confirmed-output consumer.
-    template<class Observe, class Confirm>
-    bool tick(mu_net::InputTransport& link, Observe observe, Confirm confirm) {
+    template<class Begin, class Observe, class Confirm>
+    bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm) {
         if ((local != 0 && local != 1) || driver::frame() != uint64_t(head) ||
             link.remote_latest() < final || link.local_latest() < head ||
             link.local_latest() - final > mu_net::kMaxCommitHistory ||
@@ -59,6 +59,7 @@ public:
             used[n % used.size()] = remote;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
+            begin(n);
             if (driver::step(pads) != driver::Step::Done || driver::frame() != uint64_t(n)) return false;
             observe(n);
         }
