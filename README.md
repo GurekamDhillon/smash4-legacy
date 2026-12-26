@@ -2,7 +2,9 @@
 
 Smash 4 (Wii U) made to feel like Melee, as a native PC game with rollback online. Working name.
 
-**Private project. Never upload game files, or anything made from them.** Players supply their own dumps.
+**This source repository is public. Keep game files and anything made from them local.**
+Use `private/` for dumps, generated code, extracted assets and stats. Never attach them to issues or pull requests.
+Before pushing, run `python tests/test_no_game_files.py` in a full clone and review the staged changes.
 
 | Folder | What it holds |
 |---|---|
@@ -16,13 +18,14 @@ Smash 4 (Wii U) made to feel like Melee, as a native PC game with rollback onlin
 | `private/` | Dumps, generated code and stats. **Ignored by git** |
 
 - The plan: [docs/PLAN.md](docs/PLAN.md)
-- What is done: [docs/PROGRESS-2026-12-24.md](docs/PROGRESS-2026-12-24.md)
+- [Setup and review handoff](docs/TASK-4.md)
+- [Earlier progress report](docs/PROGRESS-2026-12-24.md)
 
 ## Set up a Windows PC
 
-Double-click `tools/setup_windows.bat`. It installs only what is missing, writes down what it installed, and downloads the reference source code.
+Run `tools\setup_windows.bat -CheckOnly` in a terminal for a read-only tool and file check. It accepts portable tools on PATH. Then run `tests\windows\run.bat` to verify compilation, linking and execution on Windows x64.
 
-When the project is finished, `tools/cleanup_windows.bat` removes what setup added, and nothing else.
+Double-clicking `tools/setup_windows.bat` starts the full installer. It uses WinGet for missing packages and downloads reference sources. Review the prompts in `tools/cleanup_windows.bat` carefully. They include deletion of local reference and generated folders.
 
 ## Status
 
@@ -31,7 +34,7 @@ When the project is finished, `tools/cleanup_windows.bat` removes what setup add
 | 1. Check the dump | Done |
 | 2. Melee numbers | Done |
 | 3. Menus | Design v9 ready. Waiting for Hero, not in the game yet |
-| 4. Project setup | Repository done. PC tools pending |
+| 4. Project setup | [File checks and Windows x64 compiler test passed](docs/TASK-4.md). Reference directories unverified |
 | 5. Code to C++ | Matches Dolphin, and all of the game's code decodes. Compiling it is left: [docs/TASK-5.md](docs/TASK-5.md) |
 | 6. Boot | Scheduler, save states, files, controllers and 387 system functions work in test programs. Not the real game yet: [docs/TASK-6.md](docs/TASK-6.md) |
 | 7 to 12 | Not started |

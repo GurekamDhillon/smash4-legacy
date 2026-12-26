@@ -43,9 +43,9 @@ We are making Smash 4 feel like Melee, the way Legacy TE did it for Brawl, as a 
 
 ### [ ] Task 4: Set up the project
 
-> Do Task 4 only: follow section 5. Install what is missing, get the source code, and create the private project with its .gitignore. Show me the folder list and prove that private/ is ignored by git.
+> Do Task 4 only. Follow section 5. Install the missing tools, get the reference source locally and check the public source repository. Show the folder list and prove that private/ is ignored by Git.
 
-**Done when:** the project exists, is private, and git ignores `private/`.
+**Done when:** the source repository exists, Git ignores `private/`, and the local setup checks pass.
 
 ### [ ] Task 5: Turn the game's code into C++
 
@@ -99,7 +99,7 @@ We are making Smash 4 feel like Melee, the way Legacy TE did it for Brawl, as a 
 
 **Done when:** Hero says it is ready.
 
-**STOP. Nothing goes public until Hero says so.**
+**STOP. Wait for Hero before a public release.** Source changes can be published. Game files and anything made from them stay private.
 
 ---
 
@@ -195,7 +195,7 @@ git clone https://github.com/doldecomp/melee.git melee-decomp
 
 ### Create the project
 
-Make it a new private repository:
+Use this layout in the public source repository. Keep the local `private/` directory out of Git.
 
 ```
 smash4-legacy/
