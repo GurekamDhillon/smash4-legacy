@@ -62,7 +62,7 @@ See the [Windows instructions](../tests/README.md#windows-synthetic-tests).
 | Native Windows test | Observed result |
 |---|---|
 | Scheduler rules | 33 checks passed |
-| General OS guest on Windows | 671 checks passed, cleanup and guest exit 7 confirmed. 1,000 seven-frame comparisons with zero differences |
+| General OS guest on Windows | 1,185 checks passed, cleanup and guest exit 7 confirmed. 1,000 seven-frame comparisons with zero differences |
 | Two independent runs | Both memory and thread hashes matched on 2,000 frames |
 | Seven-frame rollback | 10,000 confirmed frames, zero differences. Median 28.45 ms per measured iteration, slowest 1% over 60.11 ms |
 | Boundary cases | 1, 6, 7, 8 and 15 frames all compared fully. Four invalid counts and a wrong progress address were rejected |
@@ -70,7 +70,7 @@ See the [Windows instructions](../tests/README.md#windows-synthetic-tests).
 | Synthetic storage, first run | 896 checks passed. 1,000 frames compared with zero differences |
 | Same storage, second run | Previous saves found. 905 checks passed. 1,000 frames compared with zero differences |
 
-The separate `core` run compiled 17 functions and 4,251 instructions with
+The separate `core` run compiled 17 functions and 4,374 instructions with
 zero undecodable instructions or branches to unknown code. A freestanding
 test helper supplies the missing `__umoddi3` for this guest only. This
 run does not compare formatted output or calendar values to Linux/qemu.

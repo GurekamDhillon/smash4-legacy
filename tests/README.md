@@ -11,7 +11,7 @@ No game file is needed for any of these.
 | `tests\windows\run.bat scheduler` | Adds 33 native scheduler, locking and save-state checks |
 | `tests\windows\run.bat rollback` | Adds two independent 2,000-frame logs and a seven-frame rollback test with 10,000 confirmed frames |
 | `tests\windows\run.bat os` | Runs synthetic display, controller and storage tests. Checks the save tree twice |
-| `tests\windows\run.bat core` | Runs the general OS guest, checks all 671 assertions and guest shutdown, then verifies 1,000 seven-frame rollbacks |
+| `tests\windows\run.bat core` | Runs the general OS guest, checks all 1,185 assertions and guest shutdown, then verifies 1,000 seven-frame rollbacks |
 | `tests/oracle/run.sh <dolphin source> 3000` | Every instruction gives the same bits as Dolphin's interpreter |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
 | `python tests/driver/fixture.py` | Builds the small made-up game and `headless`, on Windows or Linux, and compares two runs. **Start here to write rollback tests** |

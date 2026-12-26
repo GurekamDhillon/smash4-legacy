@@ -122,7 +122,8 @@ def run_system(case, canvas, *extra, build=OS_BUILD):
                 and "1000 compared, 0 different" in output and "BAD" not in output)
     if case == "core":
         lines = {line.strip() for line in output.splitlines()}
-        complete = complete and {"671 checks, 0 bad", "cleanup 7", "ok ended with code 7"} <= lines
+        # The original 671 checks plus 512 mutexes, heap stability and slot reuse.
+        complete = complete and {"1185 checks, 0 bad", "cleanup 7", "ok ended with code 7"} <= lines
     if result.returncode or not complete:
         print(output, flush=True)
         result.check_returncode()
