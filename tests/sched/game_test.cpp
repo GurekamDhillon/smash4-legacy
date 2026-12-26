@@ -3,6 +3,7 @@
 //     game_test <image.bin> rollback N pads_hex done_hex   one run straight, then one that guesses the controllers wrong for
 //                                      7 frames, goes back and plays them again, on every single frame
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../../runtime/ppc/image.h"
 #include "../../runtime/sched/sync.h"
 #include "../../runtime/state/save.h"
 #include "game.h"
@@ -49,16 +50,7 @@ static const struct { const char* name; ppc::Fn fn; } system_calls[] = {
 
 static void boot(const char* path) {
   if (!state::init()) { puts("not enough memory"); exit(2); }
-  static Context h{};
-  FILE* f = fopen(path, "rb"); char magic[4]; uint32_t s[3];
-  if (!f || fread(magic, 1, 4, f) != 4) exit(2);
-  while (fread(s, 4, 3, f) == 3) {
-    for (auto& x : s) x = __builtin_bswap32(x);
-    std::vector<uint8_t> data(s[2]);
-    if (s[2] && fread(data.data(), 1, s[2], f) != s[2]) exit(2);
-    for (uint32_t i = 0; i < s[2]; ++i) ppc::st8(h, ppc::g_memory, s[0] + i, data[i]);
-  }
-  fclose(f);
+  if (const char* wrong = ppc::load_image(path)) { fprintf(stderr, "%s\n", wrong); exit(2); }
   game::register_functions();
   for (uint32_t i = 0; i < game::import_count; ++i) {
     bool found = false;
@@ -93,6 +85,24 @@ static void play(uint64_t frame, uint32_t p0, uint32_t p1) {
 }
 struct Hash { uint64_t memory, threads; bool operator==(const Hash&) const = default; };
 static Hash hash() { return {state::hash_memory(), sched::hash()}; }
+// Proof that the controllers reach the game. Plays the same frames twice; the second time one player's controller
+// changes on the last frame only. Then both runs get the same, empty controllers in memory. If the hashes still
+// match, nothing but the controller words differed: the game never looked at them.
+static bool input_matters(const char* path, uint32_t player) {
+  static Context h{};
+  constexpr uint32_t FRAMES = 3;
+  Hash end[2];
+  for (uint32_t changed = 0; changed < 2; ++changed) {
+    boot(path);
+    for (uint32_t f = 0; f < FRAMES; ++f) {
+      const uint32_t flip = changed && f == FRAMES - 1 ? 0x40 : 0;       // the stick, a quarter of its range
+      play(f, script(f, 0) ^ (player == 0 ? flip : 0), script(f, 1) ^ (player == 1 ? flip : 0));
+    }
+    ppc::st32(h, ppc::g_memory, pads_at, 0); ppc::st32(h, ppc::g_memory, pads_at + 4, 0);
+    end[changed] = hash();
+  }
+  return end[0].memory != end[1].memory;
+}
 static double ms(std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); }
 
 static bool number(const char* text, uint32_t& value, int base) {
@@ -110,6 +120,8 @@ int main(int argc, char** argv) {
     fputs("expected image.bin hashes|rollback frames pads_hex frame_done_hex\n", stderr);
     return 2;
   }
+  for (uint32_t player = 0; player < 2; ++player)
+    if (!input_matters(argv[1], player)) { fprintf(stderr, "player %u's controller does not change the game: wrong address?\n", player + 1); return 1; }
   boot(argv[1]);
   if (!strcmp(argv[2], "hashes")) {
     for (uint32_t f = 0; f < n; ++f) { play(f, script(f, 0), script(f, 1)); const Hash h = hash(); printf("%u %016llX %016llX\n", f, (unsigned long long)h.memory, (unsigned long long)h.threads); }

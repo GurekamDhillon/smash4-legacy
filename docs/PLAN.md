@@ -403,7 +403,7 @@ Tested on the target file.
 
     python check_smash4_dump.py "<update folder>/code/cross_f.rpx"
 
-Reads only. Needs Python 3.9+, no packages.
+Reads only. Needs Python 3.9+, no packages. Exit code: 0 only if this is the target file.
 """
 import hashlib, struct, sys, zlib
 
@@ -441,10 +441,11 @@ def main(path):
             for w in struct.unpack(">%dI" % (len(body) // 4), body)[1::3]:
                 kinds[w & 255] = kinds.get(w & 255, 0) + 1
             print("code relocations:", ", ".join("%s %d" % (RELOCS.get(k, k), n) for k, n in sorted(kinds.items())))
+    return 0 if sha == KNOWN else 1
 
 
 if __name__ == "__main__":
-    main(sys.argv[1]) if len(sys.argv) == 2 else sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)
 ```
 
 ## Appendix B: melee_stats.py
@@ -513,15 +514,18 @@ def main(iso, out):
         fighters[who] = {k: read(d, at) for k, at in FLOATS.items()}
         fighters[who]["max_jumps"] = struct.unpack(">i", d[0x58:0x5C])[0]
     rules = first_struct("PlCo.dat")
+    fox = fighters["Fox"]
+    if (fox["dash_max_velocity"], fox["gravity"], fox["weight"]) != (2.2, 0.23, 75.0):
+        print("Fox check: FAILED, nothing was written")          # wrong numbers must never reach a file
+        return 1
     with open(out, "w") as o:
         json.dump({"rules": {k: read(rules, at) for k, at in RULES.items()}, "fighters": fighters}, o, indent=1)
-    fox = fighters["Fox"]
-    ok = (fox["dash_max_velocity"], fox["gravity"], fox["weight"]) == (2.2, 0.23, 75.0)
-    print("wrote %d fighters to %s; Fox check: %s" % (len(fighters), out, "OK" if ok else "FAILED, do not use this file"))
+    print("wrote %d fighters to %s; Fox check: OK" % (len(fighters), out))
+    return 0
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:]) if len(sys.argv) == 3 else sys.exit(__doc__)
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)
 ```
 
 ## Appendix C: fast memory code

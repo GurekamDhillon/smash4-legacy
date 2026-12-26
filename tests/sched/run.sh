@@ -27,6 +27,21 @@ echo "== two runs"
 test "$(wc -l < "$b/a.txt")" -eq 2000
 cmp "$b/a.txt" "$b/b.txt"
 echo "PASS: 2000 frames, same hashes"
+echo "== wrong inputs must be refused"
+python3 - "$b/gen/image.bin" "$b" <<'EOF'
+import pathlib, sys
+data, folder = pathlib.Path(sys.argv[1]).read_bytes(), pathlib.Path(sys.argv[2])
+(folder / "wrong-signature.bin").write_bytes(b"XXXX" + data[4:])
+(folder / "cut.bin").write_bytes(data[:-5])
+(folder / "cut-header.bin").write_bytes(data + b"\0\0\0")
+(folder / "empty.bin").write_bytes(data[:4])
+EOF
+refused() { what=$1; shift; if "$@" > /dev/null 2> "$b/refused.txt"; then echo "BAD: accepted $what"; exit 1; fi; echo "refused $what: $(cat "$b/refused.txt")"; }
+for k in wrong-signature cut cut-header empty; do refused "$k" "$b/game" "$b/$k.bin" rollback 15 "$pads" "$done_at"; done
+refused "a controller address nobody reads" "$b/game" "$b/gen/image.bin" rollback 15 1F800000 "$done_at"
+refused "a second controller nobody reads" "$b/game" "$b/gen/image.bin" rollback 15 "$(printf %X $((0x$pads + 4)))" "$done_at"
+refused "a wrong frame counter" "$b/game" "$b/gen/image.bin" rollback 15 "$pads" "$pads"
+echo PASS
 echo "== rollback"; "$b/game" "$b/gen/image.bin" rollback "$n" "$pads" "$done_at"
 if command -v aarch64-linux-gnu-g++ > /dev/null && command -v qemu-aarch64 > /dev/null; then
   arm="clang++ --target=aarch64-linux-gnu -std=c++20 $flags -static"

@@ -1,5 +1,6 @@
 // Connects the game to our system functions and starts it. SPDX-License-Identifier: GPL-3.0-or-later
 #include "os.h"
+#include "../ppc/image.h"
 #include "../state/save.h"
 #include "../files/content.h"
 #include "../files/disk.h"
@@ -83,19 +84,7 @@ int bind() {
   return left;
 }
 
-static bool load_image(const char* path) {
-  FILE* f = std::fopen(path, "rb");
-  if (!f) return false;
-  char magic[4]; uint32_t s[3];
-  bool ok = std::fread(magic, 1, 4, f) == 4 && !std::memcmp(magic, "S4IM", 4);
-  while (ok && std::fread(s, 4, 3, f) == 3) {
-    for (auto& x : s) x = __builtin_bswap32(x);
-    uint8_t* to = ppc::span(s[0], s[2], true);
-    ok = to && (s[0] >= disk::BASE + disk::SIZE || (uint64_t)s[0] + s[1] <= disk::BASE) && std::fread(to, 1, s[2], f) == s[2];
-  }
-  std::fclose(f);
-  return ok;
-}
+static bool allowed(uint32_t at, uint32_t size) { return at >= disk::BASE + disk::SIZE || (uint64_t)at + size <= disk::BASE; }
 
 static void first_thread(Context& c, uint8_t* m) {       // on core 1, as on the console
   const uint32_t argc = c.r[3], argv = c.r[4];
@@ -112,7 +101,7 @@ static void first_thread(Context& c, uint8_t* m) {       // on core 1, as on the
 bool boot(const char* image, const Options& options) {
   if (!state::init()) return false;
   content::close();
-  if (!load_image(image)) return false;
+  if (const char* wrong = ppc::load_image(image, allowed)) { std::fprintf(stderr, "%s\n", wrong); return false; }
   game::register_functions();
   bind();
   wr64(BASE_TIME, options.start_time);

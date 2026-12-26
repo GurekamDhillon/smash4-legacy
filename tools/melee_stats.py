@@ -59,12 +59,15 @@ def main(iso, out):
         fighters[who] = {k: read(d, at) for k, at in FLOATS.items()}
         fighters[who]["max_jumps"] = struct.unpack(">i", d[0x58:0x5C])[0]
     rules = first_struct("PlCo.dat")
+    fox = fighters["Fox"]
+    if (fox["dash_max_velocity"], fox["gravity"], fox["weight"]) != (2.2, 0.23, 75.0):
+        print("Fox check: FAILED, nothing was written")          # wrong numbers must never reach a file
+        return 1
     with open(out, "w") as o:
         json.dump({"rules": {k: read(rules, at) for k, at in RULES.items()}, "fighters": fighters}, o, indent=1)
-    fox = fighters["Fox"]
-    ok = (fox["dash_max_velocity"], fox["gravity"], fox["weight"]) == (2.2, 0.23, 75.0)
-    print("wrote %d fighters to %s; Fox check: %s" % (len(fighters), out, "OK" if ok else "FAILED, do not use this file"))
+    print("wrote %d fighters to %s; Fox check: OK" % (len(fighters), out))
+    return 0
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:]) if len(sys.argv) == 3 else sys.exit(__doc__)
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)

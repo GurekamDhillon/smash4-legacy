@@ -6,6 +6,7 @@ No game file is needed for any of these.
 |---|---|
 | `python tests/test_no_game_files.py` | Checks ignore rules, paths, file signatures and sizes in HEAD history, the index and tracked edits. Run before every push |
 | `python tests/test_privacy_guard.py` | Exercises the file checks in temporary repositories using synthetic data |
+| `python tests/test_tools.py` | The dump and Melee tools fail when the file is not the right one, and never leave wrong numbers behind |
 | `tests\windows\run.bat` | Windows x64 only. Uses CMake and Ninja to compile, link and run a C++20 probe with Clang 23, Visual Studio 2022 and the Windows SDK |
 | `tests\windows\run.bat scheduler` | Adds 33 native scheduler, locking and save-state checks |
 | `tests\windows\run.bat rollback` | Adds two independent 2,000-frame logs and a seven-frame rollback test with 10,000 confirmed frames |
