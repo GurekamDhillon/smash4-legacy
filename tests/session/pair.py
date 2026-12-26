@@ -1,0 +1,134 @@
+"""Two independent ENet processes. No LAN, user identity, hardware or outbox.
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "rollback"))
+from peers import IMAGE, EXT, Failed, scripts, check_frame
+
+OUT = HERE.parents[1] / "build/session"
+FIELDS = ("game", "count", "rewinds", "replayed", "max_depth", "stalls", "early",
+          "checksums", "samples", "ping_us", "audio_blocks")
+
+
+def finish(child):
+    if child.poll() is None:
+        child.kill()
+    child.wait(timeout=10)
+    child.stdout.close()
+    child.stderr.close()
+
+
+def open_pair(paths, delay, count, games, mode):
+    token = secrets.token_hex(16)
+    content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
+    with ExitStack() as stack:
+        children, port = [], 0
+        for slot, path in enumerate(paths):
+            p = subprocess.Popen([OUT / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
+                                  str(delay), str(count), str(games), mode, content, token],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="ascii")
+            children.append(p)
+            stack.callback(finish, p)
+            timer = threading.Timer(60 + games * (30 + count * .05), p.kill)
+            timer.daemon = True
+            timer.start()
+            stack.callback(timer.cancel)
+            line = p.stdout.readline().strip()
+            if not re.fullmatch(r"PORT [0-9]+", line):
+                raise Failed(f"slot {slot} did not bind on localhost: {p.stderr.read()[-300:]}")
+            port = int(line.split()[1])
+            if not 1 <= port <= 65535:
+                raise Failed("invalid ephemeral port")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda p: p.communicate(), children))
+        for slot, (p, (data, err)) in enumerate(zip(children, results)):
+            if p.returncode:
+                raise Failed(f"{delay} ms {mode}, slot {slot}, exit {p.returncode}: "
+                             + " | ".join(e[-300:] for _, e in results))
+        return [data.splitlines() for data, err in results]
+
+
+def verify(lines, expected, games, slot, mode):
+    completed = []
+    position = 0
+    for line in lines:
+        words = line.split()
+        if not words:
+            raise Failed("empty record")
+        if words[0] == "H" and int(words[1]) == len(completed) + 1:
+            check_frame(words[2:], expected, slot, position)
+            position += 1
+        elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
+            result = dict(zip(FIELDS, map(int, words[1:-2])))
+            if (position != len(expected) or result["count"] != position or result["game"] != len(completed) + 1
+                    or not 0 <= result["max_depth"] <= 7 or not result["checksums"]
+                    or not 5 * position <= result["audio_blocks"] <= 6 * position
+                    or (mode == "noearly" and (result["samples"] or result["early"]))):
+                raise Failed("incomplete or out-of-order report")
+            if not re.fullmatch("[0-9a-f]{64}", words[-2]) or not re.fullmatch("[0-9a-f]{32}", words[-1]):
+                raise Failed("missing transcript or game identity")
+            completed.append((result, words[-2:]))
+            position = 0
+        else:
+            raise Failed("unrecognized session record")
+    if position or len(completed) != games or len({pair[1] for _, pair in completed}) != games:
+        raise Failed("wrong number of games or reused game identity")
+    return completed
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--frames", type=int, default=300)
+    ap.add_argument("--report", required=True, type=Path)
+    args = ap.parse_args()
+    if not 60 <= args.frames <= 10000 or args.report.exists():
+        ap.error("use a new report and 60 to 10000 frames")
+    runs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        paths, meta, expected = scripts(Path(tmp), args.frames, OUT / "driver")
+        for ms, games, mode in [(0, 1, "mismatch"), (0, 1, "desync"), (0, 1, "play"),
+                                 (40, 1, "play"), (80, 2, "play"), (120, 1, "play"), (80, 1, "noearly")]:
+            logs = open_pair(paths, ms, args.frames, games, mode)
+            if mode in ("mismatch", "desync"):
+                expected_msg = "REFUSED " + ("setup" if mode == "mismatch" else "state")
+                if not all(lines and lines[-1] == expected_msg for lines in logs):
+                    raise Failed("a control did not reject its injected fault")
+                runs.append({"test": mode, "refused_by_both": True})
+                print(f"PASS both peers rejected {mode}", flush=True)
+                continue
+            left, right = [verify(log, expected, games, slot, mode) for slot, log in enumerate(logs)]
+            if any(a[1] != b[1] for a, b in zip(left, right)):
+                raise Failed("peer transcripts or game identities disagree")
+            for (a, _), (b, _) in zip(left, right):
+                if ms and not (a["rewinds"] + b["rewinds"]):
+                    raise Failed("delay failed to exercise rollback")
+                if ms and mode == "play" and not (a["early"] + b["early"]):
+                    raise Failed("provisional input never used")
+                runs.append({"test": mode, "one_way_ms": ms, "game": a["game"], "peers": [a, b],
+                             "transcripts_equal": True, "differences": 0})
+                print(f"PASS {ms}ms {mode} game {a['game']}, 2 x {args.frames}, "
+                      f"rewinds {a['rewinds']}/{b['rewinds']}, depth {a['max_depth']}/{b['max_depth']}", flush=True)
+    with args.report.open("x", encoding="utf-8") as f:
+        json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
+                   "revision": meta["revision"], "task10_accepted": False, "runs": runs}, f, indent=2)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError, Failed) as exc:
+        sys.exit(f"Session incomplete: {exc}")

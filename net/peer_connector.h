@@ -55,7 +55,7 @@ class PeerConnector : public Link {
   PeerConnector& operator=(const PeerConnector&) = delete;
 
   // Opens the UDP socket. Port 0 lets the system choose; local_port() tells which it chose.
-  bool open(uint16_t local_port, std::string* error);
+  bool open(uint16_t local_port, std::string* error, bool loopback_only = false);
   uint16_t local_port() const { return local_port_; }
   // Starts dialing every candidate at once and accepting connections that arrive on the socket.
   // Both peers call this toward each other at the same time: each side's outgoing packets open
@@ -82,6 +82,9 @@ class PeerConnector : public Link {
   // guessed port, or one nobody named), and which side dialed it. Empty before one is chosen.
   std::string path_text() const;
   uint64_t packets_refused() const { return refused_; }
+  // Query on the network thread before closing a completed series. Flush
+  // sends packets but does not wait for the other host to acknowledge them.
+  bool reliable_pending() const;
 
   // Link
   bool send(uint8_t channel, const uint8_t* data, size_t size, bool reliable) override;
@@ -96,6 +99,7 @@ class PeerConnector : public Link {
  private:
   struct Impl;
   Impl* impl_;
+  bool loopback_only_ = false;
   uint16_t local_port_ = 0;
   ConnectState state_ = ConnectState::Idle;
   ConnectFailure failure_ = ConnectFailure::None;

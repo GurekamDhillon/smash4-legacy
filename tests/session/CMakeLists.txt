@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.20)
+project(s4_session LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(S4_DEPENDENCIES "" CACHE PATH "Installed directory containing enet and monocypher")
+if(NOT WIN32 OR NOT S4_GENERATED OR NOT EXISTS "${S4_DEPENDENCIES}/enet/include/enet/enet.h"
+   OR NOT EXISTS "${S4_DEPENDENCIES}/monocypher/monocypher-ed25519.c")
+  message(FATAL_ERROR "Needs the generated fixture, x64 Windows and the two local dependencies. See README.md.")
+endif()
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+add_subdirectory("${root}" driver EXCLUDE_FROM_ALL)
+set(en "${S4_DEPENDENCIES}/enet")
+set(mono "${S4_DEPENDENCIES}/monocypher")
+add_library(s4_enet STATIC "${en}/callbacks.c" "${en}/compress.c" "${en}/host.c" "${en}/list.c"
+            "${en}/packet.c" "${en}/peer.c" "${en}/protocol.c" "${en}/win32.c")
+target_include_directories(s4_enet PUBLIC "${en}/include")
+target_compile_definitions(s4_enet PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+target_link_libraries(s4_enet PUBLIC ws2_32 winmm)
+add_library(s4_mono STATIC "${mono}/monocypher.c" "${mono}/monocypher-ed25519.c")
+target_include_directories(s4_mono PUBLIC "${mono}")
+set(net "${root}/net")
+add_library(s4_net STATIC "${net}/input_transport.cpp" "${net}/peer_connector.cpp" "${net}/peer_identity.cpp"
+    "${net}/result_outbox.cpp" "${net}/rollback_session.cpp" "${net}/session_security.cpp" "${net}/session_types.cpp")
+target_link_libraries(s4_net PUBLIC s4_enet PRIVATE s4_mono bcrypt)
+target_compile_options(s4_net PRIVATE -ffp-contract=off -fno-strict-aliasing)
+set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
+add_custom_command(OUTPUT "${fiber}"
+    COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"
+    DEPENDS "${root}/runtime/sched/fiber_switch.S" VERBATIM)
+add_executable(session_trial session_trial.cpp "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+target_include_directories(session_trial PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
+target_compile_options(session_trial PRIVATE -ffp-contract=off -fno-strict-aliasing)
+target_compile_definitions(session_trial PRIVATE S4_REVISION="${S4_REVISION}")
+if(S4_CHECK_RETURNS)
+  target_compile_definitions(session_trial PRIVATE S4_CHECK_RETURNS)
+endif()
+target_link_libraries(session_trial PRIVATE s4_net content shell32)

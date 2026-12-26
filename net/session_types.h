@@ -9,7 +9,10 @@ namespace mu_net {
 
 // The gameplay protocol. A peer that speaks another number is refused in the handshake; there is
 // no fallback between versions inside one session.
-constexpr uint16_t kProtocolVersion = 1;
+// Provisional S4 application ID. Eight packed S4 bytes have a different
+// meaning than eight Melee bytes. Refuse a legacy session before any input.
+constexpr uint16_t kProtocolVersion = 0x5301;
+constexpr char kPadSchema[] = "s4-pad1/";
 // The revision inside version 1. It never changes a layout or a rule of game 1, so it is not in the
 // handshake: a peer says it in INFO, and a peer that says nothing is revision 0. Revision 1 adds
 // more than one game in a session (INFO, NEXT, the per-game frame base of the input messages).
@@ -26,7 +29,7 @@ constexpr int kRollbackHorizon = 7;         // frames the game can roll back; th
 constexpr int kMaxSlots = 4;
 constexpr int kPadWireSize = 8;             // pad bytes that travel
 constexpr int kPadGameSize = 12;            // pad bytes the game is handed (the last four are zero)
-constexpr int kMinInputDelay = 1;
+constexpr int kMinInputDelay = 0;
 constexpr int kMaxInputDelay = 15;
 constexpr size_t kMaxNameBytes = 31;
 constexpr size_t kMaxBuildIdBytes = 64;
@@ -68,7 +71,7 @@ struct SessionDescriptor {
   uint16_t stage = 0x1F;
   uint8_t alt_stage = 0;
   uint32_t rng_seed = 0;
-  uint8_t input_delay = 2;
+  uint8_t input_delay = 0;
   uint8_t rollback_horizon = kRollbackHorizon;
   uint8_t stocks = 4;
   uint32_t timer_seconds = 8 * 60;

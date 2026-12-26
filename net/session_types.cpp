@@ -6,7 +6,7 @@
 namespace mu_net {
 namespace {
 
-const char kDescriptorMagic[4] = {'M', 'U', 'S', 'D'};
+const char kDescriptorMagic[4] = {'S', '4', 'S', 'D'};
 const char kDigestDomain[] = "MeleeUnlockedNet1 descriptor";
 
 }  // namespace
@@ -15,8 +15,9 @@ bool validate(const SessionDescriptor& d, std::string* why) {
   auto refuse = [&](const char* text) { if (why) *why = text; return false; };
   if (d.protocol_version != kProtocolVersion) return refuse("The match was set up for a different network version");
   if (d.route != Route::P2PDirect && d.route != Route::P2PUnranked) return refuse("The match uses a mode this build does not have");
-  if (d.build_id.empty() || d.build_id.size() > kMaxBuildIdBytes) return refuse("The match has no usable build id");
-  if (d.input_delay < kMinInputDelay || d.input_delay > kMaxInputDelay) return refuse("The input delay is outside 1 to 15 frames");
+  if (!d.build_id.starts_with(kPadSchema) || d.build_id.size() == sizeof(kPadSchema) - 1 ||
+      d.build_id.size() > kMaxBuildIdBytes) return refuse("The match needs an S4 pad schema and build id");
+  if (d.input_delay > kMaxInputDelay) return refuse("The input delay is outside 0 to 15 frames");
   if (d.rollback_horizon != kRollbackHorizon) return refuse("The rollback window is not the 7 frames this build plays");
   if (d.features & ~kKnownFeatures) return refuse("The match asks for a feature this build does not have");
   // The reserved bit is refused on purpose: nothing in this build acts on SAMPLE messages, so a
