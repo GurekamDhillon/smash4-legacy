@@ -3,6 +3,7 @@
     python tools/build_game.py --game "D:/games/Smash 4.wua"                 # all steps; carries on where it left off
     python tools/build_game.py --game "D:/games/extracted" --boot-build     # matching base and update folders
     python tools/build_game.py --rpx "D:/update/code/cross_f.rpx" --build-only
+    python tools/build_game.py --game ... --regenerate                       # force C++ generation
     python tools/build_game.py --game ... --script input.txt --frames 3600   # with another input script
     python tools/build_game.py --clean                                       # deletes what this made, nothing else
 
@@ -27,6 +28,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import check_smash4_dump  # noqa: E402
+import recomp_cache  # noqa: E402
 
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
@@ -196,11 +198,36 @@ def program(args, folder, common, report):
     return rpx
 
 
+def generate(rpx, gen, log, jobs, report, force=False):
+    """Reuse only byte-verified generated files. CMake and the requested replay always run."""
+    settings = ["--jobs", min(jobs, 4), "--words-per-file", 7000]
+    expected = report["Program sha1"]
+    cache = recomp_cache.Generation(ROOT / "recomp", rpx, gen, settings, expected)
+    facts = None if force else cache.lookup()
+    if facts is not None:
+        report["Recompiler"] = "verified existing outputs"
+        return facts, None
+    cache.invalidate()
+    report["Recompiler"] = "fresh generation"
+    code = run([sys.executable, ROOT / "recomp/recomp.py", rpx, gen, *settings], log)
+    if code:
+        raise Failed("the recompiler did not finish cleanly:\n" + tail(log))
+    try:
+        facts = json.loads((gen / "report.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise Failed("missing or malformed recompiler report") from exc
+    if not isinstance(facts, dict) or facts.get("sha1") != expected:
+        raise Failed("recompiler report does not match the checked program")
+    cache.capture()
+    return facts, cache
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", type=pathlib.Path, help="your .wua or extracted base and update directory")
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
+    ap.add_argument("--regenerate", action="store_true", help="ignore the private generation receipt and regenerate C++")
     ap.add_argument("--script", type=pathlib.Path, help="what the players press; without it, nothing")
     ap.add_argument("--frames", type=int, default=3600)
     ap.add_argument("--from-frame", type=int, default=0, help="write hashes only from this frame on")
@@ -257,6 +284,7 @@ def main():
     report["Return checks"] = "off" if args.fast else "on"
     report["Check"] = "build only" if args.build_only else ("scripted replay" if args.script else "idle replay")
     complete = False
+    pending_cache = None
     logs = p / "logs"
 
     def step(name, start):
@@ -271,15 +299,10 @@ def main():
 
         t = time.time()
         gen = p / "generated"
-        code = run([sys.executable, ROOT / "recomp/recomp.py", rpx, gen, "--jobs", min(jobs, 4)], logs / "recomp.txt")
-        facts = json.loads((gen / "report.json").read_text()) if (gen / "report.json").exists() else {}
+        facts, pending_cache = generate(rpx, gen, logs / "recomp.txt", jobs, report, args.regenerate)
         for k in ("functions", "instructions", "files"):
             report["Generated " + k] = facts.get(k)
-        if code:
-            raise Failed("the recompiler did not finish cleanly:\n" + tail(logs / "recomp.txt"))
-        if facts.get("sha1") != report["Program sha1"]:
-            raise Failed("recompiler report does not match the checked program")
-        step("2. turned into C++", t)
+        step("2. " + report["Recompiler"], t)
 
         t = time.time()
         game = build / "game"
@@ -335,6 +358,9 @@ def main():
         report["Two runs"] = "the same on every frame"
         complete = True
         return 0
+    except recomp_cache.Unsafe as e:
+        report["Stopped"] = str(e)
+        raise Failed(str(e)) from e
     except Failed as e:
         report["Stopped"] = str(e)
         raise
@@ -342,6 +368,11 @@ def main():
         report["Result"] = "DONE" if complete else "NOT DONE"
         (p / "evidence").mkdir(exist_ok=True)
         (p / "evidence/report.txt").write_text("".join("%s: %s\n" % kv for kv in report.items()), "utf-8")
+        if complete and pending_cache:
+            try:
+                pending_cache.publish()
+            except (OSError, recomp_cache.Unsafe):
+                print("Generation receipt unavailable. The next build will regenerate C++.")
         print("report: %s" % (p / "evidence/report.txt"))
 
 
