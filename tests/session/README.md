@@ -15,6 +15,8 @@ $revision = git rev-parse HEAD
 $generated = (Resolve-Path build/driver-fixture/gen).Path
 cmake -S tests/session -B build/session -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DS4_DEPENDENCIES=$dependencies" "-DS4_GENERATED=$generated" "-DS4_REVISION=$revision" -DS4_CHECK_RETURNS=ON
 cmake --build build/session --target session_trial headless --parallel 2
+cmake --build build/session --target checksum_order
+ctest --test-dir build/session -R heartbeat_order --output-on-failure
 python tests/session/pair.py --frames 300 --report build/session-check.json
 python tests/session/pair.py --profile vanilla --frames 300 --report build/vanilla-check.json
 ```

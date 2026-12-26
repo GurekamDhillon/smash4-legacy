@@ -39,6 +39,10 @@ else()
   target_link_libraries(s4_net PRIVATE Iconv::Iconv Threads::Threads)
 endif()
 target_compile_options(s4_net PRIVATE -ffp-contract=off -fno-strict-aliasing)
+enable_testing()
+add_executable(checksum_order checksum_order.cpp)
+target_link_libraries(checksum_order PRIVATE s4_net)
+add_test(NAME heartbeat_order COMMAND checksum_order)
 set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
 add_custom_command(OUTPUT "${fiber}"
     COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"

@@ -194,9 +194,15 @@ bool InputTransport::on_commit(Reader& r, size_t size, uint64_t now_us, std::vec
     }
   }
 
-  // The pair of the newest COMMIT replaces the one held, whatever it says. Only a reordered older
-  // COMMIT is passed over, so the pair never steps back to one the peer has since replaced.
-  if (frame >= newest_remote_seen_ && frame <= limit) {
+  // At match end several COMMITs can repeat the final pad as confirmation catches up.
+  // Order those heartbeats on the sender's 32-bit clock, including wrap, so a late
+  // pre-confirmation packet cannot erase the final check. On a clock tie prefer the
+  // higher confirmed frame. Neither heartbeat changes the first-arrival time below.
+  const uint32_t elapsed = stamp - remote_commit_stamp_;
+  const bool current_heartbeat = frame == newest_remote_seen_ &&
+      (elapsed ? elapsed < 0x80000000u : checksum_frame >= remote_checksum_frame_);
+  if ((frame > newest_remote_seen_ || current_heartbeat) && frame <= limit) {
+    remote_commit_stamp_ = stamp;
     remote_checksum_frame_ = checksum_frame;
     remote_checksum_ = checksum;
   }

@@ -171,6 +171,7 @@ class InputTransport {
   uint64_t newest_remote_us_ = 0;   // when it arrived
   int32_t checksum_frame_ = 0, remote_checksum_frame_ = 0;
   uint32_t checksum_ = 0, remote_checksum_ = 0;
+  uint32_t remote_commit_stamp_ = 0; // sender's clock for heartbeats at the same pad frame
   bool clock_set_ = false;
   int32_t clock_frame_ = 0;
   uint64_t clock_us_ = 0;
