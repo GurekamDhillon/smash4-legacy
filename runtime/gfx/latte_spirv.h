@@ -366,11 +366,7 @@ private:
           case 113: r = make(194, uint_(), {ua, make(199, uint_(), {ub, u(31)})}); break;
           case 114: r = make(196, uint_(), {ua, make(199, uint_(), {ub, u(31)})}); break;
           case 115: case 117: r = make(132, uint_(), {ua, ub}); break;
-          case 116: case 118: {
-            const Id both = make(op == 116 ? 152 : 151, declare(30, {uint_(), uint_()}), {ua, ub});
-            r = make(81, uint_(), {both, 1});
-            break;
-          }
+          case 116: case 118: r = high_word(ua, ub, op == 116); break;
           case 121: {
             const Id a = fa(), inside = extra(81, float_(), {a, f(0), f(4294967040.f)});
             r = choose(uint_(), make(190, bool_(), {a, f(4294967296.f)}), u(~0u), make(109, uint_(), {inside}));
@@ -438,6 +434,19 @@ private:
     const Id y = choose(float_(), on_x, minus_b, choose(float_(), on_y, m, minus_b));
     const Id z = choose(float_(), on_x, make(127, float_(), {along}), choose(float_(), on_y, exact(133, m, b), m));
     return make(80, vector_(3), {x, y, z});
+  }
+  // The upper half of a product, from products that fit in a word. SPIR-V has an instruction for it, but on Windows an
+  // Intel UHD 630 disagreed in the three programs of tests/gfx/shaders.cpp whose results went through it.
+  Id high_word(Id a, Id b, bool sign) {
+    auto low = [&](Id v) { return make(199, uint_(), {v, u(0xFFFF)}); };
+    auto high = [&](Id v) { return make(194, uint_(), {v, u(16)}); };
+    auto product = [&](Id x, Id y) { return make(132, uint_(), {x, y}); };
+    const Id al = low(a), ah = high(a), bl = low(b), bh = high(b);
+    const Id one = add(product(ah, bl), high(product(al, bl))), two = add(product(al, bh), low(one));
+    Id r = add(add(product(ah, bh), high(one)), high(two));
+    if (sign) for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}})
+      r = make(130, uint_(), {r, make(199, uint_(), {make(195, uint_(), {x, u(31)}), y})});       // a negative one counts 2^32 too much
+    return r;
   }
   // Sine of an angle in turns. Worked out here: drivers may be off by 2^-11, and each in its own way.
   // Take away half turns, then the usual series for up to a quarter turn. The rest of it is below 1e-7.

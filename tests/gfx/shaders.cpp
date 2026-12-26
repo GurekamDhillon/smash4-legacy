@@ -79,6 +79,7 @@ public:
       const unsigned count = deciding ? 1 : 1 + roll(5);
       unsigned lanes = 0, named = 0;
       const bool dot = !deciding && count >= 4 && !roll(4);
+      const bool cube = dot && !roll(3);              // the same shape of group: which side of a cube a direction hits
       for (unsigned i = 0; i < count; ++i) {
         const bool fifth = i == 4;
         const unsigned lane = fifth ? roll(4) : dot ? i : i;
@@ -90,7 +91,7 @@ public:
           const unsigned op = integers ? 66 + roll(4) : 32 + roll(4);
           a = source(integers).bits | source(integers).bits << 13; b = op << 7 | (predicated ? 8 : 4);
         } else if (dot && !fifth) {
-          a = sign(source(false).bits) | sign(source(false).bits) << 13; b = 80 << 7 | 16 | roll(4) << 21 | lane << 29;
+          a = sign(source(false).bits) | sign(source(false).bits) << 13; b = (cube ? 82 : 80) << 7 | 16 | roll(4) << 21 | lane << 29;
         } else if (!fifth && !roll(4)) {                              // three inputs
           static constexpr unsigned ops[] = {16, 17, 18, 19, 20, 21, 24, 25, 26, 28, 29, 30};
           const unsigned op = ops[roll(std::size(ops))];
