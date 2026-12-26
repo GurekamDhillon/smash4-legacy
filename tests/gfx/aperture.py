@@ -14,6 +14,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--draws", action="store_true", help="exercise the draw bridge and synthetic bindings")
     mode.add_argument("--shader", action="store_true", help="exercise the straight-line Latte interpreter")
+    mode.add_argument("--output", action="store_true", help="exercise depth, stencil, blending, copies and reused targets")
     parser.add_argument("--fixture", type=Path, default=root / "build/driver-fixture/out",
                         help="Ninja Release fixture compiled with S4_CHECK_RETURNS")
     args = parser.parse_args()
@@ -32,7 +33,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         exe = Path(folder) / "aperture.exe"
         source = ["tests/gfx/latte.cpp"] if args.shader else [
-            "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
+            "tests/gfx/output.cpp" if args.output else "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
         subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",
                         "-ffp-contract=off", "-fno-strict-aliasing", "-I", "runtime/ppc", "-fuse-ld=lld-link",
                         *source, *objects, *native,

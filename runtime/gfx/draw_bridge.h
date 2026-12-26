@@ -124,6 +124,20 @@ private:
     }
     return true;
   }
+  // GX2SetDefaultState. Values from decaf-emu, src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp. Only the
+  // state that drawing reads. Buffers, textures and shaders still have to be bound again.
+  static void defaults(DrawPacket::Bindings& b) {
+    b.depth_control = 0x16 | 7u << 8 | 2u << 11 | 2u << 14 | 2u << 17 | 7u << 20 | 2u << 23 | 2u << 26 | 2u << 29;
+    b.polygon = 2u << 5 | 2u << 8;
+    b.stencil_masks = {0xFFFF01, 0xFFFF01}; b.stencil_masks_set = true;
+    b.restart = 0xFFFFFFFF; b.restart_set = true;
+    b.alpha_test = 1;
+    b.channel_masks = 0xFFFFFFFF;
+    b.color_control = 0xCC0000;
+    b.blend.fill(4 | 5u << 8 | 4u << 16 | 5u << 24 | 1u << 29);
+    b.blend_color_set = true;
+    b.clip = 1u << 24;
+  }
   bool bind(uint32_t op, const uint32_t* w, uint32_t n) {
     // Fixed word counts come from the matching emitters in os/gx2.cpp.
     constexpr uint8_t state_words[] = {0,2,1,4,2,1,1,2,1,1,1,1,5,2,1,6,1,1,2,3,1,1};
@@ -137,14 +151,17 @@ private:
     } else if (op < DRAW || op > FLUSH || n != action_words[op - DRAW]) return false;
 
     auto& b = bindings_;
+    if (op <= TESS_MAX) b.written.set(op);
     constexpr auto limit = DrawPacket::slots;
     switch (op) {
       case CONTEXT:
-        if (b.context != w[0]) { b = {}; b.context = w[0]; }
+        if (b.context != w[0]) { b = {}; b.context = w[0]; b.inherited = true; }
         break;
-      case DEFAULTS: { const auto id = b.context; b = {}; b.context = id; break; }
+      case DEFAULTS: { const auto id = b.context; b = {}; b.context = id; defaults(b); break; }
       case RESTART_INDEX: b.restart = w[0]; b.restart_set = true; break;
-      case ALPHA_TEST: b.alpha_test = w[0]; break;
+      case ALPHA_TEST: b.alpha_test = w[0]; b.alpha_reference = w[1]; break;
+      case BLEND_COLOR: std::copy_n(w, 4, b.blend_color.begin()); b.blend_color_set = true; break;
+      case STENCIL_MASK: std::copy_n(w, 2, b.stencil_masks.begin()); b.stencil_masks_set = true; break;
       case ALPHA_TO_MASK: b.alpha_to_mask = w[0] & 1; break;
       case POLYGON: b.polygon = w[0]; break;
       case CLIP: b.clip = w[0]; break;

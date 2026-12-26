@@ -74,6 +74,13 @@ struct DrawPacket {
     std::array<uint32_t, 8> blend;
     uint32_t color_control, channel_masks;
     uint32_t alpha_test, alpha_to_mask, polygon, clip, stream_out;
+    uint32_t alpha_reference;                    // float bits
+    std::array<uint32_t, 4> blend_color;         // float bits
+    std::array<uint32_t, 2> stencil_masks;       // front, back: reference, then test mask << 8 and write mask << 16
+    bool blend_color_set, stencil_masks_set;
+    // Another context was loaded: what the game does not set again has values we did not see.
+    bool inherited;
+    std::bitset<TESS_MAX + 1> written;
     bool special;
   };
   struct Draw {

@@ -6,13 +6,16 @@ fixture described by [aperture.py](aperture.py).
 ```
 python tests/gfx/aperture.py --shader
 python tests/gfx/aperture.py --draws
+python tests/gfx/aperture.py --output
 python tests/gfx/aperture.py
 ```
 
 The first command exercises the Latte interpreter. The second calls the
 registered GX2 functions with synthetic guest data. It verifies 64 individual
 pixels from a triangle strip, the indexed path, scissor, uniform updates and
-failure handling. The third runs the original aperture and scanout checks.
+failure handling. The third checks depth, stencil, blending, culling, clipping,
+copies and reused targets against colors worked out by hand. The last runs the
+original aperture and scanout checks.
 None uses a game, display, audio device or controller.
 
 ## Private boot diagnostics
@@ -81,7 +84,7 @@ pictures. Draw inspection continues independently.
 ## CPU rendering limits
 
 Outside the diagnostic mode, a bridge can execute supported draws against a
-matching, previously cleared single-sample RGBA8 color target. The raw
+matching, previously cleared single-sample RGBA8 or R10G10B10A2 color target. The raw
 `Scanout::submit` method still rejects draws without binding state. A successful
 bridge draw increments `rendered()` and records `DrawIssue::Rendered`.
 `fragments()` counts completed pixel writes. An unsupported operation
@@ -99,9 +102,20 @@ per stage. Varyings follow the
 Straight-line arithmetic is a limited CPU implementation. Hardware rounding
 and full instruction equivalence remain unverified.
 
-Surface copies and resolves, sampling another render target, nontrivial
-blending, depth/stencil testing, negative-W clipping, compressed textures,
-geometry shaders and general control flow remain unsupported. For the
-observed boot stream, preserve copy and resolve destinations before sampling
-them and implement the 0x19 intermediate color format. Add deterministic
-tests for each state before trusting a game frame.
+After the shader a pixel goes through kill, alpha test, stencil, depth, blending
+and the channel mask. Depth needs a depth buffer that was cleared first: D16,
+D24S8, D32F or D32F with stencil. Triangles are cut at the depth limits. A
+finished color target can be used as a texture when address, size, pitch,
+format and tile layout are the same. `GX2CopySurface` works between whole
+pictures of the same size and format, and never writes to guest memory.
+`GX2SetDefaultState` sets the values listed in
+[decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
+After a context change, state the game does not set again is unknown and the
+draw is refused.
+
+Not supported, and refused by name: multisample resolves, more than one color
+target, floating-point color targets, sRGB, mipmaps, sampling a depth buffer,
+polygon offset, alpha to mask, dual-source blending, logic operations, geometry
+shaders, SIN and COS, integer operations, and jumps and loops in shaders. Blending and
+depth use ordinary rounding for these formats. They have not been compared with
+Cemu or a console. Nothing here has drawn a real game frame yet.

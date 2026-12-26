@@ -8,11 +8,26 @@
 #include <optional>
 
 namespace gfx::latte {
+// A color pixel as the target holds it, in one word. RGBA8 is 0xRRGGBBAA. R10G10B10A2 has red in the low bits.
+inline bool color_format(unsigned format) { return format == 0x1A || format == 0x19; }
+inline uint32_t pack(unsigned format, const std::array<float, 4>& c) {
+  auto part = [&](unsigned i, unsigned most) { return uint32_t(std::clamp(c[i], 0.f, 1.f) * float(most) + .5f); };
+  if (format == 0x19) return part(0, 1023) | part(1, 1023) << 10 | part(2, 1023) << 20 | part(3, 3) << 30;
+  return part(0, 255) << 24 | part(1, 255) << 16 | part(2, 255) << 8 | part(3, 255);
+}
+inline std::array<float, 4> unpack(unsigned format, uint32_t v) {
+  if (format == 0x19) return {float(v & 1023) / 1023.f, float(v >> 10 & 1023) / 1023.f, float(v >> 20 & 1023) / 1023.f, float(v >> 30) / 3.f};
+  return {float(v >> 24) / 255.f, float(v >> 16 & 255) / 255.f, float(v >> 8 & 255) / 255.f, float(v & 255) / 255.f};
+}
+
 class Sampler {
 public:
   using Pixel = std::array<float, 4>;
-  struct Range { uint32_t address, bytes; };
-  using Targets = std::array<Range, 4>;
+  // Memory whose newest contents are in the renderer. With a picture it can be sampled, if the texture is exactly that
+  // surface. Without one (the target being drawn, or a depth buffer) the bytes in guest memory are old: refuse.
+  struct Picture { const uint32_t* pixels; uint32_t color, base, width, height, pitch, format, mode; };
+  struct Range { uint32_t address, bytes; const Picture* picture = nullptr; };
+  using Targets = std::array<Range, 24>;
   bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets) {
     if (image >= s.textures.size() || sampler >= s.samplers.size() || !s.sampler_set[sampler]) return false;
     if (layout_) return sampler_ == sampler;
@@ -34,9 +49,15 @@ public:
     const uint32_t swizzle = mode == 4 ? (t[2] >> 8) & 7 : 0;
     aperture::Slice slice{pitch,l.height,l.bits / 8,mode,0,swizzle,0,0};
     if (!base || !slice.valid() || slice.size() > 64 * 1024 * 1024 || slice.size() != l.size) return false;
+    owned_ = nullptr;
     for (const auto& span : targets)
       if (span.bytes && uint64_t(base) < uint64_t(span.address) + span.bytes &&
-          uint64_t(span.address) < uint64_t(base) + slice.size()) return false;
+          uint64_t(span.address) < uint64_t(base) + slice.size()) {
+        const auto* p = span.picture;
+        if (!p || p->base != t[2] || p->width != width_ || p->height != height_ || p->pitch != pitch ||
+            p->format != format || p->mode != mode) return false;
+        owned_ = p;
+      }
     source_ = ppc::span(base, (uint32_t)slice.size(), false);
     if (!source_) return false;
     for (unsigned i = 0; i < 4; ++i) {
@@ -71,6 +92,7 @@ public:
 private:
   std::optional<aperture::Addressing> layout_;
   const uint8_t* source_ = nullptr;
+  const Picture* owned_ = nullptr;
   std::array<unsigned, 4> channels_{};
   unsigned width_ = 0, height_ = 0, clamp_x_ = 0, clamp_y_ = 0, sampler_ = 0;
   bool linear_ = false;
@@ -104,6 +126,12 @@ private:
   bool texel(int x, int y, Pixel& result) const {
     const auto& slice = layout_->s;
     const unsigned u = coord(x, width_, clamp_x_), v = coord(y, height_, clamp_y_);
+    if (owned_) {
+      const auto c = unpack(format_, owned_->pixels ? owned_->pixels[size_t(v) * width_ + u] : owned_->color);
+      const float values[6] = {c[0], c[1], c[2], c[3], 0, 1};
+      for (unsigned i = 0; i < 4; ++i) result[i] = values[channels_[i]];
+      return true;
+    }
     const unsigned scale = surface::compressed(format_) ? 4 : 1;
     const auto offset = layout_->offset(u / scale, v / scale);
     if (uint64_t(offset) + slice.bytes > slice.size()) return false;
