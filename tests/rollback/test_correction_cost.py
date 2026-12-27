@@ -60,6 +60,42 @@ class CorrectionTests(unittest.TestCase):
                 self.read()
             seq.insert(i if i>=0 else len(seq)+1+i,item)
 
+    def test_exact_target_excludes_hash_capture_and_extra_step(self):
+        self.log[10] = "cost 3000 1 1 1 2000000 3000000 9999999 7000000 22000000 80000000 26 20 7"
+        self.log[11] = "cost 3000 2 1 1 1000000 1000000 11000000 5000000 19000000 20000000 26 20 7"
+        s = self.read()
+        self.assertEqual(s["load_plus_seven_ms"], dict(samples=2, min=11.999999, p50=11.999999,
+                         p95=12.0, p99=12.0, max=12.0, at_or_over_12=1))
+        self.assertEqual(s["seven_ms"], [19,20.5,22])
+        self.assertEqual(s["full_ms"], [20,50,80])
+        self.assertEqual(s["seven_at_or_over_12_ms"],2)
+        self.assertEqual(s["full_at_or_over_12_ms"],2)
+
+    def test_nearest_rank_on_paired_samples(self):
+        self.log[1] = self.log[1].replace("slices=1","slices=0")
+        rows = []
+        # Reverse order, anti-correlated restore and step times. Adding the
+        # marginal percentiles instead would give incorrect tail costs.
+        for index in range(100):
+            trial, slot = divmod(index,2)
+            restore = (index+1)*100
+            steps = (100-index)*1_000_000 - restore
+            rows.append(f"cost 3000 {slot+1} {trial+1} 1 {restore} 100 {steps} 100 100001000 110000000 1 2 3")
+        self.log[10:-1] = rows
+        result = cost.analyze(self.log,self.trace,3000,1,8,50)["load_plus_seven_ms"]
+        self.assertEqual(result,dict(samples=100,min=1,p50=50,p95=95,p99=99,max=100,at_or_over_12=89))
+
+    def test_rejects_impossible_timing_breakdowns(self):
+        row = self.log[10].split()
+        for column, value in ((5, "0"), (7, "0"), (5, "-1"), (7, "nan"), (6, "1.5"),
+                              (9, "399"), (10, "409"), (10, str(2**64)), (11, str(2**64))):
+            with self.subTest(column=column,value=value):
+                bad = row.copy()
+                bad[column] = value
+                self.log[10] = " ".join(bad)
+                with self.assertRaises(ValueError):
+                    self.read()
+
     def test_rejects_inconsistent_counts_and_bad_scope(self):
         for seq,i,line in [(self.log,11,self.log[10]),(self.log,-3,"slices 15 200"),(self.log,-3,"slices 14 205"),
                            (self.log,10,self.log[10].replace("410","300")),(self.trace,-2,"restores 1 different 1"),
