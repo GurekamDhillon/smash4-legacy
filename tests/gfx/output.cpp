@@ -826,10 +826,17 @@ void missing_buffers() {
 void depth_from_memory() {
   constexpr uint32_t PLACE = 0x1A000000, WORDS = 32 * 16;
   const uint32_t some[] = {0, 1, 2, 3, 0x7FFFFF, 0x800000, 0x800001, 0xFFFFFF, 0xFFFFFE, 0x400000, 0x3FFFFF, 0x555555, 0x2AAAAB, 0x10001, 0xFFFF, 0xABCDEF};
+  for (const bool drawn : {false, true}) {                           // true: the card has it as a color picture before
   Stage s;
-  surface_at(DEPTH, 0x11, 4, PLACE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
   std::vector<uint32_t> old(WORDS);
-  for (uint32_t i = 0; i < WORDS; ++i) wr32(PLACE + 4 * i, ppc::swapped(old[i] = (i < 256 ? some[i % 16] ^ (i >= 128 ? i * 0x10204u & 0xFFFFFF : 0) : i * 0x9E3779B1u >> 8) | (i & 255) << 24));
+  const uint32_t from = drawn ? PLACE + 0x20000 : PLACE;
+  for (uint32_t i = 0; i < WORDS; ++i) wr32(from + 4 * i, ppc::swapped(old[i] = (i < 256 ? some[i % 16] ^ (i >= 128 ? i * 0x10204u & 0xFFFFFF : 0) : i * 0x9E3779B1u >> 8) | (i & 255) << 24));
+  if (drawn) {
+    auto rows = [](uint32_t at, uint32_t place) { surface_at(at, 0x1A, 4, place, 2); set(at + 4, {32, 16}); call("GX2CalcSurfaceSizeAndAlignment", {at}); call("GX2InitColorBufferRegs", {at}); };
+    rows(TEX, from); rows(SECOND, PLACE + 0x10000); call("GX2CopySurface", {TEX, 0, 0, SECOND, 0, 0});
+    rows(TEX, PLACE); call("GX2CopySurface", {SECOND, 0, 0, TEX, 0, 0});
+  }
+  surface_at(DEPTH, 0x11, 4, PLACE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
   call("GX2SetStencilMask", {255, 255, 0x5A, 255, 255, 0x5A});
   call("GX2SetDepthStencilControlReg", {0}); call("GX2SetDepthStencilControl", {0, 0, 7, 1, 0, 7, 2, 2, 2, 7, 2, 2, 2});   // always, and write the reference
   s.full(RED); s.expect(R, R, "a draw that writes stencil into a depth buffer from memory");
@@ -844,8 +851,9 @@ void depth_from_memory() {
     const bool in = x < SIDE && y < SIDE;
     wrong += (got & 0xFFFFFF) != (old[at] & 0xFFFFFF) || got >> 24 != (in ? 0x5A : old[at] >> 24); marked += in && got >> 24 == 0x5A;
   }
-  check(!wrong && marked == SIDE * SIDE, "24 bits of depth stay as they were, " + std::to_string(wrong) + " wrong");
-  for (uint32_t i = 0; i < WORDS; ++i) wr32(PLACE + 4 * i, 0);
+  check(!wrong && marked == SIDE * SIDE, "24 bits of depth stay as they were, " + std::to_string(wrong) + " wrong" + (drawn ? ", drawn as a color before" : ""));
+  for (uint32_t i = 0; i < WORDS; ++i) { wr32(PLACE + 4 * i, 0); wr32(from + 4 * i, 0); }
+  }
 }
 // A pixel program that gives its own depth: red, whatever the triangle says.
 void own_depth() {
