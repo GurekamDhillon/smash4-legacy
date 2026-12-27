@@ -2,6 +2,7 @@
 //
 //     headless --image image.bin --script input.txt --frames N --log out.txt [--game game.wua] [--saves folder]
 //              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu|both [--pictures 1500,2940]]
+//              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
@@ -58,6 +59,12 @@ static void inspect(const uint32_t* w, size_t n) {
   if (n && (w[0] & 0xFF000000) == gfx::MARK && (w[0] & 4095) + 1 == n)
     graphics.command(w[0] >> 12 & 4095, w + 1, (uint32_t)n - 1);
 }
+// A diagnostic picture needs both observers. Only inspect forwards the
+// packet to the driver's command digest. A replay uses the digest alone.
+static void inspect_and_draw(const uint32_t* w, size_t n) {
+  inspect(w, n);
+  pictures->command(w, n);
+}
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
@@ -67,13 +74,14 @@ int main(int argc, char** argv) {
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   os::Options options;
   bool profile_seen = false;
-  bool inspect_draws = false, sample_only = false, clear_signed_scene = false;
+  bool inspect_draws = false, sample_only = false, clear_signed_scene = false, probe_pictures = false;
   std::string draw_with, picture_frames;
   const std::vector<std::string> args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
     if (k == "--probe-update-only") { options.probe_update_only = true; --i; continue; }
     if (k == "--probe-draws") { inspect_draws = true; --i; continue; }
+    if (k == "--probe-pictures") { probe_pictures = true; --i; continue; }
     if (k == "--sample-only") { sample_only = true; --i; continue; }
     if (k == "--clear-signed-scene") { clear_signed_scene = true; --i; continue; }
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
@@ -107,7 +115,14 @@ int main(int argc, char** argv) {
   if (sample_only && picture_frames.empty()) { std::fputs("--sample-only needs --pictures\n", stderr); return 2; }
   if (clear_signed_scene && draw_with != "card") { std::fputs("--clear-signed-scene requires --draw card\n", stderr); return 2; }
   if (sample_only) std::fputs("Diagnostic samples only. Intermediate graphics history is incomplete.\n", stderr);
-  if (!draw_with.empty() && options.probe_update_only) { std::fputs("--draw does not go with the partial boot probe\n", stderr); return 2; }
+  if (probe_pictures && (!options.probe_update_only || !options.partial_archives || draw_with.empty() || picture_frames.empty())) {
+    std::fputs("--probe-pictures requires --probe-update-only, --probe-base-files, --draw and --pictures\n", stderr);
+    return 2;
+  }
+  if (!draw_with.empty() && options.probe_update_only && !probe_pictures) {
+    std::fputs("partial drawing needs explicit --probe-pictures\n", stderr);
+    return 2;
+  }
   if (options.partial_archives && !options.probe_update_only) { std::fputs("--probe-base-files requires --probe-update-only\n", stderr); return 2; }
   if (inspect_draws && !options.probe_update_only) { std::fputs("--probe-draws requires --probe-update-only\n", stderr); return 2; }
   if (options.probe_update_only) {
@@ -143,7 +158,7 @@ int main(int argc, char** argv) {
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
     const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
-    if (drawing) { gfx::sink = draw; pictures->before(f); }
+    if (drawing) { gfx::sink = probe_pictures ? inspect_and_draw : draw; pictures->before(f); }
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
