@@ -153,6 +153,16 @@ class Schedules(unittest.TestCase):
                       late_stick="immediate", reference={"revision":"a"*40,"from":"2999","frames":"3036",
                                                        "script":"private","build":"private"},
                       runs=runs, comparisons=comparisons)
+        timed = copy.deepcopy(report)
+        for run in timed["runs"]:
+            for peer in run["peers"]:
+                peer["deepest"] = peer["replayed"] - 1
+                rows = [(0, 1, 0, 150), (1, peer["deepest"], 1, 12000000)]
+                peer["correction_ticks"] = peers.correction_summary(rows, peer)
+        self.assertEqual(cp.progress_note(timed), cp.progress_note(report))
+        timed["runs"][0]["peers"][0]["correction_ticks"].pop()
+        with self.assertRaises(cp.Failed):
+            cp.progress_note(timed)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "verified.json"
             tracker = dict(updated="2020-01-01T00:00:00.000Z", events=[],

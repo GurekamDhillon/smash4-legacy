@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import unittest
+from checkpoint_pair import verify_timing
 
 from peers import Failed, correction_summary
 
@@ -7,6 +8,17 @@ from peers import Failed, correction_summary
 class PeerCostTests(unittest.TestCase):
     rows = [(7, 7, 1, 11_999_999), (8, 7, 0, 35), (9, 7, 1, 12_000_000), (13, 3, 1, 27)]
     stats = {"rewinds": 4, "replayed": 24, "deepest": 7}
+
+    def test_checkpoint_timing_requires_consistent_groups(self):
+        groups = correction_summary(self.rows, self.stats)
+        verify_timing(dict(self.stats, correction_ticks=groups))
+        verify_timing(dict(rewinds=0, replayed=0, deepest=0, correction_ticks=[]))
+        for bad in (groups[:-1], groups[::-1], groups + groups, {}, [None],
+                    [*groups[:-1], dict(groups[-1], samples=True)],
+                    [*groups[:-1], dict(groups[-1], at_or_over_12_ms=0)],
+                    [*groups[:-1], dict(groups[-1], p50_ns=12_000_000)]):
+            with self.subTest(groups=bad), self.assertRaises(Failed):
+                verify_timing(dict(self.stats, correction_ticks=bad))
 
     def test_forward_frame_is_separate(self):
         shallow, stopped, advancing = correction_summary(self.rows, self.stats)

@@ -109,6 +109,33 @@ class Schedule:
                 raise Failed("missing directional fault coverage")
 
 
+def verify_timing(peer):
+    groups = peer["correction_ticks"]
+    if not isinstance(groups, list):
+        raise Failed("invalid timing groups")
+    previous = (0, 0)
+    count = replayed = 0
+    for g in groups:
+        keys = {"replay_depth", "forward_steps", "samples", "p50_ns", "p95_ns",
+                "p99_ns", "max_ns", "at_or_over_12_ms"}
+        if not isinstance(g, dict) or set(g) != keys or any(type(n) is not int for n in g.values()):
+            raise Failed("invalid timing fields")
+        depth, advance, n = g["replay_depth"], g["forward_steps"], g["samples"]
+        if not (1 <= depth <= 7 and advance in (0, 1) and previous < (depth, advance)
+                and n > 0 and 0 <= g["at_or_over_12_ms"] <= n
+                and 0 < g["p50_ns"] <= g["p95_ns"] <= g["p99_ns"] <= g["max_ns"] < 2**63):
+            raise Failed("invalid timing range")
+        for rank, field in ((50, "p50_ns"), (95, "p95_ns"), (99, "p99_ns"), (100, "max_ns")):
+            missed = (n * rank + 99) // 100 > n - g["at_or_over_12_ms"]
+            if missed != (g[field] >= 12_000_000):
+                raise Failed("timing threshold mismatch")
+        previous = depth, advance
+        count += n
+        replayed += depth * n
+    if (count, replayed, previous[0]) != (peer["rewinds"], peer["replayed"], peer["deepest"]):
+        raise Failed("incomplete timing groups")
+
+
 def verify_pair(runs, frames):
     if len(runs) != 2 or runs[0]["early"] is not False or runs[1]["early"] is not True:
         raise Failed("expected OFF and ON runs")
@@ -127,7 +154,9 @@ def verify_pair(runs, frames):
                 raise Failed(f"peer {slot} packet counts differ from loopback receipts")
             if run["faults"] and (not incoming["duplicated_commits"] or not incoming["reordered_commits"]):
                 raise Failed(f"peer {slot} missing observed duplicate or reorder")
-            if any(type(n) is not int or n < 0 for n in peer.values()):
+            if "correction_ticks" in peer:
+                verify_timing(peer)
+            if any(type(n) is not int or n < 0 for k, n in peer.items() if k != "correction_ticks"):
                 raise Failed(f"peer {slot} invalid counters")
             if any(peer[k] != frames for k in ("confirmed", "ack", "confirmed_rows")):
                 raise Failed(f"peer {slot} missing confirmed rows or acknowledgements")
@@ -154,7 +183,8 @@ def verify_pair(runs, frames):
             for k in keys}
 
 
-def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None, policy=None):
+def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None, policy=None,
+           time_corrections=False):
     runs, comparisons = [], []
     for delays in SCENARIOS:
         pair = []
@@ -163,7 +193,8 @@ def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None,
             schedule = Schedule(delays)
             options = [*checkpoint, "--coalesce-late-stick"] if arm == 2 else checkpoint
             run = match(paths, expected, min(delays), early, False, bins=bins, image=image,
-                        checkpoint=options, scheduler=schedule, initial=initial)
+                        checkpoint=options, scheduler=schedule, initial=initial,
+                        time_corrections=time_corrections)
             schedule.validate(early, len(expected))
             run.pop("held_two_extra_ticks")  # specific to peers.py's original injector
             run.update(one_way_ms=delays, scheduled_ticks=schedule.ticks, faults=schedule.impaired,
@@ -248,7 +279,11 @@ def progress_note(report):
             if (tuple(run["one_way_ms"]) != delays or tuple(run["scheduled_ticks"]) != schedule.ticks or
                     run["faults"] is not schedule.impaired or not re.fullmatch("[0-9a-f]{64}", run["control_schedule"])):
                 raise Failed("wrong comparison schedule")
-            for counts in [*run["peers"], *run["directions"]]:
+            # verify_pair validates timing groups separately. The progress
+            # message consumes only the original numeric counters.
+            counters = [{k: v for k, v in peer.items() if k != "correction_ticks"}
+                        for peer in run["peers"]]
+            for counts in [*counters, *run["directions"]]:
                 if any(type(n) is not int or not 0 <= n < 10**8 for n in counts.values()):
                     raise Failed("invalid numeric receipt")
             schedule.totals = run["directions"]
@@ -311,6 +346,8 @@ def main():
     ap.add_argument("--partial-archives", type=Path)
     ap.add_argument("--ms", type=int, nargs="+")
     ap.add_argument("--no-early", action="store_true")
+    ap.add_argument("--time-corrections", action="store_true",
+                    help="measure each peer's full correction tick by replay depth and forward step")
     ap.add_argument("--coalesce-late-stick", action="store_true",
                     help="experimental replay policy, never changes authoritative corrections")
     ap.add_argument("--compare", action="store_true", help="also repeat 80 ms without samples and with faults")
@@ -392,12 +429,16 @@ def main():
                 with path.open("x", encoding="utf-8") as out:
                     json.dump(dict(header, complete=False, runs=checked, comparisons=deltas), out, indent=2)
             runs, comparisons = matrix(paths, expected, args.bins, args.image, checkpoint,
-                                       initial=initial, save=snapshot, policy=policy)
+                                       initial=initial, save=snapshot, policy=policy,
+                                       time_corrections=args.time_corrections)
         if args.compare:
             cases.extend([(80, False, False), (80, True, True)])
         for ms, early, faults in cases:
             run = match(paths, expected, ms, early, faults, bins=args.bins, image=args.image,
-                        checkpoint=checkpoint, initial=initial)
+                        checkpoint=checkpoint, initial=initial, time_corrections=args.time_corrections)
+            if args.time_corrections:
+                for peer in run["peers"]:
+                    verify_timing(peer)
             runs.append(run)
             print(f"PASS {ms} ms one way, early={early}, faults={faults}, "
                   f"2 x {args.frames} confirmed, zero differing rows", flush=True)

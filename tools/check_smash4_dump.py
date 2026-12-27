@@ -11,7 +11,8 @@ RELOCS = {1: "ADDR32", 4: "ADDR16_LO", 5: "ADDR16_HI", 6: "ADDR16_HA", 10: "REL2
 
 
 def main(path):
-    d = open(path, "rb").read()
+    with open(path, "rb") as program:
+        d = program.read()
     if d[:4] != b"\x7fELF":
         sys.exit("not an RPX file")
     sha = hashlib.sha1(d).hexdigest()
