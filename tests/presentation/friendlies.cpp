@@ -55,6 +55,12 @@ void round_robin() {
 }
 void random_rotation() {
     Night here({Rotation::Random, true}, pool[0], 7), there({Rotation::Random, true}, pool[0], 7), other({Rotation::Random, true}, pool[0], 8);
+    auto reversed = pool;
+    std::reverse(reversed.begin(), reversed.end());
+    CHECK(there.games.open(reversed, pool[0], {Rotation::Random, true}, 7, false));
+    Night ordered({Rotation::RoundRobin, true});
+    CHECK(ordered.games.open(reversed, pool[0], {Rotation::RoundRobin, true}, 7, false));
+    CHECK(ordered.end() == Next::Game && ordered.games.stage() == reversed.front());
     int counts[4] = {};
     bool same = true, differs = false;
     for (int i = 0; i < 400; ++i) {

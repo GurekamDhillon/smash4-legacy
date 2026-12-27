@@ -6,7 +6,7 @@ What follows a game: the results, another game or fighter select. Legacy only. *
 |---|---|
 | Off | None. The results lead to fighter select |
 | Same | The same stage and look |
-| Random | Any one of the pool, from the seed |
+| Random | Draw from the pool sorted by stage ID and then variant ID, using the seed |
 | RoundRobin | The next one of the pool, around the end |
 
 These are the four choices Legacy TE has for Endless Friendlies. With two controllers it is the stage that rotates. Players

@@ -52,6 +52,11 @@ public:
             if (first.stage.empty() || first.variant.empty() || stages.empty()) return false;
             for (const auto& s : stages) if (s.stage.empty() || s.variant.empty()) return false;
             next.pool = std::move(stages);
+            // Random rotation must agree across catalogs. Round robin follows menu order.
+            if (!competitive && settings.rotation == Rotation::Random)
+                std::sort(next.pool.begin(), next.pool.end(), [](const StagePick& a, const StagePick& b) {
+                    return a.stage == b.stage ? a.variant < b.variant : a.stage < b.stage;
+                });
             next.current = first;
             // From a stage outside the pool, such as a hidden one, the round starts at the beginning.
             next.place = int(std::find(next.pool.begin(), next.pool.end(), first) - next.pool.begin());

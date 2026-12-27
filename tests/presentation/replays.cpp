@@ -71,6 +71,13 @@ void autosave_and_previous() {
     CHECK(s.replays.finished(game(1)) == Kept::Saved && s.folder.files.contains("replay-000008"));
     s.folder.files["replay-999999"] = "";
     CHECK(s.replays.finished(game(1)) == Kept::Saved && s.folder.files.contains("replay-1000000"));
+    // Never emit a name beyond the reader's 18-digit limit or overwrite a previous save.
+    s.folder.files["replay-999999999999999999"] = "last";
+    s.folder.files["replay-1000000000000000000"] = "existing";
+    const auto before = s.folder.files;
+    CHECK(s.replays.finished(game(5)) == Kept::Failed && s.folder.files == before);
+    s.folder.files.erase("replay-999999999999999999");
+    CHECK(s.replays.save_previous() == Kept::Saved && s.folder.files.contains("replay-1000001"));
 }
 void storage_that_fails() {
     Session s;

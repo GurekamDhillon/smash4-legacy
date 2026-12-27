@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 from pathlib import Path
 import re
+import stat
 import sys
 import zlib
 
@@ -24,6 +25,28 @@ SIDES = ("left", "right", "top", "bottom")
 STAGE = re.compile(r"stage/((?:melee|end)/[^/]+)/param/[^/]+\.lvd")
 MOTION = (".vbn", ".omo")       # bones and animation. They move the collision that hangs on a model
 SETTINGS = re.compile(r"(?!light)[^/]+\.bin")
+PORTS = 2  # runtime/driver/driver.h
+
+
+def checked_id(name):
+    """Use the same portable identifiers as tests/release/audit.py."""
+    need(re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) and
+         not re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", name, re.I), name, "invalid export ID")
+    return name
+
+
+def plain(path, folder, *, optional=False):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if optional:
+            return
+        raise
+    valid = stat.S_ISDIR if folder else stat.S_ISREG
+    need(valid(info.st_mode) and not (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT),
+         path.name, "expected a regular path without links")
+    if optional and not folder:
+        need(info.st_nlink == 1, path.name, "linked output")
 
 
 def stages(dump):
@@ -44,6 +67,11 @@ def geometry(names, read, where):
     models = set()
     for number, name in enumerate(levels):
         one = level.read(read(name), f"{where}/{name}")
+        # Count objects before flattening. One spawn includes several placement words.
+        for key in ("starts", "respawns"):
+            need(len(one[key]) >= PORTS, name, f"too few {key}")
+        for key in ("collisions", "camera", "blast"):
+            need(one[key], name, f"missing {key} in this form")
         models.update(one["models"])
         put("collision", f"{number} pieces", [len(one["collisions"])])
         put("collision", f"{number} rest", [one["rest"]])
@@ -97,16 +125,24 @@ def legal(dump, stage):
 
 def alternate(dump, stage, folder):
     """The stage with the files of this folder in place of its own, which is how an update replaces them."""
-    need(folder.is_dir(), folder, "no such folder")
+    plain(folder, True)
     names, read = legal(dump, stage)
     own = {}
     for path in folder.rglob("*"):
-        need(not path.is_symlink(), path.name, "is a link")
+        plain(path, path.is_dir())
         if path.is_file():
             own[path.relative_to(folder).as_posix()] = path
     need(own, folder, "no files")
     known = {name.split("/")[0] for name in names}
     need(all("/" in name and name.split("/")[0] in known for name in own), folder, "not laid out like the stage folder")
+    originals = {n.casefold(): n for n in names}
+    need(len({n.casefold() for n in own}) == len(own), folder, "ambiguous alternate paths")
+    for name in own:
+        need(originals.get(name.casefold(), name) == name, name, "case differs from original")
+        if name.startswith("param/"):
+            need(name.count("/") == 1 and name.endswith((".lvd", ".bin")), name, "unknown parameter override")
+        elif name.startswith(("model/", "animation/")):
+            need(name.count("/") >= 2, name, "expected a model folder")
     return names | own.keys(), lambda name: own[name].read_bytes() if name in own else read(name)
 
 
@@ -118,8 +154,20 @@ def write(folder, parts):
 
 
 def stage_id(stage):
+    need(re.fullmatch(r"(?:melee|end)/[^/]+", stage), stage, "invalid stage")
     kind, name = stage.split("/")
-    return name if kind == "melee" else name + "-omega"
+    return checked_id(name if kind == "melee" else name + "-omega")
+
+
+def destinations(out, looks):
+    """Preflight every destination before writing even the first legal file."""
+    for stage, look in looks:
+        folder = out / "stages" / stage / look
+        for path in (out / "stages", folder.parent, folder):
+            plain(path, True, optional=True)
+        for file in FILES:
+            plain(folder / f"{file}.txt", False, optional=True)
+    return [(out / "stages" / stage / look, parts) for (stage, look), parts in looks.items()]
 
 
 def main(argv=None):
@@ -139,16 +187,18 @@ def main(argv=None):
         dump = Dump(args.game, args.update)
         todo = [args.stage] if args.stage else stages(dump)
         need(todo, "resource", "no stages")
+        need(len({stage_id(stage).casefold() for stage in todo}) == len(todo), "resource", "duplicate stage ID")
         found = {stage: geometry(*legal(dump, stage), stage) for stage in todo}
         looks = {(stage_id(stage), "legal"): parts for stage, parts in found.items()}
         differs = ""
         if args.alternate:
+            need(checked_id(args.alternate.name).casefold() != "legal", args.alternate.name, "reserved alternate ID")
             other = geometry(*alternate(dump, args.stage, args.alternate), args.alternate.name)
             looks[stage_id(args.stage), args.alternate.name] = other
             differs = difference(found[args.stage], other)
         if args.out:
-            for (stage, look), parts in looks.items():
-                write(args.out / "stages" / stage / look, parts)
+            for folder, parts in destinations(out, looks):
+                write(folder, parts)
     except (Invalid, OSError) as error:
         print(f"Cannot be used. {error}" if args.details else "Cannot be used. Run again with --details.", file=sys.stderr)
         return 2
