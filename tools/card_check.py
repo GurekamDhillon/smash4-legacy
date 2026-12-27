@@ -13,7 +13,8 @@ was left out and the first frame with it. TIME, PACE and PRESENT say where the t
 --before takes the frames.txt of another run of the same route. The whole log must agree, field by field. --same-as takes the
 folder of one, and its pictures must agree too. --shares-start-with only compares the frames that both logs have, for scripts
 that part later or shorter runs, and says how many. --with both draws on the CPU too and
-names the first draw that comes out differently in each frame asked for: use it with --sample-only, it is slow.
+names the first draw that comes out differently in each frame asked for. Missing comparisons and differences fail the
+check. Use --sample-only to diagnose individual frames. Sparse results do not establish continuous rendering.
 
 Exit code: 0 all good, 1 not yet, 3 no usable graphics card.
 
@@ -203,14 +204,26 @@ def verdict(out, args, code, script, samples, console):
     bad = [(-1, p) for p in log.problems]                       # -1: of the whole run
     if log.header.get("frames") not in (None, str(args.frames)):
         bad.append((-1, f"asked for {args.frames} frames, the log is for {log.header['frames']}"))
+    if log.header.get("from") != "0":
+        bad.append((-1, "expected a log starting at frame zero"))
     if log.header.get("system_functions_missing", "0") != "0":
         bad.append((-1, f"{log.header['system_functions_missing']} system functions are missing in this build"))
     if code:
         bad.append((-1, f"the program ended with {code}"))
     rows = evidence.read_screens(out)
-    if rows is None:
+    if not rows:
         bad.append((-1, "no usable screens.txt"))
     elif not args.fixture:
+        if args.sample_only:
+            expected = {f - n for f in samples for n in range(3) if f >= n}
+            if rows.keys() != expected:
+                bad.append((-1, "sparse screens do not match the requested samples and their lead-in"))
+        elif len(rows) != args.frames or next(reversed(rows)) != args.frames - 1:
+            bad.append((-1, "expected one screen record per requested frame"))
+        if not args.script_is_known and not samples:
+            for name in ("tv", "gamepad") if args.gamepad else ("tv",):
+                if not any(row[name][0] == "new" and row[name][1] >= evidence.BLACK for row in rows.values()):
+                    bad.append((-1, f"no visible new {name} picture in custom run"))
         enough = 10500 if args.timed_match else 3521
         if args.script_is_known and not args.sample_only and args.frames < enough:
             bad.append((-1, f"the run ends before both pauses and the play after them were seen: it needs {enough} frames"))
@@ -228,10 +241,15 @@ def verdict(out, args, code, script, samples, console):
         same, lines, first = evidence.compare_logs(log, evidence.Log(args.same_as / "frames.txt"))
         print("\n".join("SAME AS, log: " + line for line in lines))
         bad += [] if same else [(-1 if first is None else first, "the log is not the one of the reference")]
-        if samples:
-            same, lines, first = evidence.compare_folders(out, args.same_as)
-            print("\n".join("SAME AS, picture " + line for line in lines))
-            bad += [] if same else [(first[0] if first else -1, "a picture is not the one of the reference")]
+        same, lines, first = evidence.compare_folders(out, args.same_as)
+        print("\n".join("SAME AS, picture " + line for line in lines))
+        bad += [] if same else [(first[0] if first else -1, "a picture is not the one of the reference")]
+    if args.where == "both":
+        comparison = re.fullmatch(r"COMPARED ([0-9]+) draws on the card and the CPU, ([0-9]+) differences", last("COMPARED "))
+        if not comparison or not int(comparison[1]):
+            bad.append((-1, "no verified CPU/card draw comparison"))
+        elif int(comparison[2]) or last("DIFFER "):
+            bad.append((-1, "CPU/card draws differ"))
     device = last("drawing on ").removeprefix("drawing on ") or "none"
     numbers = re.match(r"DRAWN (\d+) of (\d+) draws", last("DRAWN "))
     drawn, asked = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
@@ -244,7 +262,8 @@ def verdict(out, args, code, script, samples, console):
     if last("NO GRAPHICS CARD"):
         print("UNAVAILABLE -", last("NO GRAPHICS CARD"))
         return 3
-    print("NOT YET" if bad else "PASS", "- inspect the images separately for visual correctness")
+    label = "DIAGNOSTIC ONLY" if args.sample_only or args.fixture else "PASS"
+    print("NOT YET" if bad else label, "- inspect the images separately for visual correctness")
     return 1 if bad else 0
 
 

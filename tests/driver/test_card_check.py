@@ -113,9 +113,18 @@ class Logs(Folder):
         self.assertFalse(evidence.compare_logs(a, evidence.Log(self.file("b", log(200, first=150))), whole=False)[0])
 
     def test_until(self):
-        a, b = self.read(100), evidence.Log(self.file("b", log(100, change=(40, "drawn"), header={"script": "B"})))
+        a, b = self.read(100), evidence.Log(self.file("b", log(100, change=(40, "drawn"), header={"script": "B" * 16})))
         self.assertTrue(evidence.compare_logs(a, b, whole=False, until=40)[0])
         self.assertFalse(evidence.compare_logs(a, b, whole=False, until=41)[0])
+
+    def test_prefix_requires_a_clean_log_and_full_requested_span(self):
+        a = self.read(15)
+        for data in (log(11), log(15, end=""), log(15, first=1), log(15, header={"start_time": "1"}),
+                     log(15, extra="restores 4 different 1\n"), log(15, extra="restores 4 different 0\n" * 2)):
+            b = evidence.Log(self.file("b", data))
+            self.assertFalse(evidence.compare_logs(a, b, whole=False, until=14)[0])
+        for key in ("from", "frames", "start_memory", "start_time", "script", "system_functions_missing"):
+            self.problem("invalid " + key, 15, header={key: "bad"})
 
 
 class Screens(Folder):
@@ -220,6 +229,17 @@ class Pictures(Folder):
         self.assertTrue(evidence.compare_folders(self.at / "a", self.at / "b")[0], "one of 4,096 is an edge, not a fault")
         self.assertEqual(evidence.compare_pictures(self.at / "a/pictures/10-tv.bmp", self.at / "b/pictures/10-tv.bmp")[1:], (191, (9, 0, 9, 0)))
 
+    def test_matching_subset_is_not_enough(self):
+        a, b = self.at / "a", self.at / "b"
+        for folder in (a, b):
+            folder.mkdir()
+            picture(folder / "pictures/10-tv.bmp")
+        picture(a / "pictures/20-tv.bmp")
+        for x, y in ((a, b), (b, a)):
+            good, _, first = evidence.compare_folders(x, y)
+            self.assertEqual((good, first), (False, (20, "tv")))
+            self.assertTrue(evidence.compare_folders(x, y, until=20)[0])
+
 
 class Verdict(Folder):
     def run_it(self, frames=3530, code=0, samples=(3230, 3520), console=(), change=lambda run: None, **k):
@@ -263,6 +283,30 @@ class Verdict(Folder):
 
     def test_missing_system_functions(self):
         self.assertEqual(self.run_it(change=lambda run: (run / "frames.txt").write_text(log(3530, header={"system_functions_missing": "2"})))[0], 1)
+
+    def test_custom_requires_screens_and_frame_zero(self):
+        for data in (evidence.SCREENS + "\n", screens(8, keep=lambda f: f != 2),
+                     screens(8, tv=lambda f: ("empty", -1, 0))):
+            result, _ = self.run_it(frames=8, samples=(), script_is_known=False,
+                                    change=lambda run: (run / "screens.txt").write_text(data))
+            self.assertEqual(result, 1)
+        self.assertEqual(self.run_it(change=lambda run: (run / "frames.txt").write_text(log(first=1)))[0], 1)
+
+    def test_draw_comparison_must_run_and_agree(self):
+        summary = "COMPARED 90 draws on the card and the CPU, 0 differences"
+        self.assertEqual(self.run_it(where="both", console=(summary,))[0], 0)
+        for lines in ((), (summary.replace("90", "0"),), (summary.replace("0 differences", "12 differences"),),
+                      ("DIFFER frame 3230 draw 2: sample", summary)):
+            self.assertEqual(self.run_it(where="both", console=lines)[0], 1)
+
+    def test_sparse_diagnostics_require_warmup(self):
+        def run(exclude):
+            near = {f - n for f in (3230, 3520) for n in range(3)} - exclude
+            return self.run_it(sample_only=True, change=lambda p: (p / "screens.txt").write_text(screens(keep=near.__contains__)))
+        self.assertEqual(run({3228})[0], 1)
+        result, text = run(set())
+        self.assertEqual(result, 0)
+        self.assertIn("DIAGNOSTIC ONLY", text)
 
     def test_no_card(self):
         def change(run):
