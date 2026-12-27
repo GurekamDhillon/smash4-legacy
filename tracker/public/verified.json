@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-27T06:10:54.727Z",
+  "updated": "2026-12-27T07:05:15.233Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -264,12 +264,12 @@
     "simulated-delay": {
       "state": "pass",
       "kind": "fixture",
-      "at": "2026-12-26T05:49:00Z",
-      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
+      "at": "2026-12-27T07:05:15.233Z",
+      "revision": "ecc2e9afb2a7e47d88186d67fdedec09cf2c6c0e",
       "proof": "tests/rollback/peers.py",
       "review": "Checked against test output",
       "environment": "simulation",
-      "note": "Both simulated players agreed with independent traces at 0, 40, 80 and 120 ms. Maximum rewind depths were 0, 3, 5 and 7 frames.",
+      "note": "Two simulated UDP peers confirmed 7,200 player frames across six runs with no differences from reference. Simulated one-way delays ranged from 0 to 120 ms. The slowest of 18 depth-seven corrections with a forward step took 1.513 ms. This measures the test engine only. Full-match timing remains open.",
       "metrics": {
         "delays": [
           0,
@@ -2719,6 +2719,22 @@
       "source": "0b09a09abb074a60df0bbee6a28df8171d99b0b9",
       "name": "4Glory file check found a checksum difference",
       "note": "4Glory requires 0.3.18 online. The local v304 update matched our expected digest, but its whole-file CRC32 differed from their published value. Missing US base media, the supported protocol and authorized partners still block real native and Cemu-Poyo games. The audit now requires 96 actual cross-client games and eight pre-game refusals. No cross-client games verified yet."
+    },
+    {
+      "at": "2026-12-27T07:05:15.233Z",
+      "id": "simulated-delay",
+      "author": "Hero",
+      "source": "ecc2e9afb2a7e47d88186d67fdedec09cf2c6c0e",
+      "name": "Timed restore, replay and the next step together",
+      "note": "Two simulated UDP peers confirmed 7,200 player frames across six runs with no differences from reference. Simulated one-way delays ranged from 0 to 120 ms. The slowest of 18 depth-seven corrections with a forward step took 1.513 ms. This measures the test engine only. Full-match timing remains open."
+    },
+    {
+      "at": "2026-12-27T07:05:15.233Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "ecc2e9afb2a7e47d88186d67fdedec09cf2c6c0e",
+      "name": "Tested both early-input orders in Legacy and vanilla",
+      "note": "Compared 20 pairs of two-process ENet simulations, 24,000 player frames in all. Early samples fixed 715 first guesses and introduced 24 misses relative to repeating input. Early on versus off recorded 293 versus 295 stalls and 861 extra replayed frames. No speed advantage established. Next step is to separate unnecessary replays from useful corrections."
     }
   ]
 }
