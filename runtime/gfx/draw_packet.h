@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace gfx {
 enum class DrawIssue {
@@ -76,6 +78,7 @@ struct DrawPacket {
     uint32_t alpha_test, alpha_to_mask, polygon, clip, stream_out;
     uint32_t alpha_reference;                    // float bits
     std::array<uint32_t, 4> blend_color;         // float bits
+    std::array<uint32_t, 5> polygon_offset;      // float bits: slope in sixteenths and constant for the front, both for the back, limit
     std::array<uint32_t, 2> stencil_masks;       // front, back: reference, then test mask << 8 and write mask << 16
     bool blend_color_set, stencil_masks_set;
     // Another context was loaded: what the game does not set again has values we did not see.
@@ -91,10 +94,35 @@ struct DrawPacket {
     std::array<Attribute, 32> inputs;
     DrawIssue issue;
     uint32_t stage, slot;
+    // The game's index FFFF starts a new strip although the number set for that is FFFFFFFF, the one a context starts
+    // with. Only taken so when there is no vertex with that number.
+    bool short_restart;
+    bool unbound;                                // the vertex program declares an input that nothing is bound to
   };
 
   Bindings bindings{};
   Draw draw{};
+
+  // AttributeRange does not stop a draw: the chip reads vertices past the end of their buffer as zero
+  // (SQ_VTX_CONSTANT_WORD2.CLAMP_X in the register reference). Only a few megabytes past it, so that a wrong number
+  // does not fill memory.
+  static constexpr uint32_t beyond = 4u << 20;
+  bool runs() const { return draw.issue == DrawIssue::ShaderExecution || draw.issue == DrawIssue::AttributeRange; }
+  bool restarts(uint32_t index) const { return bindings.restart_set && (index == bindings.restart || (draw.short_restart && index == 0xFFFF)); }
+  // Numbers only, for a report.
+  std::string describe() const {
+    char text[256];
+    const auto& b = bindings;
+    std::snprintf(text, sizeof text, "shape %u, %u corners, first %d, index type %d, restart %X, %u copies, largest vertex %u, programs %X and %X, depth %X, polygon %X, masks %X", draw.shape, draw.count, int(draw.first),
+                  draw.indexed ? int(draw.index_format) : -1, b.restart_set ? b.restart : 0, draw.instances, draw.max_vertex, draw.shaders[0].descriptor, draw.shaders[1].descriptor, b.depth_control, b.polygon, b.channel_masks);
+    std::string all = text;
+    for (const auto& a : draw.inputs) if (a.bytes) {
+      const auto& v = b.buffers[a.slot < slots ? a.slot : 0];
+      std::snprintf(text, sizeof text, "; input %u from buffer %u, %u bytes, stride %u, at %u, format %X", a.location, a.slot, v.bytes, v.stride, a.offset, a.format);
+      if (all.size() < 900) all += text;
+    }
+    return all;
+  }
 
   // Scan at draw time, after any guest modifications since binding. Keep
   // the first failure while collecting the other inspectable metadata.
@@ -114,6 +142,7 @@ struct DrawPacket {
     if (pixels) shader(1);
     if (bindings.mode == 2) shader(2);
     fetch();
+    inputs();
   }
 
 private:
@@ -125,12 +154,15 @@ private:
   static bool mapped(uint32_t address, uint64_t bytes) {
     return address && bytes && bytes <= UINT32_MAX && ppc::span(address, (uint32_t)bytes, false);
   }
+  bool short_index_ = false;                     // an index FFFF of 16 bits that is no restart
+  uint32_t without_ = 0;                         // the largest vertex if it were one
   void problem(DrawIssue issue, uint32_t stage = 0, uint32_t slot = 0) {
-    if (draw.issue == DrawIssue::ShaderExecution) {
+    if (draw.issue == DrawIssue::ShaderExecution || (draw.issue == DrawIssue::AttributeRange && issue != DrawIssue::AttributeRange)) {
       draw.issue = issue; draw.stage = stage; draw.slot = slot;
     }
   }
   void indices() {
+    short_index_ = false; without_ = 0;
     if (!draw.indexed) {
       if (draw.count - 1 > UINT32_MAX - draw.first) return problem(DrawIssue::IndexRange);
       draw.max_vertex = draw.first + draw.count - 1;
@@ -152,6 +184,7 @@ private:
       const int64_t vertex = int64_t(index) + int32_t(draw.first);
       if (vertex < 0 || vertex > UINT32_MAX) return problem(DrawIssue::IndexRange);
       draw.max_vertex = std::max(draw.max_vertex, (uint32_t)vertex);
+      if (width == 2 && index == 0xFFFF && bindings.restart == 0xFFFFFFFF) short_index_ = true; else without_ = std::max(without_, (uint32_t)vertex);
       any = true;
     }
     if (!any) problem(DrawIssue::EmptyDraw);
@@ -247,9 +280,24 @@ private:
       in.bytes = widths[type];
       const auto& buffer = bindings.buffers[in.slot];
       if (!mapped(buffer.address, buffer.bytes)) problem(DrawIssue::AttributeBuffer, 0, in.slot);
-      const uint32_t last = in.divisor && draw.instances ? (draw.instances - 1) / in.divisor : draw.max_vertex;
-      if (uint64_t(last) * buffer.stride + in.offset + in.bytes > buffer.bytes)
-        problem(DrawIssue::AttributeRange, 0, in.slot);
+    }
+    auto past = [&](const Attribute& in, uint32_t vertex) {
+      const auto& buffer = bindings.buffers[in.slot];
+      const uint32_t last = in.divisor && draw.instances ? (draw.instances - 1) / in.divisor : vertex;
+      const uint64_t end = uint64_t(last) * buffer.stride + in.offset + in.bytes;
+      return end > buffer.bytes ? end - buffer.bytes : 0;
+    };
+    if (short_index_ && std::any_of(draw.inputs.begin(), draw.inputs.begin() + n, [&](const Attribute& in) { return !in.divisor && past(in, 0xFFFF + draw.first); })) {
+      draw.short_restart = true; draw.max_vertex = without_;
+    }
+    for (uint32_t i = 0; i < n; ++i) if (past(draw.inputs[i], draw.max_vertex)) problem(DrawIssue::AttributeRange, 0, draw.inputs[i].slot);
+  }
+  void inputs() {
+    const auto* d = draw.shaders[0].descriptor ? ppc::span(draw.shaders[0].descriptor, 0x134, false) : nullptr;
+    if (!d || !runs()) return;
+    for (uint32_t k = 0, n = std::min(word(d + 0x40), 32u); k < n; ++k) {
+      const uint32_t location = word(d + 0x44 + 4 * k) & 255;
+      draw.unbound |= location != 255 && std::none_of(draw.inputs.begin(), draw.inputs.end(), [&](const Attribute& in) { return in.bytes && in.location == location; });
     }
   }
 };

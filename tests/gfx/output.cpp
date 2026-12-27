@@ -585,6 +585,65 @@ void cubes() {
     const float d[6][3] = {{1, .1f, .1f}, {-1, .1f, .1f}, {.1f, 1, .1f}, {.1f, -1, .1f}, {.1f, .1f, 1}, {.1f, .1f, -1}};
     for (uint32_t f = 0; f < 6; ++f) { towards(s, d[f][0], d[f][1], d[f][2]); s.expect(tint[f], tint[f], "drawn side " + std::to_string(f) + " of a cube, tile mode " + std::to_string(mode)); } }
 }
+// Everything a texture clause can ask for besides the usual sample. The coordinates are the red and green of a corner.
+void texture_instructions() {
+  constexpr uint32_t IMG = 0x190B0000, ALU = 8u << 26, WRITE = 1u << 4, LAST = 1u << 31, ZERO = 4, ONE = 5;
+  auto parts = [](uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return x << 20 | y << 23 | z << 26 | w << 29; };
+  auto fetch = [](uint32_t at, uint32_t opcode, uint32_t from, uint32_t to, uint32_t last, uint32_t more = 3u << 28) { code(at, opcode | from << 16, to | XYZW << 9 | more); code(at + 1, last, 0); };
+  auto pictures = [&](uint32_t mips) {                                // eight by eight texels that say where they are, then one color for each smaller level
+    sampling(IMG, 0x1A, 1, SIDE, 1, mips, IMG + 0x8000);
+    const uint32_t pitch = os::rd32(TEX + 60), offsets[] = {0, os::rd32(TEX + 68), os::rd32(TEX + 72)}, tint[] = {G, B, 0xFFFFFFFF};
+    for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * pitch + i % 8) * 4, (i % 8 * 32) << 24 | (i / 8 * 32) << 16 | 0xFF);
+    for (uint32_t m = 0; m + 1 < mips; ++m) for (uint32_t i = 0; i < 64u * (4u >> m); ++i) wr32(IMG + 0x8000 + offsets[m] + i * 4, tint[m]);
+    if (mips > 1) { call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0}); }
+    set(PS + 0xA4, {40 * 8, PROG + 64 * 8, 0});
+  };
+  auto each = [](Stage& s, const std::string& what, auto want) {
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) if (!same((*p)[i], want(i % 8, i / 8))) { std::fprintf(stderr, "  %u, %u: %08X instead of %08X\n", i % 8, i / 8, (*p)[i], want(i % 8, i / 8)); ok = false; }
+    check(ok, what + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+  };
+  auto place = [](uint32_t x, uint32_t y) { return (std::min(x, 7u) * 32) << 24 | (std::min(y, 7u) * 32) << 16 | 0xFF; };
+  { Stage s; pictures(1); fetch(66, 16, 0, 0, parts(0, 1, 0, 0) | 2 | 30u << 5); textured_full(s);               // one texel right, one up
+    each(s, "a sample some texels away", [&](uint32_t x, uint32_t y) { return place(x + 1, y ? y - 1 : 0); }); }
+  { Stage s; pictures(1); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 0); textured_full(s, 8);
+    each(s, "coordinates in texels", place); }
+  { Stage s; pictures(1); textured_full(s, 8);                        // that draw is only for the corners: the next one uses the program below
+    code(64, 4, ALU | 1u << 18); code(65, 6, 1u << 23); code(66, 1u << 15, DONE | END | XYZW);
+    for (uint32_t k = 0; k < 2; ++k) code(68 + k, k << 10 | LAST, WRITE | 107u << 7 | 1u << 21 | k << 29);       // to whole numbers
+    fetch(70, 3, 1, 1, parts(1, 0, 0, ZERO));
+    call("GX2DrawEx", {6, 4, 0, 1});
+    each(s, "texels by their number, turned", [&](uint32_t x, uint32_t y) { return place(y, x); }); }
+  for (const uint32_t mips : {1u, 4u}) {
+    Stage s; pictures(mips); textured_full(s);
+    code(64, 6, 1u << 23); code(65, 8, ALU | 8u << 18); code(66, 1u << 15, DONE | END | XYZW);
+    fetch(70, 4, 0, 1, parts(ZERO, ZERO, ZERO, ZERO));
+    for (uint32_t k = 0; k < 4; ++k) code(72 + k, 1 | k << 10 | LAST, WRITE | 108u << 7 | 1u << 21 | k << 29);  // from whole numbers
+    for (uint32_t k = 0; k < 4; ++k) code(76 + k, 1 | k << 10 | 253u << 13 | (k == 3) * LAST, WRITE | 1u << 7 | 1u << 21 | k << 29);
+    code(80, std::bit_cast<uint32_t>(1 / 255.f), 0);
+    call("GX2DrawEx", {6, 4, 0, 1});
+    each(s, "the size of a texture with " + std::to_string(mips) + " levels", [&](uint32_t, uint32_t) { return 0x08080100u | mips; }); }
+  for (const bool down : {false, true}) {
+    Stage s; pictures(1);
+    const float v[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, 2, 0, 1}, {1, 1, 0, 1, 4, 0, 0, 1}, {1, -1, 0, 1, 4, 2, 0, 1}};
+    for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(v[i][k]));
+    fetch(66, down ? 8 : 7, 0, 0, parts(0, 1, ZERO, ONE)); call("GX2DrawEx", {6, 4, 0, 1});
+    each(s, down ? "how much changes from one pixel to the one below" : "how much changes from one pixel to the next", [&](uint32_t, uint32_t) { return down ? 0x00400000u : 0x80000000u; }); }
+  for (const auto& [slope, tint] : {std::pair{2 / 8.f, G}, std::pair{4 / 8.f, B}}) {
+    Stage s; pictures(4); textured_full(s);
+    code(64, 4, ALU | 2u << 18); code(65, 8, 1u << 23 | 2u << 10); code(66, 0, DONE | END | XYZW);
+    code(68, 253u, WRITE | 25u << 7 | 1u << 21); code(69, 248u | LAST, WRITE | 25u << 7 | 1u << 21 | 1u << 29); code(70, std::bit_cast<uint32_t>(slope), 0);
+    fetch(72, 11, 1, 0, parts(0, 1, 1, 1)); fetch(74, 12, 1, 0, parts(1, 0, 1, 1)); fetch(76, 20, 0, 0, parts(0, 1, 0, 0));
+    call("GX2DrawEx", {6, 4, 0, 1});
+    s.expect(tint, tint, "a level from slopes of " + std::to_string(slope)); }
+  { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 32u << 21); textured_full(s); s.expect(B, B, "two levels up, by the instruction"); }
+  { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 112u << 21); textured_full(s, 4); s.expect(G, G, "one level down from the third"); }
+  { Stage s; pictures(4); fetch(66, 18, 0, 0, parts(0, 1, 0, 3)); textured_full(s); s.expect(G, G, "one level up, by the fourth coordinate"); }
+  { Stage s; pictures(1); fetch(66, 15, 0, 0, parts(0, 1, 0, 0)); textured_full(s); s.refused("unsupported texture instruction 15"); }
+  { Stage s; pictures(1); fetch(66, 16, 0, 0, parts(0, 1, 0, 0) | 1); textured_full(s); if (card) s.refused("texture offset by half a texel"); }
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
+}
 void several_targets() {
   Stage s; call("GX2ClearColor", {SECOND}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {SECOND, 1});
   call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0});
@@ -593,8 +652,79 @@ void several_targets() {
   code(65, 1, DONE | END | 1 | 0 << 3 | 2u << 6 | 3u << 9);           // the second gets red and green exchanged
   s.left({1, .4f, 0, 1});
   s.expect(0xFF6600FF, K, "first of two targets"); s.expect(0x66FF00FF, K, "second of two targets", SECOND);
-  code(65, 0, DONE | END | XYZW);
-  s.left(RED); s.refused("missing pixel export");
+  code(65, 0, DONE | END | XYZW);                                     // now only a color for the first
+  s.left(BLUE);
+  s.expect(B, K, "a program with one color, first of two targets"); s.expect(0x66FF00FF, K, "the target it has no color for stays as it was", SECOND);
+}
+// Draws whose vertices are not all there.
+void missing_vertices() {
+  // One triangle over everything. The third corner is a column to the right of the target, twice as far as its edge.
+  auto corners = [] { uint32_t at = VERTS; for (const auto& p : {Corner{-1, 1, 0, 1}, Corner{-1, -3, 0, 1}, Corner{3, 1, 0, 1}}) { floats(at, {p.x, p.y, p.z, p.w, 1, 1, 0, 1}); at += 32; } };
+  for (const uint32_t bytes : {32u * 2 + 16, 32u * 2 + 28}) {        // the third corner has a place, but no color or only some of it
+    Stage s; corners(); call("GX2SetAttribBuffer", {0, bytes, 32, VERTS}); call("GX2DrawEx", {4, 3, 0, 1});
+    const auto* p = s.screen();
+    check(p && same((*p)[0], 0xF7F700F7) && same((*p)[7], 0x87870087) && same((*p)[56], 0xF7F700F7), "what a vertex lacks at the end of its buffer is zero, " + std::to_string(bytes) + " bytes");
+  }
+  { Stage s; corners(); call("GX2SetAttribBuffer", {0, 32 * 3, 32, VERTS}); set(STREAM + 0x40, {0x00000001, 0x0002FFFF}); // 0, 1, 2, FFFF
+    call("GX2SetPrimitiveRestartIndex", {5}); call("GX2DrawIndexedEx", {6, 4, 4, STREAM + 0x40, 0, 1});
+    check(s.screen(), "a vertex 65535 that is far from the others is drawn as the chip would: " + std::string(s.bridge.render_error() ? s.bridge.render_error() : "")); }
+  { Stage s;                                                         // two strips with FFFF between them, and FFFFFFFF as the number for that
+    uint32_t at = VERTS; for (const float x : {-1.f, -.5f, .5f, 1.f}) for (const float y : {1.f, -1.f}) { floats(at, {x, y, 0, 1, 1, 0, 0, 1}); at += 32; }
+    call("GX2SetAttribBuffer", {0, 32 * 8, 32, VERTS}); call("GX2SetPrimitiveRestartIndex", {0xFFFFFFFF});
+    set(STREAM + 0x40, {0x00000001, 0x00020003, 0xFFFF0004, 0x00050006, 0x00070000}); call("GX2DrawIndexedEx", {6, 9, 4, STREAM + 0x40, 0, 1});
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], i % 8 < 2 || i % 8 > 5 ? R : K);
+    check(ok, "index FFFF of 16 bits starts a new strip"); }
+  { Stage s; call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS}); wr32(VS + 0x48, 9);       // the color comes from an input nobody binds
+    s.full(RED); s.refused("unbound vertex semantic"); }
+  { Stage s; s.bridge.keep_going(); s.full(RED); call("GX2SetTargetChannelMasks", {7, 0, 0, 0, 0, 0, 0, 0}); s.left(GREEN);
+    s.expect(0, 0, "with pictures that may be wrong it counts as zero");
+    const auto& taken = s.bridge.scan().assumed();
+    check(taken.size() == 1 && taken.begin()->second == 2, "and that is written down"); }
+  wr32(VS + 0x48, 1);
+}
+// A pixel program that gives its own depth: red, whatever the triangle says.
+void own_depth() {
+  auto program = [](uint32_t control) {
+    set(PS + 0xA4, {16, PROG + 64 * 8, 0}); wr32(PS + 0x9C, control);
+    code(64, 0, 39u << 23 | XYZW); code(65, 61, DONE | END | 0 | 7u << 3 | 7u << 6 | 7u << 9);
+  };
+  for (const uint32_t control : {1u, 0u}) {
+    Stage s; depth_buffer(0x80E); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(BLUE, .5f); program(control);
+    s.left({.25f, 1, 0, 1}, .75f); s.full({.75f, 0, 0, 1}, .25f);
+    s.expect(control ? 0x40FF00FF : 0xBF0000FF, control ? B : 0xBF0000FF, control ? "depth from the program" : "a depth that is switched off"); }
+  { Stage s; depth_buffer(0x80E); call("GX2SetDepthOnlyControl", {1, 1, 1}); program(3); s.full(RED); s.refused("a pixel that sets its stencil or coverage"); }
+  wr32(PS + 0x9C, 0);
+  // A second position is the size of points, which triangles do not have
+  code(1, 60 | 1u << 13 | 1u << 15 | 0u << 17, 39u << 23 | XYZW); code(2, 61 | 1u << 13 | 2u << 15, 39u << 23 | XYZW); code(3, 2u << 13 | 2u << 15, DONE | END | XYZW);
+  wr32(VS + 0xD0, 32);
+  { Stage s; s.left(RED); s.expect(R, K, "the size of a point says nothing about a triangle"); }
+  wr32(VS + 0x38, 1u << 22 | 1); { Stage s; s.left(RED); s.refused("clip or cull distances"); }
+  wr32(VS + 0x38, 0); wr32(VS + 0xD0, 24);
+  code(1, 60 | 1u << 13 | 1u << 15, DONE | XYZW); code(2, 2u << 13 | 2u << 15, DONE | END | XYZW);
+}
+void depth_offset() {
+  auto control = [](uint32_t front, uint32_t back) { call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, front, back, 0}); };
+  auto offset = [](double constant, double slope, double limit = 0) { call("GX2SetPolygonOffset", {}, {constant, slope, constant, slope, limit}); };
+  for (const auto& [format, step] : {std::pair{5u, 1 / 65536.f}, std::pair{0x11u, 1 / 16777216.f}, std::pair{0x80Eu, 1 / 16777216.f}}) {
+    const auto name = ", format " + std::to_string(format);
+    Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f);
+    control(1, 1); offset(-8, 0); s.left(GREEN, .5f + 12 * step); s.expect(R, R, "too little to be nearer" + name);
+    offset(-16, 0); s.left(GREEN, .5f + 12 * step); s.expect(G, R, "enough to be nearer" + name);
+    control(0, 0); s.full(BLUE, .5f + 12 * step); s.expect(G, R, "switched off" + name);
+  }
+  for (const auto& [slope, limit, tint] : {std::tuple{-.5, 0., R}, std::tuple{-1., 0., G}, std::tuple{-1., -.03, R}}) {
+    Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1});                  // from a quarter to three quarters away, a sixteenth for each pixel
+    s.strip({{-1, 1, -.5f, 1}, {-1, -1, -.5f, 1}, {1, 1, .5f, 1}, {1, -1, .5f, 1}}, RED);
+    control(1, 1); offset(0, slope, limit);
+    s.strip({{-1, 1, -.4f, 1}, {-1, -1, -.4f, 1}, {1, 1, .6f, 1}, {1, -1, .6f, 1}}, GREEN);  // a twentieth farther
+    s.expect(tint, tint, "a slope of " + std::to_string(slope) + ", not more than " + std::to_string(limit));
+  }
+  { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); control(1, 0); offset(-16, 0); s.left(GREEN, .5f);
+    if (card) s.refused("polygon offset that is not the same on both sides"); else s.expect(G, R, "only the front moves"); }
+  { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); call("GX2SetPolygonControl", {0, 0, 1, 0, 2, 2, 1, 0, 0}); offset(-16, 0); s.left(GREEN, .5f);
+    s.expect(G, R, "the front moves and the back is not drawn"); }
 }
 void mipmaps() {
   // 8x8 red, 4x4 green, 2x2 blue, 1x1 white, in plain rows. A target of 8 pixels shows the texture 1, 2, 4 and 8 times.
@@ -1338,7 +1468,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();

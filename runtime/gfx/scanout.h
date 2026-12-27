@@ -62,6 +62,7 @@ struct CardDraw {
   std::array<ColorSurface, color_surfaces>* surfaces = nullptr;
   std::array<DepthSurface, depth_surfaces>* depths = nullptr;
   const GpuMemory* memory = nullptr;
+  bool assume = false;                           // see latte::Shader::assume
 };
 struct StreamTarget { uint32_t address = 0, stride = 0; bool ready = false; };   // ready: the game set a buffer with room for it
 // What a finished picture looked like, for finding black and frozen ones in a long run.
@@ -90,7 +91,7 @@ public:
   virtual bool copy(ColorSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
   virtual bool copy(DepthSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
   // Works out streamed vertices and leaves them on the card. written: the buffers it wrote. False: do it here.
-  virtual bool stream(const DrawPacket&, GpuMemory&, const std::array<StreamTarget, 4>&, const std::vector<uint32_t>&, unsigned&) { return false; }
+  virtual bool stream(const DrawPacket&, GpuMemory&, const std::array<StreamTarget, 4>&, const std::vector<uint32_t>&, bool, unsigned&) { return false; }
   virtual bool fetch(uint32_t, uint32_t, uint8_t*) { return false; }
   // The card's copy of the chip's memory. `put` lays a surface out in it, `complete` in `chip` says which parts are newest
   // there, and `fetch_copy` brings some back. False: it has to be done here.
@@ -144,6 +145,10 @@ public:
   uint64_t scene_clears = 0;
   const std::map<std::string, uint64_t>& left_out() const { return left_out_; }
   void leave_out(const char* why) { ++left_out_[why]; }
+  // The first draw that was left out for each reason, in numbers. And draws that were made although something in them is
+  // not certain.
+  const std::map<std::string, std::string>& examples() const { return examples_; }
+  const std::map<std::string, uint64_t>& assumed() const { return assumed_; }
   Scanout() = default;
   Scanout(const Scanout&) = delete;
   Scanout& operator=(const Scanout&) = delete;
@@ -164,7 +169,10 @@ public:
       case CLEAR_COLOR: return (count == 6 && clear(w[0], w + 1)) || reject();
       case CLEAR_BOTH: return (count == 10 && clear(w[0], w + 2) && clear_depth(w[1], w[6], w[7], w[8])) || reject();
       case CLEAR_DEPTH: return (count == 5 && clear_depth(w[0], w[1], w[2], w[3])) || reject();
-      case COPY_SURFACE: return (count == 7 && !w[1] && !w[2] && !w[4] && !w[5] && copy(w[0], w[3])) || reject();
+      case COPY_SURFACE:
+        if (count == 7 && (w[1] | w[2] | w[4] | w[5])) error_ = "copy of a slice or a mipmap";
+        else if (count == 7 && copy(w[0], w[3])) return true;
+        return reject();
       // Without antialiasing a resolve is a copy, and there is nothing to expand.
       case RESOLVE: return (count == 5 && !w[2] && !w[3] && copy(w[0], w[1])) || reject();
       case EXPAND_DEPTH: return true;
@@ -261,7 +269,7 @@ public:
   bool follow(const DrawPacket& packet) {
     if (!valid_) return false;
     error_ = nullptr;
-    return packet.draw.issue == DrawIssue::ShaderExecution ? stream(packet) : block(explain(packet.draw.issue));
+    return packet.runs() ? stream(packet) : block(explain(packet.draw.issue));
   }
   // How often a picture from frames that were taken back was used before the game drew it again. When it grows, the frame
   // may differ from a run without going back: go back once more, one frame further, and draw all of them.
@@ -301,6 +309,12 @@ public:
   bool draw(const DrawPacket& packet) {
     const bool ok = attempt(packet);
     draws_left_out_ += ok && error_;
+    if (error_ && examples_.size() < 64 && !examples_.count(error_)) examples_[error_] = packet.describe();
+    if (ok && !error_) {
+      if (packet.draw.unbound) ++assumed_["a vertex input that nothing is bound to is zero"];
+      if (packet.draw.short_restart) ++assumed_["index FFFF starts a new strip"];
+      if (packet.draw.issue == DrawIssue::AttributeRange) ++assumed_["vertices past the end of their buffer are zero"];
+    }
     return ok;
   }
   uint64_t draws_left_out() const { return draws_left_out_; }
@@ -321,7 +335,7 @@ private:
     if (!valid_) return false;
     error_ = nullptr;
     meet();
-    if (packet.draw.issue != DrawIssue::ShaderExecution) return block(explain(packet.draw.issue));
+    if (!packet.runs()) return block(explain(packet.draw.issue));
     const auto& b = packet.bindings;
     if (b.stream_out) {
       if (!stream(packet)) return false;
@@ -381,8 +395,9 @@ private:
     }
     targets.textures = &ranges;
     targets.memory = &memory_;
+    targets.assume = keep_going;
     if (card) {
-      CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_};
+      CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_, keep_going};
       for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
       // Test whether a prior frame's postprocessing is fed back into an
       // uncleared scene. Never erase a clear, copy or draw from this swap.
@@ -435,7 +450,8 @@ private:
   bool valid_ = true;
   const char* error_ = nullptr;
   uint32_t command_ = 0;
-  std::map<std::string, uint64_t> left_out_, streams_here_;
+  std::map<std::string, uint64_t> left_out_, streams_here_, assumed_;
+  std::map<std::string, std::string> examples_;
   uint64_t draws_left_out_ = 0, fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0, carried_ = 0;
   std::vector<uint8_t> scratch_, tiled_;
 
@@ -737,10 +753,11 @@ private:
   bool clear(uint32_t address, const uint32_t* channels) {
     const auto* d = flat(address, 0x80);
     Surface s;
-    if (!d || read(d + 0x74) || read(d + 0x78) || read(d + 0x7C) != 1 || !describe(s, d)) return false;
+    if (!d || read(d + 0x74) || read(d + 0x78) || read(d + 0x7C) != 1) { error_ = "clear of a slice, a mipmap or a surface that is not flat"; return false; }
+    if (!describe(s, d)) { error_ = read(d + 36) ? "clear of a surface of this format or layout" : "clear of a surface without memory"; return false; }
     const uint32_t type = read(d + 20) >> 8 & 15;
     const bool sign = type == 2 && color::can_sign(s.format);
-    if (!sign && type != (color::is_float(s.format) ? 8u : type == 4 ? 4u : 0u)) return false;
+    if (!sign && type != (color::is_float(s.format) ? 8u : type == 4 ? 4u : 0u)) { error_ = "clear of numbers of this kind"; return false; }
     latte::Vec value;
     for (unsigned i = 0; i < 4; ++i) {
       value[i] = std::bit_cast<float>(channels[i]);
@@ -795,7 +812,11 @@ private:
     const auto *from = flat(source, 0x74), *to = flat(destination, 0x74);
     Surface a, b;
     if (!from || !to || !describe(a, from) || !describe(b, to) || a.format != b.format ||
-        read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8)) { error_ = "unsupported surface copy"; return false; }
+        read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8)) {
+      error_ = !from || !to ? "copy of a surface that is not flat" : read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8) ? "copy between two sizes" :
+               a.format != b.format ? "copy between two formats" : "copy of a surface of this format or layout";
+      return false;
+    }
     if (touches(a.address, a.bytes(), b.address, b.bytes())) return a == b || (error_ = "copy between overlapping surfaces", false);
     ++clock_;
     meet();
@@ -925,14 +946,14 @@ private:
         for (uint32_t i = 0; i < draw.count; ++i) {
           uint32_t index = 0;
           for (unsigned j = 0; j < width; ++j) index = index << 8 | p[size_t(i) * width + (draw.index_format < 2 ? width - 1 - j : j)];
-          if (b.restart_set && index == b.restart) return block("restart inside primitive list");
+          if (packet.restarts(index)) return block("restart inside primitive list");
           corners[i] = draw.first + index;
         }
       }
       for (unsigned i = 0; i < 4; ++i) if (to[i].ready && !release(to[i].address, uint32_t(total * stride[i]))) to[i].ready = false;
       unsigned written = 0;
       meet();
-      if (card->stream(packet, memory_, to, corners, written)) {
+      if (card->stream(packet, memory_, to, corners, keep_going, written)) {
         for (unsigned i = 0; i < 4; ++i) if (written >> i & 1) { card->touched(to[i].address, uint32_t(total * stride[i])); streams_[i].offset += uint32_t(total * stride[i]); }
         streamed_ += total;
         return true;
@@ -941,6 +962,7 @@ private:
     }
     latte::Shader shader(packet, 0);
     shader.memory = &memory_;
+    shader.assume = keep_going;
     shader.streams_only = true;
     latte::Output out;
     std::array<std::vector<uint8_t>, 4> bytes;
@@ -954,7 +976,7 @@ private:
         if (!p) return block("unmapped index");
         uint32_t index = 0;
         for (unsigned j = 0; j < width; ++j) index = index << 8 | p[draw.index_format < 2 ? width - 1 - j : j];
-        if (b.restart_set && index == b.restart) return block("restart inside primitive list");
+        if (packet.restarts(index)) return block("restart inside primitive list");
         id = draw.first + index;
       }
       if (!shader.vertex(id, instance, out)) return block(shader.fault);

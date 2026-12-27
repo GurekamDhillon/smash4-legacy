@@ -42,7 +42,7 @@ static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
   X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
   X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkGetQueryPoolResults) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
-  X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
+  X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetDepthBias) \
   X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
 // Only for a window
 #define S4_VK_SURFACE(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
@@ -108,12 +108,14 @@ public:
     if (!have13.dynamicRendering || !have.features.textureCompressionBC || !have.features.depthClamp || !have.features.independentBlend) { why = "the graphics card lacks a needed feature"; return false; }
     VkPhysicalDeviceVulkan13Features want13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     want13.dynamicRendering = VK_TRUE;
+    want13.robustImageAccess = have13.robustImageAccess;                // texels by number may be outside
     VkPhysicalDeviceVulkan12Features want12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &want13};
     want12.samplerMirrorClampToEdge = have12.samplerMirrorClampToEdge;
     VkPhysicalDeviceFeatures2 want{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &want12};
     want.features.textureCompressionBC = want.features.depthClamp = want.features.independentBlend = VK_TRUE;
     want.features.robustBufferAccess = have.features.robustBufferAccess;
     want.features.samplerAnisotropy = anisotropy_ = have.features.samplerAnisotropy;
+    want.features.depthBiasClamp = limits_offset_ = have.features.depthBiasClamp;
     mirror_once_ = have12.samplerMirrorClampToEdge;
 
     vkGetPhysicalDeviceQueueFamilyProperties(physical_, &n, nullptr);
@@ -200,7 +202,9 @@ public:
     ++serial_;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
-    if (b.polygon >> 11 & 7) return fail("polygon offset");
+    float bias[3]{};
+    if (!offset(packet, to.depth, bias)) return false;
+    assume_ = to.assume;
 
     // Shaders
     latte::PixelInputs inputs;
@@ -289,6 +293,7 @@ public:
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
+    vkCmdSetDepthBias(command_, bias[0], bias[1], bias[2]);
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
     for (auto* c : color) if (c) { c->drawn = true; c->version = ++versions_; }
@@ -298,7 +303,8 @@ public:
   }
 
   // The vertex program as a compute shader. Its results stay in the last part of the large buffer.
-  bool stream(const DrawPacket& packet, GpuMemory& memory, const std::array<StreamTarget, 4>& to, const std::vector<uint32_t>& corners, unsigned& written) override {
+  bool stream(const DrawPacket& packet, GpuMemory& memory, const std::array<StreamTarget, 4>& to, const std::vector<uint32_t>& corners, bool assume, unsigned& written) override {
+    assume_ = assume;
     if (!streams_) return fail("no compute on this graphics card");
     std::array<uint32_t, 4> strides{};
     for (unsigned i = 0; i < 4; ++i) strides[i] = to[i].stride;
@@ -812,6 +818,7 @@ private:
   VkCommandBuffer command_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
+  bool assume_ = false, limits_offset_ = false;
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
@@ -1693,19 +1700,22 @@ private:
       const auto& s = packet.draw.shaders[1];
       for (uint32_t i = 0; i < s.sampler_count && i < DrawPacket::sampler_slots; ++i)
         if (const auto* p = ppc::span(s.samplers + i * 12 + 8, 4, false)) if (const uint32_t slot = word(p); slot < DrawPacket::sampler_slots) cubes |= uint32_t(latte::Sampler::is_cube(packet.bindings.stages[1].textures[slot])) << slot;
-      const uint32_t more[] = {wanted, alpha, cubes};
+      const char* why;
+      const uint32_t more[] = {wanted, alpha, cubes, latte::sets_depth(packet, why), why != nullptr};
       key = mix(key, more, sizeof more);
     }
     else {
       const auto* d = ppc::span(packet.bindings.stages[0].descriptor, 0x134, false);
       if (!d) { fail("unmapped vertex shader descriptor"); return nullptr; }
-      key = mix(mix(key, d + 0x40, 0x84), &half, sizeof half);
+      const uint8_t how[] = {half, uint8_t(packet.draw.unbound && assume_)};
+      key = mix(mix(mix(key, d + 0x40, 0x84), d + 0x38, 4), how, sizeof how);
       for (const auto& a : packet.draw.inputs) if (a.bytes) { key = mix(key, &a, sizeof a); key = mix(key, &packet.bindings.buffers[a.slot].stride, 4); }
     }
     auto& s = shaders_[key];
     if (!s.id) {
       s.id = next_id_++;
       latte::Translator t(packet, stage);
+      t.assume = assume_;
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }
@@ -1735,7 +1745,7 @@ private:
     const auto& b = packet.bindings;
     struct Key {
       uint64_t vertex, pixel;
-      uint32_t formats[8], depth, control, polygon, clamp, coverage, blend[8], masks;
+      uint32_t formats[8], depth, control, polygon, clamp, coverage, blend[8], masks, offset;
     } key;
     std::memset(static_cast<void*>(&key), 0, sizeof key);
     key.vertex = vertex.id; key.pixel = pixel.id;
@@ -1753,7 +1763,11 @@ private:
       }
     }
     if (b.depth_control & 1 && !b.stencil_masks_set) { fail("stencil masks never set"); return VK_NULL_HANDLE; }
-    key.masks = b.channel_masks; key.polygon = b.polygon & 7;
+    // CB_SHADER_MASK: a target that the program has no color for keeps what it has
+    key.masks = b.channel_masks;
+    for (unsigned i = 0; i < 8; ++i) if (!(pixel.from.exported >> i & 1)) key.masks &= ~(15u << 4 * i);
+    key.offset = b.polygon >> 11 & 3 ? 1 : 0;
+    key.polygon = b.polygon & 7;
     if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
     key.coverage = b.alpha_to_mask;
     key.clamp = b.clip >> 26 & 1;
@@ -1770,7 +1784,7 @@ private:
     VkPipelineViewportStateCreateInfo view{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     view.viewportCount = view.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    raster.depthClampEnable = key.clamp; raster.lineWidth = 1;
+    raster.depthClampEnable = key.clamp; raster.lineWidth = 1; raster.depthBiasEnable = key.offset;
     raster.cullMode = (key.polygon & 1 ? VK_CULL_MODE_FRONT_BIT : 0u) | (key.polygon & 2 ? VK_CULL_MODE_BACK_BIT : 0u);
     raster.frontFace = key.polygon & 4 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -1798,7 +1812,7 @@ private:
     }
     VkPipelineColorBlendStateCreateInfo merge{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     merge.attachmentCount = count; merge.pAttachments = blends;
-    const VkDynamicState changing[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK};
+    const VkDynamicState changing[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_DEPTH_BIAS};
     VkPipelineDynamicStateCreateInfo dynamics{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamics.dynamicStateCount = (uint32_t)std::size(changing); dynamics.pDynamicStates = changing;
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
@@ -1829,7 +1843,7 @@ private:
     const auto& d = packet.draw;
     const auto& b = packet.bindings;
     indices_.clear();
-    if (d.shape != 4 && d.shape != 5 && d.shape != 6 && d.shape != 19) return fail("unsupported primitive type");
+    if (d.shape != 4 && d.shape != 5 && d.shape != 6 && d.shape != 19) return fail(latte::primitive(d.shape));
     if (d.count < 3 || (d.shape == 4 && d.count % 3) || (d.shape == 19 && d.count % 4) || d.count > 4194304) return fail("invalid or oversized primitive batch");
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
@@ -1843,7 +1857,7 @@ private:
       if (d.indexed) {
         uint32_t index = 0;
         for (unsigned j = 0; j < width; ++j) index = index << 8 | p[i * width + (d.index_format < 2 ? width - 1 - j : j)];
-        if (b.restart_set && index == b.restart) {
+        if (packet.restarts(index)) {
           if (d.shape == 4 || d.shape == 19) return fail("restart inside primitive list");
           used = 0; odd = false;
           continue;
@@ -1865,21 +1879,49 @@ private:
   size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel) const {
     size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 2 * 4096 + 256;
     for (unsigned i = 0; i < 16; ++i) {
-      if (vertex.from.buffers[i]) n += packet.bindings.buffers[i].bytes + 16;
+      if (vertex.from.buffers[i]) n += reach(packet, i) + 16;
       if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 16;
       if (pixel && pixel->from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i], pixel->from, i) + 16;
     }
     return n;
+  }
+  // Where the last vertex of a buffer ends. It may be past the end of the buffer.
+  static uint64_t end_of(const DrawPacket& packet, const DrawPacket::Attribute& a) {
+    return uint64_t(a.divisor ? (packet.draw.instances - 1) / a.divisor : packet.draw.max_vertex) * packet.bindings.buffers[a.slot].stride + a.offset + a.bytes;
+  }
+  static uint64_t reach(const DrawPacket& packet, unsigned slot) {
+    uint64_t to = packet.bindings.buffers[slot].bytes;
+    for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) to = std::max(to, end_of(packet, a));
+    return to;
+  }
+  // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,
+  // Vulkan one for both.
+  bool offset(const DrawPacket& packet, const DepthSurface* depth, float (&bias)[3]) {
+    const auto& b = packet.bindings;
+    const uint32_t on = b.polygon >> 11 & 3, hidden = b.polygon & 3;
+    if (!on || !depth || !(b.depth_control & 2)) return true;
+    const uint32_t seen = 3 & ~hidden;
+    if (!seen) return true;
+    if (!b.written[POLYGON_OFFSET]) return fail("polygon offset never set");
+    auto side = [&](unsigned k) { return on >> k & 1 ? std::array<uint32_t, 2>{b.polygon_offset[2 * k], b.polygon_offset[2 * k + 1]} : std::array<uint32_t, 2>{}; };
+    if (seen == 3 && side(0) != side(1)) return fail("polygon offset that is not the same on both sides");
+    const auto s = side(seen & 1 ? 0 : 1);
+    // PA_SU_POLY_OFFSET: slopes in sixteenths of a pixel, constants in steps of the depth buffer
+    bias[0] = std::bit_cast<float>(s[1]); bias[1] = std::bit_cast<float>(b.polygon_offset[4]); bias[2] = std::bit_cast<float>(s[0]) / 16;
+    if (bias[1] != 0 && !limits_offset_) return fail("a limit for polygon offset on this graphics card");
+    for (const float v : bias) if (!std::isfinite(v)) return fail("invalid polygon offset");
+    return true;
   }
   // Only the vertices the draw uses, from the first to the last
   bool span_of(const DrawPacket& packet, unsigned slot, uint32_t low, uint64_t& from, uint64_t& to) {
     const auto& v = packet.bindings.buffers[slot];
     from = v.bytes; to = 0;
     for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) {
-      const uint64_t first = a.divisor ? 0 : low, last = a.divisor ? (packet.draw.instances - 1) / a.divisor : packet.draw.max_vertex;
-      from = std::min(from, first * v.stride + a.offset); to = std::max(to, last * v.stride + a.offset + a.bytes);
+      const uint64_t first = a.divisor ? 0 : low;
+      from = std::min(from, first * v.stride + a.offset); to = std::max(to, end_of(packet, a));
     }
-    if (to > v.bytes || from >= to) return fail("attribute outside vertex buffer");
+    if (to > v.bytes + uint64_t(DrawPacket::beyond)) return fail("vertices far past the end of their buffer");
+    if (from >= to) return fail("attribute outside vertex buffer");
     from &= ~uint64_t(3);
     return true;
   }
@@ -1889,8 +1931,10 @@ private:
     for (unsigned i = 0; i < 16; ++i) {
       if (vertex.from.buffers[i]) {
         if (!span_of(packet, i, low, from, to)) return false;
-        const uint32_t start = packet.bindings.buffers[i].address + (uint32_t)from;
-        if (!memory.on_card(start, uint32_t(to - from), at) && !memory.settle(start, uint32_t(to - from))) return fail("streamed vertices did not come back");
+        const auto& v = packet.bindings.buffers[i];
+        const uint32_t start = v.address + (uint32_t)from;
+        if (to > v.bytes) { if (!memory.settle(v.address, v.bytes)) return fail("streamed vertices did not come back"); }
+        else if (!memory.on_card(start, uint32_t(to - from), at) && !memory.settle(start, uint32_t(to - from))) return fail("streamed vertices did not come back");
       }
       for (const Shader* s : {&vertex, pixel}) if (s && s->from.blocks[i]) {
         const auto& b = packet.bindings.stages[s == pixel].blocks[i];
@@ -1906,6 +1950,21 @@ private:
       uint64_t from, to;
       if (!span_of(packet, i, low, from, to)) return false;
       uint32_t at;
+      if (to > v.bytes) {                                              // past the end it reads zero, and an element that does not fit is past the end
+        used_ = (used_ + 3) & ~uint64_t(3);
+        table[latte::VERTEX_BUFFERS + i] = (uint32_t)used_ - (uint32_t)from;
+        auto* out = ring_.data + used_;
+        std::memset(out, 0, to - from);
+        used_ += to - from;
+        const uint32_t there = from < v.bytes ? uint32_t(v.bytes - from) : 0;
+        const auto* p = there ? memory.read(v.address + (uint32_t)from, there, scratch_) : out;
+        if (!p) return fail("unmapped vertex element");
+        if (there) std::memcpy(out, p, there);
+        for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == i && v.stride >= a.bytes)
+          for (uint64_t k = uint64_t(a.offset) + a.bytes > v.bytes ? a.offset : (v.bytes - a.offset - a.bytes) / v.stride * v.stride + v.stride + a.offset; k < v.bytes; k += v.stride)
+            if (k + a.bytes > from) std::memset(out + (std::max(k, from) - from), 0, v.bytes - std::max(k, from));
+        continue;
+      }
       if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");

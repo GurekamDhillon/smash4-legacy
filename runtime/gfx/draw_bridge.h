@@ -209,6 +209,7 @@ private:
       case STENCIL_MASK: std::copy_n(w, 2, b.stencil_masks.begin()); b.stencil_masks_set = true; break;
       case ALPHA_TO_MASK: b.alpha_to_mask = w[0] & 1; break;
       case POLYGON: b.polygon = w[0]; break;
+      case POLYGON_OFFSET: std::copy_n(w, 5, b.polygon_offset.begin()); break;
       case CLIP: b.clip = w[0]; break;
       case STREAM_ENABLE: b.stream_out = w[0]; break;
       case SPECIAL: if (w[1]) b.special = true; break;
