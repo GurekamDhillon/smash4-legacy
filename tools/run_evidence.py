@@ -27,8 +27,8 @@ class Log:
     def __init__(self, path):
         self.header, self.rows, self.problems = {}, {}, []
         try:
-            lines = Path(path).read_text(encoding="utf8", errors="replace").splitlines()
-        except OSError:
+            lines = Path(path).read_text(encoding="utf8").splitlines()
+        except (OSError, UnicodeError):
             self.problems.append("no frames.txt")
             return
         if not lines or lines[0] != "s4 frame log 1":
@@ -40,13 +40,19 @@ class Log:
             return
         for line in lines[1:names]:
             key, _, value = line.partition(" ")
+            if key not in HEADER or not value.strip():
+                self.problems.append("unknown or empty header field")
+            elif key in ("start_memory", "script") and not re.fullmatch(r"[0-9A-F]{16}", value):
+                self.problems.append(f"invalid {key}")
+            elif key in ("from", "frames", "start_time", "system_functions_missing") and not re.fullmatch(r"[0-9]{1,20}", value):
+                self.problems.append(f"invalid {key}")
             if key in self.header:
                 self.problems.append(f"{key} is there twice")
             self.header[key] = value
         missing = [k for k in HEADER if k not in self.header]
         if missing:
             self.problems.append("the header lacks " + ", ".join(missing))
-        ended = False
+        ended = restored = False
         for number, line in enumerate(lines[names + 1:], names + 2):
             if ended:
                 self.problems.append(f"line {number}: something after the end")
@@ -54,11 +60,15 @@ class Log:
             if line == "complete":
                 ended = True
                 continue
-            if re.fullmatch(r"restores \d+ different \d+", line):
+            if restored:
+                self.problems.append("expected complete after restores")
+                break
+            if re.fullmatch(r"restores [0-9]{1,20} different [0-9]{1,20}", line):
+                restored = True
                 if not line.endswith(" different 0"):
                     self.problems.append(line)
                 continue
-            if not re.fullmatch(r"\d+ \d+( [0-9A-F]{16}){4}", line):
+            if not re.fullmatch(r"[0-9]{1,20} [0-9]{1,10}( [0-9A-F]{16}){4}", line):
                 self.problems.append(f"line {number} is not a frame: {line[:60]}")
                 break
             frame, *values = line.split()
@@ -83,21 +93,25 @@ class Log:
 def compare_logs(a, b, whole=True, until=None):
     """Returns (good, lines, first frame that differs). whole: the same route from start to end. Otherwise only what both have."""
     out, good = [], True
-    if whole:
-        for name, log in (("this run", a), ("the reference", b)):
-            for p in log.problems:
-                out.append(f"{name}: {p}")
-                good = False
-        for key in SAME_ROUTE:
-            if a.header.get(key) != b.header.get(key):
-                out.append(f"another {key}: {a.header.get(key)} and {b.header.get(key)}")
-                good = False
+    for name, log in (("this run", a), ("the reference", b)):
+        for p in log.problems:
+            out.append(f"{name}: {p}")
+            good = False
+    for key in SAME_ROUTE:
+        if not whole and key in ("script", "frames"):
+            continue
+        if a.header.get(key) != b.header.get(key):
+            out.append(f"another {key}: {a.header.get(key)} and {b.header.get(key)}")
+            good = False
     for key in SAME_BUILD:
         if a.header.get(key) != b.header.get(key):
             out.append(f"note: another {key}: {a.header.get(key)} and {b.header.get(key)}")
     shared = [f for f in a.rows if f in b.rows and (until is None or f < until)]
     if not shared:
         return False, out + ["the two have no frame in common"], None
+    if until is not None and shared[-1] != until - 1:
+        good = False
+        out.append(f"both runs must reach frame {until - 1}")
     first = next((f for f in shared if a.rows[f] != b.rows[f]), None)
     part = f"frames {shared[0]} to {shared[-1]}, {len(shared)} of {len(a.rows)} here and {len(b.rows)} in the reference"
     if first is not None:
@@ -112,7 +126,7 @@ def read_screens(folder):
     """screens.txt: {frame: {"tv": (state, lit, changed), "gamepad": ..., "swaps": n}}, or None."""
     try:
         lines = (Path(folder) / "screens.txt").read_text(encoding="utf8").splitlines()
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     if not lines or lines[0] != SCREENS:
         return None
@@ -121,8 +135,10 @@ def read_screens(folder):
         c = line.split()
         if len(c) != 8:
             return None
-        if (not all(re.fullmatch(r"-?\d{1,9}", c[i]) for i in (0, 1, 3, 4, 6, 7)) or c[2] not in STATES or c[5] not in STATES or c[4] not in "01" or c[7] not in "01"
-                or not all(-1 <= int(c[i]) <= 1000 for i in (3, 6)) or int(c[0]) <= max(rows, default=-1)):
+        if (not all(re.fullmatch(r"[0-9]{1,20}", c[i]) for i in (0, 1))
+                or not all(re.fullmatch(r"-?[0-9]{1,4}", c[i]) and -1 <= int(c[i]) <= 1000 for i in (3, 6))
+                or c[2] not in STATES or c[5] not in STATES or c[4] not in ("0", "1") or c[7] not in ("0", "1")
+                or int(c[0]) <= next(reversed(rows), -1)):
             return None
         rows[int(c[0])] = {"swaps": int(c[1]), "tv": (c[2], int(c[3]), int(c[4])), "gamepad": (c[5], int(c[6]), int(c[7]))}
     return rows
@@ -213,7 +229,7 @@ def read_picture(path):
         raise ValueError("not a picture")
     size, start = struct.unpack_from("<I4xI", data, 2)
     width, height, planes, bits = struct.unpack_from("<iiHH", data, 18)
-    if bits != 32 or height >= 0 or width <= 0 or size != len(data) or start != 54 or len(data) != 54 + width * -height * 4:
+    if planes != 1 or bits != 32 or height >= 0 or width <= 0 or size != len(data) or start != 54 or len(data) != 54 + width * -height * 4:
         raise ValueError("not a whole picture")
     return width, -height, data[54:]
 
@@ -250,21 +266,24 @@ def compare_pictures(a, b, visible=8):
 def compare_folders(a, b, until=None, share=0.001):
     """Pictures both runs saved, in the order of their frames. Returns (good, lines, first different picture)."""
     names = {}
-    for folder in (a, b):
+    for side, folder in enumerate((a, b)):
         for p in (Path(folder) / "pictures").glob("*.bmp"):
-            m = re.fullmatch(r"(\d+)-(tv|gamepad)", p.stem)
-            if m and (until is None or int(m[1]) < until):
-                names.setdefault((int(m[1]), m[2]), []).append(p)
+            m = re.fullmatch(r"(0|[1-9][0-9]{0,19})-(tv|gamepad)", p.stem)
+            if not m:
+                return False, ["unexpected picture name"], None
+            if until is None or int(m[1]) < until:
+                names.setdefault((int(m[1]), m[2]), {})[side] = p
     out, first = [], None
     if not any(len(v) == 2 for v in names.values()):
         return False, ["no picture in common"], None
-    for (frame, screen), both in sorted(names.items()):
-        if len(both) != 2:
-            out.append(f"{frame} {screen}: only {both[0].parent.parent.name} has it")
+    for (frame, screen), pair in sorted(names.items()):
+        if len(pair) != 2:
+            out.append(f"{frame} {screen}: only {next(iter(pair.values())).parent.parent.name} has it")
+            first = first or (frame, screen)
             continue
         try:
-            part, worst, box = compare_pictures(*both)
-        except ValueError as error:
+            part, worst, box = compare_pictures(pair[0], pair[1])
+        except (OSError, ValueError) as error:
             out.append(f"{frame} {screen}: {error}")
             first = first or (frame, screen)
             continue

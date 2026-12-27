@@ -50,7 +50,7 @@ constexpr uint32_t WIDTH = 1280, HEIGHT = 720, SHADOW = 1024, TEXTURES = 60, MES
 constexpr uint32_t COLOR = BASE, NORMALS = BASE + 0x100, DEPTH = BASE + 0x200, SHADOWS = BASE + 0x300, SCREEN = BASE + 0x400, LIT = BASE + 0x500,
                    TEX = BASE + 0x600, VS = BASE + 0x800, WRITER = BASE + 0xA00, PS = BASE + 0xC00, PS2 = BASE + 0xE00, ATTRS = BASE + 0x1000, FETCH = BASE + 0x1100,
                    VIEW = BASE + 0x1200, SAMP = BASE + 0x1300, TABLE = BASE + 0x1400, STREAMS = BASE + 0x1600, PALETTE = BASE + 0x10000,
-                   IMAGES = 0x18000000, PICTURES = 0x1C000000, VERTICES = 0x24000000, OUT = 0x28000000;
+                   IMAGES = 0x18000000, PICTURES = 0x1C000000, VERTICES = 0x24000000, STREAM_OUTPUT = 0x28000000;
 void code(uint32_t at, uint32_t a, uint32_t b) { set(PROG + at * 8, {ppc::swapped(a), ppc::swapped(b)}); }
 
 uint32_t next_image = IMAGES;
@@ -141,14 +141,14 @@ int main(int argc, char** argv) {
     // Characters
     call("GX2SetVertexShader", {WRITER}); call("GX2SetStreamOutEnable", {1}); call("GX2SetRasterizerClipControl", {0, 1});
     for (uint32_t k = 0; k < 8; ++k) {
-      const uint32_t info = STREAMS + k * 0x40, out = OUT + (k + 8 * (n & 1)) * 0x10000;
+      const uint32_t info = STREAMS + k * 0x40, out = STREAM_OUTPUT + (k + 8 * (n & 1)) * 0x10000;
       set(info, {0x10000, out, 48, 0, 0, 0, 0, info + 0x20});
       call("GX2SetStreamOutBuffer", {0, info}); call("GX2SetStreamOutContext", {0, info, 1});
       call("GX2SetAttribBuffer", {0, CORNERS * 48, 48, VERTICES + k * CORNERS * 48}); call("GX2DrawEx", {1, BONES, 0, 1}); ++draws;
     }
     call("GX2SetStreamOutEnable", {0}); call("GX2SetRasterizerClipControl", {1, 1}); call("GX2SetVertexShader", {VS});
     auto mesh = [&](uint32_t m) { call("GX2SetAttribBuffer", {0, CORNERS * 48, 48, VERTICES + m % MESHES * CORNERS * 48}); call("GX2DrawEx", {4, CORNERS, 0, 1}); ++draws; };
-    auto character = [&](uint32_t k) { call("GX2SetFetchShader", {FETCH + 0x40}); call("GX2SetAttribBuffer", {0, BONES * 48, 48, OUT + (k + 8 * (n & 1)) * 0x10000}); call("GX2DrawEx", {4, BONES / 3 * 3, 0, 1}); ++draws; call("GX2SetFetchShader", {FETCH}); };
+    auto character = [&](uint32_t k) { call("GX2SetFetchShader", {FETCH + 0x40}); call("GX2SetAttribBuffer", {0, BONES * 48, 48, STREAM_OUTPUT + (k + 8 * (n & 1)) * 0x10000}); call("GX2DrawEx", {4, BONES / 3 * 3, 0, 1}); ++draws; call("GX2SetFetchShader", {FETCH}); };
     // Shadows: depth only
     call("GX2ClearDepthStencilEx", {SHADOWS, 0, 3}, {1}); call("GX2SetDepthBuffer", {SHADOWS}); call("GX2SetDepthOnlyControl", {1, 1, 1});
     call("GX2SetTargetChannelMasks", {0, 0, 0, 0, 0, 0, 0, 0}); call("GX2SetPixelShader", {PS2}); look(SHADOW, SHADOW);
