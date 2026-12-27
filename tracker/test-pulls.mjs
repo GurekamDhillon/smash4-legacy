@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {openPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
+import {activityHours,openPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
 const first={pr:true,id:15,date:'2026-12-26T21:22:30Z',draft:true,ref:'fork/menus',base:'main',
   title:'Add\noptions',user:'fork-author',body:'private',files:['private'],url:'javascript:alert(1)'}
 const later={...first,date:'2026-12-26T21:23:30Z',draft:false}
@@ -34,6 +34,12 @@ assert.deepEqual(shared[0].areas,['host','graphics'])
 assert.deepEqual(openPulls(shared),shared)
 assert.ok(!JSON.stringify(shared).includes('secret'))
 assert.equal(pullActivity([merged])[0].name,'Merged PR #15 · Menus')
+const recent={...merged,created:'2026-12-26T13:00:00Z',mergedAt:'2026-12-26T19:45:00Z'}
+const c={sha:'1'.repeat(40),at:'2026-12-26T21:20:00Z',author:'hero88go'}
+const hours=activityHours([recent,recent],[c,c,{...c,sha:'2'.repeat(40),merge:true},{...c,sha:'0'.repeat(40),at:'2026-12-25T21:15:00Z'}],Date.parse('2026-12-26T21:45:00Z'))
+assert.equal(hours.get('Hero').reduce((a,b)=>a+b),1)
+assert.equal(hours.get('Peace').reduce((a,b)=>a+b),2)
+assert.equal(hours.get('T26').reduce((a,b)=>a+b),0)
 const history=pullActivity([{...merged,created:'2026-12-25T12:30:00Z',mergedAt:'2026-12-26T12:30:00Z'}])
 assert.deepEqual(history.map(e=>e.at),['2026-12-26T12:30:00.000Z','2026-12-25T12:30:00.000Z'])
 assert.match(history[1].name,/Received PR/)

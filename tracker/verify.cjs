@@ -29,7 +29,12 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     }
    })
    page.setDefaultTimeout(18000)
-   let broken=false,failures=[],signals={}
+   let broken=false,failures=[],signals={},ticks=0,changes=[]
+   const buildAt=Date.now()-60000
+   if(scoreOnly)await page.addInitScript(()=>{
+    const interval=window.setInterval
+    window.setInterval=(fn,delay,...args)=>interval(fn,delay===30000?750:delay,...args)
+   })
    page.on('pageerror',err=>failures.push(String(err)))
    if(!live)await page.route('**/*',async route=>{
     const url=new URL(route.request().url())
@@ -38,7 +43,10 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
      if(['https://www.smashbros.com','https://raw.githubusercontent.com'].includes(url.origin))return route.continue()
      return route.abort()
     }
-    if(url.pathname==='/api/progress')return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,signals,commits:[],branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:Date.now()}}})
+    if(url.pathname==='/api/progress'){
+     ticks++
+     return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,signals,commits:changes,pulls:[],prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
+    }
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
     const file=path.resolve(root,rel)
     if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.fulfill({status:404})
@@ -53,6 +61,14 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    if(!scoreOnly)await shot('home')
    if(!live)assert.match(await page.locator('#build-status').innerText(),/516 \/ 1,564 steps/)
    assert.equal(await page.locator('#crew b').count(),4)
+   assert.equal(await page.locator('#crew .work-hours u').count(),96)
+   if(scoreOnly){
+    const before=ticks
+    changes=[{sha:'f'.repeat(40),at:new Date().toISOString(),title:'Subframe report received',author:'Hero88go',branch:'main'}]
+    await page.waitForFunction(()=>document.querySelector('#live-strip span').textContent==='Subframe report received')
+    assert.ok(ticks>before)
+    assert.match(await page.locator('#crew .event-count').first().innerText(),/^1 GitHub event/)
+   }
    assert.match(await page.locator('#crew').innerText(),/44% reported/)
    const points=await page.locator('#crew strong').allTextContents()
    const shown=Number(await page.locator('#meter').getAttribute('aria-valuenow'))

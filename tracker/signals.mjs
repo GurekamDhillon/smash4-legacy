@@ -9,21 +9,22 @@ const phrases={
   'strict-floats':/\b(?:strict floats?|floating point settings|fp contraction)\b/,
   'menu-boot':/\b(?:boot (?:to |into )?(?:the )?menus?|menu boot)\b/,
   'repeat-match':/\b(?:repeatable match|match reproducibility|independent match replays?)\b/,
-  'vulkan-output':/\bvulkan (?:draw\w*|render\w*|output|present\w*|preview|swapchain)\b/,
-  'rewind-match':/\b(?:real match rollback|match rewinds?|rewind a match|rollback in a match)\b/,
-  'rollback-budget':/\b(?:rollback (?:budget|timing|deadline|cost)|resimulation (?:timing|budget)|12 ms deadline)\b/,
+  'vulkan-output':/\b(?:vulkan (?:draw\w*|render\w*|output|present\w*|preview|swapchain)|queued presents from skips)\b/,
+  'rewind-match':/\b(?:real match rollback|match rewinds?|rewind a match|rollback in a match|seven frame corrections?|two player corrections? on (?:explicitly marked )?partial titles)\b/,
+  'rollback-budget':/\b(?:rollback (?:budget|timings?|deadline|cost|page scans)|resimulation (?:timings?|budget)|12 ms deadline|replay windows? under budget)\b/,
+  'live-subframe':/\b(?:sub ?frame (?:rollback|predictions?|input(?:s| events?)?|controller reports?|pad reports?|samples?)|early (?:input|pad) (?:predictions?|sampling|reports?|rollback|corrections?|transport)|provisional (?:input|pad) samples?)\b/,
   'defense-rollback':/\b(?:hitlag corrections?|defen[cs]e rewind|defensive (?:input )?(?:correction|rollback))\b/,
-  'gesture-fixture':/\b(?:gesture (?:recognition|fixture)|technique detection)\b/,
-  'input-buffer':/\b(?:action|input) buffer(?:ing|s)?\b/,
+  'gesture-fixture':/\b(?:gesture (?:recognition|fixture)|technique detection|reverse and pivot inputs)\b/,
+  'input-buffer':/\b(?:(?:action|input) buffer(?:ing|s)?|per player action windows?)\b/,
   'rule-fixture':/\brule calculations?\b/,
-  'directional-influence':/\b(?:directional influence|di angle|launch di)\b/,
+  'directional-influence':/\b(?:directional influence|di angle|launch di|signed launch steering)\b/,
   'smash-di':/\b(?:smash di|sdi)\b/,
   'automatic-di':/\b(?:automatic sdi|asdi)\b/,
   'crouch-cancel':/\bcrouch cancel\w*\b/,
-  'auto-l-cancel':/\bauto(?:matic)? l cancel\w*\b/,
+  'auto-l-cancel':/\b(?:auto(?:matic)? l cancel\w*|default to automatic landings)\b/,
   'manual-l-cancel':/\bmanual l cancel\w*\b/,
   'main-menu':/\bmain menu\b/,
-  'fighter-select':/\b(?:fighter|character) select(?:ion)?\b/,
+  'fighter-select':/\b(?:(?:fighter|character) select(?:ion)?|p2 (?:fighter )?layers|player two['’]s own layers)\b/,
   'stage-select':/\bstage select(?:ion)?\b/,
   'menu-navigation':/\b(?:menu (?:navigation|flow)|join all menus|menus into one flow)\b/,
   'code-menu':/\b(?:gameplay options|code menu)\b/,
@@ -34,12 +35,12 @@ const phrases={
   'stage-blast-zones':/\b(?:stage|alternate) blast zones?\b/,
   'te-access':/\b(?:button remapping|player options|accessibility controls|controller remapping)\b/,
   'te-stages':/\b(?:stage alternates?|alternate stage controls|stage variants?)\b/,
-  'te-outfits':/\b(?:tag outfits?|team costumes?|tag costumes?)\b/,
+  'te-outfits':/\b(?:tag outfits?|team costumes?|tag costumes?|tags and outfits on disk)\b/,
   'te-friendlies':/\bfriendlies\b/,
   'te-training':/\b(?:practice controls?|training mode|training overlays?)\b/,
   'te-replays':/\breplay (?:controls?|autosave|playback|browser|exports?)\b/,
   'mechanic-coverage':/\bmechanic inventory\b/,
-  'content-audit':/\b(?:content inventory|roster audit|outfit inventory)\b/
+  'content-audit':/\b(?:content inventory|roster audit|outfit inventory|ten whole outfits|outfit export paths)\b/
 }
 const paths=[
   [/^(?:game|tests)\/presentation\/(?:menus?|menu_pads)\.(?:h|cpp)$/, 'menu-navigation'],
@@ -50,20 +51,26 @@ const paths=[
   [/^(?:tools|tests)\/presentation\/(?:test_)?(?:roster|recolor|outfits)\.py$/, 'content-audit'],
   [/^(?:tools|tests)\/presentation\/(?:test_)?(?:portraits|textures)\.py$/, 'portrait-art'],
   [/^(?:game|tests)\/presentation\/stages\.(?:h|cpp)$/, 'stage-select'],
-  [/^(?:game|tests|tools)\/(?:presentation|modes)\/(?:test_)?(?:stage_files|stage_geometry|stages)\.(?:py|h|cpp)$/, 'te-stages'],
+  [/^(?:game|tests)\/(?:presentation|modes)\/(?:stage_files|stage_geometry)\.(?:h|cpp)$/, 'te-stages'],
+  [/^(?:tools|tests)\/presentation\/(?:test_)?stages\.py$/, 'stage-collision'],
   [/^(?:game|tests|tools)\/(?:presentation|modes)\/friendlies\.(?:h|cpp|py)$/, 'te-friendlies'],
   [/^(?:game|tests|tools)\/(?:presentation|modes)\/practice\.(?:h|cpp|py)$/, 'te-training'],
   [/^(?:game|tests|tools)\/(?:presentation|modes)\/replays\.(?:h|cpp|py)$/, 'te-replays'],
   [/^(?:game|tests\/game)\/crouch\.(?:cpp|h)$/, 'crouch-cancel'],
+  [/^(?:game|tests\/game)\/influence\.(?:cpp|h)$/, 'directional-influence'],
+  [/^(?:game|tests\/game)\/l_cancel\.(?:cpp|h)$/, 'manual-l-cancel'],
   [/^(?:game|tests\/game)\/techniques\.(?:cpp|h)$/, 'gesture-fixture'],
   [/^tests\/session\/defense_rewind\.cpp$/, 'defense-rollback'],
-  [/^tests\/session\/test_timing\.py$/, 'rollback-budget'],
+  [/^host\/(?:early_input_rules|input_events|subframe)\.h$/, 'live-subframe'],
+  [/^tests\/(?:netplay\/link_matrix|session\/subframe)\.cpp$/, 'live-subframe'],
+  [/^tests\/rollback\/(?:input_window|rollback_trial)\.cpp$/, 'rewind-match'],
+  [/^tests\/(?:session\/test_timing\.py|rollback\/(?:test_)?profile_replay\.(?:cpp|py))$/, 'rollback-budget'],
   [/^(?:runtime|tests)\/gfx\/vulkan_draw\.(?:cpp|h)$/, 'vulkan-output']
 ]
 function named(title){
   if(typeof title!=='string')return []
   const text=title.toLowerCase().replace(/[-_]+/g,' ')
-  if(/\b(?:tracker|docs?|documentation|handoff|tasklist|roadmap)\b/.test(text))return []
+  if(/\b(?:tracker|docs?|documentation|handoff|tasklist|roadmap|dashboard|task list|progress update)\b/.test(text))return []
   return Object.keys(phrases).filter(id=>phrases[id].test(text) && !(id==='smash-di' && /\bautomatic sdi\b/.test(text)))
 }
 function targets(item){

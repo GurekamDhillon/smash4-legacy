@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T01:22:55.563Z",
+  "updated": "2026-12-27T01:34:14.499Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1306,6 +1306,18 @@
       "name": "Tested input events across both profiles",
       "at": "2026-12-27T01:22:55.563Z",
       "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Paired netplay tests ran in both profiles",
+      "at": "2026-12-27T01:34:13.499Z",
+      "note": "Local UDP peers with a synthetic game matched 12,000 confirmed frames. In this run early input rescued 171 first predictions in Legacy and 193 in Vanilla. Total replay work rose in both profiles. Real controllers and internet matches are still open."
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Reviewed Seimy’s picture checks in PR #19",
+      "at": "2026-12-27T01:34:14.499Z",
+      "note": "Found false passes on incomplete frames, missing pictures and CPU or GPU mismatches. The isolated integration branch now passes 33 regression tests. Vulkan output still needs a real match."
     }
   ]
 }

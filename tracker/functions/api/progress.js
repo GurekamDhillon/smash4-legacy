@@ -7,7 +7,7 @@ import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 const repo='seiiimy/smash4-legacy'
 async function read(url) {
-  const r=await fetch(url,{headers:{'User-Agent':'legacy-course','Accept':'application/json'},cf:{cacheEverything:true,cacheTtl:60},signal:AbortSignal.timeout(8000)})
+  const r=await fetch(url,{headers:{'User-Agent':'legacy-course','Accept':'application/json'},cf:{cacheEverything:true,cacheTtl:url.startsWith('https://relay-duo.pages.dev/')?15:60},signal:AbortSignal.timeout(8000)})
   if(!r.ok)return null
   const text=await r.text()
   if(text.length>500000)return null
@@ -39,6 +39,6 @@ export async function onRequestGet({env}){
   const signals={}
   const units=estimate(course,report,commits,rows||[],Date.now(),signals,pullEvidence(pulls,items))
   return Response.json({buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
-    headers:{'Cache-Control':'public, max-age=45, s-maxage=60','X-Content-Type-Options':'nosniff'}
+    headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
   })
 }

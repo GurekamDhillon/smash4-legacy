@@ -1,4 +1,4 @@
-import {pullActivity,workSummary,contributor} from './pulls.mjs'
+import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
 import {teamScore} from './team-score.mjs'
 import {score,labels,kinds,fingerprint,git} from './rules.mjs'
@@ -32,6 +32,7 @@ const link=(path,text)=>'<a class="action" href="'+git+'/'+path+'" target="_blan
 // Only compare completed live refreshes. Painting the cached report first,
 // reopening the team dialog or switching views should never trigger a gain.
 let previousEstimate
+let hourly=activityHours([],[],Date.now()), previousActivity=new Map()
 function scoreChange(){
   const current=Number($('#meter').getAttribute('aria-valuenow'))
   const gain=current-previousEstimate
@@ -54,6 +55,14 @@ function overview(){
   const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Connect P2 and saved options','Test seed restore across processes']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)
+    const history=hourly.get(work.name), volume=history.reduce((n,v)=>n+v,0)
+    const peak=Math.max(1,...history)
+    const old=previousActivity.get(work.name)
+    if(old!=null&&volume>old)el.classList.add('fresh-work')
+    if(prsAvailable)previousActivity.set(work.name,volume)
+    el.insertAdjacentHTML('beforeend','<div class="work-hours" title="Public commits, PR arrivals and merges by hour" aria-hidden="true">'+
+      history.map(n=>'<u style="height:'+(n?Math.max(18,100*n/peak):9)+'%;opacity:'+(n?1:.23)+'"></u>').join('')+
+      '</div><span class="event-count">'+(prsAvailable?volume+' GitHub event'+(volume===1?'':'s')+' · past 24h':'Checking activity')+'</span>')
     const newest=work.commit&&(!work.latest||Date.parse(work.commit.at)>Date.parse(work.latest.date))
     const action=newest?link('commit/'+work.commit.sha,work.commit.title.slice(0,62)):
       work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
@@ -68,7 +77,7 @@ function overview(){
   $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
   $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
   $('#basis').textContent='How the team total works ↗'
-  $('#age').textContent='Updated '+date(board.updated,true)
+  $('#age').textContent='Test report · '+date(board.updated,true)
   const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
   $('#summary').style.setProperty('--states',states.length)
   $('#summary').innerHTML=states.map(k=>`<a class="summary ${k}" href="#tests?status=${k}">${icon(k)}<strong>${t[k]}</strong><span>${labels[k]}</span></a>`).join('')
@@ -104,6 +113,21 @@ function activity(){
     ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
     ...relayItems
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const top=items[0], strip=$('#live-strip')
+  if(top){
+    const line=top.from==='relay'?top.note:top.name
+    const key=top.at+' '+line
+    if(strip.dataset.event!==key){
+      strip.hidden=false
+      strip.querySelector('small').textContent={test:'Test log',github:'GitHub',relay:'Relay'}[top.from]
+      strip.querySelector('span').textContent=line
+      strip.querySelector('time').textContent=date(top.at,true)+' ↗'
+      strip.querySelector('time').dateTime=top.at
+      if(strip.dataset.event&&!document.documentElement.classList.contains('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        strip.animate([{background:'#186c68'},{background:'#0d213c'}],{duration:1250})
+      strip.dataset.event=key
+    }
+  }
   const html=v=>{
     const el=v.url?'a':'div'
     return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.from==='github'?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.from==='test'?'arrow':'external'):''}</${el}>`
@@ -165,7 +189,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Other than passes, only active checks earn credit.</p><p><strong>Active checks start at 25% of their share.</strong> The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Other than passes, only active checks earn credit.</p><p><strong>Active checks start at 25% of their share.</strong> The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return
@@ -252,7 +276,7 @@ function init(){
   $('#sync').onclick=sync
 }
 async function get(url) {
-  const r=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(11000)})
+  const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(18000)})
   if(!r.ok)throw Error('Fetch failed')
   return r.json()
 }
@@ -321,7 +345,8 @@ async function sync() {
       render(snapshot)
     }
     const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
-    if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline)){
+    if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline||data.prOnline)){
+      hourly=activityHours(data.pulls,data.commits,Date.now())
       teamWork=workSummary(data.pulls,data.commits)
       pulls=pullActivity(data.pulls)
       prsAvailable=true
@@ -333,13 +358,14 @@ async function sync() {
     lastBuild=data.buildStatus
     integration(data)
     if(!data.report)throw Error('No report received')
-    if(Date.parse(data.report.updated)<Date.parse(latest.updated))throw Error('Older report received')
-    if(JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report)
+    if(Date.parse(data.report.updated)<Date.parse(latest.updated)){overview();activity()}
+    else if(JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report)
     else { overview();activity() }
     scoreChange()
     connected=!!(branchOnline||relay||data.feedOnline)
     notice.hidden=true
     b.title='Last checked '+new Date().toLocaleTimeString()+' · Refresh'
+    $('#age').textContent=(connected?'Checked ':'Cached · ')+new Date().toLocaleTimeString()+' · Report '+date(board.updated,true)
   }catch(e) {
     notice.textContent=board?'Showing the last checked snapshot. Live results are unavailable or could not be validated.':'Results unavailable. No progress can be verified until the report loads.'
     notice.hidden=false
@@ -356,7 +382,7 @@ sync()
 let timer
 function listen(){
   clearInterval(timer)
-  if(!document.hidden)timer=setInterval(sync,60000)
+  if(!document.hidden)timer=setInterval(sync,30000)
 }
 document.addEventListener('visibilitychange',()=>{listen();if(!document.hidden)sync()})
 listen()

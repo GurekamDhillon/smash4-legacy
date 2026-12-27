@@ -29,7 +29,9 @@ report.results['smash-di'].state='blocked'
 assert.equal(units([commit],rows),0)
 console.log('PASS four Relay members, project and privacy filters, deduplication, expiry and estimate limits')
 
-const ids=['fighter-select','te-access','main-menu','te-friendlies','te-replays','te-training','stage-camera','te-stages','stage-blast-zones']
+const ids=['fighter-select','te-access','main-menu','te-friendlies','te-replays','te-training','stage-camera','te-stages','stage-blast-zones',
+  'live-subframe','stage-select','stage-collision','rollback-budget','rewind-match','defense-rollback','manual-l-cancel',
+  'auto-l-cancel','directional-influence','content-audit','vulkan-output','te-outfits','gesture-fixture','input-buffer']
 const style={stages:[{id:'style',checks:ids.map(id=>({id}))}]}
 const state={results:Object.fromEntries(ids.map(id=>[id,{state:'active'}]))}
 const baseline=Object.fromEntries(ids.map(id=>[id,25]))
@@ -57,3 +59,24 @@ compare({},[],[{...commit,title:'Improve menu art and controls'},{...commit,titl
   [{who:2,type:'activity',at:now,topics:['Menus & HUD','Stages','Practice']},
    {who:3,type:'commit',at:now-86400000,topics:['Stage camera']}])
 console.log('PASS checkpoint-specific PRs, merges, title fallback, private activity and stale file lists')
+for(const file of ['host/input_events.h','host/subframe.h','host/early_input_rules.h','tests/netplay/link_matrix.cpp','tests/session/subframe.cpp']){
+  compare({'live-subframe':35},[{...open,files:[file]}])
+  compare({'live-subframe':40},[{...merged,files:[file]}])
+}
+for(const title of ['Subframe predictions','Queue sub-frame controller reports','Early input sampling','Provisional pad samples']){
+  compare({'live-subframe':40},[],[{...commit,title}])
+}
+compare({},[{...open,files:['private/host/input_events.h','tests/session/subframe.cpp.old','host/pad_wire.h']}],
+  ['Online play','Subframe animation','Docs for subframe rollback','Tracker on early input sampling','Controller reports']
+    .map(title=>({...commit,title})),[{who:0,type:'activity',at:now,topics:['Testing','Controllers','Online play']}])
+compare({'live-subframe':50},[{...merged,files:['host/input_events.h']}],[],[
+  {who:0,type:'commit',at:now,topics:['Subframe predictions']},
+  {who:0,type:'snapshot',changed:1,at:now,topics:['Subframe predictions']}])
+compare({'stage-select':35},[{...open,files:['game/presentation/stages.h']}])
+compare({'stage-collision':35},[{...open,files:['tools/presentation/stages.py']}])
+compare({'defense-rollback':35,'rollback-budget':35,'rewind-match':35},[{...open,
+  files:['tests/session/defense_rewind.cpp','tests/rollback/profile_replay.py','tests/rollback/input_window.cpp']}])
+compare({'fighter-select':40,'te-outfits':40},[],[{...commit,title:'Put settings, tags and outfits on disk and lay out fighter select for two'}])
+compare({'rollback-budget':40},[],[{...commit,title:'Separate restore and resimulation timings with repeatable input probes'}])
+compare({'auto-l-cancel':40,'manual-l-cancel':40},[],[{...commit,title:'Default to automatic landings and synchronize opt-in manual L-cancel feedback per player'}])
+console.log('PASS scoped subframe, timing, combat and presentation checkpoint attribution')
