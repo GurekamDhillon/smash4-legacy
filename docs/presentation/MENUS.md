@@ -1,0 +1,56 @@
+# Menu flow
+
+`Menus` joins every screen in this folder into one way from the title to a game and back. Legacy only.
+
+**Simulation only.** It is played by scripted controllers from end to end. Nothing is drawn, and none of it has run in the game.
+
+```text
+Title ── Main ─┬─ Fighters ── Stages ── Play ── Results ─┬─ Fighters
+               ├─ (practice)  the same, without results  └─ Play, in friendlies
+               ├─ Options
+               └─ Replays ── Play ── Replays
+```
+
+- **B** goes back one step from every screen. In fighter select it first takes back that player's pick.
+- **Start** leaves fighter select when both players have confirmed. In practice, everyone who holds a controller is enough.
+- **Fighters, stage, look and cursor stay** on the way back and after a game.
+- **A button held across a change of screen** does nothing until it is pressed again.
+- **A competitive session** does not offer practice, and friendly settings do not apply.
+- **Vanilla** opens nothing, reads nothing and answers nothing.
+
+## Host hook needed
+
+```cpp
+Menus menus;
+menus.open({fighters, stages, options, replays}, setup);
+
+const Go go = menus.frame(pads);              // every menu frame, not during a game
+draw(menus.place(), menus);                   // Seimy's renderer
+if (go == Go::Game) start(menus.game());      // also Go::Practice and Go::Replay
+
+menus.ended(outcome, pads, recording);        // once, when it is over. Follow its answer the same way
+```
+
+`fighters()`, `stage_screen()`, `options()`, `replays()` and `after_game()` give the single screens. Their own documents have the
+calls that only the host can trigger, such as a new tag, a team, `remap` or `rumble`.
+
+## Layers
+
+The v9 layers are not approved yet, so nothing is tied to them. This is how they would fit `mod/menus/layers/layout.json`:
+
+| Place | Group | From the model |
+|---|---|---|
+| Main | `main-menu` | `focus()` is the lit button. There are layers for Smash and Online, but none for practice, options or replays |
+| Fighters | `character-select` | `focus` lights `cell-selected-p1`, `preview.portrait` goes into `panel-p1-empty`, `plugged` false shows `slot-none-p2` |
+| Stages | `stage-select` | `preview` goes into `preview-frame-empty-name`, or `preview-frame-random` without a stage |
+
+Missing for two players: a panel, cell and token for player two (there is one for a CPU), a ready mark, and places for the
+outfit, team glow and tag. The title, results, options and replay screens have no layers yet.
+
+## Checks
+
+```text
+python tests/presentation/run.py
+```
+
+Still open, in the game: the whole way by controller, with focus and cancel on every screen.

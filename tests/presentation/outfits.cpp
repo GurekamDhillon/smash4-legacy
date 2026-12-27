@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Two controllers on the outfit screen, from pads to view. No game, renderer or device is needed.
+#include "cases.h"
 #include "synthetic.h"
-#include <cstdio>
 #include <limits>
 #include <random>
 
 using namespace presentation;
 using namespace os;
 namespace {
-unsigned checks, failures;
-void check(bool ok, const char* what, int line) {
-    ++checks;
-    if (ok) return;
-    ++failures;
-    std::fprintf(stderr, "line %d failed %s\n", line, what);
-}
-#define CHECK(...) check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
-
 constexpr Events nothing{}, previews{Event::Preview, Event::Preview}, confirms{Event::Confirm, Event::Confirm};
 Events only(int port, Event event) {
     Events e{};
@@ -530,21 +521,10 @@ void vanilla_bypass() {
 } // namespace
 
 int main() {
-    const struct { const char* name; void (*run)(); } cases[] = {
+    return run_cases("outfit", {
         {"simultaneous mirror picks", mirror_picks}, {"independent cycling", independent_cycling},
         {"wraparound", wraparound}, {"duplicate picks", duplicate_picks}, {"tag restoration", tag_restoration},
         {"missing files", missing_files}, {"cancel and back", cancel_and_back}, {"shoulder jumps", shoulder_jumps},
         {"teams and glow", teams_and_glow}, {"invalid input", invalid_input}, {"held buttons and stick", held_buttons_and_stick},
-        {"random play", random_play}, {"Vanilla bypass", vanilla_bypass}};
-    int failed = 0;
-    for (const auto& c : cases) {
-        const unsigned checks_before = checks, failures_before = failures;
-        c.run();
-        const bool ok = failures == failures_before;
-        failed += !ok;
-        std::printf("%s %s, %u checks\n", ok ? "PASS" : "FAIL", c.name, checks - checks_before);
-    }
-    const int total = int(std::size(cases));
-    std::printf("%d of %d outfit cases passed, %u checks, %u failures\n", total - failed, total, checks, failures);
-    return failed ? 1 : 0;
+        {"random play", random_play}, {"Vanilla bypass", vanilla_bypass}});
 }
