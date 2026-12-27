@@ -7,6 +7,7 @@
 // translation unit until the platform's build links the full network library.
 #include "../../net/input_transport.cpp"
 #include "../../runtime/driver/script.h"
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -29,19 +30,38 @@ void emit(const Packet& p) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 6) return 2;
+    if (argc != 6 && (argc < 9 || argc > 11 || std::string(argv[6]) != "--from-checkpoint")) return 2;
     const int slot = std::atoi(argv[3]), end = std::atoi(argv[4]), early = std::atoi(argv[5]);
     if (slot < 0 || slot > 1 || end < 1 || end > 100000 || early < 0 || early > 1) return 2;
     driver::Script script;
     std::string why;
     check(script.read(argv[2], why) && !script.changes.empty(), "script");
     for (const auto& row : script.changes) check(row.player == slot, "opponent input leaked to local script");
-    check(driver::start(argv[1], {}), "start");
+    driver::Script prefix;
+    uint64_t origin = 0;
+    os::Options options;
+    if (argc >= 9) {
+        auto last = argv[8] + std::strlen(argv[8]);
+        auto parsed = std::from_chars(argv[8], last, origin);
+        if (parsed.ec != std::errc{} || parsed.ptr != last || origin == 0 || origin > 1000000) return 2;
+        check(prefix.read(argv[7], why) && !prefix.changes.empty(), "checkpoint route");
+        for (const auto& row : prefix.changes)
+            check(row.frame < origin, "future input leaked to checkpoint route");
+        if (argc >= 10) options.game = argv[9];
+        if (argc == 11) {
+            options.probe_update_only = true;
+            options.partial_archives = argv[10];
+            std::fputs("Diagnostic only: incomplete base title.\n", stderr);
+        }
+    }
+    check(driver::start(argv[1], options), "start");
+    for (uint64_t f = 0; f < origin; ++f)
+        check(driver::step(prefix.at(f)) == driver::Step::Done, "checkpoint warmup");
     host::ConfirmedAudio audio;
     check(audio.install(), "audio sink");
     int blocks[2] = {};
     auto begin = [&](int n, const driver::Pads&) { check(audio.begin(n), "audio staging"); };
-    s4net::DriverPeer peer(slot);
+    s4net::DriverPeer peer(slot, origin);
     mu_net::InputTransport link;
     link.reset(16683);
     link.set_accept_samples(early != 0);
@@ -67,7 +87,8 @@ int main(int argc, char** argv) {
         };
         check(audio.publish(n, consume) && heard == h.heard, "wrong corrected audio");
         check(!audio.publish(n, consume) && !audio.begin(n), "duplicate playback or rewrite");
-        std::printf("H %d %u %016llX %016llX %016llX %016llX\n", n - 1, f.pictures,
+        std::printf("H %llu %u %016llX %016llX %016llX %016llX\n",
+                    (unsigned long long)(origin + n - 1), f.pictures,
                     (unsigned long long)h.memory, (unsigned long long)h.threads,
                     (unsigned long long)h.drawn, (unsigned long long)h.heard);
     };
@@ -83,7 +104,7 @@ int main(int argc, char** argv) {
                 // Synthetic one-frame-ahead reports, with occasional corrections
                 // so a receiver that treats a SAMPLE as final will diverge.
                 auto p = script.at(t + 1).player[slot];
-                if ((t + 1) % 73 == 0) p.left_x = p.left_x > 0 ? -0.93f : 0.93f;
+                if ((t + 1) % (origin ? 11 : 73) == 0) p.left_x = p.left_x > 0 ? -0.93f : 0.93f;
                 check(host::pad_wire::pack(p, own), "sample");
                 link.build_sample(t + 2, own.data(), sample);
             }

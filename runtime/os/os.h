@@ -88,6 +88,11 @@ struct Options {
   const char* saves = nullptr;                           // folder for save data. Without it nothing is kept. See disk::store
   bool probe_update_only = false;                        // missing base game, for startup diagnostics only
   const char* partial_archives = nullptr;                 // allowlisted files only, no complete base
+  bool legacy_profile = false;                            // explicit offline selection only
+  const char* legacy_outfits = nullptr;                    // validated private pack, never a profile default
+  bool valid_outfits() const {
+    return !legacy_outfits || (legacy_profile && *legacy_outfits && game && *game && !probe_update_only && !partial_archives);
+  }
 };
 // ---- controllers: the host sets them between runs, and nothing else reads real devices ----
 enum class PadKind : uint32_t { None, GamePad, Pro, GameCube };

@@ -116,6 +116,27 @@ false even when every comparison and timing check succeeds. Keep this
 evidence separate from full-title and performance runs. The standard
 profiler does not accept partial traces.
 
+## Two peers after a shared route
+
+Build `peer_trial` and `headless` together. Use a fresh report name.
+
+```text
+python -B tests/rollback/checkpoint_pair.py --bins BIN_DIR --image IMAGE --script ROUTE --origin 3000 --frames 36 --ms 0 40 80 120 --compare --game UPDATE_PARENT --partial-archives BASE_FILES --report private/checkpoint-pair.json
+```
+
+For the synthetic driver omit both game options and use the fixture image,
+input.txt and origin 40. Each child independently runs the prefix. At the
+origin it sees only its own future pad, with a new wire timeline starting
+at one. The reference uses both scripted pad streams in a single linear run.
+Compare every confirmed swap, memory, thread, drawing and audio digest at
+the absolute frame. The two children also check corrected sample streams
+and reject duplicate publication. The optional comparison repeats 80 ms
+with samples off and then with packet loss, duplication and reordering.
+
+Delays are simulated in whole ticks on local UDP. Early samples use scripted
+future inputs with deliberate errors. This cannot measure physical latency,
+confirm a complete match, or authorize online play. Keep logs private.
+
 ## Later private run
 
 Wait for a real matched build and a demonstrated controllable two-player

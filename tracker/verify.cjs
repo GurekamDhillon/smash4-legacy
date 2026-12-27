@@ -114,9 +114,17 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     console.log('PASS local score animation and crew layout',w)
     continue
    }
+   await page.locator('a[href="#shootout"]').click()
+   assert.ok(await page.locator('#bench-list article').count()>=4)
+   await fit()
    await page.locator('a[href="#activity?feed=hero"]').click()
    await page.locator('#feeds [data-view="hero"][aria-pressed="true"]').waitFor()
    assert.match(await page.locator('#history').innerText(),/Hero tested 24 uneven network schedules/)
+   for(const event of report.events.filter(e=>e.source&&e.author==='Hero')){
+    const link=page.locator('#history a').filter({hasText:event.name}).first()
+    assert.equal(await link.getAttribute('href'),'https://github.com/seiiimy/smash4-legacy/commit/'+event.source)
+    assert.equal(await link.getAttribute('rel'),'noopener')
+   }
    await fit()
    await page.locator('#history a[href*="check=live-subframe"]').first().click()
    await page.locator('#details[open]').waitFor()

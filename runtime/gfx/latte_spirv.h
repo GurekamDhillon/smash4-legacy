@@ -282,7 +282,7 @@ private:
             const Id product = op < 20 ? times(fa(), fb()) : exact(133, fa(), fb());
             Id sum = exact(129, product, as_float(uc));
             constexpr float after[] = {1, 2, 4, .5f};
-            if (op & 3) sum = make(133, float_(), {sum, f(after[op & 3])});
+            if (op & 3) sum = exact(133, sum, f(after[op & 3]));
             real(sum);
           } else if (op >= 24 && op <= 26) r = choose(uint_(), compare(op - 24, 0, fa(), f(0)), ub, uc);
           else if (op >= 28 && op <= 30) r = choose(uint_(), compare(op - 28, 1, ua, u(0)), ub, uc);
@@ -355,7 +355,16 @@ private:
             r = choose(uint_(), make(190, bool_(), {a, f(2147483648.f)}), u(0x7FFFFFFF), make(110, uint_(), {inside}));
             break;
           }
-          case 108: real(make(111, float_(), {ua})); break;
+          case 108: {
+            // Some drivers turn a comparison mask converted with OpConvertSToF
+            // into +1. Convert the unsigned magnitude, then restore the sign.
+            // Unsigned subtraction also handles INT_MIN without overflow.
+            const Id sign = make(195, uint_(), {ua, u(31)});
+            const Id magnitude = make(130, uint_(), {make(198, uint_(), {ua, sign}), sign});
+            const Id bits = as_word(make(112, float_(), {magnitude}));
+            r = make(197, uint_(), {bits, make(199, uint_(), {ua, u(0x80000000u)})});
+            break;
+          }
           case 109: real(make(112, float_(), {ua})); break;
           case 110: case 111: {                                      // whole turns do not matter: take them away before the multiplication
             const Id a = fa(), part = exact(131, a, extra(2, float_(), {a}));
@@ -392,7 +401,7 @@ private:
         Id& v = value[unit[j]];
         const unsigned scale = p.op3() ? 0 : p.b >> 5 & 3;
         constexpr float by[] = {1, 2, 4, .5f};
-        if (scale) v = as_word(make(133, float_(), {as_float(v), f(by[scale])}));
+        if (scale) v = as_word(exact(133, as_float(v), f(by[scale])));
         if (p.b >> 31) v = as_word(extra(81, float_(), {as_float(v), f(0), f(1)}));
         if (p.op3() || (p.b & 16)) {
           const Id to = reg(p.b >> 21 & 127, p.b >> 29 & 3);

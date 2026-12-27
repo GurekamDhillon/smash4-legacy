@@ -165,6 +165,8 @@ int main() {
   code(0, 2, 8u << 26);
   code(2, last | (1u << 12), 52u << 7 | 16);
   check(!pixel.pixel(input, color), "a sign change on an integer is refused");
+  code(2, last | (1u << 12) | (249u << 13), 28u << 13 | 248);
+  check(!pixel.pixel(input, color), "a sign change on the integer condition is still refused");
 
   // if (r0.x > 0.5) r1 = (1, 0) else r1 = (0, 1). The clauses start at 16.
   auto cf_alu = [](unsigned type, unsigned units) { return type << 26 | (units - 1) << 18; };

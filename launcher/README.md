@@ -16,6 +16,30 @@ The launcher is a development build. It can test native boot, run a local rollba
 cmake --build build/session --target session_trial headless s4_direct s4_direct_session s4_session_io_test --parallel 1
 ```
 
+## Check a private Legacy outfit overlay
+
+For an offline 60-frame startup diagnostic, pass a complete US title and a separate staging directory. Rebuild the native headless target with overlay support first.
+
+```text
+python -m launcher.client --profile legacy --boot-check "<complete title>" --legacy-outfits "private/outfit-stage"
+```
+
+The launcher expects a **directory** whose only child is `patch/`. The temporary pack and saves are isolated inside the Legacy report folder and removed after this run. The original title stays untouched. Ordinary startup uses no overlay. Vanilla, update-only probes and peer sessions cannot select this option.
+
+* Supply `patch/resource` and `patch/data/param/ui/ui_character_db.bin`, plus the same pair for each of `(us_en)`, `(us_fr)` and `(us_sp)`. For example, `patch/resource(us_en)` corresponds to `patch/data(us_en)/param/ui/ui_character_db.bin`. The four decoded character tables must agree.
+* Stage both `model.nud` and `model.nut` for each supported fighter under both `patch/data/fighter/<fighter>/model/body/c08/` and `c09/`. Include the other indexed files for those slots. Eight-player bodies use paired `l08/` and `l09/` directories. Matching portrait and stock textures can also be staged. The guest sees these files under `/vol/content/patch/`.
+* Each index must describe the loose file names and their stored and decoded byte lengths. Packed body archives, review ZIPs and unrelated files are rejected. The optional binary `patch/patchlist` is carried through as supplied. Keep all derived content private.
+
+The launcher reads existing resource indexes. It cannot generate new entries from a costume table and portraits alone. A successful diagnostic checks the mount and startup log. Selecting a new outfit, rendering it in a match and covering the full roster still require separate tests.
+
+Run the synthetic checks without a game or controller. The mount test builds a standalone Clang harness and exercises extracted and WUA inputs. Use an x64 developer shell on Windows.
+
+```text
+python -B tests/test_outfit_pack.py
+python -B tests/test_outfit_mount.py
+python -B tests/test_launcher_profiles.py
+```
+
 ## Check two peers
 
 Choose the same mode, build and test. One person chooses P1 and the other chooses P2. Each enters their own local UDP port and the other person's IPv4 address and port. Generate a fresh invitation and share it privately for that attempt. The launcher contacts only the specified endpoint. The remote address and invitation stay out of saved settings. Both peers need reachable UDP ports.

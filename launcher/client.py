@@ -71,6 +71,21 @@ def run(argv, *, data=None, timeout=180, cwd=ROOT):
     return proc.stdout.decode("utf-8", "replace")
 
 
+def check_outfit_trace(path):
+    """An ordinary startup or a truncated overlay log cannot confirm the diagnostic."""
+    failure = "The native log did not confirm a complete Legacy outfit startup diagnostic."
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise Unavailable(failure)
+    lines = path.read_bytes().splitlines()
+    if (len(lines) != 12 + 60 + 1 or lines[:2] != [b"diagnostic Legacy outfit overlay", b"s4 frame log 1"]
+            or lines[8:10] != [b"from 0", b"frames 60"]
+            or lines[11] != b"frame pictures memory threads drawn heard" or lines[-1] != b"complete"):
+        raise Unavailable(failure)
+    for frame, row in enumerate(lines[12:-1]):
+        if not re.fullmatch(str(frame).encode() + rb" [0-9]+(?: [0-9A-F]{16}){4}", row):
+            raise Unavailable(failure)
+
+
 def simulated_script(slot):
     """One local controller. Only the peer supplies the other player's input."""
     kind = ("gamecube", "pro")[slot]
@@ -211,7 +226,9 @@ class Profile:
                 answer = json.loads(run(command, data=data, timeout=120))
         return simulation_summary(answer, self.mode, slot, synthetic_pads=synthetic_pads)
 
-    def boot(self, game, native=NATIVE):
+    def boot(self, game, native=NATIVE, *, outfits=None):
+        if outfits is not None and self.mode != "legacy":
+            raise Unavailable("Outfit staging is only available for an offline Legacy boot check.")
         if not game or not Path(game).exists():
             raise Unavailable("Select an extracted US title folder or a complete WUA.")
         if Path(game).is_dir():
@@ -231,11 +248,23 @@ class Profile:
         folder = self.report("boot")
         (folder / "idle.txt").write_text("s4 input script 1\n0 1 gamecube none 0 0 0 0 0 0\n"
                                         "0 2 gamecube none 0 0 0 0 0 0\n", encoding="ascii")
-        # This target only tests the common, unmodified guest startup. Never
-        # load Legacy overlays or apply assists to the owner's original game.
-        run([target.resolve(), "--image", image.resolve(), "--game", Path(game).resolve(),
-             "--saves", child(self.directory, "saves").resolve(), "--frames", 60,
-             "--script", "idle.txt", "--log", "frames.txt"], cwd=folder, timeout=240)
+        command = [target.resolve(), "--image", image.resolve(), "--game", Path(game).resolve(),
+                   "--frames", 60, "--script", "idle.txt", "--log", "frames.txt"]
+        if outfits is not None:
+            from .outfit_pack import build
+            # Temporary pack and saves stay private and cannot affect subsequent boots.
+            with tempfile.TemporaryDirectory(dir=folder, prefix="outfits-") as tmp:
+                pack = Path(tmp).resolve() / "outfits.bin"
+                try:
+                    summary = build(Path(outfits), pack)
+                except ValueError as error:
+                    raise Unavailable(f"Invalid Legacy outfit staging. {error}") from error
+                run([*command, "--profile", "legacy", "--legacy-outfits", pack,
+                     "--saves", pack.parent / "saves"], cwd=folder, timeout=240)
+                check_outfit_trace(folder / "frames.txt")
+            return (f"Legacy outfit diagnostic completed 60 frames. Validated {summary['fighters']} fighter(s) "
+                    f"and {summary['tables']} tables. No costume selection, graphics or match verified.")
+        run([*command, "--saves", child(self.directory, "saves").resolve()], cwd=folder, timeout=240)
         if not (folder / "frames.txt").is_file():
             raise Unavailable("No frame log was produced.")
         return f"Common engine startup passed using the {self.mode.title()} save folder. No graphics or match verified."
@@ -249,6 +278,8 @@ def main():
     actions.add_argument("--rollback-check", action="store_true")
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
+    parser.add_argument("--legacy-outfits", type=Path, metavar="DIR",
+                        help="stage a private outfit folder for this offline Legacy boot check only")
     actions.add_argument("--connect", metavar="IP:PORT")
     actions.add_argument("--session", metavar="IP:PORT",
                          help="run a two-game peer simulation with synthetic controllers")
@@ -257,13 +288,15 @@ def main():
     parser.add_argument("--port", type=port, default=51420)
     parser.add_argument("--slot", type=int, choices=[0, 1], default=0)
     args = parser.parse_args()
+    if args.legacy_outfits is not None and (args.boot_check is None or args.profile != "legacy"):
+        parser.error("--legacy-outfits requires --boot-check with the Legacy profile")
     if args.synthetic_pads and args.session is None:
         parser.error("--synthetic-pads requires --session")
     client = Profile(args.profile)
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))
     elif args.boot_check:
-        print(client.boot(args.boot_check))
+        print(client.boot(args.boot_check, outfits=args.legacy_outfits))
     elif args.connect is not None or args.session is not None:
         import getpass
         invite = getpass.getpass("Private invite code: ")

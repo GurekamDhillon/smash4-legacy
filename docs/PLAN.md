@@ -4,6 +4,10 @@ We are making Smash 4 feel like Melee, the way Legacy TE did it for Brawl, as a 
 
 **Seimy, you only need this page.** Everything below the line is for your Claude.
 
+## Release comparison added 26 December 2026
+
+Hero requires a [same-PC comparison](PC-COMPARISON.md) against every applicable Smash 4 build. Include Smash4PC, Cemu and the available 4Glory and 4xM configurations. The original survey below is historical. Retest availability before release.
+
 ## How to use this file
 
 1. Put this file in a new empty folder and open Claude in that folder.

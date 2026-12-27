@@ -265,14 +265,54 @@ int main(int argc, char** argv) {
   const float view[] = {4, 4, -4, 4, .5f, .5f};
   for (int i = 0; i < 6; ++i) wr32(VIEW + i * 4, std::bit_cast<uint32_t>(view[i]));
 
+  // Two small programs reduced from seeds 494 and 624 on an Intel UHD 630.
+  // Keep them independent of changes to the random generator.
+  unsigned regressions = 0;
+  const float place[][2] = {{-1, 1}, {-1, -3}, {3, 1}};
+  for (int v = 0; v < 3; ++v) {
+    for (int k = 0; k < 2; ++k) wr32(VERTS + v * 20 + k * 4, std::bit_cast<uint32_t>(place[v][k]));
+    for (int k = 0; k < 3; ++k) wr32(VERTS + v * 20 + 8 + k * 4, 0);
+  }
+  auto check = [&](unsigned end, unsigned reg, unsigned lane, uint32_t expected, const char* name) {
+    Writer w;
+    code(64, (128 - 64) | 2u << 30, 8u << 26 | (end - 129) << 18);
+    w.flow = 65; w.clause = end;
+    w.finish(reg);
+    const auto a = run(nullptr, w.clause - 64), b = run(card, w.clause - 64);
+    if (!a.ok || !b.ok || a.bits[lane] != expected || b.bits[lane] != expected) {
+      ++regressions;
+      std::printf("BAD %s: expected %08X, CPU %08X, card %08X\n", name, expected, a.bits[lane], b.bits[lane]);
+    }
+  };
+
+  // SETNE_DX10 produces an all-ones mask, which INT_TO_FLT must read as -1.
+  wr32(UNIFORM, ppc::swapped(0x3f000000u));
+  code(128, 128 | 248u << 13 | LAST, 15u << 7 | 16);
+  code(129, LAST, 108u << 7 | 16);
+  check(130, 0, 0, 0xbf800000u, "signed comparison mask");
+
+  // Dot product followed by MULADD_IEEE_M2. The scale must not be folded
+  // into earlier operations, even when the addend is zero.
+  wr32(UNIFORM + 12 * 4, 0);
+  wr32(UNIFORM + 15 * 4, 0);
+  wr32(UNIFORM + 13 * 4, ppc::swapped(0x41d05492u));
+  constexpr uint32_t neg = 1u << 12, dot = 80u << 7 | 16;
+  code(128, 253 | 252u << 13, dot | 1u << 21);
+  code(129, (253 | 1u << 10 | neg) | (131 | 1u << 10) << 13, dot | 2u << 21 | 1u << 29);
+  code(130, (248 | neg) | (131 | neg) << 13, dot | 2u << 21 | 2u << 29);
+  code(131, (131 | 3u << 10) | (253 | 2u << 10 | neg) << 13 | LAST, dot | 2u << 21 | 3u << 29);
+  code(132, 0x3efd35a8, 0x3ea130a0);
+  code(133, 0, 0);
+  code(134, 1 | 253u << 13 | LAST, 248u | 21u << 13 | 1u << 29);
+  code(135, 0x3a83126f, 0);
+  check(136, 0, 1, 0xbc82458du, "scaled multiply after dot");
+
   unsigned equal = 0, refused = 0, bad = 0, both = 0;
   for (unsigned n = 0; n < programs && bad < 8; ++n) {
     dice.seed(seed + n);
-    const float place[][2] = {{-1, 1}, {-1, -3}, {3, 1}}, tint[] = {number(), number(), number()};
-    for (int v = 0; v < 3; ++v) {
-      for (int k = 0; k < 2; ++k) wr32(VERTS + v * 20 + k * 4, std::bit_cast<uint32_t>(place[v][k]));
+    const float tint[] = {number(), number(), number()};
+    for (int v = 0; v < 3; ++v)
       for (int k = 0; k < 3; ++k) wr32(VERTS + v * 20 + 8 + k * 4, std::bit_cast<uint32_t>(tint[k]));
-    }
     for (unsigned i = 0; i < 64; ++i) wr32(UNIFORM + i * 4, ppc::swapped(i < 32 ? std::bit_cast<uint32_t>(number()) : integer()));
     for (unsigned i = 64; i < 512; ++i) code(i, 0, 0);
     Writer w;
@@ -322,7 +362,7 @@ int main(int argc, char** argv) {
     if (worst > f.near) { ++far; std::printf("BAD %s: off by %g\n", f.name, worst); }
   }
   delete card;
-  const bool ok = !bad && !far && equal > programs / 3;
+  const bool ok = !regressions && !bad && !far && equal > programs / 3;
   std::printf("%s\n", ok ? "PASS" : "BAD");
   return ok ? 0 : 1;
 }
