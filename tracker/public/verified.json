@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T02:32:15.107Z",
+  "updated": "2026-12-27T02:48:05.209Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1017,6 +1017,11 @@
       "milestone": "integration",
       "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
       "proof": "tests/session/pair.py"
+    },
+    "candidate-review": {
+      "at": "2026-12-27T02:48:05.209Z",
+      "note": "The release audit now requires 14 paired rounds in each cache condition against four controls. The proposed goal is 20% less p95 simulation time with no slower frame pacing or input response. Missing US base media still prevents comparable matches.",
+      "state": "active"
     }
   },
   "events": [
@@ -1567,6 +1572,34 @@
       "name": "Hero completed simulated rematches in both profiles",
       "at": "2026-12-27T02:32:15.107Z",
       "note": "Two local peers ran a game and rematch in Legacy and Vanilla with simulated XInput. Committed inputs, state and output matched. Mismatched providers were rejected. Real matches on separate PCs are still required.",
+      "author": "Hero"
+    },
+    {
+      "id": "candidate-review",
+      "name": "Hero checked the PC build list",
+      "at": "2026-12-27T02:48:02.209Z",
+      "note": "4Glory 0.3.17 names Cemu-Poyo and 4xM 1.8.2 in its release history. The native runtime needs separate verification. Cemu 2.6 is installed. Both the 4Glory installer and the Smash4PC release matched their published digests.",
+      "author": "Hero"
+    },
+    {
+      "id": "candidate-review",
+      "name": "Hero ran Smash4PC v0.1.2 on this machine",
+      "at": "2026-12-27T02:48:03.209Z",
+      "note": "The compatibility executable loaded the US update with partial data. Its null renderer logged 42.2 and 58.6 swaps per second over two ten-second intervals. No rendered match or speed ranking.",
+      "author": "Hero"
+    },
+    {
+      "id": "candidate-review",
+      "name": "Hero repeated the Legacy startup probe",
+      "at": "2026-12-27T02:48:04.209Z",
+      "note": "Two optimized runs of the earlier 5a5c36e probe finished 1,200 neutral frames. Their final two trace rows matched. The timing clocks and data mounts differ from Smash4PC, so these runs cannot establish a lead.",
+      "author": "Hero"
+    },
+    {
+      "id": "candidate-review",
+      "name": "Hero added a same-PC release comparison",
+      "at": "2026-12-27T02:48:05.209Z",
+      "note": "The release audit now requires 14 paired rounds in each cache condition against four controls. The proposed goal is 20% less p95 simulation time with no slower frame pacing or input response. Missing US base media still prevents comparable matches.",
       "author": "Hero"
     }
   ]

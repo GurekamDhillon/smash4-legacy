@@ -51,7 +51,7 @@
     <a id="live-strip" href="#activity" hidden><small>Latest</small><span></span><time></time></a>
     <div id="crew" aria-label="Team contributions in project points"></div>
     <div class="allocation">Points follow the assigned work. Peace wrote the first stage and mode drafts for T26’s queue.
-      <a href="#activity?feed=hero">Hero’s work ↗</a> <a href="#activity">Full timeline ↗</a> <a href="https://relay-duo.pages.dev/?smash&amp;journal" target="_blank" rel="noopener">Relay ↗</a></div>
+      <a href="#shootout">PC comparison ↗</a> <a href="#activity?feed=hero">Hero’s work ↗</a> <a href="#activity">Full timeline ↗</a> <a href="https://relay-duo.pages.dev/?smash&amp;journal" target="_blank" rel="noopener">Relay ↗</a></div>
     <div id="summary"></div>
     <div id="sources"></div>
     <div id="build-status" hidden>
@@ -69,6 +69,20 @@
     <section id="blockers" hidden>
       <div class="title"><h2>Major blockers</h2><a href="#tests?status=blocked" class="action">Blocked tests <b data-i="right"></b></a></div>
       <div id="bottlenecks"></div>
+    </section>
+    <section id="shootout" aria-label="PC performance comparison">
+      <div class="title"><h2>PC speed test</h2><a class="action" href="#tests?check=candidate-review">Release check ↗</a></div>
+      <div class="bench-card">
+        <div class="bench-lead">
+          <div><b class="cap">SAME PC &nbsp; / &nbsp; COLD + WARM</b>
+          <h3 id="bench-title">Waiting for matched games</h3></div>
+          <strong id="bench-count"></strong>
+        </div>
+        <p>Target 20% less time computing a game tick, with no slower frame pacing or button response. Test 14 pairs per cache condition. Count unique game frames only.</p>
+        <div id="bench-list"></div>
+        <p id="bench-note"></p>
+        <a class="action" href="https://github.com/seiiimy/smash4-legacy/blob/hero/full-build/docs/PC-COMPARISON.md" target="_blank" rel="noopener">Sources and test method ↗</a>
+      </div>
     </section>
     <section id="arena" aria-label="Interactive race checkpoints">
       <div class="arena-top"><h2>Checkpoint circuit</h2><button class="action" id="motion-toggle">Pause motion</button></div>

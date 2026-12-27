@@ -23,6 +23,30 @@ const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
 const delays = m => Array.isArray(m.delays) && m.delays.every(ms=>count(ms,0)) &&
   [0,40,80,120].every(ms=>m.delays.includes(ms)) && m.players===2 && m.desyncs===0 && count(m.frames)
 const trials = m => count(m.frames,10000) && m.depth===7 && m.restores===m.frames && m.differences===0
+// Match the receipt from tests/release/shootout.py. A launch diagnostic,
+// a single fast cache state or an average across controls cannot pass.
+export function shootoutPassed(m,revision) {
+  if(m?.scope!=='real-pc-match'||!sha(revision)||m.revision!==revision||m.same_machine!==true||
+    m.target_met!==true||!Array.isArray(m.results))return false
+  const controls=new Map(['smash4pc','cemu','4glory-poyo','4glory-4xm'].map(k=>[k,new Set()]))
+  const kinds=new Map()
+  for(const row of m.results){
+    const key=row?.control
+    if(typeof key!=='string'||!/^[a-z0-9-]{1,48}$/.test(key)||!['cold','warm'].includes(row.cache)||
+      row.paired!==14||row.target_met!==true||typeof row.same_rules!=='boolean'||
+      row.profile!==(row.same_rules?'vanilla':'legacy'))return false
+    if(key==='4glory-4xm'?row.same_rules:['smash4pc','cemu','4glory-poyo'].includes(key)&&!row.same_rules)return false
+    if(!controls.has(key))controls.set(key,new Set())
+    if(controls.get(key).has(row.cache)||(kinds.has(key)&&kinds.get(key)!==row.same_rules))return false
+    controls.get(key).add(row.cache)
+    kinds.set(key,row.same_rules)
+    const {p95_work_reduction:work,p99_present_reduction:present,p95_button_reduction:button,work_interval:bounds}=row
+    if(!Array.isArray(bounds)||bounds.length!==2||
+      ![work,present,button,...bounds].every(v=>Number.isFinite(v)&&v>=0&&v<100)||
+      work<20||bounds[0]<=0||bounds[0]>work||bounds[1]<work)return false
+  }
+  return [...controls.values()].every(caches=>caches.size===2)
+}
 function qualifies(c,r) {
   if(r.kind!==c.kind || !sha(r.revision) || !path(r.proof) || !validDate(r.at) || !str(r.note,24) || !str(r.review,8))return false
   const m=r.metrics||{}
@@ -32,6 +56,7 @@ function qualifies(c,r) {
   if(c.kind==='network' && (m.independent!==true || m.players!==2 || !count(m.frames) || m.desyncs!==0))return false
   if(c.id.startsWith('fighter-') && c.id!=='fighter-select' && (m.outfits<10 || !count(m.outfits,10) || m.icons!==m.outfits || m.portraits!==m.outfits || !count(m.moves) || m.failures!==0))return false
   switch(c.id){
+    case 'candidate-review':return shootoutPassed(m.shootout,r.revision)
     case 'vanilla-match':case 'legacy-match':case 'first-match':case 'match-input':case 'repeat-match':
       return m.playable===true && count(m.inputs) && count(m.frames) && count(m.pictures) && (c.id!=='repeat-match'|| (count(m.runs,2)&&m.differences===0))
     case 'generated-compile':return m.linked===true && count(m.files) && m.compiled===m.files && m.errors===0

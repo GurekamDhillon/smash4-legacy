@@ -26,7 +26,13 @@ const trial = { frames: 10000, depth: 7, restores: 10000, differences: 0 }
 const pair = { players: 2, frames: 600, desyncs: 0 }
 const playable = { playable: true, frames: 600, pictures: 600, inputs: 100, runs: 2, differences: 0 }
 const early = { provisional: 240, corrected: true }
+const shootout={scope:'real-pc-match',revision,same_machine:true,target_met:true,
+  results:['smash4pc','cemu','4glory-poyo','4glory-4xm'].flatMap((control,i)=>['cold','warm'].map(cache=>({
+    control,cache,paired:14,target_met:true,same_rules:i!==3,profile:i===3?'legacy':'vanilla',
+    p95_work_reduction:22,work_interval:[5,30],p99_present_reduction:0,p95_button_reduction:0
+  })))}
 const metrics = {
+  'candidate-review': {shootout},
   'generated-compile': { files: 1525, compiled: 1525, errors: 0, linked: true },
   'import-coverage': { requested: 841, resolved: 841, missing: 0 },
   'vanilla-match': playable, 'legacy-match': playable, 'first-match': playable, 'match-input': playable, 'repeat-match': playable,
@@ -95,6 +101,16 @@ assert.equal(score(course, {
   ...empty, events: [{ at, name: 'Milestone', id: 'first-match', note: 'An update alone is worth no credit.' }]
 }, digest).percent, 0)
 invalid('first-match', { state: 'partial' })
+for(const patch of [{scope:'startup'},{same_machine:false},{revision:previous},{results:shootout.results.slice(1)},
+  {results:[...shootout.results,shootout.results[0]]}]){
+  wrong('candidate-review',{shootout:{...shootout,...patch}})
+}
+for(const patch of [{paired:13},{p95_work_reduction:19.9},{work_interval:[0,30]},
+  {p99_present_reduction:-1},{p95_button_reduction:-1},{profile:'legacy'},{cache:'warm'}]){
+  const altered=structuredClone(shootout)
+  Object.assign(altered.results[0],patch)
+  wrong('candidate-review',{shootout:altered})
+}
 for (const id of ids) {
   invalid(id, { proof: undefined })
   invalid(id, { review: '' })
@@ -188,6 +204,7 @@ for (const id of Object.keys(draft)) {
   delete missing[id]
   assert.throws(() => run(missing), /Sign-off/, 'Signed with missing check ' + id)
   const stale = { ...results, [id]: { ...results[id], revision: previous } }
+  if(id==='candidate-review')stale[id].metrics={shootout:{...shootout,revision:previous}}
   assert.throws(() => run(stale), /Sign-off/, 'Signed across revisions for ' + id)
 }
 wrong('vanilla-direct', {stock:false})

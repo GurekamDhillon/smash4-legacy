@@ -114,6 +114,9 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     console.log('PASS local score animation and crew layout',w)
     continue
    }
+   await page.locator('a[href="#shootout"]').click()
+   assert.ok(await page.locator('#bench-list article').count()>=4)
+   await fit()
    await page.locator('a[href="#activity?feed=hero"]').click()
    await page.locator('#feeds [data-view="hero"][aria-pressed="true"]').waitFor()
    assert.match(await page.locator('#history').innerText(),/Hero tested 24 uneven network schedules/)

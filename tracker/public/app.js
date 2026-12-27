@@ -47,7 +47,30 @@ function scoreChange(){
 for(const event of ['animationend','animationcancel'])$('#major').addEventListener(event,e=>{
   if(e.animationName==='score-rise')$('#hero').classList.remove('gained')
 })
+function comparison(){
+  const review=find('candidate-review')
+  const proof=review.state==='pass'?review.evidence.metrics.shootout:null
+  const controls=new Map([
+    ['smash4pc',['Smash4PC','Startup tested','v0.1.2 · Partial data, no renderer. Two 10-second intervals recorded 42.2 and 58.6 swaps per second.']],
+    ['cemu',['Cemu','Runtime located','2.6 · The US update matches. The original base files are incomplete.']],
+    ['4glory-poyo',['4Glory · Cemu-Poyo','Installer verified','0.3.17 · Gameplay and closed-alpha netplay still need testing. Track any separate native release on its own.']],
+    ['4glory-4xm',['4Glory + 4xM','Mod identified','1.8.2 · Compare against Legacy as a separate workload. Different rules affect performance.']]
+  ])
+  for(const row of proof?.results||[])if(!controls.has(row.control))controls.set(row.control,[row.control])
+  $('#bench-title').textContent=proof?'Candidate comparison passed':'Waiting for matched games'
+  $('#bench-count').textContent=(proof?controls.size:0)+' / '+controls.size+' comparisons verified'
+  $('#bench-list').innerHTML=[...controls].map(([key,[name,state,note]])=>{
+    const results=proof?.results.filter(x=>x.control===key)
+    if(results){
+      state=results[0].same_rules?'Matched rules':'Different rules'
+      note=results.map(x=>x.cache+' · '+x.p95_work_reduction.toFixed(1)+'% lower p95 tick time').join(' / ')
+    }
+    return '<article class="'+(results?'measured':'')+'"><em>'+escape(state)+'</em><b>'+escape(name)+'</b><small>'+escape(note)+'</small></article>'
+  }).join('')
+  $('#bench-note').textContent=proof?'Reviewed at '+review.evidence.revision.slice(0,7):'Hero’s partial build completed two 1,200-frame startup runs with matching final trace rows. Startup timings cannot establish a match winner.'
+}
 function overview(){
+  comparison()
   const {totals:t,checks}=board
   const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
@@ -220,6 +243,7 @@ function route(resetScroll=true){
     if(target)target.open=true
     $('#blockers').scrollIntoView()
   }
+  else if(slug==='shootout')$('#shootout').scrollIntoView()
   else if(slug==='gallery')$('#gallery').scrollIntoView()
   else if(resetScroll&&!c)window.scrollTo(0,0)
 }
