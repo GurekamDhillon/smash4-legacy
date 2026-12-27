@@ -272,6 +272,20 @@ void textured_full(Stage& s, float times = 1) {                      // corners 
   call("GX2DrawEx", {6, 4, 0, 1});
   (void)s;
 }
+// One texel anywhere in a texture changes, and the game says so.
+void one_texel() {
+  constexpr uint32_t PAPER = 0x19070000;
+  Stage s;
+  for (uint32_t i = 0; i < 64; ++i) wr32(PAPER + i * 4, ppc::swapped(R));
+  sampling(PAPER, 0x1A, 2); textured_full(s); s.expect(R, R, "a texture of one color");
+  for (const uint32_t at : {0u, 5u, 18u, 40u, 63u}) {
+    wr32(PAPER + at * 4, ppc::swapped(G)); call("GX2Invalidate", {0x42, PAPER, 256}); textured_full(s);
+    unsigned green = 0;
+    if (const auto* p = s.screen()) for (const auto x : *p) green += same(x, ppc::swapped(G));
+    check(green == 1, "one changed texel is seen, wherever it is");
+    wr32(PAPER + at * 4, ppc::swapped(R)); call("GX2Invalidate", {0x42, PAPER, 256});
+  }
+}
 void reuse() {
   { Stage s; s.left(RED);                                            // draw into the first, then use it as a texture
     call("GX2Invalidate", {0x12, IMAGE, 256});                       // color and texture caches, not the CPU
@@ -2300,7 +2314,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);
