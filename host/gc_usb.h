@@ -23,7 +23,7 @@ struct Libusb {
 
 enum class Result {
     Ok, InvalidArgument, InUse, Closed, Unsupported, Descriptor, Open, Claim, Start,
-    Timeout, Detached, Transfer, Length, Report, Calibration
+    Timeout, Detached, Transfer, Length, Report, Calibration, RejectedSample
 };
 using Calibration = std::array<AdapterCalibration, 4>;
 struct Snapshot {

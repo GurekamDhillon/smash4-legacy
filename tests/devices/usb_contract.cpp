@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The test target has no libusb link dependency. The alternate syntax-only
 // build instantiates the complete production API without executing it.
-#include "../../host/gc_usb.h"
+#include "../../host/gc_inputs.h"
 #ifdef S4_USB_CHECK_NATIVE
 template class host::gc_usb::Reader<host::gc_usb::Libusb>;
+template class host::gc_usb::Inputs<host::gc_usb::Libusb>;
 #else
+#include "../../host/menu_bridge.h"
+#include "../presentation/caller.h"
 #include <cstdio>
 #include <cstdlib>
 #include <type_traits>
@@ -141,6 +144,171 @@ struct Injected {
 using Device = Reader<Injected>;
 static_assert(!std::is_copy_constructible_v<Device> && !std::is_move_constructible_v<Device>);
 
+uint64_t elapsed;
+uint64_t clock_us() { return elapsed; }
+
+void routing() {
+    using launcher::io::Phase;
+    using launcher::io::Sampler;
+    using os::PadKind;
+    Fixture f;
+    Device reader(Injected{f});
+    Inputs<Injected> local(reader, clock_us);
+    check(reader.start(f.selected(), 3) == Result::Ok, "reader before capture");
+    check(local.capture(all) == Result::InvalidArgument && !f.reads, "unbound capture");
+    check(!local.bind(0, 4, 5000) && !local.bind(2, 0, 5000) &&
+          !local.bind(0, 0, 0), "invalid seat, port or expiry");
+    auto* first = local.bind(0, 3, 5000);
+    check(first && !local.bind(1, 3, 5000) && !local.bind(0, 0, 5000), "duplicate port or seat");
+    auto* second = local.bind(1, 0, 5000);
+    check(second, "reversed seats");
+    Sampler a(*first), b(*second);
+    os::Pad p, q;
+    auto both = [&](int frame, Phase phase) {
+        const auto reads = f.reads;
+        check(a.poll(frame, phase, p) && b.poll(frame, phase, q), "poll both seats");
+        check(f.reads == reads, "USB read on simulation thread");
+    };
+    both(0, Phase::Commit);
+    check(p.kind == PadKind::None && q.kind == PadKind::None, "empty initial sample");
+    elapsed = 1000;
+    check(local.capture(all) == Result::Ok && f.reads == 1, "one read per report");
+    both(1, Phase::Early);
+    check(p.buttons == os::PAD_Y && q.buttons == os::PAD_A && p.left_x == .4f &&
+          q.left_x == -1.f && p.left_trigger == .5f && !p.right_trigger, "port travel");
+    f.data[29] = 2;
+    check(local.capture(all) == Result::Ok, "same timestamp new report");
+    both(1, Phase::Revised);
+    check(p.buttons == os::PAD_B && q.buttons == os::PAD_A, "revised first seat");
+    f.data[2] = 4;
+    check(local.capture(all) == Result::Ok, "late update");
+    both(1, Phase::Commit);
+    check(p.buttons == os::PAD_B && q.buttons == os::PAD_X && a.revised_changes == 1 &&
+          !a.final_changes && !b.revised_changes && b.final_changes == 1, "independent revision counts");
+    // Port 1 is occupied throughout. Losing port 3 must never substitute it.
+    f.data[28] = 0;
+    check(local.capture(all) == Result::Ok, "disconnect before poll");
+    f.data[28] = 0x20;
+    check(local.capture(all) == Result::Ok, "reconnect before poll");
+    both(2, Phase::Commit);
+    check(p.kind == PadKind::None && q.buttons == os::PAD_X, "neutral reconnect commit");
+    both(3, Phase::Commit);
+    check(p.buttons == os::PAD_B && q.buttons == os::PAD_X, "same ports after reconnect");
+    f.read_rc = LIBUSB_ERROR_TIMEOUT;
+    f.got = 0;
+    elapsed += 5000;
+    check(local.capture(all) == Result::Timeout && reader.ready(), "timeout retains ownership");
+    both(4, Phase::Commit);
+    check(p.buttons && q.buttons, "reports valid at inclusive deadline");
+    elapsed++;
+    both(5, Phase::Early);
+    check(p.kind == PadKind::None && q.kind == PadKind::None, "timeout cannot refresh old report");
+    f.read_rc = 0;
+    f.got = 37;
+    check(local.capture(all) == Result::Ok, "recovered before final poll");
+    both(5, Phase::Commit);
+    check(p.kind == PadKind::None && q.kind == PadKind::None, "expired inputs release once");
+    both(6, Phase::Commit);
+    check(p.buttons && q.buttons, "expiry recovery");
+    auto bad = all;
+    bad[0].positive[2] = 0;
+    check(local.capture(bad) == Result::Calibration && reader.ready(), "bad calibration");
+    both(7, Phase::Commit);
+    check(!p.buttons && !q.buttons, "bad calibration releases both");
+    check(local.capture(all) == Result::Ok, "restored calibration");
+    both(8, Phase::Commit);
+    check(p.buttons && q.buttons, "after calibration recovery");
+    f.read_rc = LIBUSB_ERROR_NO_DEVICE;
+    check(local.capture(all) == Result::Detached && !reader.ready(), "adapter lost");
+    both(9, Phase::Commit);
+    check(p.kind == PadKind::None && q.kind == PadKind::None && !f.owner, "detach clears all seats");
+    // A single local participant can occupy either seat. Unselected ports
+    // remain unavailable even if plugged in after capture has started.
+    Inputs<Injected> guest(reader, clock_us);
+    f.read_rc = 0;
+    check(reader.start(f.selected(), 3) == Result::Ok, "explicit second open");
+    auto* only = guest.bind(1, 1, 5000);
+    check(only && guest.capture(all) == Result::Ok && !guest.bind(0, 2, 5000), "fixed solo seat");
+    Sampler solo(*only);
+    check(solo.poll(0, Phase::Commit, p) && p.kind == PadKind::GameCube &&
+          p.buttons == os::PAD_B && p.left_x == -.5f, "solo second seat");
+    --elapsed;
+    check(guest.capture(all) == Result::RejectedSample && reader.ready(), "nonmonotonic capture");
+    ++elapsed;
+    f.got = 36;
+    check(guest.capture(all) == Result::Length && !reader.ready(), "short transfer closes reader");
+    check(solo.poll(1, Phase::Commit, p) && p.kind == PadKind::None, "short transfer releases seat");
+}
+
+// Real menus and samplers, with raw button bits from two injected USB ports.
+// Menu selection consumes unmodified buttons. Once Play begins, only P1 has
+// the saved A-to-B mapping, regardless of which physical socket P1 uses.
+void through_menus() {
+    using namespace presentation;
+    using launcher::io::Phase;
+    using launcher::io::Sampler;
+    Fixture f;
+    Device reader(Injected{f});
+    Inputs<Injected> local(reader, clock_us);
+    check(reader.start(f.selected(), 3) == Result::Ok, "menu adapter");
+    auto* first = local.bind(0, 2, 5000);
+    auto* second = local.bind(1, 1, 5000);
+    check(first && second, "menu bindings");
+    Sampler raw1(*first), raw2(*second);
+    caller::Content data;
+    caller::Host h(data);
+    host::menu::MappedDevice m1(h.menus, *first, 0), m2(h.menus, *second, 1);
+    Sampler game1(m1), game2(m2);
+    os::Pad p, q;
+    check(!game1.poll(0, Phase::Commit, p), "mapped input unavailable in menu");
+    int frame = 0;
+    auto step = [&](unsigned one, unsigned two) {
+        for (auto [port, buttons] : {std::pair{2u, one}, std::pair{1u, two}}) {
+            auto* raw = f.data.data() + 1 + 9 * port;
+            raw[0] = 0x10;
+            raw[1] = uint8_t(buttons);
+            raw[2] = uint8_t(buttons >> 8);
+            raw[3] = 128;
+            raw[7] = 16;
+        }
+        elapsed += 1000;
+        check(local.capture(all) == Result::Ok, "menu USB capture");
+        check(raw1.poll(frame, Phase::Commit, h.held.player[0]) &&
+              raw2.poll(frame, Phase::Commit, h.held.player[1]), "menu raw input");
+        ++frame;
+        return h.step();
+    };
+    auto tap = [&](unsigned one, unsigned two) {
+        const auto event = step(one, two);
+        step(0, 0);
+        return event;
+    };
+    constexpr unsigned a = 1, b = 2, right = 32, down = 64, up = 128, start = 256;
+    step(0, 0);
+    for (const auto button : {a, down, down, a, right, b, up, up, a}) tap(button, 0);
+    check(h.menus.place() == Place::Fighters, "USB navigation to fighter select");
+    tap(a, a);
+    tap(0, start);
+    check(h.menus.place() == Place::Stages, "USB P2 confirmation");
+    check(step(0, a) == Go::Game && h.started == 1 && h.match, "USB match selection");
+    f.data[20] = 1; // physical port 2, A
+    f.data[26] = 216;
+    f.data[27] = 116;
+    f.data[22] = 48;
+    f.data[23] = 228;
+    check(local.capture(all) == Result::Ok, "game control capture");
+    const int reads = f.reads;
+    for (auto phase : {Phase::Early, Phase::Revised, Phase::Commit}) {
+        check(game1.poll(0, phase, p) && game2.poll(0, phase, q), "game samples");
+        check(p.buttons == os::PAD_B && q.buttons == os::PAD_A, "only P1 remaps A to B");
+        check(p.left_x == -1.f && p.left_y == 1.f && p.left_trigger == 1.f &&
+              p.right_trigger == .5f && !q.left_trigger, "game analog travel");
+    }
+    check(f.reads == reads, "game and menu consumers never touch USB");
+    check(h.finish(Outcome::Tie) == Go::Moved && !game1.poll(1, Phase::Commit, p),
+          "game mapping ends with match");
+}
+
 void descriptors() {
     auto reject = [](auto edit, Result expected = Result::Descriptor, int frees = 1) {
         Fixture f;
@@ -250,6 +418,8 @@ int main() {
     descriptors();
     ownership();
     failures();
+    routing();
+    through_menus();
     std::printf("PASS %d checks, injected USB endpoints only, no device access\n", checks);
 }
 #endif

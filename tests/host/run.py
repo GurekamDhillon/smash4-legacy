@@ -33,11 +33,12 @@ def main():
                     ROOT / "net/session_types.cpp", obj, "-o", exe], cwd=OUT, env=env, check=True)
     subprocess.run([exe], cwd=OUT, env=env, check=True, timeout=30)
     if os.name == "nt":
-        native = OUT / "xinput_provider.exe"
-        subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
-                        "-I", ROOT / "runtime/ppc", ROOT / "tests/host/xinput_provider.cpp",
-                        "-o", native], cwd=OUT, env=env, check=True)
-        subprocess.run([native], cwd=OUT, env=env, check=True, timeout=30)
+        for test in ("xinput_provider", "audio_output"):
+            native = OUT / f"{test}.exe"
+            subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            "-I", ROOT / "runtime/ppc", ROOT / f"tests/host/{test}.cpp",
+                            "-o", native], cwd=OUT, env=env, check=True)
+            subprocess.run([native], cwd=OUT, env=env, check=True, timeout=30)
 
 
 if __name__ == "__main__":

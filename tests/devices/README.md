@@ -44,6 +44,36 @@ Use the recorded input history during replay.
   interface release result and closes even when release fails. Destruction
   also closes an active reader.
 
+## Pass input to the menus and the match
+
+Include `host/gc_inputs.h` and wrap the selected reader once. Bind the chosen
+seats before starting capture. Both seat and port indices are zero based.
+
+~~~cpp
+host::gc_usb::Inputs<> inputs(reader);
+auto* p1 = inputs.bind(0, 2, 20000);
+auto* p2 = inputs.bind(1, 1, 20000);
+~~~
+
+This example uses a 20 ms report expiry. Reject a null binding. For one
+local player bind only that seat. The reader must outlive `inputs`, which
+must outlive all consumers. A changed physical adapter requires a fresh
+reader selection and bindings.
+
+Call `inputs.capture(calibration, 2)` once per read on the device thread.
+The call feeds both seats from one snapshot. A clean timeout leaves the
+original timestamp intact. Expired reports and hot reconnects force a
+neutral commit. Handle invalid calibration, reader loss or rejected samples
+before continuing. No transfer runs inside a sampler.
+
+Feed each selected provider to a `launcher::io::Sampler` for raw menu
+controls. During a Legacy match use `host::menu::MappedDevice` between
+the provider and its match sampler. During Vanilla play use the original
+provider. Never poll both consumers for the same seat at the same time.
+The headless integration test covers these input boundaries up through
+Legacy match selection and per-player mapping. It does not open a player
+window or start physical input.
+
 ## Reproduce the isolated Windows x64 check
 
 From the repository root in a Visual Studio x64 developer PowerShell with
@@ -65,6 +95,7 @@ dumpbin /dependents build/usb-check/usb_contract.exe
 The first command instantiates the native implementation for type checking.
 Only the injected transport is linked into the executable. The tests use
 memory-only descriptors, claims, reports and error responses. They exercise
-port decoding, stale input clearing, timeout bounds, setup failure, contention,
-unplug, cleanup and reacquisition. Physical driver compatibility, polling
-latency and end-to-end device behavior remain unverified.
+four-port decoding, stale input clearing, timeout bounds, setup failure,
+contention, unplug, cleanup, reacquisition, two-player menu selection and
+independent early, revised and final samples. Physical driver compatibility,
+polling latency and end-to-end device behavior remain unverified.

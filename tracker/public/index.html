@@ -15,11 +15,12 @@
   <link rel="stylesheet" href="/arena.css">
   <link rel="stylesheet" href="/defense.css">
   <link rel="stylesheet" href="/blockers.css">
+  <link rel="stylesheet" href="/battle.css">
 </head>
 <body>
 <header class="nav"><div class="wrap">
   <a class="logo" href="#overview"><img width="42" height="42" src="/mark.svg" alt=""><span>SMASH 4 <b>LEGACY</b></span></a>
-  <nav aria-label="Tracker"><a href="#overview" aria-current="page">Overview</a><a href="#gallery">Screenshots</a><a href="#defense">DI lab</a><a href="#tests">All tests</a><a href="#activity">Timeline</a></nav>
+  <nav aria-label="Tracker"><a href="#overview" aria-current="page">Overview</a><a href="#gallery">Screenshots</a><a href="#defense">DI lab</a><a href="#tests">All tests</a><a href="#activity">Timeline</a><a class="ballot-link" href="/logos">Logos</a></nav>
   <button id="sync" title="Check for updates" aria-label="Check for updates"><i></i><span>Syncing</span><b data-i="refresh"></b></button>
   <a id="source" class="source" title="View source on GitHub" aria-label="View source on GitHub" href="https://github.com/seiiimy/smash4-legacy/tree/hero/full-build" target="_blank" rel="noopener"><b data-i="github"></b></a>
 </div></header>
@@ -49,6 +50,16 @@
       </div>
     </div>
     <a id="live-strip" href="#activity" hidden><small>Latest</small><span></span><time></time></a>
+    <div class="spotlight">
+      <a href="/logos" class="duel-teaser" aria-label="Logo Battle. Compare artwork, vote and save favorites.">
+        <div><small>Community vote</small><strong>LOGO <em>BATTLE</em></strong><b>Compare &amp; vote ↗</b></div>
+        <img alt="" src="/logo-art/U15.webp"><img alt="" src="/logo-art/L02.webp">
+      </a>
+      <div id="proof-ledger" hidden>
+        <div><small>Test updates</small><a href="#activity">Timeline ↗</a></div>
+        <div id="proof-items"></div>
+      </div>
+    </div>
     <div id="crew" aria-label="Team contributions in project points"></div>
     <div class="allocation">Points follow the assigned work. Peace wrote the first stage and mode drafts for T26’s queue.
       <a href="#shootout">PC comparison ↗</a> <a href="#activity?feed=hero">Hero’s work ↗</a> <a href="#activity">Full timeline ↗</a> <a href="https://relay-duo.pages.dev/?smash&amp;journal" target="_blank" rel="noopener">Relay ↗</a></div>

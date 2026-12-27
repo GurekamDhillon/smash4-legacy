@@ -1,0 +1,26 @@
+// Edited for spelling, brevity and public context. No private chat or screenshot data.
+export const requests=[
+ ['01 02 03 04 19','Try a few more in this style with different locks. Incorporate the Smash Ball instead of the 4 in some, with the 4 in others, and swap Unlocked for Legacy.'],
+ ['05 06 16 20','Make the fire and the Smash Ball look more native to the logo. The emblem should feel like it belongs in the fire.'],
+ ['07 08 10 21','Bring SMASH, Legacy and the 4 closer together. Make the banner, the emblem and the fire work together with them.'],
+ ['09 11 12 13','I really like these, but the ball is throwing me off.'],
+ ['14 14A 14B 14C 14D 14E 14F','This is the best so far. Fix the S and try a few variations closer to the Smash 4 lettering.'],
+ ['15 15A','Remove the little ball from the S and lose the shiny glimmer. Keep some fire and make the type less futuristic.'],
+ ['17 17A 17B','The Unlocked font looks like Blue’s Clues. Try a more serious subtitle on both designs.'],
+ ['18 18A 18B 18C','Make three more in silver. Fix the S and 4, and make the L less square and blocky.'],
+ ['22 22A 24 24A 25','Move the ball to the right. Bring the lettering and fire closer to the Wii U reference.'],
+ ['23 23A 23B 23C 23D 23E','Try a different base font for both lines. Also try changing only SMASH. Add the detailed fire and the ball I liked.'],
+ ['B01 B02 B03 B04 B05 B06 B07 B08 B09 B10','Remove the 4. Give me ten in this style with different fonts for the bottom Unlocked and Legacy text.'],
+ ['B11','The font still doesn’t look like the real one. Match the reference lettering more closely.'],
+ ['U01 U02','Put the lock in the middle of the O in two different styles for me to see.'],
+ ['U03 U04 U05 U06 U07 U08 U09 U10','Try ten more in this style with different locks and a few different 4s.'],
+ ['U11 U16','The lock is extremely close. Don’t change much. Only fix the top of the lock.'],
+ ['U12','Do this version with the bigger 4. Add more fire effects.'],
+ ['U13','Remove the top of the lock. Keep just the blue icon and make the 4 look amazing.'],
+ ['U14 U15','Make this part more interesting and HD, like the other fire. These are the ones I like for this style.'],
+ ['U17','The lock is close. Make it feel more native to the logo.'],
+ ['U18','Try harder with the O lock. Make it part of the lettering.'],
+ ['L01 L02','Try replacing Unlocked with Legacy in the styles I like.'],
+ ['IGNITION COBALT','Generate logos for Smash 4 Unlocked.'],
+ ['FREEFORM CROSSSTEP','What should a Melee-inspired Smash 4 mod be called? I want a name that fits the vision.']
+]

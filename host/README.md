@@ -31,7 +31,9 @@ Use the owner checkpoint fix before combining repeated previews with the
 rollback history. CPU preview cost excludes a GPU and display scanout.
 
 Use gc_usb.h to acquire a caller-selected adapter on a device thread.
-See tests/devices for the dependency and the injected endpoint checks.
+Use gc_inputs.h to route its decoded reports to one or two local input
+providers. See tests/devices for the dependency, menu routing and injected
+endpoint checks.
 Tests use synthetic input and muted sinks. Physical USB, end-to-end device
 timing, physical playback, drift under real clocks and the final renderer
 still need independent checks.

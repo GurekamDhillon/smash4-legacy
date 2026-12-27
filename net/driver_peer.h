@@ -40,6 +40,15 @@ public:
             link.local_latest() - final > mu_net::kMaxCommitHistory ||
             link.stats().conflicts || link.stats().gaps) return false;
 
+        const int target = std::min({head + 1, link.local_latest(), link.remote_latest() + horizon});
+        // With local input queued, only a full prediction window can block
+        // the next step. Since head - final <= horizon, the remote commit
+        // is still at final. Retain hint revisions for the first unblocked
+        // step. A final drain (nothing queued) must still reconcile commits.
+        if (target == head && head < link.local_latest()) {
+            ++stats.stalls;
+            return true;
+        }
         int first = final + 1;
         int deferred = 0;
         for (; first <= head; ++first) {
@@ -63,8 +72,6 @@ public:
             stats.replayed += depth;
             stats.largest = std::max(stats.largest, depth);
         }
-        const int target = std::min({head + 1, link.local_latest(), link.remote_latest() + horizon});
-        if (target == head && head < link.local_latest()) ++stats.stalls;
         for (int n = first; n <= target; ++n) {
             Bytes own, remote;
             bool early = false;

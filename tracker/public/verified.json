@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-27T07:05:15.233Z",
+  "updated": "2026-12-27T07:37:39.067Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -741,12 +741,12 @@
       "note": "The local TE 2.5 archive had 42 costume tables, 623 entries, 222 stage packages and 659 portraits. Seven inventory tests passed. Nothing here counts as an imported outfit or stage."
     },
     "directional-influence": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "An isolated helper models the signed 18-degree turn for eligible damage. Compare real light hits and tumble with Melee.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/defense_rewind.cpp"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "The synthetic hitlag exit test checked both launch components during upward steering and wrote the horizontal result into the guest. All 32 corrected frames matched. Fighter-specific tumble, speed and angle traces remain open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "crouch-cancel": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -757,20 +757,20 @@
       "proof": "tests/session/defense_rewind.cpp"
     },
     "smash-di": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Timed stick pulses and stale input rejection passed a software test. Match displacement and collision remain open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/defense_rewind.cpp"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "During simulated hitlag a fresh flick moved the guest six units and holding the stick added zero. A wrong direction changed the guest hash. Corrected replay matched the straight trace. Collision and live hitlag timing remain open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "automatic-di": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "C-stick priority and a single exit shift passed isolated checks. Check platform and grounded behavior on the target.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/defense_rewind.cpp"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "On simulated hitlag release the secondary stick shifted the guest three units left while the main stick steered launch. Replaying from before impact matched the straight run. Real platforms and floor behavior remain open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "manual-l-cancel": {
       "state": "active",
@@ -1069,27 +1069,27 @@
     },
     "gamecube-pad": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Timestamped adapter reports passed two-port routing, stale report rejection, disconnect and neutral recovery in host tests. No physical adapter or physical travel measurement.",
-      "proof": "tests/host/menu_bridge.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-27T07:37:39.066Z",
+      "note": "520 injected USB checks covered two independent seats, stage confirmation by player two, remapping, early and final polls, disconnects and stale input. No physical controller or real match verified.",
+      "proof": "tests/devices/usb_contract.cpp",
+      "revision": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "milestone": "integration"
     },
     "audio-output": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "The Windows host routes output to its audio device and counts silenced and dropped sample pairs. The player compiled. Physical playback, drift and clipping remain open.",
-      "proof": "runtime/driver/play.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "code"
+      "at": "2026-12-27T07:37:39.065Z",
+      "note": "A simulated render client received 2,882,880 ordered stereo pairs over 3,600 corrected frames through the confirmed audio buffer, PCM queue and Windows service. This test used no audio hardware. Title playback, physical output and drift remain unverified.",
+      "proof": "tests/host/audio_output.cpp",
+      "revision": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "milestone": "integration"
     },
     "air-dodge": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised 31 velocity ticks and ten frames of floor lag. Angle sweeps and actual air-dodge states need target comparisons.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "The linked guest received the horizontal velocity of a down-right air dodge at takeoff. The platform crossing was rejected and the later landing applied decay and ten frames of lag. The full angle sweep and action timing still need fighter traces.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "launch-decay": {
       "state": "active",
@@ -1109,11 +1109,11 @@
     },
     "wavedash-right": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Rightward takeoff dodge and floor landing tested with reference rules. Target slide distance and real floor contacts remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "A down-right takeoff dodge passed through a platform, decayed once and wrote a 2.232 horizontal slide speed to the synthetic guest on landing. Actual slope, angle and recovery comparisons remain open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "short-hop": {
       "state": "active",
@@ -1189,11 +1189,11 @@
     },
     "b-reverse": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both facings passed eligible, excluded, expired and replayed special tests with reversed momentum. Real move eligibility is pending.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "A reversible special on the second port flipped facing to the left and applied the reversed horizontal speed to the synthetic guest. The separate gesture test swept both facings and excluded moves. Actual fighter eligibility remains open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "wavebounce": {
       "state": "active",
@@ -1221,11 +1221,11 @@
     },
     "waveland": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "A rejected platform crossing and a corrected dodge landing were exercised with a supplied contact. Real platform approach and late inputs remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "A supplied floor contact after an airborne dodge wrote 3.1 horizontal speed to the synthetic guest. The isolated platform test also rejected interrupted dodges. Real contact detection, traction and late inputs remain open.",
+      "proof": "tests/game/runtime_adapter.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "integration"
     },
     "fighter-bayonetta": {
       "state": "active",
@@ -1781,6 +1781,86 @@
       "state": "blocked",
       "at": "2026-12-27T06:10:54.727Z",
       "note": "4Glory requires 0.3.18 online. The local v304 update matched our expected digest, but its whole-file CRC32 differed from their published value. Missing US base media, the supported protocol and authorized partners still block real native and Cemu-Poyo games."
+    },
+    "dash-dance": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "On both ports and facings, consecutive opposite flicks produced another reverse dash. Holding the previous direction did not request a pivot slide. Live dash windows and fighter movement still need comparison.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "rar": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "The adapter recognized a reverse jump on a jump edge after a turn, including replayed inputs. The test supplies turn eligibility. A real back aerial, retained forward speed and takeoff facing remain unverified.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "jump-cancel-grab": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Both ports accepted a supplied jump-grab cancel press only with its option enabled across the 32 switch settings. A held press did not repeat. Actual jump startup, grab execution and disabled jump behavior remain open.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "jump-cancel-up-smash": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Both ports gated a supplied jump-to-up-smash event on its own switch across all 32 settings. The test did not drive fighter startup frames or verify the up smash itself.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "glide-toss": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Across all 32 option combinations the adapter consumed an eligible glide-toss press only when enabled. Item possession, roll timing, release and slide distance remain unverified.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "teeter-cancel": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Across both ports and 32 option combinations a supplied teeter-cancel input was accepted only when enabled. Live edge detection, interruption timing and ordinary teeter recovery remain open.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "taunt-cancel": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "All 32 switch combinations gated the supplied taunt-cancel press independently on both ports. Holding the button did not repeat it. Actual taunt interruption boundaries remain open.",
+      "proof": "tests/game/gesture_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "run-momentum": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Synthetic parameters for 23 slots exercised both ports at negative, zero and positive dash speeds with four stick values for both jump heights. Horizontal carryover and clamping matched the fixture formula. Actual run-to-takeoff timing needs reference captures.",
+      "proof": "tests/game/rule_fixture.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "wavedash-matrix": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Both directions and takeoff sources exercised floor and platform landings, walls, ceilings, pass-through and interrupted dodges. The isolated contact test supplies collisions. Out-of-shield, slope, edge and action timing remain open.",
+      "proof": "tests/game/techniques.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
+    },
+    "special-matrix": {
+      "state": "active",
+      "at": "2026-12-27T07:32:29.923Z",
+      "note": "Fresh and conflicting directions, disallowed and expired windows, B-reverses and wavebounces were checked with both facings and repeated inputs. The fixture supplies move eligibility. A real grounded and airborne roster matrix remains open.",
+      "proof": "tests/game/techniques.cpp",
+      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -2735,6 +2815,54 @@
       "source": "ecc2e9afb2a7e47d88186d67fdedec09cf2c6c0e",
       "name": "Tested both early-input orders in Legacy and vanilla",
       "note": "Compared 20 pairs of two-process ENet simulations, 24,000 player frames in all. Early samples fixed 715 first guesses and introduced 24 misses relative to repeating input. Early on versus off recorded 293 versus 295 stalls and 861 extra replayed frames. No speed advantage established. Next step is to separate unnecessary replays from useful corrections."
+    },
+    {
+      "at": "2026-12-27T07:32:29.923Z",
+      "id": "run-momentum",
+      "author": "Hero",
+      "source": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "name": "Checked horizontal jump carryover and speed limits",
+      "note": "Both controller slots passed takeoff calculations with simulated rows, three starting speeds and four stick positions. Real fighter motion is still unverified."
+    },
+    {
+      "at": "2026-12-27T07:32:29.923Z",
+      "id": "jump-cancel-grab",
+      "author": "Hero",
+      "source": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "name": "Checked five independent cancel options",
+      "note": "The 6,252 gesture checks covered both ports and all 32 switch combinations. Only input eligibility was exercised for jump grab, jump up smash, glide toss, teeter and taunt cancels. Game actions still need verification."
+    },
+    {
+      "at": "2026-12-27T07:32:29.923Z",
+      "id": "waveland",
+      "author": "Hero",
+      "source": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "name": "Connected movement and defense to a synthetic guest",
+      "note": "The adapter passed 1,191 checks including 32 matching stock frames and 32 corrected Legacy frames. The guest consumed horizontal dodge, slide, special and defensive motion. This adds partial evidence only. No full match was verified."
+    },
+    {
+      "at": "2026-12-27T07:37:39.065Z",
+      "id": "audio-output",
+      "name": "Confirmed audio reached the Windows service in memory",
+      "note": "A simulated render client received 2,882,880 ordered stereo pairs over 3,600 corrected frames through the confirmed audio buffer, PCM queue and Windows service. This test used no audio hardware. Title playback, physical output and drift remain unverified.",
+      "source": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "author": "Hero"
+    },
+    {
+      "at": "2026-12-27T07:37:39.066Z",
+      "id": "gamecube-pad",
+      "name": "Routed four adapter ports through the launcher",
+      "note": "520 injected USB checks covered two independent seats, stage confirmation by player two, remapping, early and final polls, disconnects and stale input. No physical controller or real match verified.",
+      "source": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "author": "Hero"
+    },
+    {
+      "at": "2026-12-27T07:37:39.067Z",
+      "id": "early-input-fixture",
+      "name": "Skipped replays during a full prediction window",
+      "note": "With identical synthetic schedules, filtered hints replayed 40,421 frames versus 41,112 before the change. All 16,800 confirmations in that group agreed. The short 80 ms early-on trial still required 69 more replayed frames than off. Real-match latency remains open.",
+      "source": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "author": "Hero"
     }
   ]
 }
