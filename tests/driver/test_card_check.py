@@ -431,5 +431,14 @@ class FastBuild(unittest.TestCase):
             run.assert_called_once()
 
 
+class Totals(unittest.TestCase):
+    def test_a_new_kind_of_line_does_not_hide_the_rest(self):
+        """COMPILED once came in the middle of the report, and all times and what was left out were lost after it."""
+        console = ["DRAWN 1 of 9 draws", "LEFT OUT 8 old", "noise", "DRAWN 5 of 7 draws", "CARD per frame", "COMPILED 3 pipelines", "LINES 1 wide: default mode", "SOMETHING NEW",
+                   "LEFT OUT 2 polygon offset", "PACE from frame 0", "TIME whole frames: p50 1 ms", "PRESENT not measured"]
+        self.assertEqual(card_check.totals(console), [line for line in console[3:] if line != "SOMETHING NEW"])
+        self.assertEqual(card_check.totals(["noise"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

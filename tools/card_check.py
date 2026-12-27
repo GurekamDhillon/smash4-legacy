@@ -273,6 +273,13 @@ def look_at_samples(out, samples, screens, black):
     return bad
 
 
+def totals(console):
+    """The last report of a run. A kind of line that is not known here is left out, and the ones after it still count."""
+    last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=len(console))
+    return [line for line in console[last:] if line.startswith(("DRAWN", "APPROXIMATE", "CARD", "COMPILED", "LINES", "BACK", "BY HAND", "TAKEN AS", "LEFT OUT",
+                                                                "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED"))]
+
+
 def verdict(out, args, code, script, samples, console):
     """Everything the run left behind. Prints it, ends with RESULT and returns the exit code."""
     def last(prefix):
@@ -465,11 +472,7 @@ def main():
     for line in console:
         if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
             print(line)
-    last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
-    for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "TAKEN AS", "LEFT OUT", "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED")):
-            break
-        print(line)
+    print("".join(line + "\n" for line in totals(console)), end="")
     print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")
     if code:
         print("\n".join(console[-6:]))
