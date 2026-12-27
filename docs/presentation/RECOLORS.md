@@ -39,14 +39,15 @@ at the sheet.
 
 ## Miis
 
-A Mii has 32 to 35 suits, all with their own model, and one picture for all of them. **Its ten outfits are the first ten
+A Mii has 32 to 35 suits, all with their own model, and one picture for all of them. The game's table gives a Mii one costume,
+because its suits are chosen elsewhere. **Its ten outfits are the first ten
 suits.** In the portraits and the stock the color turns by 36 degrees for each slot, so the ten can be told apart. The portrait
 does not show the suit.
 
 ## Host hook needed
 
-The game has to know that slots 8 and 9 exist. It has more than eight for Little Mac, so it can hold them, but where it keeps
-the number for each fighter has not been looked up. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
+The game has to know that slots 8 and 9 exist. [TABLES.md](TABLES.md) has the table that says so, and makes one with ten for
+everybody. The files of the new outfits also have to be in the update's index, which nothing here writes yet. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
 outfit.
 
 ## Checks
