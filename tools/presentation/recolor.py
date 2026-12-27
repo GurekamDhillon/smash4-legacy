@@ -22,12 +22,11 @@ import numpy as np
 
 from dump import Dump, Invalid, need
 import outfits
+import roster
 import textures
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests/release"))
-from audit import FILES as CODES  # noqa: E402  Veterans keep the codes of tools/melee_stats.py
-
+CODES = roster.FILES        # veterans keep the codes of tools/melee_stats.py
 SOURCES = {"game": {"kind": "dump", "by": "Nintendo", "record": "The player's own copy. Never distributed"},
            "recolors": {"kind": "dump", "by": "tools/presentation/recolors.json", "record": "Made from the player's own copy. Never distributed"}}
 RECIPES = Path(__file__).with_name("recolors.json")
@@ -253,7 +252,7 @@ def main(argv=None):
     parser.add_argument("--update", type=Path, required=True, help="extracted update")
     parser.add_argument("--out", type=Path, help="write fighters/<fighter>/<slot>/ here")
     parser.add_argument("--sheet", type=Path, help="write a picture of each fighter's old and new outfits here")
-    parser.add_argument("--all", action="store_true", help="also the game's own outfits, and roster.json next to --out")
+    parser.add_argument("--all", action="store_true", help="also the game's own outfits, and roster.json and outfits.txt next to --out")
     parser.add_argument("--fighter", action="append", help="only this one. Can be given again")
     args = parser.parse_args(argv)
     try:
@@ -272,6 +271,10 @@ def main(argv=None):
             manifest = {"schema": "s4-roster-1", "sources": SOURCES, "fighters": {
                 CODES.get(outfits.NAMES[f], f): {"name": outfits.NAMES[f], "outfits": record} for f, record in records.items()}}
             (args.out.parent / "roster.json").write_text(json.dumps(manifest, indent=1), "utf-8")
+            lines = ["s4-outfits-1"]            # for FileCatalog in host_files.h
+            for code, row in sorted(manifest["fighters"].items(), key=lambda item: roster.planned().index(item[1]["name"])):
+                lines += [f"{code}\t{row['name']}\t{slot}" for slot in sorted(row["outfits"])]
+            (args.out.parent / "outfits.txt").write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
     except (Invalid, OSError) as error:
         print(f"Cannot be used. {error}", file=sys.stderr)
         return 2
