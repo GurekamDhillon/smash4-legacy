@@ -2103,18 +2103,35 @@ private:
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
     if (d.indexed && !(p = ppc::span(d.indices, d.count * width, false))) return fail("unmapped index");
+    indices_.resize(size_t(d.count) * 3 + 2);                        // no shape makes more
+    uint32_t* out = indices_.data();
+    const bool turned = d.index_format > 1;                            // the game's own byte order
+    auto index_at = [&](uint32_t i) -> uint32_t {
+      if (width == 4) { uint32_t v; std::memcpy(&v, p + size_t(i) * 4, 4); return turned ? ppc::swapped(v) : v; }
+      const uint8_t* q = p + size_t(i) * 2;
+      return turned ? q[0] << 8 | q[1] : q[1] << 8 | q[0];
+    };
+    if (group == each) {                                               // the list as it is
+      for (uint32_t i = 0; i < d.count; ++i) {
+        const uint32_t index = d.indexed ? index_at(i) : i;
+        if (d.indexed && packet.restarts(index)) return fail("restart inside primitive list");
+        *out++ = index + d.first;
+      }
+      indices_.resize(d.count);
+      return true;
+    }
     Primitives shape(d.shape);
     auto put = [&](uint32_t i, uint32_t j, uint32_t k) {
-      const uint32_t all[] = {i, j, k};
-      indices_.insert(indices_.end(), all, all + each);
+      out[0] = i;
+      if (each > 1) out[1] = j;
+      if (each > 2) out[2] = k;
+      out += each;
       return true;
     };
-    indices_.reserve(size_t(d.count) * 3);
     for (uint32_t i = 0; i < d.count; ++i) {
       uint32_t id = d.first + i;
       if (d.indexed) {
-        uint32_t index = 0;
-        for (unsigned j = 0; j < width; ++j) index = index << 8 | p[i * width + (d.index_format < 2 ? width - 1 - j : j)];
+        const uint32_t index = index_at(i);
         if (packet.restarts(index)) {
           if (group) return fail("restart inside primitive list");
           shape.end(put);
@@ -2125,6 +2142,7 @@ private:
       shape.add(id, put);
     }
     shape.end(put);
+    indices_.resize(size_t(out - indices_.data()));
     return true;
   }
   // How much of a uniform block a shader can reach
