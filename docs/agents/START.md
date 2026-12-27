@@ -39,8 +39,9 @@ Seimy owns graphics and GPU presentation only. The window loop, event handling, 
 
 ## Known baseline and proof
 
-* Main at `e7179c1` contains #2, #4 and #14 including Peace's #3, #5–9 and #11 commits. The integrated tree passed nine presentation programs, 14 roster tests and 13 stage-file tests on Windows. Check newer heads, including #13, before editing. #10 is the renderer baseline. Inspect #12 for changes before touching graphics.
-* Hero's partial-title CPU preview produced ten visible samples including GO at frame 2,940. Two 126-row diagnostic traces matched. All 120 seven-frame corrections were consistent, with 46 drawing changes. All 120 unoptimized timing samples missed 12 ms. These results leave live rendering, optimized timing and release acceptance open.
+* Main at `c277281` includes the renderer and evidence changes through #21. Peace's #22 supplies the [menu contract](../presentation/PREVIEW.md). Seimy consumes `preview(menus)`, T26 reads the confirmed stage from `match` and Hero owns [the host adapter](../../host/menu_bridge.h). Confirm the current tree before starting. Run `python tests/presentation/run.py` and `python tests/host/run.py --dependencies <dependencies>`. Both are synthetic. Neither demonstrates the retail player displaying menus.
+* In the team's dev channel an explicit Walter mention followed by `#22 is up` or the corresponding project PR link is enough to flag a review. Use the actual PR number. Walter verifies the public GitHub revision before acknowledging it. The next Hero sync labels that exact open head. Changes and closures invalidate old labels. No chat content is included, no collaborator must install a reporter, and a notice never grants merge approval. All PRs remain discoverable without a message.
+* Hero's partial-title CPU preview produced ten visible samples including GO at frame 2,940. An optimized diagnostic at `7a71bca` matched 220 rows against straight execution across 31 restores. All 30 timed seven-frame corrections missed 12 ms. See [the timing audit](../EARLY-INPUTS.md) for conditions and limitations.
 * Read the 282 checks in `tracker/public/course.json` and current results in `tracker/public/verified.json`. A fixture cannot prove gameplay. Only a complete, reviewed build with the required evidence and owner approval can reach 100%.
 
 ## Checkpoint to leave in each PR

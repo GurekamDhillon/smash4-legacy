@@ -43,6 +43,26 @@ export function publicPulls(items){
 export const openPulls=items=>publicPulls(items).filter(p=>!p.merged)
 const authors=new Map([['hero88go','Hero'],['seiiimy','Seimy'],['gurekamdhillon','Peace']])
 export const contributor=user=>authors.get(String(user).toLowerCase())||user
+// File-level progress and personal activity answer different questions.
+// Each observed public event occupies one time bucket, including PR merges.
+export function activityHours(items,commits,now){
+  const hour=3600000, edge=Math.floor(now/hour)
+  const result=new Map(['Hero','Seimy','Peace','T26'].map(n=>[n,Array(24).fill(0)]))
+  const seen=new Set()
+  function add(id,user,at){
+    const time=Date.parse(at), index=23+Math.floor(time/hour)-edge
+    const series=result.get(authors.get(String(user).toLowerCase()))
+    if(!series||!Number.isFinite(time)||time>now+5000||index<0||index>23||seen.has(id))return
+    seen.add(id)
+    series[index]++
+  }
+  for(const c of commits)if(!c.merge&&c.sha)add(c.sha,c.author,c.at)
+  for(const p of publicPulls(items)){
+    add('pr'+p.id,p.user,p.created)
+    if(p.merged)add('merged'+p.id,p.user,p.mergedAt)
+  }
+  return result
+}
 export function workSummary(items,commits=[]){
   const all=publicPulls(items)
   return ['Hero','Seimy','Peace','T26'].map(name=>{

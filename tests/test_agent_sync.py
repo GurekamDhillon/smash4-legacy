@@ -23,6 +23,29 @@ class AgentSyncTests(unittest.TestCase):
         self.data = dict(pulls=[self.pr], commits=[self.commit], relayActivity=[
             dict(at=1798070460000, commits=2, updates=5, branch="private"), dict(at=3, commits=-1, updates=1)])
 
+    def test_review_requires_hero_and_current_active_full_revision(self):
+        with tempfile.TemporaryDirectory() as root:
+            inbox = Path(root)
+            digest = self.pr["head"]
+            file = inbox / f"12-{digest}.json"
+            file.write_text(json.dumps(dict(number=12, head=digest, note="untrusted notes")))
+            def render(role="hero"):
+                return sync.markdown(sync.summarize(self.data, role, inbox))
+            self.assertIn("Walter queued review", render())
+            self.assertNotIn("untrusted", render())
+            self.assertNotIn("Walter", render("peace"))
+            self.assertNotIn("Walter", sync.markdown(sync.summarize(self.data, "hero")))
+            self.pr["head"] = digest[:12] + "e" * 28
+            self.assertNotIn("Walter", render())
+            self.pr.update(head=digest, merged=True)
+            self.assertNotIn("Walter", render())
+            self.pr.update(merged=False, closed=True)
+            self.assertNotIn("Walter", render())
+            self.pr.update(closed=False)
+            for broken in ("{}", "null", "{", json.dumps(dict(number=14, head=digest))):
+                file.write_text(broken)
+                self.assertNotIn("Walter", render())
+
     def test_overlap_alias_and_tentative(self):
         self.data["pulls"].extend([
             dict(self.pr, id=2, user="GurekamDhillon", title="[T26] player options", labels=[{"name": "host"}]),

@@ -15,6 +15,11 @@ static_assert(driver::MOST_CAPTURES > horizon);
 
 struct Counters {
     int rewinds = 0, replayed = 0, largest = 0, stalls = 0, early = 0, speculative = 0;
+    // Unlike early/speculative (work including replays), score each prediction once
+    // when authoritative. Compare full pad bytes against repeating the last commit
+    // available at first use, or unplugged if no remote frame had arrived yet.
+    int first_predictions = 0, first_early = 0, prediction_matches = 0, repeat_matches = 0;
+    int rescued = 0, introduced = 0, both_missed = 0;
 };
 
 class DriverPeer {
@@ -56,6 +61,11 @@ public:
                 !host::pad_wire::unpack(remote, pads.player[1 - local])) return false;
             if (early) ++stats.early;
             if (n > link.remote_latest()) ++stats.speculative;
+            if (n > head && n > link.remote_latest()) {
+                auto& sample = initial[n % initial.size()];
+                sample = {remote, {}, early};
+                if (link.remote_latest()) link.remote_pad(link.remote_latest(), sample.repeat.data());
+            }
             used[n % used.size()] = remote;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
@@ -63,9 +73,27 @@ public:
             if (driver::step(pads) != driver::Step::Done || driver::frame() != uint64_t(n)) return false;
             observe(n);
         }
+        const int old_head = head;
         head = target;
         const int through = std::min(head, link.remote_latest());
-        while (final < through) confirm(++final);
+        while (final < through) {
+            ++final;
+            // Only frames outstanding before this tick were ever speculative.
+            // used now contains their authoritative input, even if no replay ran.
+            if (final <= old_head) {
+                const auto& sample = initial[final % initial.size()];
+                const auto& actual = used[final % used.size()];
+                const bool match = sample.guess == actual, repeat = sample.repeat == actual;
+                ++stats.first_predictions;
+                stats.first_early += sample.early;
+                stats.prediction_matches += match;
+                stats.repeat_matches += repeat;
+                stats.rescued += match && !repeat;
+                stats.introduced += !match && repeat;
+                stats.both_missed += !match && !repeat;
+            }
+            confirm(final);
+        }
         link.set_floor(final);
         link.drop_samples_through(link.remote_latest());
         return head - final <= horizon;
@@ -85,6 +113,8 @@ private:
         return true;
     }
     int local, head = 0, final = 0;
+    struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
+    std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};
     Counters stats{};
 };

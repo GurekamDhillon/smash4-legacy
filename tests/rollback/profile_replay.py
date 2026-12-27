@@ -10,24 +10,29 @@ import re
 import subprocess
 import sys
 
-from verify import DEPTH, FIXTURE, Failed, compare, read_trace, validate_timings
+from verify import DEPTH, FIXTURE, PROBE_START, Failed, compare, read_trace, validate_timings
 
 SPLIT = ["restore", *(f"step_{i + 1}" for i in range(DEPTH))]
 FIELDS = ["frame", "capture", "predict_7", "predict_hash", *SPLIT, "replay_hash",
           "confirm_restore", "confirm_step", "confirm_hash", "thread_cycles", "changed"]
 LIMIT = 12_000_000
+PARTIAL = "partial-title-diagnostic"
+MARKER = "diagnostic incomplete base title"
+DIAGNOSTIC = "Short preview input probe only. No match or performance approval."
 
 
-def baseline(folder, frames):
+def baseline(folder, frames, *, partial=False):
     source = json.loads((folder / "result.json").read_text(encoding="utf-8"))
     if not isinstance(source, dict) or not isinstance(source.get("headless"), dict):
         raise Failed("invalid trial metadata")
     start, count = source["first_confirmed"], source["confirmed"]
     meta = source["headless"]
     ticks = int(meta["start_time"])
+    if (source["scope"] == PARTIAL) != partial:
+        raise Failed("--probe-base-files is required exclusively for partial-title-diagnostic trials")
     if (type(count) is not int or type(start) is not int or not 1 <= count <= 100000
             or not 0 <= start <= 100000000 - count - DEPTH + 1 or not 0 <= ticks < 2**64
-            or source["scope"] not in ("synthetic", "external-unverified")
+            or source["scope"] not in ("synthetic", "external-unverified", PARTIAL)
             or source["straight_processes"] != 2 or source["straight_rows_each"] != count + DEPTH - 1
             or source["last_confirmed"] != start + count - 1 or source["depth"] != DEPTH
             or source["replayed_endpoints"] != count or source["predicted_steps"] != DEPTH * count
@@ -42,20 +47,28 @@ def baseline(folder, frames):
     if not 1 <= n <= count:
         raise Failed("profile length outside verified interval")
     end = start + count + DEPTH - 1
+    if partial and (not PROBE_START <= start < end <= 3161 or source.get("task7_accepted") is not False
+                    or source.get("diagnostic") != DIAGNOSTIC):
+        raise Failed("partial title data requires an unapproved short preview probe")
     paths = [folder / f"straight-{i}.txt" for i in range(2)]
     if paths[0].samefile(paths[1]):
         raise Failed("both references point to a single file")
-    first, second = [read_trace(path, start, end, ticks) for path in paths]
+    first, second = [read_trace(path, start, end, ticks, partial=partial) for path in paths]
     compare(first, second)
     if first[0] != meta or (source["scope"] != "synthetic" and meta["revision"] == "unknown"):
         raise Failed("reference metadata differs from trial")
     header = f"{start} {n} {ticks} {meta['script']} {meta['start_memory']}\n"
+    if partial:
+        header = MARKER + "\n" + header
     data = header + "".join(" ".join(row) + "\n" for row in first[1][:n + DEPTH - 1])
     return source, n, data.encode("ascii")
 
 
-def parse(text, start, n):
+def parse(text, start, n, *, partial=False):
     lines = text.splitlines()
+    if partial:
+        if not lines or lines.pop(0) != MARKER:
+            raise Failed("missing partial title profiler marker")
     if len(lines) != n + 2 or lines[0] != "s4 replay profile 1" or lines[-1] != "complete":
         raise Failed("truncated or extra profiler output")
     rows = []
@@ -118,7 +131,10 @@ def summarize(source, rows):
 
 def run(args):
     trial = args.trial
-    source, n, data = baseline(trial, args.frames)
+    partial = args.probe_base_files is not None
+    if partial and not args.archive:
+        raise Failed("partial title profiling requires --archive with the update parent")
+    source, n, data = baseline(trial, args.frames, partial=partial)
     if source["scope"] == "synthetic":
         if any((args.bin_dir, args.image, args.archive)):
             raise Failed("external inputs require an external trial")
@@ -132,6 +148,11 @@ def run(args):
     command = [binary / ("profile_replay" + ext), image, script]
     if args.archive:
         command.append(args.archive)
+    if partial:
+        with script.open(encoding="ascii") as f:
+            if f.readline().rstrip("\n") != "# s4 preview probe only":
+                raise Failed("partial title profiling requires the generated probe-input.txt")
+        command.extend(["--probe-base-files", args.probe_base_files])
     if args.report and args.report.exists():
         raise Failed("choose a fresh report path")
     child = subprocess.run(command, input=data, capture_output=True, timeout=args.timeout)
@@ -139,8 +160,10 @@ def run(args):
         match = re.search(rb"(?m)^FAIL frame=[0-9]+ phase=profile field=[a-z-]+\r?$", child.stderr)
         reason = " " + match.group().decode("ascii").strip() if match else ""
         raise Failed(f"native profile exited {child.returncode}{reason}")
-    rows = parse(child.stdout.decode("ascii"), source["first_confirmed"], n)
+    rows = parse(child.stdout.decode("ascii"), source["first_confirmed"], n, partial=partial)
     result = summarize(source, rows)
+    if partial or source.get("diagnostic") == DIAGNOSTIC:
+        result["diagnostic"] = DIAGNOSTIC
     text = json.dumps(result, indent=2, allow_nan=False)
     if args.report:
         with args.report.open("x", encoding="utf-8") as out:
@@ -154,6 +177,8 @@ def main():
     ap.add_argument("--frames", type=int, help="prefix starting at the original first confirmation")
     ap.add_argument("--report", type=Path, help="new aggregate JSON path")
     ap.add_argument("--timeout", type=int, default=7200)
+    ap.add_argument("--probe-base-files", type=Path,
+                    help="private loose archive directory only for a completed partial preview diagnostic")
     for name in ("image", "script", "bin-dir", "archive"):
         ap.add_argument("--" + name, type=Path)
     args = ap.parse_args()

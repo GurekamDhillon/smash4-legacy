@@ -38,7 +38,7 @@ struct SessionCallbacks {
 
 struct SessionOptions {
   uint64_t connect_limit_us = 8 * 1000000;   // from start() to both descriptors verified
-  uint64_t input_limit_us = 7 * 1000000;     // a wait for the peer's inputs longer than this ends the match
+  uint64_t input_limit_us = 7 * 1000000;     // bounds each input wait and the native final ACK/checksum drain
   int32_t game_frame_us = 16683;             // the game's 59.94 Hz frame, which the time sync is built on
   int32_t host_frame_us = 16667;             // what the host's pacer ticks at speed 1.0
   bool time_sync = true;                     // shed, advance and speed corrections every 30 frames
@@ -99,6 +99,9 @@ struct SessionCounters {
   int32_t transcript_frames = 0;
   bool desync = false;
   bool peer_gone = false;
+  // Diagnostic only. A peer may leave after matching our descriptor but
+  // before setup drains. This is never permission to start a match.
+  bool setup_matched = false;
   TransportStats transport;
 };
 
@@ -147,7 +150,7 @@ class RollbackSession {
   // An early input of the local player (early_input.h): the pad frame it first appears in and the
   // eight pad bytes. Sent only while a game runs and the peer is revision 2 or later; otherwise
   // dropped. Safe from any thread (the sampler's).
-  void send_early_pad(int32_t target, const uint8_t pad[kPadWireSize]);
+  bool send_early_pad(int32_t target, const uint8_t pad[kPadWireSize]);
   bool peer_takes_early_pads() const;
   // The Source Port host only, after on_inputs: appends the peer's early inputs to that reply (the
   // native game reads past the fixed 297 bytes when they are there). Unchanged while early inputs

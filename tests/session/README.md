@@ -15,11 +15,28 @@ $revision = git rev-parse HEAD
 $generated = (Resolve-Path build/driver-fixture/gen).Path
 cmake -S tests/session -B build/session -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DS4_DEPENDENCIES=$dependencies" "-DS4_GENERATED=$generated" "-DS4_REVISION=$revision" -DS4_CHECK_RETURNS=ON
 cmake --build build/session --target session_trial headless --parallel 2
-cmake --build build/session --target checksum_order checksum_history defense_rewind
-ctest --test-dir build/session -R "heartbeat_order|checksum_history|defense_rewind" --output-on-failure
+cmake --build build/session --target checksum_order checksum_history defense_rewind subframe link_matrix native_timeout s4_direct s4_direct_session
+ctest --test-dir build/session --output-on-failure
+python tests/session/direct_session.py
+python tests/session/pair.py --compare --profile legacy --frames 300 --report build/legacy-ab.json
+python tests/session/pair.py --compare --profile vanilla --frames 300 --report build/vanilla-ab.json
 python tests/session/pair.py --frames 300 --report build/session-check.json
 python tests/session/pair.py --profile vanilla --frames 300 --report build/vanilla-check.json
 ```
+
+Build both launchers at the same revision. The preflight mismatch test must
+exercise the difference between the two modes without an unrelated build
+mismatch. The native timeout test distinguishes mismatched setup from a
+peer leaving after setup. It also checks missing ACKs and checksums.
+In the two-process test a different image on each side must fail setup
+with exit 4. Two identical non-fixture images must both fail validation
+with exit 5, including when the peer has left while setup ACKs drain.
+Neither failure may produce a success receipt.
+
+Use fresh report paths for every run. Compare the same profiles, scripts and
+landings with and without early updates. Separate late host ticks and stalled
+peer ticks from prediction accuracy. For deterministic packet schedules,
+run link_matrix. See [the implementation and its limits](../../docs/EARLY-INPUTS.md).
 
 The defense rewind check combines InputTransport, DriverPeer and RuntimeAdapter
 with a synthetic frame clock and scripted fighter events. It delays seven

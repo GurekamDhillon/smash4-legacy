@@ -8,8 +8,8 @@ const groups=[
    'Hero reproduced Seimy’s match on partial data. All ten CPU previews showed an image, including GO and both paused frames. All 220 compared frames matched the run without the preview. The standard display path still produced blank frames.',
    'Test continuous Vulkan output with full data and finish a two-controller game through results and rematch.'],
   ['03','Online rollback','rollback-budget',['rollback-budget','rewind-match','live-subframe','online-120ms'],
-   'Two simulated peers matched offline play after packet loss and rematches. The first optimized synthetic trial had zero timing misses. Three of 10,000 windows reached 12 ms on the larger-stack retest.',
-   'Measure seven-frame replays in a match. Require zero mismatches and every restore under 12 ms. Repeat with early input on two independent machines.'],
+   'On build 065a505 with incomplete base data, all 120 seven-frame corrections matched their expected end states. All 120 exceeded the 12 ms budget. Median time was 99.258 ms, the 95th percentile was 258.065 ms and the worst took 497.137 ms.',
+   'Reduce restore and replay time, then repeat in a full match on two independent machines with early input on and off. Every correction must match and finish under 12 ms.'],
   ['04','Legacy and Vanilla','vanilla-match',['launcher-profiles','profile-sync','direct-handshake','vanilla-match','legacy-match','vanilla-direct','legacy-direct'],
    'Legacy is the default. Vanilla matched the stock test guest for all 32 frames. Legacy recovered the same 32 frames after a seven-frame correction. Retail fighter bindings are still open.',
    'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.']

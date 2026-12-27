@@ -21,9 +21,13 @@ from peers import IMAGE, EXT, Failed, scripts, check_frame
 OUT = HERE.parents[1] / "build/session"
 REFUSALS = {"mismatch": "setup", "lcancel_mismatch": "lcancel",
             "profile_mismatch": "profile", "desync": "state"}
+MASKS = {0: 0, 40: 3, 80: 1, 120: 2}
+PREDICTIONS = ("first_predictions", "first_early", "prediction_matches", "repeat_matches",
+               "rescued", "introduced", "both_missed")
 FIELDS = ("game", "count", "rewinds", "replayed", "max_depth", "stalls", "early",
           "checksums", "samples", "ping_us", "audio_blocks", "ticks", "elapsed_us", "advance_us",
-          "rewind_tick_us", "stalled_tick_us", "max_advance_us", "late_ticks", "late_stalls", "max_late_us")
+          "rewind_tick_us", "stalled_tick_us", "max_advance_us", "late_ticks", "late_stalls", "max_late_us",
+          "manual_mask", "speculative") + PREDICTIONS
 
 
 def finish(child):
@@ -102,6 +106,71 @@ def validate_timing(r):
             raise Failed("invalid timing subset")
 
 
+def validate_predictions(r, mode):
+    """Count initial guesses exactly once. Replays can add work, never extra outcomes."""
+    keys = PREDICTIONS + ("count", "speculative", "early", "replayed", "samples")
+    if any(type(r.get(k)) is not int or r[k] < 0 for k in keys):
+        raise Failed("missing or invalid prediction counters")
+    total, early, hits, repeat, rescued, introduced, missed = (r[k] for k in PREDICTIONS)
+    if (not total <= r["speculative"] <= total + r["replayed"] or total > r["count"]
+            or not early <= r["early"] <= early + r["speculative"] - total
+            or (r["replayed"] and not total)
+            or early > total or rescued + introduced > early or hits < rescued or repeat < introduced
+            or hits + introduced + missed != total or repeat + rescued + missed != total
+            or (mode == "noearly" and (r["samples"] or r["early"]))
+            or (mode == "play" and not r["samples"])):
+        raise Failed("inconsistent confirmed prediction counts")
+
+
+def summary(peers):
+    """Aggregate counts, not per-peer percentages. No guesses means no rate."""
+    if not peers:
+        raise Failed("no peer data")
+    keys = PREDICTIONS + ("count", "speculative", "early", "samples", "rewinds", "replayed", "stalls",
+                          "advance_us", "rewind_tick_us", "late_ticks")
+    data = {k: sum(r[k] for r in peers) for k in keys}
+    data["max_depth"] = max(r["max_depth"] for r in peers)
+    data["net_rescued"] = data["rescued"] - data["introduced"]
+    n = data["first_predictions"]
+    data["prediction_match_rate"] = data["prediction_matches"] / n if n else None
+    data["repeat_match_rate"] = data["repeat_matches"] / n if n else None
+    return data
+
+
+def compare_runs(runs):
+    """Use the same scripted input and offline reference. Wall-clock scheduling can differ."""
+    pairs = {}
+    for run in runs:
+        mode = run["test"]
+        if mode in REFUSALS:
+            continue
+        key = (run["one_way_ms"], run["game"])
+        pair = pairs.setdefault(key, {})
+        if mode not in ("play", "noearly") or mode in pair:
+            raise Failed("unexpected or duplicate comparison run")
+        pair[mode] = run
+    if set(pairs) != {(ms, 1) for ms in MASKS} | {(80, 2)}:
+        raise Failed("incomplete comparison matrix")
+    comparisons = []
+    for (ms, game), pair in sorted(pairs.items()):
+        if set(pair) != {"play", "noearly"}:
+            raise Failed("missing paired run")
+        on, off = pair["play"], pair["noearly"]
+        if len(on["peers"]) != 2 or len(off["peers"]) != 2:
+            raise Failed("missing peer in comparison")
+        for key in ("profile", "manual_mask", "script_sha256", "actions_sha256"):
+            if on[key] != off[key]:
+                raise Failed(f"comparison differs in {key} at {ms}ms game {game}")
+        for a, b in zip(on["peers"], off["peers"]):
+            if a["count"] != b["count"] or a["audio_blocks"] != b["audio_blocks"]:
+                raise Failed("comparison output count differs")
+        comparisons.append({"one_way_ms": ms, "game": game, "manual_mask": on["manual_mask"],
+                            "on": on["summary"], "off": off["summary"],
+                            "on_minus_off": {k: on["summary"][k] - off["summary"][k]
+                                             for k in ("rewinds", "replayed", "stalls", "rewind_tick_us")}})
+    return comparisons
+
+
 def verify(lines, expected, games, slot, mode):
     completed = []
     actions = []
@@ -119,10 +188,10 @@ def verify(lines, expected, games, slot, mode):
         elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
             result = dict(zip(FIELDS, map(int, words[1:-2])))
             validate_timing(result)
+            validate_predictions(result, mode)
             if (position != len(expected) or result["count"] != position or result["game"] != len(completed) + 1
                     or not 0 <= result["max_depth"] <= 7 or not result["checksums"]
-                    or not 5 * position <= result["audio_blocks"] <= 6 * position
-                    or (mode == "noearly" and (result["samples"] or result["early"]))):
+                    or not 5 * position <= result["audio_blocks"] <= 6 * position):
                 raise Failed("incomplete or out-of-order report")
             if not re.fullmatch("[0-9a-f]{64}", words[-2]) or not re.fullmatch("[0-9a-f]{32}", words[-1]):
                 raise Failed("missing transcript or game identity")
@@ -136,9 +205,9 @@ def verify(lines, expected, games, slot, mode):
     return completed
 
 
-def check_landings(actions, ms, mode):
+def check_landings(actions, ms):
     """Check both fighters' confirmed landing events and every flash sample."""
-    mask = 2 if mode == "noearly" else {0: 0, 40: 3, 80: 1, 120: 2}[ms]
+    mask = MASKS[ms]
     players = []
     for slot in range(2):
         manual = bool(mask & (1 << slot))
@@ -169,8 +238,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--profile", choices=("legacy", "vanilla"), default="legacy")
-    ap.add_argument("--quick", action="store_true",
+    matrix = ap.add_mutually_exclusive_group()
+    matrix.add_argument("--quick", action="store_true",
                     help="test profile rejection and one delayed two-game direct session")
+    matrix.add_argument("--compare", action="store_true",
+                        help="pair early inputs on and off at 0, 40, 80 and 120 ms, including the 80 ms rematch")
     ap.add_argument("--report", required=True, type=Path)
     ap.add_argument("--bin-dir", type=Path, default=OUT, help="folder with session_trial")
     ap.add_argument("--headless-dir", type=Path, help="folder with the reference headless program")
@@ -186,9 +258,16 @@ def main():
         else:
             if args.profile == "legacy":
                 cases.extend([(0, 1, "mismatch"), (0, 1, "lcancel_mismatch")])
-            cases.extend([(0, 1, "desync"), (0, 1, "play"), (40, 1, "play"),
-                          (80, 2, "play"), (120, 1, "play"), (80, 1, "noearly")])
+            cases.append((0, 1, "desync"))
+            for ms in MASKS:
+                games = 2 if ms == 80 else 1
+                cases.append((ms, games, "play"))
+                if args.compare:
+                    cases.append((ms, games, "noearly"))
+            if not args.compare:
+                cases.append((80, 1, "noearly"))
         for ms, games, mode in cases:
+            scripts_used = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
             logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir, args.profile)
             if mode in REFUSALS:
                 expected_msg = "REFUSED " + REFUSALS[mode]
@@ -204,25 +283,34 @@ def main():
             for (a, _, actions), (b, _, other_actions) in zip(left, right):
                 if actions != other_actions:
                     raise Failed("peers reported different confirmed actions")
+                mask = MASKS[ms] if args.profile == "legacy" else 0
+                if a["manual_mask"] != mask or b["manual_mask"] != mask:
+                    raise Failed("reported L-cancel settings differ from requested profile")
                 if args.profile == "vanilla":
                     if any(actions):
                         raise Failed("Vanilla applied Legacy actions")
                     landings = []
                 else:
-                    landings = check_landings(actions, ms, mode)
+                    landings = check_landings(actions, ms)
                 if ms and not (a["rewinds"] + b["rewinds"]):
                     raise Failed("delay failed to exercise rollback")
                 if ms and mode == "play" and not (a["early"] + b["early"]):
                     raise Failed("provisional input never used")
                 runs.append({"test": mode, "one_way_ms": ms, "game": a["game"], "peers": [a, b],
+                             "summary": summary([a, b]), "profile": args.profile, "manual_mask": mask,
+                             "script_sha256": scripts_used,
+                             "actions_sha256": hashlib.sha256(b"".join(x.to_bytes(4, "little") for x in actions)).hexdigest(),
                              "synthetic_landings": landings, "transcripts_equal": True, "differences": 0})
                 print(f"PASS {args.profile} {ms}ms {mode} game {a['game']}, 2 x {args.frames}, "
                       f"rewinds {a['rewinds']}/{b['rewinds']}, depth {a['max_depth']}/{b['max_depth']}", flush=True)
+    comparisons = compare_runs(runs) if args.compare else []
+    totals = {mode: summary([p for r in runs if r["test"] == mode for p in r["peers"]])
+              for mode in ("play", "noearly") if any(r["test"] == mode for r in runs)}
     with args.report.open("x", encoding="utf-8") as f:
         json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
                    "revision": meta["revision"], "platform": meta["platform"],
                    "profile": args.profile, "protocol": "0x5304", "descriptor_format": 4,
-                   "quick": args.quick,
+                   "quick": args.quick, "compare": args.compare, "comparisons": comparisons, "summary": totals,
                    "task10_accepted": False, "runs": runs}, f, indent=2)
         f.write("\n")
 

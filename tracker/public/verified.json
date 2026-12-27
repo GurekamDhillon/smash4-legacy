@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T00:54:00.278Z",
+  "updated": "2026-12-27T02:02:19.285Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -539,8 +539,8 @@
       "state": "blocked"
     },
     "rollback-budget": {
-      "at": "2026-12-26T23:42:51.427Z",
-      "note": "After the page scan change the first trial had zero misses. The larger-stack retest had three windows at or above 12 ms, with a 12.98 ms maximum. Both had zero differences. Real-match timing is open.",
+      "at": "2026-12-27T01:22:53.563Z",
+      "note": "Optimized partial-title diagnostic matched 120 of 120 endpoints. Median 99.258 ms, p95 258.065 ms, worst 497.137 ms. Every correction exceeded 12 ms. The full title is still required.",
       "state": "active"
     },
     "input-buffer": {
@@ -866,6 +866,11 @@
     "defense-rollback": {
       "at": "2026-12-27T00:42:31.688Z",
       "note": "Eight synthetic cases passed for both ports with early input on and off. SDI, ASDI, crouch state and DI matched the reference after seven-frame corrections. Live clients, landing, tint and tech outcomes remain open.",
+      "state": "active"
+    },
+    "live-subframe": {
+      "at": "2026-12-27T01:22:55.563Z",
+      "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open.",
       "state": "active"
     }
   },
@@ -1277,6 +1282,84 @@
       "name": "Agents read the team queue from the repo",
       "at": "2026-12-27T00:54:00.278Z",
       "note": "The sync command detected Hero and read all four public sources in a live check. Eleven offline cases cover role detection, stale feeds, ownership warnings and a checkout-level off switch. Public events refresh without a new handoff."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace’s two menu branches integrated",
+      "at": "2026-12-27T01:22:52.563Z",
+      "note": "PR #20 merged #17 and #18 with protected file writes and second-player menu tests. All ten C++ programs and 45 Python checks passed. Missing P2 artwork and the playable menu remain open."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Seven-frame replay measured on build 065a505",
+      "at": "2026-12-27T01:22:53.563Z",
+      "note": "Optimized partial-title diagnostic matched 120 of 120 endpoints. Median 99.258 ms, p95 258.065 ms, worst 497.137 ms. Every correction exceeded 12 ms. The full title is still required."
+    },
+    {
+      "id": "early-input-fixture",
+      "name": "50,400 virtual peer confirmations matched",
+      "at": "2026-12-27T01:22:54.563Z",
+      "note": "At 120 ms RTT with packet faults and held inputs, filtering reduced replayed frames from 874 to 758. Rewinds rose from 212 to 215. At 300 ms the link still stalled. These are virtual peers."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Tested input events across both profiles",
+      "at": "2026-12-27T01:22:55.563Z",
+      "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Paired netplay tests ran in both profiles",
+      "at": "2026-12-27T01:34:13.499Z",
+      "note": "Local UDP peers with a synthetic game matched 12,000 confirmed frames. In this run early input rescued 171 first predictions in Legacy and 193 in Vanilla. Total replay work rose in both profiles. Real controllers and internet matches are still open."
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Reviewed Seimy’s picture checks in PR #19",
+      "at": "2026-12-27T01:34:14.499Z",
+      "note": "Found false passes on incomplete frames, missing pictures and CPU or GPU mismatches. The isolated integration branch now passes 33 regression tests. Vulkan output still needs a real match."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Optimized replay matched 220 rows across 31 restores",
+      "at": "2026-12-27T01:53:47.048Z",
+      "note": "Partial-title build 7a71bca matched the straight run. All 30 timed corrections missed 12 ms. Median restore took 1.06 ms and the seven game steps took 101.28 ms."
+    },
+    {
+      "id": "live-subframe",
+      "name": "24,000 localhost peer frames agreed in two comparison runs",
+      "at": "2026-12-27T01:53:48.048Z",
+      "note": "Legacy and Vanilla matched with hints on and off. Under contention the second synthetic run had more stalled ticks with hints. Physical clients and long-distance play are still open."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace submitted preview and session tests in #22",
+      "at": "2026-12-27T01:53:49.048Z",
+      "note": "Hero’s review caught stale controller panels and mutable results. #23 preserves the completed matchup through controller changes and verifies preference recovery after a process restart."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Both player profiles reached the input sampler",
+      "at": "2026-12-27T01:53:50.048Z",
+      "note": "295 synthetic host checks covered early, revised and committed remaps, a disconnected P2 and rematches. The retail window and controller path still need validation."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace’s #22 merged through #23",
+      "at": "2026-12-27T01:56:27.973Z",
+      "note": "Main ed24104 includes the preview, two-player panels, settings retry and session fixtures. All 12 Windows programs and 72 Python tests passed. Hero verified the host adapter against that merge."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Final peer acknowledgements now have a deadline",
+      "at": "2026-12-27T01:56:28.973Z",
+      "note": "Missing ACKs or final checksums can no longer wait indefinitely. Both local profiles finished two simulated games each at 80 ms one way and rejected mismatched profiles."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Fixed a setup race exposed by a 500 ms pause",
+      "at": "2026-12-27T02:02:19.285Z",
+      "note": "When both peers had matched the same invalid test image, one could report a connection failure after its peer left. Both now report the correct refusal. Four delayed and 24 ordinary pairs passed without a success receipt."
     }
   ]
 }

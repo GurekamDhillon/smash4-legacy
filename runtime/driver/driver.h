@@ -41,6 +41,7 @@ Step step(const Pads& pads);
 uint64_t frame();                                        // frames completed since the start; also the next one's number
 uint32_t pictures();                                     // buffer swaps the game has asked for
 Hashes hashes();
+uint64_t draw_hash();                                    // hashes().drawn alone, without scanning guest RAM and threads
 void capture();                                          // capturing the same frame again replaces the old capture
 bool restore(uint64_t frame);                            // false: no such capture. Later captures are gone
 std::string threads();                                   // for a person: what every game thread is doing

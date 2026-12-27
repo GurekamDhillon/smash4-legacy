@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Host boundary for a committed, two-controller Legacy versus launch. Feed
+// Menus::frame only once and pass its result and the same pads here. The host
+// owns the catalog bindings, session identity, build, content and seed.
+#pragma once
+#include "../game/presentation/preview.h"
+#include "../launcher/session_input.h"
+#include <map>
+#include <optional>
+
+namespace host::menu {
+struct Bindings {
+    // Explicit IDs from the same content revision, never cursor positions,
+    // display names or paths. No fallback to fighter or stage zero.
+    using Choice = std::pair<std::string, std::string>;
+    struct Fighter { uint8_t character, color; };
+    struct Stage { uint16_t stage; uint8_t alternate; };
+    std::map<Choice, Fighter> fighters;
+    std::map<Choice, Stage> stages;
+};
+
+// Call once on a local device sample, before packing it for the simulation.
+// Menus consume raw controls. Remote and recorded pads are already mapped.
+inline os::Pad local_pad(const presentation::Menus& menus, int port, const os::Pad& raw) {
+    const auto mode = menus.playing();
+    if (mode != presentation::Go::Game && mode != presentation::Go::Practice) return raw;
+    return menus.options().remap(port, raw);
+}
+
+// Device -> this provider -> launcher::io::Sampler. The same local mapping
+// applies before quantization to early reports, revisions and final inputs.
+// Construct per Legacy match. Both references stay on the host thread and
+// must outlive this provider. Vanilla uses the original provider directly.
+class MappedDevice final : public launcher::io::InputProvider {
+    const presentation::Menus& menus_;
+    launcher::io::InputProvider& device_;
+    int port_;
+public:
+    MappedDevice(const presentation::Menus& menus, launcher::io::InputProvider& device, int port)
+        : menus_(menus), device_(device), port_(port) {}
+    bool sample(int frame, launcher::io::Phase phase, os::Pad& result) override {
+        const auto mode = menus_.playing();
+        if (port_ < 0 || port_ >= presentation::PORTS ||
+            (mode != presentation::Go::Game && mode != presentation::Go::Practice)) return false;
+        os::Pad raw{};
+        if (!device_.sample(frame, phase, raw)) return false;
+        result = local_pad(menus_, port_, raw);
+        return true;
+    }
+};
+
+// No value means do not launch a Legacy match. Vanilla uses the host's stock
+// path. Local profile tags stay private and never replace public player names.
+inline std::optional<mu_net::SessionDescriptor> versus(
+    const presentation::Menus& menus, presentation::Go event, const driver::Pads& raw,
+    const Bindings& ids, const mu_net::SessionDescriptor& base) {
+    if (base.profile != presentation::Profile::Legacy || event != presentation::Go::Game ||
+        menus.place() != presentation::Place::Play || base.input_delay != 0) return {};
+    // Read the committed pick, never the stage cursor or a cached screen.
+    const auto view = presentation::preview(menus);
+    if (view.playing != event || !view.match) return {};
+    const auto& pick = *view.match;
+    const auto stage = ids.stages.find({pick.stage.stage, pick.stage.variant});
+    if (stage == ids.stages.end()) return {};
+    auto result = base;
+    result.stage = stage->second.stage;
+    result.alt_stage = stage->second.alternate;
+    for (int i = 0; i < presentation::PORTS; ++i) {
+        const auto& player = pick.players[i];
+        const auto kind = raw.player[i].kind;
+        if (kind == os::PadKind::None || kind > os::PadKind::GameCube ||
+            player.port != i || player.state != presentation::PlayerPanel::Ready ||
+            !player.outfit.complete()) return {};
+        const auto fighter = ids.fighters.find({player.fighter, player.outfit.id});
+        if (fighter == ids.fighters.end()) return {};
+        result.players[i].character = fighter->second.character;
+        result.players[i].color = fighter->second.color;
+    }
+    if (!menus.options().apply(result) || !mu_net::validate(result, nullptr)) return {};
+    return result;
+}
+} // namespace host::menu

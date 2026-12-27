@@ -162,6 +162,13 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     return true;
 }
 
+int Simulation::check_fixture(const SessionDescriptor& agreed) const {
+    Bytes32 current;
+    if (!image_digest(image, current, true) || current != agreed.content_hash)
+        return fail(5, "The driver requires its original synthetic fixture image.");
+    return 0;
+}
+
 int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link, int slot,
                     GameplayProfile profile) const {
     std::ostringstream reply;
@@ -170,15 +177,14 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
           << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
           << (synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
     for (int game = 1; game <= games; ++game) {
-        Bytes32 current;
-        if (!image_digest(image, current, true) || current != session.descriptor().content_hash)
-            return fail(5, "The driver requires its original synthetic fixture image.");
+        if (const int error = check_fixture(session.descriptor())) return error;
         if (session.state() != SessionState::Ready || session.descriptor().profile != profile ||
             !driver::start(image, {}))
             return fail(5, "The driver could not start with the agreed profile.");
         s4net::DriverMatch match(session, slot);
         DrawCapture capture;
-        if (!match.start() || !capture.install()) return fail(5, "Driver could not start the negotiated session.");
+        if (!match.start() || !match.bind_device(slot) || !capture.install())
+            return fail(5, "Driver could not start the negotiated session.");
         io::ScriptInput script_input(local);
         io::SyntheticInput synthetic(slot);
         io::Sampler sampler(synthetic_pads ? static_cast<io::InputProvider&>(synthetic) : script_input);
@@ -189,6 +195,16 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         const auto timeout = start + 30s + std::chrono::milliseconds(100 * frames);
         auto next = start;
         int ticks = 0;
+        uint64_t serial = 0;
+        auto stamp = [&] {
+            return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
+        };
+        auto report = [&](io::Phase phase, os::Pad& pad) {
+            if (!sampler.poll(match.local(), phase, pad)) return false;
+            const auto result = match.device_event(slot, ++serial, stamp(), pad);
+            // Provisional traffic is optional. Loss cannot block a real commit.
+            return result != host::subframe::Result::Invalid && result != host::subframe::Result::Stale;
+        };
         while (match.local() < frames || !match.synced()) {
             if (Clock::now() >= timeout) return fail(6, "Timed out waiting for confirmed frames.");
             std::this_thread::sleep_until(next);
@@ -197,7 +213,8 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (stress && n + 8 >= frames) test_link.set_plan({});
             os::Pad pad{};
             const bool commit = n < frames && match.can_sample();
-            if (commit && !sampler.poll(n, io::Phase::Commit, pad))
+            if (commit && (!sampler.poll(n, io::Phase::Commit, pad) ||
+                           !match.latch_read(pad, slot, ++serial, stamp())))
                 return fail(6, "Local controller could not commit this frame.");
             capture.output.begin_tick();
             if (!match.advance(commit ? &pad : nullptr,
@@ -210,12 +227,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             std::this_thread::sleep_until(next - 10ms);
             session.tick();
             const bool predict = match.local() < frames && match.can_sample();
-            if (predict && (!sampler.poll(match.local(), io::Phase::Early, pad) || !match.provisional(pad)))
+            if (predict && !report(io::Phase::Early, pad))
                 return fail(6, "Could not send the next provisional sample.");
             std::this_thread::sleep_until(next - 4ms);
             session.tick();
-            if (predict && synthetic_pads &&
-                (!sampler.poll(match.local(), io::Phase::Revised, pad) || !match.provisional(pad)))
+            if (predict && synthetic_pads && !report(io::Phase::Revised, pad))
                 return fail(6, "Could not revise a provisional sample.");
         }
         GameResult result{};

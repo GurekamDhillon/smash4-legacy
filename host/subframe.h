@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Run on the match owner, once per fresh device event. Never poll a device
+// during replay. Timestamps are monotonic microseconds, not frame numbers.
+#pragma once
+#include "pad_wire.h"
+#include <cstdlib>
+
+namespace host::subframe {
+using namespace pad_wire;
+enum class Result { Sent, Quiet, Stale, Invalid, Unavailable };
+struct Report {
+    uint32_t game;
+    int target; // one-based next wire frame at capture time
+    uint64_t serial, us; // strictly increasing serial across ports/reconnects
+};
+
+// Notification thresholds, not gameplay dead zones. Preserve the entire
+// canonical sample, including small DI adjustments and both analog triggers.
+inline int band(int x, bool vertical) {
+    const int a = std::abs(x);
+    int b = (a >= 25) + (a >= 29) + (a >= 80);
+    // MU's +/-53/80 are +/-66 at the wire's hundredth precision.
+    // Report both vertical crossings even if the shield is remapped.
+    if (vertical) b += (a >= 66) + (x <= -70);
+    return x < 0 ? -b : b;
+}
+inline bool crossed(const Values& a, const Values& b) {
+    if (a.kind != b.kind || a.buttons != b.buttons) return true;
+    for (int i = 0; i < 4; ++i)
+        if (band(a.axes[i], i % 2) != band(b.axes[i], i % 2)) return true;
+    for (int i = 0; i < 2; ++i) {
+        auto radius = [i](const Values& v) {
+            const int x = v.axes[i*2], y = v.axes[i*2+1];
+            return x*x + y*y >= 4900;
+        };
+        if (radius(a) != radius(b) || (a.triggers[i] > 30) != (b.triggers[i] > 30)) return true;
+    }
+    return false;
+}
+
+class Stream {
+    uint32_t game_ = 0;
+    int target_ = 0;
+    uint64_t last_id_ = 0, last_us_ = 0, sent_us_ = 0;
+    Values known_{};
+    bool edge_ = false;
+    unsigned small_ = 0;
+public:
+    // Called after an actual commitment only. A stalled tick cannot bump
+    // the target or reset the send budget. Construct a new stream per game.
+    bool committed(uint32_t game, int frame, const Bytes& pad) {
+        Values value;
+        if (!game || (game_ && game_ != game) || frame != (target_ ? target_ : 1) ||
+            frame == INT32_MAX || !decode(pad.data(), value)) return false;
+        game_ = game;
+        target_ = frame + 1;
+        known_ = value;
+        edge_ = false;
+        small_ = 0;
+        return true;
+    }
+    template<class Send>
+    Result observe(Report r, const Bytes& pad, Send send) {
+        if (!game_ || r.game != game_ || r.target != target_ ||
+            r.serial <= last_id_ || r.us < last_us_) return Result::Stale;
+        Values next;
+        if (!decode(pad.data(), next)) return Result::Invalid;
+        last_id_ = r.serial;
+        last_us_ = r.us;
+        if (known_ == next) return Result::Quiet;
+        // Edges, including releases and returns through neutral, never wait
+        // for an analog timer. Small in-zone changes get a bounded cadence.
+        const bool edge = crossed(known_, next);
+        if (!edge) {
+            bool moved = false;
+            for (int i = 0; i < 4; ++i)
+                moved |= next.axes[i] != known_.axes[i] &&
+                         (std::abs(next.axes[i]) >= 25 || std::abs(known_.axes[i]) >= 25);
+            for (int i = 0; i < 2; ++i)
+                moved |= next.triggers[i] != known_.triggers[i] &&
+                         (next.triggers[i] > 30 || known_.triggers[i] > 30);
+            // A discrete edge buys one fast analog refinement. It cannot
+            // turn a noisy neutral stick into a 500 Hz stream during a stall.
+            if (!moved || (!edge_ && small_ >= 3) ||
+                ((edge_ || sent_us_ || small_) && r.us - sent_us_ < (edge_ ? 2000u : 4000u)))
+                return Result::Quiet;
+        }
+        if (!send(target_, pad)) return Result::Unavailable;
+        sent_us_ = r.us;
+        if (!edge && !edge_) ++small_;
+        edge_ = edge;
+        known_ = next;
+        return Result::Sent;
+    }
+};
+} // namespace host::subframe
