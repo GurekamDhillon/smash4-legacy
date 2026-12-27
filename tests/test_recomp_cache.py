@@ -41,6 +41,8 @@ class CacheTests(unittest.TestCase):
     def command(self, args, log):
         task = "generate" if args[0] == sys.executable else "configure" if args[1] == "-S" else "link"
         self.commands.append(task)
+        if task == "configure":
+            self.configure_args = args
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text(task, "ascii")
         if task == "generate":
@@ -73,6 +75,13 @@ class CacheTests(unittest.TestCase):
                 patch.object(build.check_smash4_dump, "KNOWN", hashlib.sha1(b"fixture").hexdigest()), \
                 contextlib.redirect_stdout(io.StringIO()):
             return build.main()
+
+    def test_digest_options_reset_on_reuse(self):
+        for switches, expected in [(["--page-digests","verify"], "VERIFY"),
+                                   (["--page-digests","cached"], "CACHED"), ([], "FULL")]:
+            self.assertEqual(self.invoke(*switches), 0)
+            self.assertIn("-DS4_PAGE_DIGEST_MODE=" + expected, self.configure_args)
+            self.assertIn("-DS4_PROFILE_SLICES=OFF", self.configure_args)
 
     def test_hit_still_configures_links_and_verifies_target(self):
         self.assertEqual(self.invoke(), 0)

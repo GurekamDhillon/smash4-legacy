@@ -1,5 +1,57 @@
 # Locating slow seven-frame replays
 
+## Cost of a deep correction
+
+The release clock in `rollback_trial` still measures one restore and seven
+steps. A real peer can also cross six older checkpoints, save six new ones
+and hash each corrected frame. Use `correction_cost` to time that driver
+work separately. It also measures the eighth forward frame. No network
+exchange, peripheral polling, presentation or live approval is involved.
+
+Use the same optimized checkout, input, generator and private image in all
+comparisons. Set `S4_REVISION` to the source commit when configuring CMake.
+The following example uses an existing synthetic fixture build and its
+straight headless log with restore checks. Run from the repository root.
+
+```powershell
+cmake -S tests/session -B build/session "-DS4_REVISION=$(git rev-parse HEAD)" -DS4_PAGE_DIGEST_MODE=VERIFY -DS4_PROFILE_SLICES=OFF
+cmake --build build/session --target correction_cost
+build/session/driver/correction_cost.exe build/driver-fixture/gen/image.bin build/driver-fixture/input.txt 10 4 20 3 | Set-Content -Encoding ascii build/cost-verify.txt
+python tests/rollback/correction_cost.py build/cost-verify.txt build/driver-fixture/run1.txt 10 4 20 3
+python tests/sched/hash_checks.py
+```
+
+The four numbers select the first checkpoint, window count, stride and
+measured repeats per port. One warmup per port precedes measurement.
+Append the game directory and loose archive directory to the executable
+for an incomplete-title diagnostic. Keep both local. A partial trace can
+only be compared with another partial trace. Use a fresh log per run.
+Compare only runs whose independently checked reference rows match.
+
+The executable checks each of eight points for each correction, including
+frame, swap count, guest memory, threads, drawing and sound. The reader
+compares the independent reference frames and rejects omitted samples,
+reordered rows and impossible totals. The summary arrays show minimum,
+median and maximum. `seven_ms` includes one restore from the oldest required
+checkpoint, six captures, seven steps and seven hashes. `full_ms` adds the
+next capture, step and hash. The separate phase medians need not add up.
+`loaded` counts restored pages and `saved` counts captured pages.
+
+* FULL is the default. It scans all used or dirty pages.
+* VERIFY compares both paths and exits 86 on disagreement. A deliberately
+  unmarked write to a previously cached page must trigger that failure.
+* CACHED reuses digests for clean pages. Check VERIFY on the same workload
+  before timing CACHED. A write that bypasses dirty tracking can invalidate
+  a cached digest, and neither path can identify writes to a never-marked
+  page. Keep this experimental until full sessions and rematches agree.
+
+`tools/build_game.py --page-digests full|verify|cached` selects the same
+mode and resets profiling on normal builds. For an exploratory build only,
+`-DS4_PROFILE_SLICES=ON` records elapsed time between fiber switches for
+the seven corrected steps. Buckets identify the thread, its entry and the
+last return register at yield. A bucket may cover many different calls.
+Keep these details private. Use an uninstrumented build for comparisons.
+
 Build the profile_replay, rollback_trial and headless targets together with
 the same runtime, generated image and options. Run verify.py first. Keep its
 two complete reference traces, result.json and input script together locally.
