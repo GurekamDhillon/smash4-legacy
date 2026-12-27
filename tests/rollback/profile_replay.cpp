@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Tick = Clock::time_point;
 constexpr size_t depth = 7;
+constexpr char partial_marker[] = "diagnostic incomplete base title";
 static_assert(driver::PLAYERS == 2 && driver::MOST_CAPTURES > depth);
 
 [[noreturn]] void stop(uint64_t frame, const char* why) {
@@ -49,6 +51,7 @@ struct Sample {
 };
 
 void compare(uint64_t f, const Ref& expected, driver::Hashes h) {
+    if (driver::draw_hash() != h.drawn) stop(f, "draw-hash");
     if (driver::frame() != f + 1) stop(f, "frame");
     if (driver::pictures() != expected.pictures) stop(f, "pictures");
     if (h.memory != expected.h.memory) stop(f, "memory");
@@ -72,7 +75,7 @@ void probe(uint64_t f, const driver::Pads* inputs, const Ref* ref) {
         bool changed = false;
         for (size_t k = 0; k != depth; ++k) {
             step(f + k, k ? inputs[k] : wrong(inputs[k], p));
-            changed |= driver::hashes().drawn != ref[k].h.drawn;
+            changed |= driver::draw_hash() != ref[k].h.drawn;
         }
         if (!changed) stop(f, "inert-pad");
         restore(f);
@@ -89,10 +92,10 @@ void replay(uint64_t f, const driver::Pads* inputs, const Ref* ref, Sample& out,
     start = Clock::now();
     for (size_t k = 0; k != depth; ++k) step(f + k, wrong(inputs[k], 1));
     auto after = Clock::now();
-    const auto predicted = driver::hashes();
+    const auto predicted = driver::draw_hash();
     out.predict_hash = elapsed(after, Clock::now());
     out.predict = elapsed(start, after);
-    out.changed = predicted.drawn != ref[depth - 1].h.drawn;
+    out.changed = predicted != ref[depth - 1].h.drawn;
 
     // The split timestamps are the only instrumentation inside this interval.
     // Keep the two cycle queries and all endpoint comparisons outside it.
@@ -130,12 +133,20 @@ void replay(uint64_t f, const driver::Pads* inputs, const Ref* ref, Sample& out,
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3 && argc != 4) return 2;
+    const bool partial = argc == 6 && std::string(argv[4]) == "--probe-base-files";
+    if (argc != 3 && argc != 4 && !partial) return 2;
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+    if (partial) {
+        std::string marker;
+        if (!std::getline(std::cin, marker) || marker != partial_marker) stop(0, "partial-marker");
+        std::ifstream script_file(argv[2]);
+        if (!std::getline(script_file, marker) || marker != "# s4 preview probe only") stop(0, "preview-script");
+    }
     uint64_t start, count, ticks, script_id, initial;
     if (!(std::cin >> start >> count >> ticks >> std::hex >> script_id >> initial >> std::dec) ||
         count < 1 || count > 100000 || start > 100000000 - count - depth + 1) stop(0, "range");
+    if (partial && (start < 3000 || start + count + depth - 1 > 3161)) stop(start, "preview-range");
     std::vector<Ref> ref(count + depth - 1);
     for (size_t i = 0; i != ref.size(); ++i) {
         uint64_t frame;
@@ -150,7 +161,12 @@ int main(int argc, char** argv) {
     if (!script.read(argv[2], text) || script.id != script_id) stop(0, "script");
     os::Options opts{};
     opts.start_time = ticks;
-    if (argc == 4) opts.game = argv[3];
+    if (argc >= 4) opts.game = argv[3];
+    if (partial) {
+        opts.probe_update_only = true;
+        opts.partial_archives = argv[5];
+        std::fputs("Diagnostic only. Incomplete base title. No match or performance approval.\n", stderr);
+    }
     if (!driver::start(argv[1], opts) || driver::hashes().memory != initial) stop(0, "boot");
     std::vector<driver::Pads> inputs(ref.size());
     driver::Pads pads{};
@@ -173,6 +189,7 @@ int main(int argc, char** argv) {
     }
     if (!changed || driver::frame() != start + count) stop(start, "incomplete-or-inert");
     // No trace data, hash values, or other game state leave the process.
+    if (partial) std::cout << partial_marker << '\n';
     std::cout << "s4 replay profile 1\n";
     uint64_t n = start;
     for (const auto& s : samples) {

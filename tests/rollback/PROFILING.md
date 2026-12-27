@@ -30,6 +30,24 @@ registration fixes changed the boot hash between the two Windows worktrees.
 A boot mismatch means the comparison stopped before the first measurement.
 Rebuild the matching combination. Keep the original evidence intact.
 
+## Profiling a partial title
+
+Only use this route after verify.py completed with both --preview-probe and
+--probe-base-files. Reuse the same image, update parent and loose files.
+Supply the generated probe-input.txt in the trial directory.
+
+~~~text
+python tests/rollback/profile_replay.py --trial private/probe-01 --bin-dir BIN_DIR --image IMAGE --archive UPDATE_PARENT --script private/probe-01/probe-input.txt --probe-base-files LOOSE_DIR --report private/profile-probe-01.json
+~~~
+
+Both complete traces must carry the incomplete title marker and agree over
+the entire verified interval, even for a short --frames prefix. The input and
+six lookahead ticks must fit within frames 3000 through 3160 inclusive.
+The worker requires the marker on stdin and repeats it on stdout. Unmarked
+profiles use the original protocol. The report keeps the partial-title-diagnostic
+scope and task7_accepted stays false. These measurements cannot approve a
+match, a full title or the performance target.
+
 ## Reading the report
 
 The wrapper checks both full traces against each other and the trial metadata.

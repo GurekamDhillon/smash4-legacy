@@ -1,0 +1,104 @@
+"""Offline synthetic checks for the replay profiler's diagnostic boundary."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import profile_replay as profile
+import verify
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name)
+        self.args = argparse.Namespace(trial=folder, frames=1, report=None, timeout=10, bin_dir=folder,
+                                       script=folder / "probe-input.txt", image=Path("image"),
+                                       archive=Path("parent"), probe_base_files=Path("loose"))
+        self.args.script.write_text(verify.probe_script(["s4 input script 1"], 3000, 3008))
+        meta = dict(revision="abcdef1", build="clang", platform="test", start_memory="0"*16,
+                    script="1"*16, start_time="0", frames="3008", system_functions_missing="0")
+        meta["from"] = "3000"
+        self.source = dict(scope=profile.PARTIAL, diagnostic=profile.DIAGNOSTIC, task7_accepted=False,
+                           headless=meta, first_confirmed=3000, last_confirmed=3001, confirmed=2,
+                           straight_processes=2, straight_rows_each=8, depth=7, replayed_endpoints=2,
+                           predicted_steps=14, differences=0, changed_draws=2,
+                           load_plus_seven_ms=profile.distribution([10, 10], ms=True))
+        self.trace = ("s4 frame log 1\n" + "".join(f"{k} {meta[k]}\n" for k in verify.HEADERS)
+                      + " ".join(verify.FIELDS) + "\n"
+                      + "".join(f"{f} {f-100}" + (" " + "0"*16)*4 + "\n" for f in range(3000, 3008))
+                      + "complete\n")
+        self.output = "s4 replay profile 1\n3000" + " 1"*(len(profile.FIELDS)-1) + "\ncomplete\n"
+        self.write()
+
+    def write(self, marker=True):
+        (self.args.trial / "result.json").write_text(json.dumps(self.source))
+        for i in range(2):
+            (self.args.trial / f"straight-{i}.txt").write_text((profile.MARKER+"\n" if marker else "") + self.trace)
+
+    def run_fake(self, marker):
+        out = ((profile.MARKER+"\n" if marker else "") + self.output).encode()
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out)) as child, \
+                patch("builtins.print") as printed:
+            profile.run(self.args)
+        result = json.loads(printed.call_args.args[0])
+        self.assertIs(result["task7_accepted"], False)
+        self.assertEqual(result["scope"], self.source["scope"])
+        return child.call_args, result
+
+    def test_partial_forwarding_and_scope(self):
+        child, result = self.run_fake(True)
+        self.assertEqual(child.args[0][-3:], [Path("parent"), "--probe-base-files", Path("loose")])
+        self.assertTrue(child.kwargs["input"].startswith((profile.MARKER+"\n3000 1 ").encode()))
+        self.assertEqual(result["diagnostic"], profile.DIAGNOSTIC)
+        self.assertEqual(result["reference_confirmed"], 2)
+        self.assertEqual(result["confirmed"], 1)
+
+    def test_no_partial_without_flags_and_generated_input(self):
+        for key in ("archive", "probe_base_files", "image", "bin_dir", "script"):
+            with self.subTest(key=key), patch.object(self.args, key, None), self.assertRaises(verify.Failed):
+                profile.run(self.args)
+        self.args.script.write_text("s4 input script 1\n")
+        with self.assertRaises(verify.Failed):
+            profile.run(self.args)
+
+    def test_reject_metadata_and_nonpreview_range_even_for_short_prefix(self):
+        for changes in (dict(scope="synthetic"), dict(scope="external-unverified"), dict(task7_accepted=True),
+                        dict(diagnostic=""), dict(first_confirmed=3154, last_confirmed=3155),
+                        dict(first_confirmed=2999, last_confirmed=3000)):
+            with self.subTest(changes=changes), patch.dict(self.source, changes), self.assertRaises(verify.Failed):
+                self.write()
+                profile.run(self.args)
+
+    def test_require_both_markers_and_entire_reference(self):
+        path = self.args.trial / "straight-1.txt"
+        for trace in (self.trace, profile.MARKER+"\n"+self.trace.replace("3007 2907 0", "3007 2907 1")):
+            path.write_text(trace)
+            with self.assertRaises(verify.Failed):
+                profile.run(self.args)
+        self.write()
+        with self.assertRaises(verify.Failed):
+            self.run_fake(False)
+
+    def test_synthetic_and_external_still_use_unmarked_protocol(self):
+        self.args.probe_base_files = None
+        del self.source["diagnostic"]
+        for scope in ("external-unverified", "synthetic"):
+            if scope == "synthetic":
+                self.args.archive = self.args.image = self.args.bin_dir = self.args.script = None
+            self.source["scope"] = scope
+            self.write(False)
+            child, _ = self.run_fake(False)
+            self.assertTrue(child.kwargs["input"].startswith(b"3000 1 "))
+            self.assertNotIn("--probe-base-files", child.args[0])
+            with self.assertRaises(verify.Failed):
+                self.run_fake(True)
+
+
+if __name__ == "__main__":
+    unittest.main()

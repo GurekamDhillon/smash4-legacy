@@ -94,6 +94,7 @@ void compare(Frame f, const char* phase, const Row& expected) {
     if (driver::frame() != f + 1) fail(f, phase, "frame");
     if (driver::pictures() != expected.pictures) fail(f, phase, "pictures");
     const Hashes actual = driver::hashes();
+    if (driver::draw_hash() != actual.drawn) fail(f, phase, "draw-hash");
     if (actual.memory != expected.h.memory) fail(f, phase, "memory");
     if (actual.threads != expected.h.threads) fail(f, phase, "threads");
     if (actual.drawn != expected.h.drawn) fail(f, phase, "drawn");
@@ -126,7 +127,7 @@ void input_probe(const Trace& t, const std::vector<Pads>& inputs) {
         for (unsigned k = 0; k < depth; ++k) {
             Pads test = k == 0 ? predict(inputs[0], p) : inputs[k];
             check_step(f + k, "probe", driver::step(test));
-            changed |= driver::hashes().drawn != t.at(f + k).h.drawn;
+            changed |= driver::draw_hash() != t.at(f + k).h.drawn;
         }
         if (!changed) fail(f, "probe", p ? "player2-no-draw-response" : "player1-no-draw-response");
         rewind_to(f, "probe");
@@ -149,7 +150,7 @@ void run(const Trace& t, const std::vector<Pads>& inputs) {
         }
         if (driver::frame() != f + depth) fail(f, "predict", "depth");
         const auto last = f + depth - 1;
-        changed += driver::hashes().drawn != t.at(last).h.drawn;
+        changed += driver::draw_hash() != t.at(last).h.drawn;
 
         // Exactly one restore and seven steps. All inputs are precomputed.
         // No captures, trace IO, prediction, state hashing or presentation here.

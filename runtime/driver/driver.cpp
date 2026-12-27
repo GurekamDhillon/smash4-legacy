@@ -45,6 +45,7 @@ Step step(const Pads& pads) {
 uint64_t frame() { return number; }
 uint32_t pictures() { return started ? os::swaps() : 0; }
 Hashes hashes() { return started ? Hashes{state::hash_memory(), sched::hash(), drawn, heard} : Hashes{}; }
+uint64_t draw_hash() { return started ? drawn : 0; }
 void capture() {
   if (!started) return;
   while (!captures.empty() && captures.back().frame >= number) captures.pop_back();
