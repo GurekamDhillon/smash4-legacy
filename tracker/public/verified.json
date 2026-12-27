@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T02:48:05.209Z",
+  "updated": "2026-12-27T02:56:51.944Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -612,8 +612,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-26T21:06:26.928Z",
-      "note": "Merge 1e98f08 includes the Vulkan renderer and scripted capture tool. The CPU preview used a separate path. Continuous GPU output, visual accuracy and stable 60 fps remain unverified."
+      "at": "2026-12-27T02:56:50.944Z",
+      "note": "Seimy reported 1,941 shader comparisons matched and 59 excluded. Her earlier headless run reduced near-white pixels at frame 3,050 from 93.85% to 0.52%. Unsupported draws and real-time windowed rendering remain open. On 396cd26, all 36 preview evidence tests and 24 privacy checks passed. These tests check the reports. They do not verify rendered match performance.",
+      "milestone": "fixture",
+      "revision": "396cd26da2de37c57c681fea9d84fa7908cfd835",
+      "proof": "tests/driver/test_card_check.py"
     },
     "main-menu": {
       "state": "active",
@@ -1022,6 +1025,14 @@
       "at": "2026-12-27T02:48:05.209Z",
       "note": "The release audit now requires 14 paired rounds in each cache condition against four controls. The proposed goal is 20% less p95 simulation time with no slower frame pacing or input response. Missing US base media still prevents comparable matches.",
       "state": "active"
+    },
+    "menu-style": {
+      "at": "2026-12-27T02:56:47.944Z",
+      "note": "Practice now follows competitive menu availability. A hidden stage no longer lights the wrong thumbnail. All 13 Windows presentation programs passed on the companion branch. In-game rendering and the draft merge are still open.",
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "proof": "tests/presentation/screens.cpp"
     }
   },
   "events": [
@@ -1601,6 +1612,46 @@
       "at": "2026-12-27T02:48:05.209Z",
       "note": "The release audit now requires 14 paired rounds in each cache condition against four controls. The proposed goal is 20% less p95 simulation time with no slower frame pacing or input response. Missing US base media still prevents comparable matches.",
       "author": "Hero"
+    },
+    {
+      "id": "menu-style",
+      "name": "Hero fixed two menu states in Peace’s #26 draft",
+      "at": "2026-12-27T02:56:47.944Z",
+      "note": "Practice now follows competitive menu availability. A hidden stage no longer lights the wrong thumbnail. All 13 Windows presentation programs passed on the companion branch. In-game rendering and the draft merge are still open.",
+      "author": "Hero",
+      "source": "05b9f7b9f311c027c5507f7487394d32b357a9dd"
+    },
+    {
+      "id": "costume-selection",
+      "name": "Hero caught four roster export errors in #27",
+      "at": "2026-12-27T02:56:48.944Z",
+      "note": "The private export now rejects missing, empty, extra and substituted fighter sets before publishing a costume table. Five Windows table tests passed on the companion fix. The four locale copies and Legacy-only resource index still need in-game testing.",
+      "author": "Hero",
+      "source": "4b7338180c34aa5f3ca088a7a0c5a7f920ff36e7"
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Seimy merged the shader corrections in #29",
+      "at": "2026-12-27T02:56:49.944Z",
+      "note": "Seimy reported 1,941 shader comparisons matched and 59 excluded. Her earlier headless run reduced near-white pixels at frame 3,050 from 93.85% to 0.52%. Unsupported draws and real-time windowed rendering remain open.",
+      "author": "Seimy",
+      "source": "396cd26da2de37c57c681fea9d84fa7908cfd835"
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Hero checked the merged preview and privacy rules",
+      "at": "2026-12-27T02:56:50.944Z",
+      "note": "On 396cd26, all 36 preview evidence tests and 24 privacy checks passed. These tests check the reports. They do not verify rendered match performance.",
+      "author": "Hero",
+      "source": "396cd26da2de37c57c681fea9d84fa7908cfd835"
+    },
+    {
+      "id": "candidate-review",
+      "name": "Hero verified the live tracker and Relay on mobile",
+      "at": "2026-12-27T02:56:51.944Z",
+      "note": "The two sites agreed on 57 of 282 verified checks and one blocker. Hero’s filtered timeline, the PC comparison and the Relay journal loaded in headless phone and tablet tests. No match comparison has passed yet.",
+      "author": "Hero",
+      "source": "e959e837030ff695c5b607d4aaf8835b62548c20"
     }
   ]
 }
