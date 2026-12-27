@@ -12,7 +12,8 @@ class TimingTest(unittest.TestCase):
         self.report.update(count=3, ticks=5, stalls=2, rewinds=2, replayed=4, max_depth=3,
                            elapsed_us=90000, advance_us=121, max_advance_us=55,
                            rewind_tick_us=95, stalled_tick_us=70, late_ticks=2,
-                           late_stalls=1, max_late_us=20000)
+                           late_stalls=1, max_late_us=20000, rewind_stalls=1,
+                           rewind_stall_us=55, max_streak=2)
 
     def test_overlap(self):
         validate_timing(self.report)
@@ -21,7 +22,26 @@ class TimingTest(unittest.TestCase):
 
     def test_zero_resolution(self):
         validate_timing(dict(self.report, advance_us=0, max_advance_us=0,
-                             rewind_tick_us=0, stalled_tick_us=0))
+                             rewind_tick_us=0, stalled_tick_us=0, rewind_stall_us=0))
+
+    def test_disjoint_and_overlapping_stalls(self):
+        disjoint = dict(self.report, rewind_stalls=0, rewind_stall_us=0, advance_us=175, max_streak=1)
+        validate_timing(disjoint)
+        result = summary([self.report, disjoint])
+        self.assertEqual(result["stalls_without_rewind"], 3)
+        self.assertEqual(result["stall_only_us"], 85)
+        self.assertEqual(result["rewind_stall_us"], 55)
+        self.assertEqual(result["late_stalls"], 2)
+        self.assertEqual(result["max_streak"], 2)
+
+    def test_impossible_partitions(self):
+        for changes in (
+            dict(rewind_stalls=0), dict(rewind_stalls=3), dict(rewind_stall_us=60),
+            dict(rewind_stall_us=43), dict(rewind_stall_us=54), dict(max_streak=0),
+            dict(max_streak=3), dict(stalls=4, count=1, max_streak=1),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(Failed):
+                validate_timing(dict(self.report, **changes))
 
     def test_reject_inconsistent(self):
         for changes in (
@@ -96,6 +116,17 @@ class PredictionTest(unittest.TestCase):
         self.assertEqual(result[3]["game"], 2)
         self.assertEqual(result[3]["on"]["net_rescued"], 4)
         self.assertEqual(result[3]["off"]["net_rescued"], 0)
+        # Reversing execution order must preserve ON minus OFF, including
+        # a case where both arms stall equally but only ON rolls back.
+        paired = [dict(run, summary=dict(run["summary"])) for run in runs]
+        paired[0]["summary"].update(stalls=1, rewind_stalls=1, rewind_stall_us=20, max_streak=1)
+        paired[1]["summary"].update(stalls=1, stalls_without_rewind=1, stall_only_us=5, max_streak=1)
+        delta = compare_runs(reversed(paired))[0]["on_minus_off"]
+        self.assertEqual(delta["stalls"], 0)
+        self.assertEqual(delta["rewind_stalls"], 1)
+        self.assertEqual(delta["stalls_without_rewind"], -1)
+        self.assertEqual(delta["rewind_stall_us"], 20)
+        self.assertEqual(delta["stall_only_us"], -5)
         for bad in (runs[:-1], runs[:-2], runs + [runs[0]]):
             with self.assertRaises(Failed):
                 compare_runs(bad)

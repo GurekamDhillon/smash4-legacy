@@ -1,9 +1,11 @@
 """The partial picture run must preserve the trace and its provenance."""
 import copy
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import probe_match as probe
@@ -68,7 +70,8 @@ class MatchProbe(unittest.TestCase):
                 "APPROXIMATE 1 draws with an anisotropic filter"]
         result = probe.coverage(logs, rows, [1])
         self.assertEqual(result, dict(sample_draws=5, sample_draws_omitted=2,
-                                      sample_draws_approximate=1, stale_screens=1, assumption_occurrences=0))
+                                      sample_draws_approximate=1, stale_screens=1,
+                                      assumption_occurrences=0, omission_occurrences=0))
         for bad in ([], ["DRAWN 0 of 0 draws, ..."], ["DRAWN 6 of 5 draws, ..."],
                     logs + ["DRAWN invalid"], logs + ["APPROXIMATE malformed"]):
             with self.assertRaises(probe.Failed):
@@ -86,6 +89,39 @@ class MatchProbe(unittest.TestCase):
         for line in (logs[-1], "TAKEN AS invalid", "TAKEN AS 4 draws: other"):
             with self.assertRaises(probe.Failed):
                 probe.coverage(logs + [line], rows, [1])
+
+    def test_omissions_are_cumulative_and_separate_from_draws(self):
+        rows = {1: {"tv": ("new", 10, 1), "gamepad": ("new", 10, 1)}}
+        logs = ["DRAWN 1 of 1 draws, ...", "LEFT OUT 2 graphics command 1",
+                "DRAWN 1 of 2 draws, ...", "LEFT OUT 4 graphics command 1",
+                "LEFT OUT 1 unsupported draw. The first: 3 corners"]
+        counts = probe.coverage(logs, rows, [1])
+        self.assertEqual(counts["omission_occurrences"], 5)
+        self.assertEqual(counts["sample_draws_omitted"], 1)
+        for line in ("LEFT OUT", "LEFT OUT invalid", "LEFT OUT 0 reason", "LEFT OUT -1 reason",
+                     "LEFT OUT 18446744073709551616 reason", "LEFT OUT 1", "LEFT OUT 1   ",
+                     "LEFT OUT 1 reason. The first: ", "LEFT OUT 1 unsupported draw",
+                     "LEFT OUT 2 graphics command 1"):
+            with self.subTest(line=line), self.assertRaises(probe.Failed):
+                probe.coverage(logs + [line], rows, [1])
+
+    def test_skipped_binding_blocks_review_even_if_all_draws_rendered(self):
+        out = self.console.parent
+        (out / "screens.txt").write_text(probe.card_check.evidence.SCREENS + "\n" + "".join(
+            f"{frame} {frame} new 10 1 new 10 1\n" for frame in probe.SAMPLES), encoding="utf8")
+        console = out / "pictures-run-console.txt"
+        clean = "DRAWN 2 of 2 draws, ...\n"
+        omitted = "LEFT OUT 1 unsupported packet size, stage or binding slot: command 50, 1 words, first 0\n"
+        with patch.object(probe.card_check, "look_at_samples", return_value=[]), patch("builtins.print"):
+            console.write_text(clean, encoding="ascii")
+            probe.review(out, {}, "cpu")
+            console.write_text(clean + omitted, encoding="ascii")
+            with self.assertRaisesRegex(probe.Failed, "incomplete renderer coverage"):
+                probe.review(out, {}, "cpu")
+        report = json.loads((out / "diagnostic.json").read_text(encoding="utf8"))
+        self.assertEqual(report["sample_draws_omitted"], 0)
+        self.assertEqual(report["omission_occurrences"], 1)
+        self.assertNotIn("unsupported packet", str(report))
 
     def test_sample_timeline(self):
         self.assertEqual(sorted(set(probe.SAMPLES)), list(probe.SAMPLES))

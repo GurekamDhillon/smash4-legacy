@@ -8,7 +8,7 @@ class CorrectionTests(unittest.TestCase):
     def setUp(self):
         hashes = " 0000000000000000"*4
         rows = [f"{i} {i-1}"+hashes for i in range(3000,3008)]
-        self.trace = [cost.PARTIAL, "s4 frame log 1", "revision abcdef1", "build clang", "platform windows",
+        self.trace = [cost.PARTIAL, "s4 frame log 1", "revision aabbcc0", "build clang", "platform windows",
                       "start_memory 0000000000000001", "script 0000000000000002", "start_time 0", "from 3000",
                       "frames 3008", "system_functions_missing 0", "frame pictures memory threads drawn heard",
                       *rows, "restores 1 different 0", "complete"]
@@ -87,7 +87,8 @@ class CorrectionTests(unittest.TestCase):
 
     def test_rejects_impossible_timing_breakdowns(self):
         row = self.log[10].split()
-        for column, value in ((5, "0"), (7, "0"), (5, "-1"), (7, "nan"), (6, "1.5"),
+        for column, value in ((5, "0"), (6, "0"), (7, "0"), (8, "0"), (10, "410"),
+                              (5, "-1"), (7, "nan"), (6, "1.5"),
                               (9, "399"), (10, "409"), (10, str(2**64)), (11, str(2**64))):
             with self.subTest(column=column,value=value):
                 bad = row.copy()
@@ -95,6 +96,23 @@ class CorrectionTests(unittest.TestCase):
                 self.log[10] = " ".join(bad)
                 with self.assertRaises(ValueError):
                     self.read()
+
+    def test_cross_revision_requires_opt_in(self):
+        self.trace[2] = "revision abcdef1"
+        with self.assertRaisesRegex(ValueError, "revisions differ"):
+            self.read()
+        s = cost.analyze(self.log,self.trace,3000,1,8,1,allow_cross_revision=True)
+        self.assertTrue(s["cross_revision"])
+        self.assertEqual(s["reference_revision"], "abcdef1")
+        self.trace[2] = "wrong abcdef1"
+        with self.assertRaisesRegex(ValueError, "reference revision"):
+            cost.analyze(self.log,self.trace,3000,1,8,1,allow_cross_revision=True)
+
+    def test_inert_replays_are_counted_separately(self):
+        for i in (10, 11):
+            self.log[i] = self.log[i].replace(" 1 1 100", " 1 0 100")
+        s = self.read()
+        self.assertEqual((s["inert"],s["compared_points"],s["corrected_points"]), (2,16,0))
 
     def test_rejects_inconsistent_counts_and_bad_scope(self):
         for seq,i,line in [(self.log,11,self.log[10]),(self.log,-3,"slices 15 200"),(self.log,-3,"slices 14 205"),

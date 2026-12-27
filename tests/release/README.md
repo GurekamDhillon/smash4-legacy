@@ -2,6 +2,16 @@
 
 The release identity also covers [the private same-PC comparison](../../docs/PC-COMPARISON.md). Include `shootout.json` for the exact candidate. Both cache groups must meet the target for every control.
 
+For each `4glory-*` control, record the actual running 4Glory release as
+`version` (three numeric components), `backend` (`native` or `cemu-poyo`)
+and the runtime executable digest as `exe`. Keep the installer digest in
+`package`. The `4glory-poyo` control requires `cemu-poyo`. For `4glory-4xm`
+also record the separate `modVersion` of `1.8.2`. The offline benchmark checks
+the reviewed minimum and consistency between controls. The combined audit
+requires identical partner versions and executable digests across benchmark
+and crossplay receipts. Only the final online check tests current availability
+of version information. A matching release number alone cannot identify a build.
+
 Run from the repository root with Python 3.12. The script reads a private
 review folder. It never stages files, publishes a build or grants approval.
 Keep that entire folder, the catalog and all measurements out of distribution.
@@ -9,6 +19,7 @@ The repository's source audit remains a separate check.
 
 ~~~powershell
 python tests/release/test_audit.py -v
+python tests/release/test_shootout.py -v
 python tests/release/test_crossplay.py -v
 $rev = git rev-parse HEAD
 $inputs = @('--catalog', 'private/catalog.json', '--candidate', 'private/review', '--revision', $rev)
@@ -148,7 +159,7 @@ The receipt schema is exact. Digest fields use nonzero 64-character lowercase
 hex SHA-256 values. Keep original logs and the normalization procedure for
 human review. No accounts, IPs, credentials or private file names are needed.
 
-- Root fields are `schema` (`s4-interop-1`), `scope` (`real-4glory`), `revision`
+- Root fields are `schema` (`s4-interop-2`), `scope` (`real-4glory`), `revision`
   (candidate commit), `authorized` (true), `title` (`0005000010144F00`), integer
   `update` (304), `version` (tested 4Glory x.y.z), `builds`, `profiles`,
   `sessions` and `refusals`. The build map pins a distinct executable digest
@@ -174,10 +185,28 @@ human review. No accounts, IPs, credentials or private file names are needed.
   distinct raw `trace` and `replayTrace` digests, `finished` (true),
   integer `frames`, `corrections`, `desyncs` (zero), `played` and `replay`.
   Require a real correction on the candidate every game. Each comparison
-  object contains `confirmed` (all frames), `inputs` (digest of the complete
+  object contains `confirmed` (all frames), `startFrame` (first playable
+  frame), `resultFrame` (completed result), `inputs` (digest of the complete
   confirmed input sequence for all slots), `states` (digest of the ordered
   canonical per-frame state sequence) and `result` (digest of the outcome).
   All peers and replay runs must agree. Never compare only the last frame.
+- On the candidate row only, include `witness` and `witnessHash` for one
+  observed correction per game. Use one-based game-relative frame numbers.
+  The witness has `target` strictly between gameplay start and results, plus
+  distinct `predicted` and `actual` digests of remote input for that frame.
+  Its `events` array contains five strictly increasing positive record
+  numbers in the raw trace, in order of gameplay start, prediction for
+  that target, corrected simulation of that target, confirmation of that
+  target and completed results. This tests event ordering without assuming
+  a particular match duration.
+- Record the candidate's `witnessHash` at capture using
+  `crossplay.witness_digest(session, index, player, row)`. This hashes the
+  compact ASCII JSON array of the session digest, game index (0 then 1),
+  player object, slot, trace digest, replay trace digest, played object,
+  correction count and witness object, with sorted object keys. Keep the
+  original record for review. The checker detects swapped or inconsistent
+  excerpts. It cannot establish that self-supplied digests came from genuine
+  logs. Review each indicated event against its source before approval.
 - `refusals` contains one negative control for each external `peer`, `role`
   and `reason` (`profile` or `version`). Include unique `trace`, distinct
   `candidateMachine` and `peerMachine`, `candidateExe`, `peerExe`,

@@ -73,7 +73,20 @@ def coverage(console, screens, samples=SAMPLES):
     # One draw may require multiple assumptions. Keep these occurrences
     # separate from omitted calls and anisotropic-filter approximations.
     assumptions = {}
+    omissions = {}
     for line in console[final:]:
+        if line.startswith("LEFT OUT"):
+            # The bridge can skip a binding before the draw counter advances.
+            # Other omissions already affect DRAWN, so do not add these counts
+            # to total - drawn or limit them to the number of draws.
+            match = re.fullmatch(r"LEFT OUT ([1-9][0-9]{0,19}) (\S.*)", line)
+            if not match or int(match[1]) >= 1 << 64:
+                raise Failed("invalid omission count")
+            reason, marker, example = match[2].partition(". The first: ")
+            if not reason or reason in omissions or (marker and not example.strip()):
+                raise Failed("invalid omission reason")
+            omissions[reason] = int(match[1])
+            continue
         if not line.startswith("TAKEN AS"):
             continue
         match = re.fullmatch(r"TAKEN AS ([0-9]{1,20}) draws: (.+)", line)
@@ -81,6 +94,7 @@ def coverage(console, screens, samples=SAMPLES):
             raise Failed("invalid assumption count")
         assumptions[match[2]] = int(match[1])
     return dict(sample_draws=total, sample_draws_omitted=total-drawn,
+                omission_occurrences=sum(omissions.values()),
                 assumption_occurrences=sum(assumptions.values()),
                 sample_draws_approximate=approx, stale_screens=stale)
 
@@ -95,7 +109,7 @@ def review(out, report, renderer):
     if bad:
         raise Failed(f"review {len(bad)} missing or blank images starting at frame {bad[0][0]}")
     if any(counts[key] for key in ("stale_screens", "sample_draws_omitted", "sample_draws_approximate",
-                                   "assumption_occurrences")):
+                                   "assumption_occurrences", "omission_occurrences")):
         raise Failed("incomplete renderer coverage, review the private diagnostic")
     print("Inspect samples privately. Output changes alone do not identify fighters, results or rematch.")
 

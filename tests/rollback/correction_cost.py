@@ -18,7 +18,7 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def analyze(lines, reference, first, windows, stride, repeats):
+def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False):
     require(windows > 0 and repeats > 0 and first >= 0 and stride >= 8 and
             windows * repeats <= 10000, "invalid diagnostic range")
     starts = range(first, first + windows * stride, stride)
@@ -46,6 +46,11 @@ def analyze(lines, reference, first, windows, stride, repeats):
                          lines[0])
     require(match, "unknown diagnostic header")
     revision, mode, slices = match.groups()
+    source = re.fullmatch(r"revision ([\w.-]+)", reference[1])
+    require(source, "missing reference revision")
+    reference_revision = source[1]
+    require(revision == reference_revision or allow_cross_revision,
+            "diagnostic and reference revisions differ (use --allow-cross-revision for a comparison)")
     samples, refs, responses = [], [], 0
     values = {key: [] for key in FIELDS}
     totals = None
@@ -60,8 +65,8 @@ def analyze(lines, reference, first, windows, stride, repeats):
         elif re.fullmatch(r"cost(?: [0-9]{1,20}){13}", line):
             f, port, trial, changed, *nums = map(int, line.split()[1:])
             restore, capture, steps, hashing, seven, full = nums[:6]
-            require(changed in (0,1) and max(nums) < 2**64 and restore > 0 and steps > 0 and
-                    restore + capture + steps + hashing <= seven <= full,
+            require(changed in (0,1) and max(nums) < 2**64 and min(restore, capture, steps, hashing) > 0 and
+                    restore + capture + steps + hashing <= seven < full,
                     "inconsistent correction metrics")
             responses += changed
             samples.append((f,trial,port))
@@ -79,8 +84,14 @@ def analyze(lines, reference, first, windows, stride, repeats):
         require(totals[0] == sum(values["switches"]) and 0 < totals[1] <= sum(values["steps"])
                 and 0 < len(buckets) <= 40 and sum(n for n, _ in buckets) <= totals[0]
                 and sum(t for _, t in buckets) <= totals[1], "inconsistent slice counters")
-    summary = dict(revision=revision, mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
-                   changed=responses, reference_frames=len(frames), corrected_points=len(samples)*8)
+    # A deliberately wrong stick can leave the game unchanged (menus, hitlag).
+    # Preserve those timings but distinguish an inert replay from a correction.
+    summary = dict(revision=revision, reference_revision=reference_revision,
+                   cross_revision=revision != reference_revision,
+                   revision_identified="unknown" not in (revision, reference_revision),
+                   mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
+                   changed=responses, inert=len(samples)-responses, reference_frames=len(frames),
+                   compared_points=len(samples)*8, corrected_points=responses*8)
     # Same nearest-rank rule as profile_replay.py. Pair fields before sorting:
     # seven also includes six captures, seven hashes and timer overhead.
     ordered = sorted(r + s for r, s in zip(values["restore"], values["steps"]))
@@ -105,6 +116,8 @@ def analyze(lines, reference, first, windows, stride, repeats):
 if __name__ == "__main__":
     import json
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-cross-revision", action="store_true",
+                        help="compare different revisions explicitly and label the result")
     for key in ("log", "reference"):
         parser.add_argument(key, type=Path)
     for key in ("first", "windows", "stride", "repeats"):
@@ -112,7 +125,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(json.dumps(analyze(args.log.read_text().splitlines(), args.reference.read_text().splitlines(),
-                                 args.first, args.windows, args.stride, args.repeats)))
+                                 args.first, args.windows, args.stride, args.repeats,
+                                 allow_cross_revision=args.allow_cross_revision)))
     except (ValueError, OSError) as exc:
         print(str(exc),file=sys.stderr)
         sys.exit(1)

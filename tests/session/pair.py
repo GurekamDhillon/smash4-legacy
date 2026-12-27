@@ -27,7 +27,7 @@ PREDICTIONS = ("first_predictions", "first_early", "prediction_matches", "repeat
 FIELDS = ("game", "count", "rewinds", "replayed", "max_depth", "stalls", "early",
           "checksums", "samples", "ping_us", "audio_blocks", "ticks", "elapsed_us", "advance_us",
           "rewind_tick_us", "stalled_tick_us", "max_advance_us", "late_ticks", "late_stalls", "max_late_us",
-          "manual_mask", "speculative") + PREDICTIONS
+          "manual_mask", "speculative") + PREDICTIONS + ("rewind_stalls", "rewind_stall_us", "max_streak")
 
 
 def finish(child):
@@ -106,10 +106,18 @@ def validate_timing(r):
             or late > ticks or max_late > elapsed
             or bool(late) != (max_late * 60 >= 1001000)):
         raise Failed("invalid timing measurements")
-    for n, cost in ((rewinds, r["rewind_tick_us"]), (stalls, r["stalled_tick_us"])):
-        # A nonempty subset may still round to zero at microsecond resolution.
-        if cost > min(advance, n * peak) or advance - cost > (ticks - n) * peak:
-            raise Failed("invalid timing subset")
+    streak = r["max_streak"]
+    if streak > stalls or stalls > streak * (ticks - stalls + 1):
+        raise Failed("impossible consecutive stall count")
+    # Each advance belongs to exactly one cell. Checking just row and column
+    # totals can hide impossible overlap or double-counted work.
+    both, cost = r["rewind_stalls"], r["rewind_stall_us"]
+    rewind_us, stall_us = r["rewind_tick_us"], r["stalled_tick_us"]
+    cells = ((both, cost), (rewinds - both, rewind_us - cost),
+             (stalls - both, stall_us - cost),
+             (ticks - rewinds - stalls + both, advance - rewind_us - stall_us + cost))
+    if any(n < 0 or not 0 <= us <= n * peak for n, us in cells) or max(us for _, us in cells) < peak:
+        raise Failed("invalid timing overlap")
 
 
 def validate_predictions(r, mode):
@@ -133,9 +141,13 @@ def summary(peers):
     if not peers:
         raise Failed("no peer data")
     keys = PREDICTIONS + ("count", "speculative", "early", "samples", "rewinds", "replayed", "stalls",
-                          "advance_us", "rewind_tick_us", "late_ticks")
+                          "advance_us", "rewind_tick_us", "late_ticks", "late_stalls", "rewind_stalls",
+                          "stalled_tick_us", "rewind_stall_us")
     data = {k: sum(r[k] for r in peers) for k in keys}
     data["max_depth"] = max(r["max_depth"] for r in peers)
+    data["max_streak"] = max(r["max_streak"] for r in peers)
+    data["stalls_without_rewind"] = data["stalls"] - data["rewind_stalls"]
+    data["stall_only_us"] = data["stalled_tick_us"] - data["rewind_stall_us"]
     data["net_rescued"] = data["rescued"] - data["introduced"]
     n = data["first_predictions"]
     data["prediction_match_rate"] = data["prediction_matches"] / n if n else None
@@ -173,7 +185,9 @@ def compare_runs(runs):
         comparisons.append({"one_way_ms": ms, "game": game, "manual_mask": on["manual_mask"],
                             "on": on["summary"], "off": off["summary"],
                             "on_minus_off": {k: on["summary"][k] - off["summary"][k]
-                                             for k in ("rewinds", "replayed", "stalls", "rewind_tick_us")}})
+                                             for k in ("rewinds", "replayed", "stalls", "rewind_tick_us",
+                                                       "rewind_stalls", "late_stalls", "max_streak",
+                                                       "stalls_without_rewind", "rewind_stall_us", "stall_only_us")}})
     return comparisons
 
 
@@ -251,10 +265,13 @@ def main():
                     help="test profile rejection and one delayed two-game direct session")
     matrix.add_argument("--compare", action="store_true",
                         help="pair early inputs on and off at 0, 40, 80 and 120 ms, including the 80 ms rematch")
+    ap.add_argument("--off-first", action="store_true", help="reverse the arm order of each --compare pair")
     ap.add_argument("--report", required=True, type=Path)
     ap.add_argument("--bin-dir", type=Path, default=OUT, help="folder with session_trial")
     ap.add_argument("--headless-dir", type=Path, help="folder with the reference headless program")
     args = ap.parse_args()
+    if args.off_first and not args.compare:
+        ap.error("--off-first requires --compare")
     if not 60 <= args.frames <= 10000 or args.report.exists():
         ap.error("use a new report and 60 to 10000 frames")
     runs = []
@@ -269,9 +286,9 @@ def main():
             cases.append((0, 1, "desync"))
             for ms in MASKS:
                 games = 2 if ms == 80 else 1
-                cases.append((ms, games, "play"))
-                if args.compare:
-                    cases.append((ms, games, "noearly"))
+                modes = ("play", "noearly") if args.compare else ("play",)
+                for mode in (reversed(modes) if args.off_first else modes):
+                    cases.append((ms, games, mode))
             if not args.compare:
                 cases.append((80, 1, "noearly"))
         for ms, games, mode in cases:
@@ -320,7 +337,8 @@ def main():
         json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
                    "revision": meta["revision"], "platform": meta["platform"],
                    "profile": args.profile, "listener": args.listener, "protocol": "0x5304", "descriptor_format": 4,
-                   "quick": args.quick, "compare": args.compare, "comparisons": comparisons, "summary": totals,
+                   "quick": args.quick, "compare": args.compare, "off_first": args.off_first,
+                   "comparisons": comparisons, "summary": totals,
                    "task10_accepted": False, "runs": runs}, f, indent=2)
         f.write("\n")
 

@@ -94,8 +94,31 @@ def shutdown(peer):
     peer.stdout.close()
 
 
+def correction_summary(rows, stats):
+    """Cross-check every timed rewind against the engine's independent totals."""
+    if (len(rows) != stats["rewinds"] or sum(d for _, d, _, _ in rows) != stats["replayed"] or
+            max((r[1] for r in rows), default=0) != stats["deepest"]):
+        raise Failed("correction timing does not cover all rewinds")
+    groups = defaultdict(list)
+    previous = -1
+    for tick, depth, advance, ns in rows:
+        if tick <= previous or not 1 <= depth <= 7 or advance not in (0, 1) or not 0 < ns < 2**63:
+            raise Failed("invalid correction timing")
+        groups[depth, advance].append(ns)
+        previous = tick
+    out = []
+    for (depth, advance), times in sorted(groups.items()):
+        times.sort()
+        n = len(times)
+        out.append(dict(replay_depth=depth, forward_steps=advance, samples=n,
+                        p50_ns=times[(n*50+99)//100-1], p95_ns=times[(n*95+99)//100-1],
+                        p99_ns=times[(n*99+99)//100-1], max_ns=times[-1],
+                        at_or_over_12_ms=sum(ns >= 12_000_000 for ns in times)))
+    return out
+
+
 def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None,
-          initial=None):
+          initial=None, time_corrections=False):
     """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
 
     Empty drops, two delays duplicate. The fixed lag is the minimum in either
@@ -111,6 +134,8 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
     queued = defaultdict(list)
     sent = dropped = repeated = delayed = carried = 0
     counts, acks = [0, 0], [0, 0]
+    timings = [[], []]
+    flags = ["--time-corrections"] if time_corrections else []
     last_row, longest_silence, largest_batch = [-1, -1], [0, 0], [0, 0]
 
     def queue(tick, source, packets):
@@ -159,7 +184,7 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             return timer
         for slot, path in enumerate(paths):
             p = subprocess.Popen([bins / ("peer_trial" + EXT), image, path, str(slot),
-                                  str(frames), str(int(early)), *checkpoint], stdin=subprocess.PIPE,
+                                  str(frames), str(int(early)), *checkpoint, *flags], stdin=subprocess.PIPE,
                                  creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
                                  if sys.platform == "win32" else 0,
                                  stdout=subprocess.PIPE, text=True, encoding="ascii")
@@ -196,6 +221,11 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             for slot, p in enumerate(peers):
                 words = read(p)
                 before = counts[slot]
+                if time_corrections and words[0] == "T":
+                    if len(words) != 5 or words[1] != str(tick) or not all(s.isdecimal() for s in words[2:]):
+                        raise Failed("invalid correction timing record")
+                    timings[slot].append(tuple(map(int, words[1:])))
+                    words = read(p)
                 while words[0] == "H":
                     check_frame(words[1:], expected, slot, counts[slot])
                     counts[slot] += 1
@@ -239,6 +269,8 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             if scheduler is not None:
                 s.update(confirmed_rows=counts[slot], max_ticks_without_row=longest_silence[slot],
                          max_rows_in_tick=largest_batch[slot], last_row_tick=last_row[slot])
+            if time_corrections:
+                s["correction_ticks"] = correction_summary(timings[slot], s)
             results.append(s)
         if faults and not min(dropped, repeated, delayed):
             raise Failed("insufficient packet fault coverage")
@@ -252,15 +284,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--bin-dir", type=Path, default=BINS)
+    parser.add_argument("--time-corrections", action="store_true",
+                        help="time complete DriverPeer ticks, grouped by rewind and forward step counts")
     args = parser.parse_args()
     if not 160 <= args.frames <= 10000:
         parser.error("use 160 to 10000 frames")
     with tempfile.TemporaryDirectory() as tmp:
-        paths, meta, expected = scripts(Path(tmp), args.frames)
+        paths, meta, expected = scripts(Path(tmp), args.frames, args.bin_dir)
         runs = []
         for ms, early, faults in [(ms, True, False) for ms in (0, 40, 80, 120)] + [
                 (80, False, False), (80, True, True)]:
-            run = match(paths, expected, ms, early, faults)
+            run = match(paths, expected, ms, early, faults, bins=args.bin_dir,
+                        time_corrections=args.time_corrections)
             runs.append(run)
             print(f"PASS {ms}ms ({run['scheduled_ticks']} ticks) early={early} faults={faults} "
                   f"2 x {args.frames} confirmed, 0 different", flush=True)

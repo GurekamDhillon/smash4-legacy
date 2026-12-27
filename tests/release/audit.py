@@ -306,6 +306,7 @@ def inspect(root, catalog_path, revision):
     interop = strict(read("crossplay.json"), "crossplay.json")
     try:
         paired = crossplay.grade(interop, revision, comparison["candidate"], platforms_run)
+        shootout.match_partner(comparison["controls"], interop)
     except ValueError as exc:
         raise Invalid("crossplay.json", str(exc)) from None
     for name in ("CREDITS.md", "LICENSE", "NOTES.md"):

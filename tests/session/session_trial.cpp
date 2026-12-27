@@ -26,12 +26,23 @@ void need(bool ok, const std::string& what) {
 struct TickTimes {
     uint64_t advance_us = 0, rewind_us = 0, stalled_us = 0, max_advance = 0, max_late = 0;
     int late_ticks = 0, late_stalls = 0;
+    int rewind_stalls = 0, streak = 0, max_streak = 0;
+    uint64_t rewind_stall_us = 0;
 
     void record(const s4net::Counters& before, const s4net::Counters& after, uint64_t cost, uint64_t late) {
         const bool stalled = after.stalls != before.stalls;
         advance_us += cost;
         if (after.rewinds != before.rewinds) rewind_us += cost;
-        if (stalled) stalled_us += cost;
+        if (stalled) {
+            stalled_us += cost;
+            max_streak = std::max(max_streak, ++streak);
+            if (after.rewinds != before.rewinds) {
+                ++rewind_stalls;
+                rewind_stall_us += cost;
+            }
+        } else {
+            streak = 0;
+        }
         if (late * 60 >= 1001000) { ++late_ticks; late_stalls += stalled; }
         max_advance = std::max(max_advance, cost);
         max_late = std::max(max_late, late);
@@ -55,6 +66,8 @@ void check_times() {
     tick(false, false, 1, 0);
     need(t.advance_us == 121 && t.rewind_us == 95 && t.stalled_us == 70,
          "overlapping rewind and stall time");
+    need(t.rewind_stalls == 1 && t.rewind_stall_us == 55 && t.max_streak == 2 && !t.streak,
+         "stall overlap or consecutive stall tracking");
     need(t.late_ticks == 2 && t.late_stalls == 1 && t.max_late == 20000 && t.max_advance == 55,
          "late tick threshold and maximum");
 }
@@ -392,7 +405,7 @@ struct Trial {
              r.repeat_matches + r.rescued + r.both_missed == r.first_predictions &&
              (mode != "noearly" || !r.early), "inconsistent confirmed predictions");
         std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %d %llu %llu %llu %llu %llu %d %d %llu "
-                    "%d %d %d %d %d %d %d %d %d %s %s\n",
+                    "%d %d %d %d %d %d %d %d %d %d %llu %d %s %s\n",
                     game, count, r.rewinds, r.replayed,
                     r.largest, r.stalls, r.early, (unsigned long long)c.checksums_compared,
                     (unsigned long long)c.transport.samples_received, c.ping_us, sound[0],
@@ -401,6 +414,7 @@ struct Trial {
                     times.late_ticks, times.late_stalls, (unsigned long long)times.max_late,
                     int(mask), r.speculative, r.first_predictions, r.first_early, r.prediction_matches,
                     r.repeat_matches, r.rescued, r.introduced, r.both_missed,
+                    times.rewind_stalls, (unsigned long long)times.rewind_stall_us, times.max_streak,
                     to_hex(result.transcript_digest.data(), 32).c_str(), to_hex(result.match_id.data(), 16).c_str());
         std::fflush(stdout);
         if (game < games) need(session.begin_next_game(), "rematch");

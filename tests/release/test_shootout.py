@@ -25,6 +25,8 @@ def receipt(revision=REV):
                                      present_us=[[16667, 3600]], button_us=[[41200, 35]]))
                 pairs.append(pair if r % 2 == 0 else pair[::-1])
         controls[control] = dict(exe=exe, package="f"*64, version="test", rounds=pairs)
+    controls["4glory-poyo"].update(version="0.3.18", backend="cemu-poyo")
+    controls["4glory-4xm"].update(version="0.3.18", backend="native", modVersion="1.8.2")
     return dict(schema=1, scope="real-pc-match", machine="a"*64, candidate="1"*64,
                 revision=revision, inventory=shootout.CONTROLS.copy(), controls=controls)
 
@@ -58,6 +60,21 @@ class Shootout(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.grade()
                 row[key] = old
+
+    def test_benchmark_versions(self):
+        poyo = self.doc["controls"]["4glory-poyo"]
+        mod = self.doc["controls"]["4glory-4xm"]
+        for record, key, value in ((poyo, "version", "0.1.0"), (mod, "version", "0.3.19"),
+                                   (poyo, "version", "latest"), (poyo, "backend", "native"),
+                                   (mod, "modVersion", "1.8.1"), (mod, "backend", None)):
+            old = record[key]
+            record[key] = value
+            with self.assertRaises(ValueError):
+                self.grade()
+            record[key] = old
+        poyo["version"] = mod["version"] = "0.1.0"
+        with self.assertRaises(ValueError):
+            self.grade()
 
     def test_no_omissions(self):
         with self.assertRaises(ValueError):

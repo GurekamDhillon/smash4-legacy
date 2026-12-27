@@ -1,21 +1,16 @@
 """Check paired private crossplay receipts. No launcher, matchmaking or game access."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import http.client
+import json
 from itertools import combinations
 import re
 
-from shootout import need, obj, pin, number
+from shootout import need, obj, pin, number, version, MIN_VERSION, MOD_VERSION
 
 BACKENDS = ("native", "cemu-poyo")
-PROFILES = ("vanilla", "legacy", "4xm-1.8.2")
+PROFILES = ("vanilla", "legacy", "4xm-" + MOD_VERSION)
 WINDOWS = "windows-x64"
-MIN_VERSION = (0, 3, 18)
-
-
-def version(value):
-    need(type(value) is str and re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", value),
-         "invalid 4Glory version")
-    return tuple(map(int, value.split(".")))
 
 
 def require_current(tested, release):
@@ -62,18 +57,40 @@ def unique_pin(value, seen):
 
 
 def outcome(row):
-    obj(row, "confirmed inputs states result")
-    need(number(row["confirmed"]), "missing confirmed frames")
+    obj(row, "confirmed inputs states result startFrame resultFrame")
+    need(all(number(row[k]) for k in ("confirmed", "startFrame", "resultFrame")) and
+         row["startFrame"] < row["resultFrame"] <= row["confirmed"], "missing confirmed gameplay interval")
     for key in ("inputs", "states", "result"):
         pin(row[key])
     return row
 
 
-def game(rows, players, local, seen):
+def witness_digest(session, index, player, row):
+    # The recording side pins this normalized excerpt alongside the raw trace.
+    record = [session, index, player, row["slot"], row["trace"], row["replayTrace"],
+              row["played"], row["corrections"], row["witness"]]
+    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def check_witness(session, index, player, row):
+    w = obj(row["witness"], "target predicted actual events")
+    played = row["played"]
+    need(number(w["target"]) and played["startFrame"] < w["target"] < played["resultFrame"],
+         "correction outside gameplay")
+    need(pin(w["predicted"]) != pin(w["actual"]), "prediction was already correct")
+    events = w["events"]
+    need(type(events) is list and len(events) == 5 and all(number(v) for v in events)
+         and all(a < b for a, b in zip(events, events[1:])), "invalid rollback chronology")
+    need(pin(row["witnessHash"]) == witness_digest(session, index, player, row),
+         "unbound gameplay evidence")
+
+
+def game(rows, players, local, seen, session, index):
     need(type(rows) is list and len(rows) == len(players), "missing player results")
     expected = None
     for slot, row in enumerate(rows):
-        obj(row, "slot machine trace replayTrace played replay frames corrections desyncs finished")
+        fields = "slot machine trace replayTrace played replay frames corrections desyncs finished"
+        obj(row, fields + (" witness witnessHash" if slot == local else ""))
         need(type(row["slot"]) is int and row["slot"] == slot and row["finished"] is True
              and row["machine"] == players[slot]["machine"],
              "incomplete game or slot order")
@@ -88,11 +105,13 @@ def game(rows, players, local, seen):
         need(type(row["desyncs"]) is int and row["desyncs"] == 0, "desync")
         need(type(row["corrections"]) is int and int(slot == local) <= row["corrections"] <= frames,
              "missing candidate rollback or invalid correction count")
+        if slot == local:
+            check_witness(session, index, players[slot], row)
 
 
 def grade(doc, revision, candidate, platforms):
     obj(doc, "schema revision scope authorized version title update builds profiles sessions refusals")
-    need(doc["schema"] == "s4-interop-1" and doc["scope"] == "real-4glory" and doc["authorized"] is True,
+    need(doc["schema"] == "s4-interop-2" and doc["scope"] == "real-4glory" and doc["authorized"] is True,
          "wrong scope or unauthorized opponents")
     need(type(revision) is str and re.fullmatch("[a-f0-9]{40}", revision) and int(revision, 16)
          and doc["revision"] == revision, "wrong candidate revision")
@@ -130,8 +149,8 @@ def grade(doc, revision, candidate, platforms):
                  and player["version"] == target and player["profileHash"] == profiles[profile],
                  "player identity, authorization, version or profile mismatch")
         need(type(s["games"]) is list and len(s["games"]) == 2, "game and rematch required")
-        for rows in s["games"]:
-            game(rows, s["players"], local, seen)
+        for index, rows in enumerate(s["games"]):
+            game(rows, s["players"], local, seen, s["session"], index)
         if b in BACKENDS:
             totals[queue + "Games"] += len(s["games"])
     negative = {(peer, role, reason) for peer in BACKENDS for role in ("host", "join")

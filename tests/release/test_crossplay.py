@@ -22,6 +22,8 @@ def interop(revision=REV, platforms=SYSTEMS):
     profiles = {p: digest() for p in cp.PROFILES}
     builds = {p: digest() for p in sorted((*platforms, *cp.BACKENDS))}
     builds[cp.WINDOWS] = EXE
+    builds["cemu-poyo"] = "4"*64
+    builds["native"] = "5"*64
     sessions, refusals = [], []
     for a, b, role, queue, profile, size in cp.cases(platforms):
         players = []
@@ -29,21 +31,26 @@ def interop(revision=REV, platforms=SYSTEMS):
             endpoint = a if i == int(role == "join") else b
             players.append(dict(machine=digest(), exe=builds[endpoint], authorized=True,
                                 version=v if endpoint in cp.BACKENDS else revision, profileHash=profiles[profile]))
-        games = []
-        for _ in range(2):
-            result = dict(inputs=digest(), states=digest(), result=digest(), confirmed=3600)
+        games, session = [], digest()
+        for index in range(2):
+            result = dict(inputs=digest(), states=digest(), result=digest(), confirmed=3600,
+                          startFrame=20, resultFrame=3555)
             games.append([dict(slot=i, machine=p["machine"], trace=digest(), replayTrace=digest(),
                                played=result.copy(), replay=result.copy(), frames=3600, corrections=7,
                                desyncs=0, finished=True) for i, p in enumerate(players)])
+            local = int(role == "join")
+            row = games[-1][local]
+            row["witness"] = dict(target=200, predicted=digest(), actual=digest(), events=[40, 410, 419, 421, 7701])
+            row["witnessHash"] = cp.witness_digest(session, index, players[local], row)
         sessions.append(dict(candidate=a, peer=b, role=role, queue=queue, profile=profile, size=size,
-                             session=digest(), players=players, games=games))
+                             session=session, players=players, games=games))
     for peer, role, reason in itertools.product(cp.BACKENDS, ("host", "join"), ("profile", "version")):
         profile = reason == "profile"
         refusals.append(dict(peer=peer, role=role, reason=reason, trace=digest(), version=v if profile else "0.3.17",
                              profileHash=profiles["legacy" if profile else "vanilla"], candidateMachine=digest(),
                              candidateProfileHash=profiles["vanilla"], peerMachine=digest(), candidateExe=EXE,
                              peerExe=builds[peer] if profile else digest(), refused=True, frames=0))
-    return dict(schema="s4-interop-1", revision=revision, scope="real-4glory", authorized=True,
+    return dict(schema="s4-interop-2", revision=revision, scope="real-4glory", authorized=True,
                 version=v, title="0005000010144F00", update=304, profiles=profiles,
                 builds=builds, sessions=sessions, refusals=refusals)
 
@@ -113,6 +120,30 @@ class Interop(unittest.TestCase):
                 self.reject(row["played"], **{field: "f"*64})
         self.s["games"][1].pop()
         with self.assertRaises(ValueError):
+            self.grade()
+
+    def test_correction_chronology_and_binding(self):
+        row = self.s["games"][1][0]
+        w = row["witness"]
+        self.reject(row, witnessHash="1"*64, trace="2"*64)
+        self.reject(row["replay"], startFrame=True, resultFrame=3601)
+        for change in (dict(target=20), dict(target=3555), dict(actual=w["predicted"]),
+                       dict(events=[40, 410, 421, 419, 7701]), dict(events=[40, 410, 419, 419, 7701]),
+                       dict(events=[True, 2, 3, 4, 5]), dict(events=[])):
+            with patch.dict(w, change):
+                digest = cp.witness_digest(self.s["session"], 1, self.s["players"][0], row)
+                with patch.dict(row, witnessHash=digest), self.assertRaises(ValueError):
+                    self.grade()
+        self.s["games"].reverse()
+        with self.assertRaisesRegex(ValueError, "unbound"):
+            self.grade()
+
+    def test_single_frame_is_not_a_game(self):
+        for row in self.s["games"][0]:
+            row.update(frames=1, corrections=1)
+            for name in ("played", "replay"):
+                row[name].update(startFrame=1, resultFrame=1, confirmed=1)
+        with self.assertRaisesRegex(ValueError, "gameplay interval"):
             self.grade()
 
     def test_version_gate(self):
