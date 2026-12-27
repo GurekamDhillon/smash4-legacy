@@ -50,13 +50,16 @@ def terminal(child):
     return "".join(records)
 
 
-def open_pair(paths, delay, count, games, mode, revision, bins=OUT, profile="legacy"):
+def open_pair(paths, delay, count, games, mode, revision, bins=OUT, profile="legacy", listener=0):
+    if listener not in (0, 1):
+        raise Failed("invalid listener seat")
     token = secrets.token_hex(16)
     content = hashlib.sha256(IMAGE.read_bytes()).hexdigest()
     with ExitStack() as stack:
         children, port = [], 0
         control = mode in REFUSALS
-        for slot, path in enumerate(paths):
+        for slot in (listener, 1-listener):
+            path = paths[slot]
             p = subprocess.Popen([bins / ("session_trial" + EXT), IMAGE, path, str(slot), str(port),
                                   str(delay), str(count), str(games), mode, content, token, profile],
                                  stdin=subprocess.PIPE if control else subprocess.DEVNULL,
@@ -74,6 +77,9 @@ def open_pair(paths, delay, count, games, mode, revision, bins=OUT, profile="leg
             port = int(line.split()[1])
             if not 1 <= port <= 65535:
                 raise Failed("invalid ephemeral port")
+        # Keep all subsequent verification in player order, even when P2 listened.
+        if listener == 1:
+            children.reverse()
         with ThreadPoolExecutor(max_workers=2) as pool:
             prefix = list(pool.map(terminal, children)) if control else ["", ""]
             suffixes = list(pool.map(lambda p: p.communicate("Q" if control else None), children))
@@ -158,7 +164,7 @@ def compare_runs(runs):
         on, off = pair["play"], pair["noearly"]
         if len(on["peers"]) != 2 or len(off["peers"]) != 2:
             raise Failed("missing peer in comparison")
-        for key in ("profile", "manual_mask", "script_sha256", "actions_sha256"):
+        for key in ("profile", "listener", "manual_mask", "script_sha256", "actions_sha256"):
             if on[key] != off[key]:
                 raise Failed(f"comparison differs in {key} at {ms}ms game {game}")
         for a, b in zip(on["peers"], off["peers"]):
@@ -238,6 +244,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--profile", choices=("legacy", "vanilla"), default="legacy")
+    ap.add_argument("--listener", type=int, choices=(0, 1), default=0,
+                    help="player slot that listens first on loopback (0=P1, 1=P2)")
     matrix = ap.add_mutually_exclusive_group()
     matrix.add_argument("--quick", action="store_true",
                     help="test profile rejection and one delayed two-game direct session")
@@ -268,7 +276,8 @@ def main():
                 cases.append((80, 1, "noearly"))
         for ms, games, mode in cases:
             scripts_used = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
-            logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir, args.profile)
+            logs = open_pair(paths, ms, args.frames, games, mode, meta["revision"], args.bin_dir,
+                             args.profile, args.listener)
             if mode in REFUSALS:
                 expected_msg = "REFUSED " + REFUSALS[mode]
                 if not all(lines and lines[-1] == expected_msg and
@@ -297,7 +306,8 @@ def main():
                 if ms and mode == "play" and not (a["early"] + b["early"]):
                     raise Failed("provisional input never used")
                 runs.append({"test": mode, "one_way_ms": ms, "game": a["game"], "peers": [a, b],
-                             "summary": summary([a, b]), "profile": args.profile, "manual_mask": mask,
+                             "summary": summary([a, b]), "profile": args.profile, "listener": args.listener,
+                             "manual_mask": mask,
                              "script_sha256": scripts_used,
                              "actions_sha256": hashlib.sha256(b"".join(x.to_bytes(4, "little") for x in actions)).hexdigest(),
                              "synthetic_landings": landings, "transcripts_equal": True, "differences": 0})
@@ -309,7 +319,7 @@ def main():
     with args.report.open("x", encoding="utf-8") as f:
         json.dump({"scope": "synthetic two-process ENet loopback with wall-clock delay",
                    "revision": meta["revision"], "platform": meta["platform"],
-                   "profile": args.profile, "protocol": "0x5304", "descriptor_format": 4,
+                   "profile": args.profile, "listener": args.listener, "protocol": "0x5304", "descriptor_format": 4,
                    "quick": args.quick, "compare": args.compare, "comparisons": comparisons, "summary": totals,
                    "task10_accepted": False, "runs": runs}, f, indent=2)
         f.write("\n")

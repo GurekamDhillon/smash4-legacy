@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -186,11 +187,23 @@ struct Trial {
         std::string why;
         need(network.socket.open(0, &why, true), "loopback bind " + why);
         std::vector<Endpoint> destinations;
-        if (slot) destinations.push_back({"127.0.0.1", uint16_t(port)});
+        if (port) destinations.push_back({"127.0.0.1", uint16_t(port)});
         need(network.socket.connect(destinations, micros(), &why), "connect " + why);
         Bytes32 seed{};
         need(random_bytes(seed.data(), seed.size()), "identity");
         auto id = identity_from_seed(seed);
+        {
+            // An explicit pin must never silently override the setup's pin.
+            RollbackSession probe;
+            probe.set_identity(id);
+            auto pinned = d;
+            pinned.players[1-slot].identity_key[0] = 1;
+            Bytes32 expected{};
+            expected[0] = 2;
+            need(!probe.start(pinned, slot, network, &expected) &&
+                 probe.failure_text().find("identity conflicts") != std::string::npos,
+                 "conflicting peer pins accepted or refused for the wrong reason");
+        }
         session.set_identity(id);
         id.wipe();
         SessionOptions opts;
@@ -249,6 +262,9 @@ struct Trial {
         const bool legacy = profile == GameplayProfile::Legacy;
         need(driver::start(image, {}), "driver start");
         if (mode == "desync" && slot == 1) os::wr32(0x10040000, 0x42); // fixture scratch page
+        need(session.local_slot() == slot, "session changed player seat");
+        for (int wrong : {-1, 1-slot, 2})
+            need(!std::make_unique<s4net::DriverMatch>(session, wrong)->start(), "wrong seat started");
         s4net::DriverMatch match(session, slot);
         need(match.start(), "match start");
         const auto start = Clock::now();
@@ -399,7 +415,7 @@ int main(int argc, char** argv) {
     if (profile != "legacy" && profile != "vanilla") return 2;
     int slot = std::atoi(argv[3]), port = std::atoi(argv[4]), delay = std::atoi(argv[5]);
     int frames = std::atoi(argv[6]), games = std::atoi(argv[7]);
-    if (slot < 0 || slot > 1 || port < 0 || port > 65535 || (slot == 0) != (port == 0) ||
+    if (slot < 0 || slot > 1 || port < 0 || port > 65535 ||
         delay < 0 || delay > 120 || frames < 16 || frames > 10000 || games < 1 || games > 5) return 2;
     Trial trial(delay, slot, frames, games, argv[1], argv[8],
                 profile == "legacy" ? GameplayProfile::Legacy : GameplayProfile::Vanilla);
