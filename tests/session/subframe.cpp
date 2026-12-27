@@ -78,7 +78,7 @@ int main() {
         a.build_sample(n, pad.data(), packets.emplace_back());
         return !packets.back().empty();
     };
-    auto deliver = [&](const Packet& packet, int us) {
+    auto deliver = [&](const Packet& packet, uint64_t us) {
         Packet ack;
         TEST(b.on_message(packet.data(), packet.size(), us, ack));
     };
@@ -139,14 +139,37 @@ int main() {
         TEST(crossed({3}, pressed) && crossed(pressed, {3}));
     }
     // Variable frame lengths, stalls, reconnected devices, duplicate callbacks.
+    // Advance both transports. With no remote commits a sample more than
+    // one prediction horizon plus maximum input delay ahead must be refused.
+    Packet blocked;
+    a.build_sample(mu_net::kRollbackHorizon + mu_net::kMaxInputDelay + 2, neutral.data(), blocked);
+    TEST(blocked.empty());
+    TEST(a.commit(3, neutral.data()));
+    for (int i=1; i<=3; ++i) TEST(b.commit(i, neutral.data()));
+    packets.clear();
     uint64_t serial = 15, now = 3000;
     for (int frame = 4; frame < 10004; ++frame) {
         TEST(sender.committed(1, frame, neutral));
         now += (frame % 3 == 0 ? 11000 : 18000) + (frame % 137 == 0 ? 80000 : 0);
+        TEST(a.commit(frame, neutral.data()) && b.commit(frame, neutral.data()));
+        a.build_commit(now, authority);
+        deliver(authority, now);
+        b.build_commit(now, authority);
+        Packet reply;
+        TEST(a.on_message(authority.data(), authority.size(), now, reply));
+        TEST(a.remote_latest() == frame && b.remote_latest() == frame);
+        a.set_floor(frame);
+        b.set_floor(frame);
         TEST(sender.observe({1,frame,serial+1,now}, down, send) == Result::Stale);
         TEST(sender.observe({1,frame+1,++serial,now}, down, send) == Result::Sent);
         TEST(sender.observe({1,frame+1,++serial,now+1}, neutral, send) == Result::Sent);
         TEST(sender.observe({1,frame+1,serial,now+2}, down, send) == Result::Stale);
+        TEST(packets.size() == 2);
+        deliver(packets[1], now+2);
+        deliver(packets[0], now+3);
+        const auto* final = b.samples().best(frame+1,frame);
+        TEST(final && !std::memcmp(neutral.data(), final->pad, size));
+        TEST(b.remote_latest() == frame);
         packets.clear();
     }
     std::puts("PASS subframe edges, revisions, confirmation, 10000 variable-duration input windows");

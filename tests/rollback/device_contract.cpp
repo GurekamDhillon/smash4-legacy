@@ -2,6 +2,7 @@
 // This executable never opens a real controller or an audio endpoint.
 #ifdef _WIN32
 #include "../../host/windows_devices.h"
+#include "../../host/xinput_provider.h"
 #endif
 #include "../../host/pcm_pipe.h"
 #include "../../host/confirmed_audio.h"
@@ -78,6 +79,79 @@ DWORD WINAPI fake(DWORD port, XINPUT_STATE* state) noexcept {
                       XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_BACK, 30, 255, -32768, 32767, -16384, 0};
     return ERROR_SUCCESS;
 }
+// Keep the physical port observable even when its sample is neutral.
+DWORD selected_port;
+XINPUT_GAMEPAD report;
+bool connected;
+DWORD WINAPI injected(DWORD port, XINPUT_STATE* state) noexcept {
+    check(port == selected_port, "wrong physical XInput port");
+    if (!connected) return ERROR_DEVICE_NOT_CONNECTED;
+    state->Gamepad = report;
+    return ERROR_SUCCESS;
+}
+void pad_ports() {
+    using launcher::io::Phase;
+    constexpr struct { WORD bit; uint32_t button; } buttons[] = {
+        {XINPUT_GAMEPAD_A, os::PAD_A}, {XINPUT_GAMEPAD_B, os::PAD_B},
+        {XINPUT_GAMEPAD_X, os::PAD_X}, {XINPUT_GAMEPAD_Y, os::PAD_Y},
+        {XINPUT_GAMEPAD_LEFT_SHOULDER, os::PAD_L}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, os::PAD_R},
+        {XINPUT_GAMEPAD_START, os::PAD_PLUS}, {XINPUT_GAMEPAD_BACK, os::PAD_MINUS},
+        {XINPUT_GAMEPAD_DPAD_LEFT, os::PAD_LEFT}, {XINPUT_GAMEPAD_DPAD_RIGHT, os::PAD_RIGHT},
+        {XINPUT_GAMEPAD_DPAD_UP, os::PAD_UP}, {XINPUT_GAMEPAD_DPAD_DOWN, os::PAD_DOWN},
+        {XINPUT_GAMEPAD_LEFT_THUMB, os::PAD_STICK_L}, {XINPUT_GAMEPAD_RIGHT_THUMB, os::PAD_STICK_R}
+    };
+    for (DWORD port = 0; port < 4; ++port) {
+        selected_port = port;
+        connected = true;
+        windows::XInputProvider provider(port, 30000, injected, [] { return uint64_t(1000); });
+        launcher::io::Sampler sampler(provider);
+        os::Pad p;
+        auto poll = [&](Phase phase = Phase::Commit) {
+            check(sampler.poll(sampler.commits, phase, p), "injected XInput sample");
+            check(!p.left_trigger && !p.right_trigger, "Pro leaked analog triggers");
+        };
+        for (auto [bit, button] : buttons) {
+            report = {bit, 0, 0, 0, 0, 0, 0};
+            poll();
+            check(p.kind == os::PadKind::Pro && p.buttons == button, "XInput button mapping");
+        }
+        for (int left = 29; left <= 31; ++left) {
+            for (int right = 29; right <= 31; ++right) {
+                report = {0, BYTE(left), BYTE(right), 0, 0, 0, 0};
+                poll();
+                check(p.buttons == ((left > 30 ? os::PAD_ZL : 0u) | (right > 30 ? os::PAD_ZR : 0u)),
+                      "independent XInput trigger thresholds");
+            }
+        }
+        // XInput preserves raw travel. The session rounds to 1/100 of full
+        // scale, so +/-163 counts are neutral and +/-164 are the first step.
+        report = {0, 0, 0, -163, 163, 163, -163};
+        poll(Phase::Early);
+        check(!p.buttons && !p.left_x && !p.left_y && !p.right_x && !p.right_y, "center jitter");
+        report = {0, 0, 0, 164, -164, -164, 164};
+        poll(Phase::Revised);
+        check(p.left_x == .01f && p.left_y == -.01f && p.right_x == -.01f && p.right_y == .01f,
+              "first positive and negative stick step");
+        report = {XINPUT_GAMEPAD_A, 255, 255, -32768, 32767, -16384, 16384};
+        os::Pad raw;
+        check(windows::read_pad(port, raw, injected) == ERROR_SUCCESS && raw.left_x == -1 &&
+              raw.left_y == 1 && raw.right_x == -.5f && raw.right_y > .5f, "asymmetric raw travel");
+        poll();
+        check(p.buttons == (os::PAD_A | os::PAD_ZL | os::PAD_ZR) && p.left_x == -1 &&
+              p.left_y == 1 && p.right_x == -.5f && p.right_y == .5f, "full and half travel");
+        connected = false;
+        for (Phase phase : {Phase::Early, Phase::Revised, Phase::Commit}) {
+            poll(phase);
+            check(p.kind == os::PadKind::None && !p.buttons && !p.left_x && !p.left_y &&
+                  !p.right_x && !p.right_y, "disconnect must commit neutral even on fast reconnect");
+            connected = true;
+        }
+        poll();
+        check(p.kind == os::PadKind::Pro && p.buttons == (os::PAD_A | os::PAD_ZL | os::PAD_ZR) &&
+              p.left_x == -1 && p.left_y == 1, "reconnected controller stayed neutral");
+    }
+    std::puts("PASS 4 injected XInput ports, 14 buttons each, trigger boundaries, sticks and reconnect");
+}
 struct Device {
     UINT32 padding = 0, frames = 0, flags = 0;
     HRESULT acquire = S_OK;
@@ -128,6 +202,7 @@ int main() {
     stress();
     std::puts("PASS 589824 ordered stereo pairs, wrap, corrected playback, overflow, restart and routing");
 #ifdef _WIN32
+    pad_ports();
     windows_test();
 #endif
 }
