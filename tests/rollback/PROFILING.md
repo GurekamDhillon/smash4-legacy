@@ -23,6 +23,22 @@ counters. It compares confirmed states against the independent headless log.
 An empty list means no corrections. The synthetic report cannot approve
 the real-match budget.
 
+For the optimized title build, pass the same switch to the checkpoint
+runner. Use a two-controller input script that reaches the chosen start.
+
+```powershell
+python tests/rollback/checkpoint_pair.py --bins $bins --image $image --game $game --script $route --origin 3000 --frames 48 --ms 120 --time-corrections --report private/checkpoint-cost.json
+```
+
+The runner first records a straight reference, then boots two separate
+peers from the same prefix. Each peer gets only its own future controls.
+The early samples are scripted and the one-way delay is simulated.
+Add `--partial-archives $loose` for an incomplete base diagnostic. To
+compare the six paired schedules, replace `--ms 120` with `--matrix`.
+Timing groups remain in the private report, including when using
+`--record-progress`. Do not average percentiles across players or
+combine the correction-tick distribution with the restore-only benchmark.
+
 ## Cost of a deep correction
 
 Use `responsive_by_port` to see which player and checkpoint to reproduce.
