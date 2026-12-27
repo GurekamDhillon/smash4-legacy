@@ -1076,6 +1076,92 @@ std::vector<Seen> random_scene(uint32_t seed, unsigned length) {
   for (auto f : forms) { if (f.format == 0x81C || f.format == 0x80E || f.format == 0x11 || f.format == 0x5) f.format = f.format == 0x5 ? 0x5 : 0x1A; form_at(TEX, f, 2); look(TEX, "seed " + std::to_string(seed) + " at the end, format " + std::to_string(f.format)); }
   return out;
 }
+// Copies and clears of one mipmap or one slice. What must be where is worked out from the layout alone.
+struct Whole { uint32_t dim, side, depth, mips, mode, swizzle, image, mipmaps; };
+void whole_at(uint32_t at, Whole& w, uint32_t use, uint32_t view_mip = 0, uint32_t view_slice = 0, uint32_t view_slices = 1) {
+  for (uint32_t i = 0; i < 0x100; i += 4) wr32(at + i, 0);
+  set(at, {w.dim, w.side, w.side, w.depth, w.mips, 0x1A, 0, use, 0, 0, 0, 0, w.mode, w.swizzle << 8});
+  set(at + 0x74, {view_mip, view_slice, view_slices});
+  call("GX2CalcSurfaceSizeAndAlignment", {at});
+  wr32(at + 36, w.image); wr32(at + 44, w.mipmaps);
+}
+uint32_t slices_of(const Whole& w, uint32_t mip) { return w.dim == surface::D3 ? std::max(w.depth >> mip, 1u) : w.depth; }
+uint32_t spot(uint32_t structure, const Whole& w, uint32_t mip, uint32_t slice, uint32_t x, uint32_t y) {
+  const auto l = surface::level({w.dim, w.side, w.side, w.depth, 0x1A, 0, os::rd32(structure + 48), false, false}, mip);
+  const uint32_t swizzle = os::rd32(structure + 52), start = !mip ? os::rd32(structure + 36) : os::rd32(structure + 44) + (mip > 1 ? os::rd32(structure + 60 + 4 * mip) : 0);
+  const gfx::aperture::Slice plane{l.pitch, l.height, 4, l.mode, slice, surface::macro_tiled(l.mode) && mip < (swizzle >> 16 & 255) ? swizzle >> 8 & 7 : 0, 0, 0};
+  return start + slice * uint32_t(plane.size()) + gfx::aperture::Addressing(plane).offset(x, y);
+}
+void pieces() {
+  constexpr uint32_t FROM = BASE + 0x1400, TO = BASE + 0x1500, HERE = 0x1A000000, THERE = 0x1A080000, ROOM = 0x80000;
+  auto fill = [](uint32_t at, uint32_t salt) { for (uint32_t i = 0; i < ROOM; i += 4) wr32(at + i, (i * 0x9E3779B1u ^ salt) & 0x7F7F7F7F); };
+  // What memory holds, with everything that is still in pictures
+  auto bytes = [](Stage& s, uint32_t at) {
+    surface_at(TEX, 0x1A, 1, at, 1); set(TEX + 4, {512, ROOM / 2048}); call("GX2CalcSurfaceSizeAndAlignment", {TEX});
+    std::vector<uint64_t> now;
+    if (!s.bridge.inspect(TEX, now)) now.clear();
+    now.resize(ROOM / 4);
+    return now;
+  };
+  const Whole kinds[] = {{surface::D2, 128, 1, 6, 4, 3, 0, 0}, {surface::D2, 64, 1, 4, 2, 0, 0, 0}, {surface::D2_ARRAY, 64, 5, 3, 4, 5, 0, 0}, {surface::CUBE, 64, 6, 4, 4, 0, 0, 0}, {surface::D3, 64, 4, 3, 2, 0, 0, 0}, {surface::D2_ARRAY, 64, 3, 1, 1, 0, 0, 0}, {surface::D2_ARRAY, 128, 4, 2, 8, 6, 0, 0}};
+  for (size_t k = 0; k < std::size(kinds); ++k) for (size_t j = 0; j < std::size(kinds); ++j) {
+    Whole a = kinds[k], b = kinds[j];
+    a.image = HERE; a.mipmaps = HERE + 0x60000; b.image = THERE; b.mipmaps = THERE + 0x60000;
+    fill(HERE, 0x12345678); fill(THERE, 0x5A5A5A5A);
+    Stage s;
+    whole_at(FROM, a, 1); whole_at(TO, b, 2);
+    auto want = std::vector<uint64_t>(ROOM / 4);
+    for (uint32_t i = 0; i < ROOM / 4; ++i) want[i] = ppc::swapped(os::rd32(THERE + i * 4));
+    unsigned done = 0;
+    std::vector<bool> loose(ROOM / 4);                               // padding: nobody looks
+    for (uint32_t m = 0; m < a.mips; ++m) for (uint32_t n = 0; n < b.mips; ++n) if (a.side >> m == b.side >> n)
+      for (uint32_t t = 0; t < slices_of(b, n); t += 1 + t) {
+        const uint32_t f = (t + 1) % slices_of(a, m), side = a.side >> m;
+        call("GX2CopySurface", {FROM, m, f, TO, n, t});
+        const auto l = surface::level({b.dim, b.side, b.side, b.depth, 0x1A, 0, os::rd32(TO + 48), false, false}, n);
+        for (uint32_t y = 0; y < l.height; ++y) for (uint32_t x = 0; x < l.pitch; ++x) {
+          const uint32_t at = (spot(TO, b, n, t, x, y) - THERE) / 4;
+          if (x < side && y < side) want[at] = ppc::swapped(os::rd32(spot(FROM, a, m, f, x, y))), loose[at] = false; else loose[at] = true;
+        }
+        ++done;
+      }
+    const auto name = "copies of pieces, surface " + std::to_string(k) + " into " + std::to_string(j);
+    if (s.bridge.render_error()) { check(false, name + ": " + s.bridge.render_error()); continue; }
+    const auto now = bytes(s, THERE);
+    size_t wrong = 0, first = 0;
+    for (size_t i = 0; i < now.size(); ++i) if (now[i] != want[i] && !loose[i] && !wrong++) first = i;
+    check(done && !wrong, name + " (" + std::to_string(done) + " copies, " + std::to_string(wrong) + " wrong, first at " + std::to_string(first * 4) + ")");
+  }
+  for (size_t k = 0; k < std::size(kinds); ++k) {                    // clears: some slices of one level
+    Whole b = kinds[k];
+    b.image = THERE; b.mipmaps = THERE + 0x60000;
+    fill(THERE, 0x5A5A5A5A);
+    Stage s;
+    const uint32_t mip = b.mips - 1, all = slices_of(b, mip), first = all > 1 ? 1 : 0, count = all > 2 ? all - 2 : 1;
+    whole_at(TO, b, 2, mip, first, count);
+    auto want = std::vector<uint64_t>(ROOM / 4);
+    for (uint32_t i = 0; i < ROOM / 4; ++i) want[i] = ppc::swapped(os::rd32(THERE + i * 4));
+    call("GX2ClearColor", {TO}, {1, 0, 1, 1});
+    const auto l = surface::level({b.dim, b.side, b.side, b.depth, 0x1A, 0, os::rd32(TO + 48), false, false}, mip);
+    for (uint32_t t = first; t < first + count; ++t) for (uint32_t y = 0; y < l.height; ++y) for (uint32_t x = 0; x < l.pitch; ++x) want[(spot(TO, b, mip, t, x, y) - THERE) / 4] = 0xFFFF00FF;
+    check(bytes(s, THERE) == want && !s.bridge.render_error(), "clear of pieces, surface " + std::to_string(k));
+  }
+  // A clear and a draw into the same slice and mipmap are the same picture
+  { Stage s; Whole b{surface::CUBE, 32, 6, 3, 4, 3, THERE, THERE + 0x60000};
+    whole_at(TO, b, 2, 2, 4); call("GX2InitColorBufferRegs", {TO}); call("GX2ClearColor", {TO}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {TO, 0}); s.left(RED);
+    whole_at(FROM, b, 1); call("GX2CopySurface", {FROM, 2, 4, COLOR, 0, 0}); s.expect(R, B, "clear and draw into one side of a small mipmap"); }
+  auto bad = [&](Whole w, uint32_t mip, uint32_t slice, const char* reason) {
+    Stage s; w.image = HERE; w.mipmaps = HERE + 0x60000; whole_at(FROM, w, 1);
+    call("GX2CopySurface", {FROM, mip, slice, COLOR, 0, 0}); s.refused(reason);
+  };
+  bad({surface::D2, 16, 1, 2, 2, 0, 0, 0}, 2, 0, "copy of a surface without this mipmap or slice");
+  bad({surface::D2, 16, 1, 2, 2, 0, 0, 0}, 1, 1, "copy of a surface without this mipmap or slice");
+  bad({surface::D2, 32, 1, 2, 2, 0, 0, 0}, 1, 0, "copy between two sizes");
+  bad({surface::D3, 8, 4, 1, 3, 0, 0, 0}, 0, 1, "copy of a surface with thick tiles");
+  { Stage s; Whole b{surface::D2_ARRAY, 8, 3, 1, 2, 0, THERE, 0}; whole_at(TO, b, 2, 0, 2, 2); call("GX2ClearColor", {TO}, {1, 0, 0, 1}); s.refused("clear of a surface without this mipmap or slice"); }
+  { Stage s; Whole b{surface::D2, 16, 1, 2, 2, 0, THERE, 0}; whole_at(TO, b, 2); call("GX2CopySurface", {COLOR, 0, 0, TO, 1, 0}); s.refused("copy into a surface without memory"); }
+  for (uint32_t i = 0; i < 2 * ROOM; i += 4) wr32(HERE + i, 0);
+}
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
   auto draw_at = [](Stage& s, Form f, Color c) {
@@ -1579,7 +1665,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"pieces", pieces},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();

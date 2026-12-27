@@ -176,11 +176,9 @@ public:
       case CLEAR_BOTH: return (count == 10 && clear(w[0], w + 2) && clear_depth(w[1], w[6], w[7], w[8])) || reject();
       case CLEAR_DEPTH: return (count == 5 && clear_depth(w[0], w[1], w[2], w[3])) || reject();
       case COPY_SURFACE:
-        if (count == 7 && (w[1] | w[2] | w[4] | w[5])) error_ = "copy of a slice or a mipmap";
-        else if (count == 7 && copy(w[0], w[3])) return true;
-        return reject();
+        return (count == 7 && copy(w[0], w[1], w[2], w[3], w[4], w[5])) || reject();
       // Without antialiasing a resolve is a copy, and there is nothing to expand.
-      case RESOLVE: return (count == 5 && !w[2] && !w[3] && copy(w[0], w[1])) || reject();
+      case RESOLVE: return (count == 5 && copy(w[0], 0, 0, w[1], w[2], w[3])) || reject();
       case EXPAND_DEPTH: return true;
       case EXPAND_COLOR: return (count >= 2 && flat(w[0], 0x74)) || reject();
       case DEPTH_TO_TEXTURE: return (count == 5 && !w[2] && !w[3] && depth_to_texture(w[0], w[1])) || reject();
@@ -257,13 +255,20 @@ public:
   bool follow(const uint32_t* words, size_t count) {
     if (!valid_ || !words || !count) return reject();
     const uint32_t op = words[0] >> 12 & 4095;
-    auto structure = [&](uint32_t at) { if (const auto* d = at ? ppc::span(at, 40, false) : nullptr) outdated(read(d + 36)); };
+    auto structure = [&](uint32_t at, uint32_t bytes, uint32_t level, uint32_t slice, uint32_t slices = 1) {
+      Piece p;
+      for (uint32_t i = 0; i < slices && piece(p, at, bytes, level, slice + i); ++i) outdated(p.s.address);
+    };
+    auto view = [&](uint32_t at) { if (const auto* d = at ? ppc::span(at, 0x80, false) : nullptr) structure(at, 0x80, read(d + 0x74), read(d + 0x78), read(d + 0x7C)); };
+    auto image = [&](uint32_t at) { if (const auto* d = at ? ppc::span(at, 40, false) : nullptr) outdated(read(d + 36)); };
     switch (op) {
       case INVALIDATE: case STREAM_BUFFER: case STREAM_CONTEXT: case STREAM_SAVE: return submit(words, count);
-      case CLEAR_COLOR: case CLEAR_DEPTH: if (count > 1) structure(words[1]); return true;
-      case CLEAR_BOTH: if (count > 2) { structure(words[1]); structure(words[2]); } return true;
-      case COPY_SURFACE: if (count > 4) structure(words[4]); return true;
-      case RESOLVE: case DEPTH_TO_TEXTURE: if (count > 2) structure(words[2]); return true;
+      case CLEAR_COLOR: if (count > 1) view(words[1]); return true;
+      case CLEAR_DEPTH: if (count > 1) image(words[1]); return true;
+      case CLEAR_BOTH: if (count > 2) { view(words[1]); image(words[2]); } return true;
+      case COPY_SURFACE: if (count > 6) structure(words[4], 0x74, words[5], words[6]); return true;
+      case RESOLVE: if (count > 4) structure(words[2], 0x74, words[3], words[4]); return true;
+      case DEPTH_TO_TEXTURE: if (count > 2) image(words[2]); return true;
       default: return true;
     }
   }
@@ -468,6 +473,7 @@ private:
   void forget(Shown& s) const { if (card && s.card) card->drop_screen(s.card); s = {}; }
   bool valid_ = true;
   const char* error_ = nullptr;
+  std::string why_;                              // where error_ points when it is put together
   uint32_t command_ = 0;
   std::map<std::string, uint64_t> left_out_, streams_here_, assumed_;
   std::map<std::string, std::string> examples_;
@@ -862,12 +868,45 @@ private:
   static bool describe(Surface& s, const uint8_t* d) {
     return describe(s, read(d + 36), read(d + 4), read(d + 8), read(d + 60), read(d + 48), read(d + 52), read(d + 20)) && read(d + 32) >= s.bytes();
   }
+  // One level and one slice of a GX2Surface as a picture of its own, the same one that a draw into it uses.
+  struct Piece { Surface s; uint32_t width = 0, height = 0; const char* fault = nullptr; };
+  static bool piece(Piece& p, uint32_t address, uint32_t bytes, uint32_t level, uint32_t slice) {
+    p = {};
+    auto stop = [&](const char* why) { p.fault = why; return false; };
+    const auto* d = address ? ppc::span(address, bytes, false) : nullptr;
+    if (!d) return stop("without a structure");
+    const uint32_t dim = read(d), width = read(d + 4), height = read(d + 8), depth = read(d + 12), format = read(d + 20) & 63, mode = read(d + 48), swizzle = read(d + 52);
+    if (read(d + 24) || (dim != surface::D2 && dim != surface::D3 && dim != surface::CUBE && dim != surface::D2_ARRAY) || (dim == surface::D2 && depth != 1)) return stop("that is not flat");
+    const uint32_t slices = dim == surface::D3 ? std::max(depth >> std::min(level, 31u), 1u) : dim == surface::CUBE ? std::max(depth, 6u) : depth;
+    if (level > 13 || (level && level >= read(d + 16)) || slice >= slices) return stop("without this mipmap or slice");
+    const uint32_t image = read(d + (level ? 44 : 36)), room = read(d + (level ? 40 : 32));
+    if (!image) return stop("without memory");
+    const surface::Shape shape{dim, width, height, depth, format, 0, mode, false, false};
+    if (!width || !height || width > 8192 || height > 8192 || depth > 8192 || !mode || mode > 16 || !color::bytes(format)) return stop("of this format or layout");
+    const auto l = surface::level(shape, level);
+    const uint32_t offset = level > 1 ? read(d + 64 + 4 * (level - 1)) : 0;
+    const bool macro = surface::macro_tiled(l.mode);
+    p.s = {image + offset, l.pitch, l.height, l.mode, macro && surface::macro_tiled(mode) && level < (swizzle >> 16 & 255) ? swizzle >> 8 & 7 : 0, format};
+    p.width = std::max(width >> level, 1u); p.height = std::max(height >> level, 1u);
+    // In thick tiles the pixels of four slices lie side by side.
+    if (p.s.slice().thickness() > 1 && slices > 1) return stop("with thick tiles");
+    if ((!level && read(d + 60) != l.pitch) || l.height < p.height || (macro && (p.s.address & 2047)) || !p.s.bytes() ||
+        uint64_t(offset) + uint64_t(slice + 1) * p.s.bytes() > room || uint64_t(image) + room > UINT32_MAX) return stop("of this format or layout");
+    if (macro) p.s.swizzle = (p.s.swizzle + slice * (l.mode < 12 ? 2 : 1)) & 7;
+    p.s.address += slice * p.s.bytes();
+    return sensible(p.s) || stop("of this format or layout");
+  }
+  bool because(const char* what, const Piece& p) { why_ = std::string(what) + " a surface " + p.fault; error_ = why_.c_str(); return false; }
   bool clear(uint32_t address, const uint32_t* channels) {
-    const auto* d = flat(address, 0x80);
-    Surface s;
-    if (!d || read(d + 0x74) || read(d + 0x78) || read(d + 0x7C) != 1) { error_ = "clear of a slice, a mipmap or a surface that is not flat"; return false; }
-    if (!describe(s, d)) { error_ = read(d + 36) ? "clear of a surface of this format or layout" : "clear of a surface without memory"; return false; }
-    const uint32_t type = read(d + 20) >> 8 & 15;
+    const auto* d = address ? ppc::span(address, 0x80, false) : nullptr;
+    const uint32_t level = d ? read(d + 0x74) : 0, first = d ? read(d + 0x78) : 0, slices = d ? read(d + 0x7C) : 1;
+    std::vector<Piece> pieces;
+    if (!slices || slices > 8192) { error_ = "clear of a surface without this mipmap or slice"; return false; }
+    for (uint32_t i = 0; i < slices; ++i) if (!piece(pieces.emplace_back(), address, 0x80, level, first + i)) return because("clear of", pieces.back());
+    for (const auto& p : pieces) if (!clear(p.s, read(d + 20) >> 8 & 15, channels)) return false;
+    return true;
+  }
+  bool clear(const Surface& s, uint32_t type, const uint32_t* channels) {
     const bool sign = type == 2 && color::can_sign(s.format);
     if (!sign && type != (color::is_float(s.format) ? 8u : type == 4 ? 4u : 0u)) { error_ = "clear of numbers of this kind"; return false; }
     latte::Vec value;
@@ -920,20 +959,21 @@ private:
     changed(*slot);
     return true;
   }
-  // GX2CopySurface between two whole pictures of the same size and format. The tile layouts may differ.
-  bool copy(uint32_t source, uint32_t destination) {
-    const auto *from = flat(source, 0x74), *to = flat(destination, 0x74);
-    Surface a, b;
-    if (!from || !to || !describe(a, from) || !describe(b, to) || a.format != b.format ||
-        read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8)) {
-      error_ = !from || !to ? "copy of a surface that is not flat" : read(from + 4) != read(to + 4) || read(from + 8) != read(to + 8) ? "copy between two sizes" :
-               a.format != b.format ? "copy between two formats" : "copy of a surface of this format or layout";
+  // GX2CopySurface between two pictures of the same size and format, each a level and a slice of its surface. The tile
+  // layouts may differ.
+  bool copy(uint32_t source, uint32_t source_level, uint32_t source_slice, uint32_t destination, uint32_t level, uint32_t slice) {
+    Piece from, to;
+    if (!piece(from, source, 0x74, source_level, source_slice)) return because("copy of", from);
+    if (!piece(to, destination, 0x74, level, slice)) return because("copy into", to);
+    const Surface a = from.s, b = to.s;
+    if (from.width != to.width || from.height != to.height || a.format != b.format) {
+      error_ = a.format != b.format ? "copy between two formats" : "copy between two sizes";
       return false;
     }
     if (touches(a.address, a.bytes(), b.address, b.bytes())) return a == b || (error_ = "copy between overlapping surfaces", false);
     ++clock_;
     meet();
-    const uint32_t width = read(from + 4), height = read(from + 8);
+    const uint32_t width = from.width, height = from.height;
     std::vector<uint64_t> pixels;
     if (card) for (auto& from : colors_) if (from.s == a) {
       Color* c = target(b);
