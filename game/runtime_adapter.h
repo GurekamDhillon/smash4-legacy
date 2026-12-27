@@ -151,7 +151,8 @@ class RuntimeAdapter {
         if (!busy) {
             switch (e.dodge) {
             case DodgeTick::Begin:
-                f.dodge.begin(setup.rules, e.origin, e.can_dodge, edges & cfg.dodge_buttons, main.x, main.y);
+                if (f.dodge.begin(setup.rules, e.origin, e.can_dodge, edges & cfg.dodge_buttons, main.x, main.y))
+                    c.buttons[i].consume_live(edges & cfg.dodge_buttons);
                 break;
             case DodgeTick::Decay: f.dodge.decay(setup.rules); break;
             case DodgeTick::Replace: f.dodge.replace_velocity(e.velocity.x, e.velocity.y); break;
@@ -186,6 +187,7 @@ class RuntimeAdapter {
         busy |= e.special != SpecialPhase::Outside || e.dash.conflicting_action;
         out.turn = c.turn[i].update(!busy && e.can_turn, back, std::abs(main.x) <= cfg.neutral,
                                     e.can_jump && (edges & cfg.jump_buttons), !busy && e.can_pivot);
+        if (out.turn == Turn::ReverseJump) c.buttons[i].consume_live(edges & cfg.jump_buttons);
         if (!busy && out.turn == Turn::None && e.eligible_press &&
             (!e.cancel || (*e.cancel != Cancel::DashAttackUpSmash &&
                            allow(c.switches, *e.cancel, e.state_age))))

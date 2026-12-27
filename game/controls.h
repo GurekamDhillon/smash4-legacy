@@ -40,6 +40,9 @@ public:
         history[newest] = {input.buttons & ~previous.buttons, input};
         previous = input;
     }
+    // A live-edge transition (jump/dodge) already used these current
+    // presses. Preserve older requests, unrelated edges and the held pad.
+    void consume_live(uint32_t buttons) { history[newest].unused &= ~buttons; }
     // The caller supplies eligible actions. Take one edge, oldest first,
     // only once. Simultaneous unrelated buttons remain independently eligible.
     bool take(uint32_t eligible, Press& out) {
