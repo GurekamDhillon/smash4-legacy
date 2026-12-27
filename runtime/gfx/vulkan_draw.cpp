@@ -225,6 +225,7 @@ public:
   bool draw(const DrawPacket& packet, const CardDraw& to) override {
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
+    const Phases::In timing(&phases, Phases::Shaders);
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
     ++serial_;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
@@ -255,15 +256,18 @@ public:
     // Streamed vertices this draw takes whole stay there.
 
     // Indices, always as separate triangles, lines or points with the first corner first
+    phases.enter(Phases::Corners);
     if (!list_corners(packet, corners)) return false;
     if (indices_.empty()) return true;
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
+    phases.enter(Phases::Data);
     if (!ready(packet, *vertex, pixel, *to.memory, low)) return false;
 
     // Textures. The samplers check views and layouts the same way as for drawing on the CPU.
     std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots> views{};
     std::array<Image*, DrawPacket::sampler_slots> sampled{};
+    phases.enter(Phases::Textures);
     for (unsigned i = 0; i < DrawPacket::sampler_slots; ++i) if (pixel->from.textures[i]) {
       if (!texture(packet, i, pixel->from.samplers[i], pixel->from.compared[i], to, views[i], sampled[i])) return false;
     }
@@ -272,6 +276,7 @@ public:
     std::array<Image*, 8> color{};
     Image* depth = nullptr;
     uint32_t width = ~0u, height = ~0u;
+    phases.enter(Phases::Targets);
     for (unsigned i = 0; i < 8; ++i) if (to.color[i]) {
       if (!(color[i] = target(*to.color[i], to.sign[i]))) return false;
       if (color[i]->rough && (b.color_control >> (8 + i) & 1) && reads_alpha(b.blend[i]) && !smooth(*to.color[i], *color[i])) return false;
@@ -283,6 +288,7 @@ public:
       width = std::min(width, depth->width); height = std::min(height, depth->height);
     }
     // Data. After the pictures, because sending those can empty the buffer.
+    phases.enter(Phases::Data);
     if (!room(need(packet, *vertex, pixel), "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     uint32_t base = 0;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
@@ -291,9 +297,11 @@ public:
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
+    phases.enter(Phases::Shaders);
     VkPipeline pipeline[2]{};
     for (unsigned i = 0; i < passes; ++i) if (!(pipeline[i] = make_pipeline(packet, *vertex, *pixel, to, color, depth, passes == 1 ? 0 : i ? 1 : 2))) return false;
 
+    phases.enter(Phases::Recording);
     // Pictures drawn and vertices streamed since the last barrier are finished before they are read
     bool wait = from_card && streaming_, looks = false;
     for (auto* s : sampled) if (s && s->drawn) wait = true;
@@ -776,6 +784,7 @@ public:
       if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.sure = false;
   }
   void next_frame() override {
+    const Phases::In timing(&phases, Phases::Handing);
     ++frame_;
     flush();
     // Pictures nobody used lately. The more there are, the sooner they go.
@@ -831,7 +840,11 @@ public:
                   double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
                   double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, count_.moving * 1e3 / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6,
                   pipelines_.size(), count_.compiling * 1e3, count_.longest * 1e3, (unsigned long long)count_.known);
-    return text;
+    char more[200];
+    std::snprintf(more, sizeof more, "\nTIME inside our side, for each frame of %.0f: ", each);
+    std::string out = std::string(text) + more + Phases::text(phases.milliseconds(), each) + " ms";
+    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known", double(phases.commands) / each, double(phases.changes) / each, known_.size());
+    return out + more;
   }
 
 private:
@@ -1068,7 +1081,7 @@ private:
   bool finished(Batch& b) {
     if (!b.busy) return true;
     const auto start = std::chrono::steady_clock::now();
-    if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering");
+    { const Phases::In timing(&phases, Phases::Waiting); if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering"); }
     count_.waited += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); ++count_.waits;
     vkResetFences(device_, 1, &b.fence);
     vkResetCommandPool(device_, b.commands, 0);
@@ -1100,6 +1113,7 @@ private:
   }
   // Hands over what was collected. wait: until the card has done it, because its results are wanted here.
   bool flush(bool wait = false, VkSemaphore after = VK_NULL_HANDLE, VkSemaphore then = VK_NULL_HANDLE) {
+    const Phases::In timing(&phases, Phases::Handing);
     end_drawing();
     barrier();
     VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1810,6 +1824,7 @@ private:
     bool done = false;
     if (!texture_there(s, name, format, wider, aspect, image, done)) return false;
     if (done) return true;
+    const Phases::In timing(&phases, Phases::Looking);
     struct Quiet { VulkanDraw& v; ~Quiet() { if (v.chip) v.chip->reason = nullptr; } } quiet{*this};
     auto& known = known_[name];
     known.used = frame_;
@@ -1843,6 +1858,7 @@ private:
     auto& t = textures_[known.key];
     image = &t;
     if (t.image) return true;
+    phases.enter(Phases::Sending);
     size_t total = 0;
     const bool blocks = surface::compressed(s.format_) && !wider;
     const unsigned out_bytes = !wider ? 0 : format == VK_FORMAT_R32_SFLOAT || format == VK_FORMAT_D32_SFLOAT ? 4 : 8;
