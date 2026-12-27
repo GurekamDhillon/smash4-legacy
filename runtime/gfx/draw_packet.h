@@ -78,6 +78,7 @@ struct DrawPacket {
     uint32_t alpha_test, alpha_to_mask, polygon, clip, stream_out;
     uint32_t alpha_reference;                    // float bits
     std::array<uint32_t, 4> blend_color;         // float bits
+    uint32_t point_size, line_width;             // half of it in sixteenths of a pixel; points: height, then width
     std::array<uint32_t, 5> polygon_offset;      // float bits: slope in sixteenths and constant for the front, both for the back, limit
     std::array<uint32_t, 2> stencil_masks;       // front, back: reference, then test mask << 8 and write mask << 16
     bool blend_color_set, stencil_masks_set;
@@ -94,6 +95,9 @@ struct DrawPacket {
     std::array<Attribute, 32> inputs;
     DrawIssue issue;
     uint32_t stage, slot;
+    // The first issue besides bytes that a buffer lacks. ShaderExecution if there is none.
+    DrawIssue firm;
+    bool lacks_block, lacks_buffer, past_end;    // bytes of a uniform block, a whole vertex buffer, some vertices
     // The game's index FFFF starts a new strip although the number set for that is FFFFFFFF, the one a context starts
     // with. Only taken so when there is no vertex with that number.
     bool short_restart;
@@ -107,7 +111,9 @@ struct DrawPacket {
   // (SQ_VTX_CONSTANT_WORD2.CLAMP_X in the register reference). Only a few megabytes past it, so that a wrong number
   // does not fill memory.
   static constexpr uint32_t beyond = 4u << 20;
-  bool runs() const { return draw.issue == DrawIssue::ShaderExecution || draw.issue == DrawIssue::AttributeRange; }
+  // assume: what a uniform block or a vertex buffer lacks may count as zero, see latte::Shader::assume.
+  bool runs(bool assume = false) const { return assume ? draw.firm == DrawIssue::ShaderExecution : draw.issue == DrawIssue::ShaderExecution || draw.issue == DrawIssue::AttributeRange; }
+  DrawIssue obstacle(bool assume) const { return assume ? draw.firm : draw.issue; }
   bool restarts(uint32_t index) const { return bindings.restart_set && (index == bindings.restart || (draw.short_restart && index == 0xFFFF)); }
   // Numbers only, for a report.
   std::string describe() const {
@@ -132,7 +138,7 @@ struct DrawPacket {
     draw.serial = serial; draw.indexed = indexed; draw.shape = w[0]; draw.count = w[1];
     draw.first = w[indexed ? 4 : 2]; draw.instances = w[indexed ? 5 : 3];
     if (indexed) { draw.index_format = w[2]; draw.indices = w[3]; }
-    draw.issue = broken ? DrawIssue::BadStream : DrawIssue::ShaderExecution;
+    draw.issue = draw.firm = broken ? DrawIssue::BadStream : DrawIssue::ShaderExecution;
     if (!draw.count || !draw.instances) problem(DrawIssue::EmptyDraw);
     else indices();
     // With the rasterizer off only the vertex shader runs: skinning into a stream buffer, for example.
@@ -156,7 +162,8 @@ private:
   }
   bool short_index_ = false;                     // an index FFFF of 16 bits that is no restart
   uint32_t without_ = 0;                         // the largest vertex if it were one
-  void problem(DrawIssue issue, uint32_t stage = 0, uint32_t slot = 0) {
+  void problem(DrawIssue issue, uint32_t stage = 0, uint32_t slot = 0, bool firm = true) {
+    if (firm && issue != DrawIssue::AttributeRange && draw.firm == DrawIssue::ShaderExecution) draw.firm = issue;
     if (draw.issue == DrawIssue::ShaderExecution || (draw.issue == DrawIssue::AttributeRange && issue != DrawIssue::AttributeRange)) {
       draw.issue = issue; draw.stage = stage; draw.slot = slot;
     }
@@ -248,8 +255,10 @@ private:
     for (uint32_t i = 0; i < s.block_count; ++i) {
       const auto* b = ppc::span(s.blocks + i * 12, 12, false);
       const auto slot = word(b + 4), size = word(b + 8);
-      if (slot >= slots || !size || stage.blocks[slot].bytes < size ||
-          !mapped(stage.blocks[slot].address, stage.blocks[slot].bytes)) problem(DrawIssue::UniformBlock, k, slot);
+      if (slot >= slots || !size) { problem(DrawIssue::UniformBlock, k, slot); continue; }
+      auto& bound = bindings.stages[k].blocks[slot];
+      if (!mapped(bound.address, bound.bytes)) bound = {};
+      if (bound.bytes < size) { problem(DrawIssue::UniformBlock, k, slot, false); draw.lacks_block = true; }
     }
     for (uint32_t i = 0; i < s.sampler_count; ++i) {
       const uint32_t slot = word(ppc::span(s.samplers + i * 12 + 8, 4, false));
@@ -278,8 +287,11 @@ private:
       const unsigned type = format & 255;
       if (type >= sizeof widths) return problem(DrawIssue::FetchFormat, 0, in.slot);
       in.bytes = widths[type];
-      const auto& buffer = bindings.buffers[in.slot];
-      if (!mapped(buffer.address, buffer.bytes)) problem(DrawIssue::AttributeBuffer, 0, in.slot);
+      auto& buffer = bindings.buffers[in.slot];
+      if (!mapped(buffer.address, buffer.bytes)) {
+        problem(DrawIssue::AttributeBuffer, 0, in.slot, false);
+        buffer.address = buffer.bytes = 0; draw.lacks_buffer = true;
+      }
     }
     auto past = [&](const Attribute& in, uint32_t vertex) {
       const auto& buffer = bindings.buffers[in.slot];
@@ -290,11 +302,11 @@ private:
     if (short_index_ && std::any_of(draw.inputs.begin(), draw.inputs.begin() + n, [&](const Attribute& in) { return !in.divisor && past(in, 0xFFFF + draw.first); })) {
       draw.short_restart = true; draw.max_vertex = without_;
     }
-    for (uint32_t i = 0; i < n; ++i) if (past(draw.inputs[i], draw.max_vertex)) problem(DrawIssue::AttributeRange, 0, draw.inputs[i].slot);
+    for (uint32_t i = 0; i < n; ++i) if (past(draw.inputs[i], draw.max_vertex)) { problem(DrawIssue::AttributeRange, 0, draw.inputs[i].slot); draw.past_end = true; }
   }
   void inputs() {
     const auto* d = draw.shaders[0].descriptor ? ppc::span(draw.shaders[0].descriptor, 0x134, false) : nullptr;
-    if (!d || !runs()) return;
+    if (!d || !runs(true)) return;
     for (uint32_t k = 0, n = std::min(word(d + 0x40), 32u); k < n; ++k) {
       const uint32_t location = word(d + 0x44 + 4 * k) & 255;
       draw.unbound |= location != 255 && std::none_of(draw.inputs.begin(), draw.inputs.end(), [&](const Attribute& in) { return in.bytes && in.location == location; });

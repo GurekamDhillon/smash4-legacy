@@ -2,7 +2,7 @@
 // Descriptors are PowerPC byte order. Instruction bytes are GPU byte order.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "draw_packet.h"
+#include "primitives.h"
 #include <bit>
 #include <span>
 
@@ -110,6 +110,47 @@ inline bool sets_depth(const DrawPacket& packet, const char*& fault) {
   fault = control & 0x102 ? "a pixel that sets its stencil or coverage" : nullptr;
   return control & 1;
 }
+
+// What a pixel program does for certain, without running it.
+struct PixelEnd {
+  bool drops = true;                             // it may drop a pixel, or there is something in it that is not known here
+  unsigned colors = 0;                           // exported outside of every branch
+  explicit PixelEnd(const Program& code) {
+    bool may_drop = false;
+    int inside = 0;
+    for (size_t pc = 0; pc < code.size() && pc < 1024; ++pc) {
+      const auto p = code.read(pc);
+      if (p.alu()) {
+        const auto type = p.alu_type();
+        if (!code.contains(p) || (type != 8 && type != 9 && type != 10 && type != 11 && type != 15)) return;
+        inside += type == 9 ? 1 : type == 10 ? -1 : type == 11 ? -2 : 0;
+        for (uint32_t i = p.clause(), end = p.clause() + p.units(); i < end;) {
+          unsigned literals = 0;
+          for (;;) {
+            if (i == end) return;
+            const auto slot = code.read(i++);
+            const uint32_t op = slot.op3() ? 0 : slot.op2();
+            may_drop |= (op >= 44 && op <= 47) || op == 64 || op == 65 || (op >= 70 && op <= 73);
+            literals = std::max(literals, slot.literals());
+            if (slot.last()) break;
+          }
+          i += literals;
+        }
+        continue;
+      }
+      switch (p.cf()) {
+        case 0: case 1: case 2: case 3: case 10: case 13: break;
+        case 11: ++inside; break;
+        case 14: inside -= int(p.b & 7); break;
+        case 39: case 40:
+          if (!inside && !(p.a >> 13 & 3) && !(p.a & 1u << 22)) for (unsigned i = 0, n = (p.b >> 17 & 15) + 1, base = p.a & 8191; i < n && base + i < 8; ++i) colors |= 1u << (base + i);
+          break;
+        default: return;                         // loops, for example
+      }
+      if (p.end()) { drops = may_drop || inside != 0; return; }
+    }
+  }
+};
 
 // A linear census, not an execution trace. Branches are counted, never followed.
 struct Opcodes {

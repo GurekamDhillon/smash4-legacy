@@ -17,11 +17,12 @@ namespace gfx::retile {
 enum Kind : unsigned {
   TO,                                           // rows to tiles, as they are
   TO_DEPTH_STENCIL,                             // 24 bits of depth from the rows, 8 of stencil from bytes at `other`
+  TO_DEPTH_STENCIL_FROM_FLOAT,                  // the same from rows of numbers from 0 to 1
   TO_FLOAT_STENCIL,                             // the same for depth in 32 bits: the stencil is the word after it
   TO_FROM_SNORM, TO_FROM_HALF,                  // rows of four 16-bit numbers with signs to signed 10, 10, 10 and 2 bits
   FROM,                                         // tiles to rows, as they are
   FROM_DEPTH_FLOAT,                             // a depth buffer only takes 0 to 1
-  FROM_DEPTH_STENCIL_AS_FLOAT,                  // the 24 bits of depth as a number from 0 to 1
+  FROM_DEPTH_STENCIL_AS_FLOAT,                  // the 24 bits of depth as the nearest number from 0 to 1
   FROM_STENCIL,                                 // the upper 8 bits of four words as the bytes of one
   FROM_FIRST_FLOAT, FROM_SECOND_STENCIL,        // the two halves of TO_FLOAT_STENCIL
   FROM_TO_SNORM, FROM_TO_HALF,                  // the way back of TO_FROM_SNORM and TO_FROM_HALF
@@ -138,6 +139,23 @@ private:
     const Id n = make(202, int_(), {make(124, int_(), {v}), u(at), u(bits)});
     return extra(40, float_(), {make(136, float_(), {make(111, float_(), {n}), f(float(from))}), f(-1)});
   }
+  // v / (2^24 - 1) as a float, in whole numbers because cards may divide a little off. With v moved up to 24 bits, the
+  // mantissa is one more than v: the rest of the division is always more than half a step and less than a whole one.
+  Id from_24(Id v) {
+    const Id top = extra(75, uint_(), {v});                          // FindUMsb
+    const Id bits = add(add(shl(add(top, u(103)), u(23)), both(shl(v, op2(130, u(23), top)), u(0x7FFFFF))), u(1));
+    return make(169, uint_(), {make(170, bool_(), {v, u(0)}), u(0), bits});
+  }
+  // The nearest of the 2^24 steps to a float from 0 to 1, halves up. f = m * 2^-(24 + j) with m of 24 bits, so this is
+  // m / 2^j - f, and f is less than one.
+  Id to_24(Id bits) {
+    const Id j = op2(130, u(126), shr(bits, u(23))), m = either(both(bits, u(0x7FFFFF)), u(0x800000));
+    const Id near = op2(130, m, make(169, uint_(), {make(172, bool_(), {m, u(0x800000)}), u(1), u(0)}));
+    // The shifts stay in range where the result is not taken
+    const Id less = shr(op2(130, add(m, shl(u(1), both(op2(130, j, u(1)), u(31)))), u(1)), both(j, u(31)));
+    const Id some = make(169, uint_(), {make(170, bool_(), {j, u(0)}), near, less});
+    return make(169, uint_(), {make(174, bool_(), {bits, u(0x3F800000)}), u(0xFFFFFF), make(169, uint_(), {make(172, bool_(), {j, u(24)}), u(0), some})});
+  }
   Id tile_place(Id x, Id y) {
     const Id wide = given(7), tall = given(8), one = u(1);
     const Id cell = add(mul(shr(y, tall), given(6)), shr(x, wide));
@@ -167,9 +185,9 @@ private:
     if (to_tiles(kind)) {
       Id v = 0;
       if (kind == TO) v = load(ROWS, row);
-      else if (kind == TO_DEPTH_STENCIL) {
+      else if (kind == TO_DEPTH_STENCIL || kind == TO_DEPTH_STENCIL_FROM_FLOAT) {
         const Id mark = both(shr(load(ROWS, add(given(9), shr(n, u(2)))), shl(both(n, u(3)), u(3))), u(255));
-        v = either(both(load(ROWS, row), u(0xFFFFFF)), shl(mark, u(24)));
+        v = either(kind == TO_DEPTH_STENCIL ? both(load(ROWS, row), u(0xFFFFFF)) : to_24(load(ROWS, row)), shl(mark, u(24)));
       } else if (kind == TO_FLOAT_STENCIL) {
         const Id pixel = shr(n, u(1)), mark = both(shr(load(ROWS, add(given(9), shr(n, u(3)))), shl(both(pixel, u(3)), u(3))), u(255));
         v = make(169, uint_(), {make(170, bool_(), {both(n, u(1)), u(0)}), load(ROWS, add(given(0), pixel)), mark});
@@ -198,7 +216,7 @@ private:
       else if (kind == FROM_DEPTH_FLOAT || kind == FROM_FIRST_FLOAT) {
         const Id odd = make(172, bool_(), {v, u(0x7F800000)}), over = make(172, bool_(), {v, u(0x3F800000)});       // a sign or no number; above 1
         store(ROWS, kind == FROM_FIRST_FLOAT ? add(given(0), shr(n, u(1))) : row, make(169, u32, {odd, u(0), make(169, u32, {over, u(0x3F800000), v})}));
-      } else if (kind == FROM_DEPTH_STENCIL_AS_FLOAT) store(ROWS, row, make(124, u32, {make(136, float_(), {make(112, float_(), {both(v, u(0xFFFFFF))}), f(16777215.f)})}));
+      } else if (kind == FROM_DEPTH_STENCIL_AS_FLOAT) store(ROWS, row, from_24(both(v, u(0xFFFFFF))));
       else {
         const uint32_t at[] = {0, 10, 20, 30};
         Id words[2];

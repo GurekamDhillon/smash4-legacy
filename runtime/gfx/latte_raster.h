@@ -74,10 +74,10 @@ public:
     targets_ = targets;
     if (targets.textures) pixel_.render_targets = *targets.textures;
     vertex_.memory = pixel_.memory = targets.memory;
-    vertex_.assume = targets.assume;
+    vertex_.assume = pixel_.assume = targets.assume;
     const auto& b = packet_.bindings;
     const auto& draw = packet_.draw;
-    if (!packet_.runs()) return fail(explain(draw.issue));
+    if (!packet_.runs(targets.assume)) return fail(explain(packet_.obstacle(targets.assume)));
     // Draw only where every attached target has pixels.
     width_ = height_ = 0;
     auto limit = [&](unsigned w, unsigned h) { width_ = width_ ? std::min(width_, w) : w; height_ = height_ ? std::min(height_, h) : h; };
@@ -91,9 +91,10 @@ public:
     if (b.mode > 1 || b.special || (b.clip & (1u << 22))) return fail("unsupported raster state");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     if (!probe_ && !output_state()) return false;
-    if (draw.shape != 4 && draw.shape != 5 && draw.shape != 6 && draw.shape != 19)
-      return fail(primitive(draw.shape));
-    if (draw.count < 3 || (draw.shape == 4 && draw.count % 3) || (draw.shape == 19 && draw.count % 4) ||
+    const unsigned corners = Primitives::corners(draw.shape), group = Primitives::group(draw.shape);
+    if (!corners) return fail(primitive(draw.shape));
+    if (const char* why = corners < 3 ? thickness(packet_, corners, size_) : nullptr) return fail(why);
+    if (draw.count < Primitives::least(draw.shape) || (group && draw.count % group) ||
         uint64_t(draw.count) * draw.instances > (probe_ ? 256 : 65536)) return fail("invalid or oversized primitive batch");
     if (!link()) return false;
     left_ = std::min(width_, b.scissor[0] & 32767);
@@ -111,9 +112,18 @@ public:
       if (!std::isfinite(range_[i])) return fail("invalid depth range");
     }
     for (unsigned instance = 0; instance < draw.instances; ++instance) {
-      Vertex v[4];
-      unsigned used = 0;
-      bool odd = false;                          // every second triangle of a strip has its corners the other way round
+      // The newest vertices, and the first one of a fan or a loop
+      std::array<Vertex, 4> recent;
+      Vertex start;
+      unsigned begin = 0;
+      Primitives shape(draw.shape);
+      bool found = false;                        // the probe has its pixel
+      auto vertex = [&](unsigned i) -> const Vertex& { return i == begin ? start : recent[i % recent.size()]; };
+      auto make = [&](unsigned i, unsigned j, unsigned k) {
+        if (!(corners == 3 ? clip(vertex(i), vertex(j), vertex(k)) : corners == 2 ? line(vertex(i), vertex(j)) : point(vertex(i)))) return false;
+        found = probe_ && fragments;
+        return !found;
+      };
       for (unsigned i = 0; i < draw.count; ++i) {
         unsigned id = draw.first + i;
         if (draw.indexed) {
@@ -124,26 +134,19 @@ public:
           for (unsigned j = 0; j < stride; ++j)
             index = (index << 8) | p[draw.index_format < 2 ? stride - 1 - j : j];
           if (packet_.restarts(index)) {
-            if (draw.shape == 4 || draw.shape == 19) return fail("restart inside primitive list");
-            used = 0; odd = false;
+            if (group) return fail("restart inside primitive list");
+            if (!shape.end(make)) return found;
+            begin = i + 1;
             continue;
           }
           id = index + draw.first;
         }
-        if (!vertex_.vertex(id, instance, v[used++].out)) return fail(vertex_.fault);
-        if (used < (draw.shape == 19 ? 4u : 3u)) continue;
-        const bool turned = draw.shape == 6 && odd;
-        if (!clip(v[0], turned ? v[2] : v[1], turned ? v[1] : v[2])) return false;
-        if (probe_ && fragments) return true;
-        if (draw.shape == 19 && !clip(v[0], v[2], v[3])) return false;
-        if (probe_ && fragments) return true;
-        if (draw.shape == 4 || draw.shape == 19) used = 0;
-        else {
-          if (draw.shape == 6) { v[0] = v[1]; odd = !odd; }
-          v[1] = v[2];
-          used = 2;
-        }
+        auto& v = recent[i % recent.size()];
+        if (!vertex_.vertex(id, instance, v.out)) return fail(vertex_.fault);
+        if (i == begin) start = v;
+        if (!shape.add(i, make)) return found;
       }
+      if (!shape.end(make)) return found;
     }
     return true;
   }
@@ -164,6 +167,8 @@ private:
   Targets targets_;
   unsigned writes_ = 0;                         // which color targets this draw changes
   const Output* first_ = nullptr;
+  bool thin_ = false;                            // a point or a line
+  float size_ = 1;                               // how wide those are
   Shader::Coordinates beside_, below_;
   uint64_t budget_ = 8388608;
   unsigned probe_budget_ = 4096;
@@ -324,7 +329,7 @@ private:
       // Bit 10: flat. Bit 11: centroid, the same as the center with one sample. Bit 12: no perspective.
       if (input & ~0x1FFFu) return fail("unsupported interpolation mode");
       how_[i] = input >> 10 & 1 ? 1 : input >> 12 & 1 ? 2 : 0;
-      if (how_[i] == 1 && packet_.draw.shape != 4 && packet_.draw.shape != 6) return fail("flat color in fans or quads");
+      if (how_[i] == 1 && !Primitives::flat(packet_.draw.shape)) return fail("flat color in fans or quads");
       bool matched = false;
       for (unsigned j = 0; j < std::min(16u, outputs * 4); ++j) {
         const uint32_t sem = (guest(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8)) & 255;
@@ -334,20 +339,63 @@ private:
     }
     return true;
   }
+  // How far inside the near limit, the far limit or the half space before the eye. Below zero it is outside.
+  float within(const Vertex& v, unsigned side) const {
+    const auto& p = v.out.position;
+    return side == 0 ? (packet_.bindings.clip >> 19 & 1 ? p[2] : p[2] + p[3]) : side == 1 ? p[3] - p[2] : p[3] - 1e-6f;
+  }
+  static Vertex between(const Vertex& a, const Vertex& b, float t) {
+    Vertex made{};
+    auto mix = [&](Vec& r, const Vec& x, const Vec& y) { for (unsigned k = 0; k < 4; ++k) r[k] = x[k] + (y[k] - x[k]) * t; };
+    mix(made.out.position, a.out.position, b.out.position);
+    for (unsigned k = 0; k < made.out.parameters.size(); ++k) mix(made.out.parameters[k], a.out.parameters[k], b.out.parameters[k]);
+    return made;
+  }
+  // Points are squares around their place, and drawn when that place is visible.
+  bool point(const Vertex& from) {
+    const uint32_t control = packet_.bindings.clip;
+    const auto& p = from.out.position;
+    first_ = &from.out; thin_ = true;
+    if (within(from, 2) < 0 || (!(control >> 26 & 1) && within(from, 0) < 0) || (!(control >> 27 & 1) && within(from, 1) < 0) || std::abs(p[0]) > p[3] || std::abs(p[1]) > p[3]) return true;
+    Vertex v = from;
+    if (!project(v)) return false;
+    std::array<Vertex, 4> c{v, v, v, v};
+    for (unsigned i = 0; i < 4; ++i) { c[i].x += i & 1 ? size_ / 2 : -size_ / 2; c[i].y += i & 2 ? size_ / 2 : -size_ / 2; }
+    return side(c[0], c[1], c[2]) && side(c[2], c[1], c[3]);
+  }
+  // Lines are as wide as they should be up and down, or to the sides when they are steep. In each column, or row, that is
+  // one pixel for a width of one.
+  bool line(const Vertex& from, const Vertex& to) {
+    const uint32_t control = packet_.bindings.clip;
+    first_ = &from.out; thin_ = true;
+    Vertex a = from, b = to;
+    for (unsigned at = 0; at < 3; ++at) {
+      if ((at == 0 && (control >> 26 & 1)) || (at == 1 && (control >> 27 & 1))) continue;
+      const float d0 = within(a, at), d1 = within(b, at);
+      if (d0 < 0 && d1 < 0) return true;
+      if (d0 < 0) a = between(b, a, d1 / (d1 - d0)); else if (d1 < 0) b = between(a, b, d0 / (d0 - d1));
+    }
+    if (!project(a) || !project(b)) return false;
+    const bool steep = std::abs(b.y - a.y) > std::abs(b.x - a.x);
+    std::array<Vertex, 4> c{a, a, b, b};
+    for (unsigned i = 0; i < 4; ++i) (steep ? c[i].x : c[i].y) += i & 1 ? size_ / 2 : -size_ / 2;
+    return side(c[0], c[1], c[2]) && side(c[2], c[1], c[3]);
+  }
+  // Half of a point or a line. They have no back.
+  bool side(const Vertex& a, const Vertex& b, const Vertex& c) {
+    const double area = edge(a, b, c.x, c.y);
+    return area == 0 || (area > 0 ? fill(a, b, c, area, true) : fill(a, c, b, -area, true));
+  }
   // Cut one triangle to the visible depths, then draw what is left as a fan. Corners where an edge meets the limit
   // are always worked out from the inside end, so two triangles that share the edge agree on them.
   bool clip(const Vertex& a, const Vertex& b, const Vertex& c) {
     const uint32_t control = packet_.bindings.clip;
-    const bool half = control >> 19 & 1;
-    first_ = &a.out;
+    first_ = &a.out; thin_ = false;
     std::array<Vertex, 8> shape{a, b, c}, cut;
     unsigned corners = 3;
     for (unsigned side = 0; side < 3; ++side) {
       if ((side == 0 && (control >> 26 & 1)) || (side == 1 && (control >> 27 & 1))) continue;
-      auto inside_by = [&](const Vertex& v) {
-        const auto& p = v.out.position;
-        return side == 0 ? (half ? p[2] : p[2] + p[3]) : side == 1 ? p[3] - p[2] : p[3] - 1e-6f;
-      };
+      auto inside_by = [&](const Vertex& v) { return within(v, side); };
       unsigned n = 0;
       for (unsigned i = 0; i < corners; ++i) {
         const Vertex &from = shape[i], &to = shape[(i + 1) % corners];
@@ -356,10 +404,7 @@ private:
         if ((d0 >= 0) == (d1 >= 0)) continue;
         const Vertex &in = d0 >= 0 ? from : to, &out = d0 >= 0 ? to : from;
         const float in_by = std::max(d0, d1), t = in_by / (in_by - std::min(d0, d1));
-        auto mix = [&](Vec& r, const Vec& x, const Vec& y) { for (unsigned k = 0; k < 4; ++k) r[k] = x[k] + (y[k] - x[k]) * t; };
-        auto& made = cut[n++];
-        mix(made.out.position, in.out.position, out.out.position);
-        for (unsigned k = 0; k < made.out.parameters.size(); ++k) mix(made.out.parameters[k], in.out.parameters[k], out.out.parameters[k]);
+        cut[n++] = between(in, out, t);
       }
       std::swap(shape, cut);
       corners = n;
@@ -386,7 +431,7 @@ private:
   // in sixteenths of a pixel, constants in steps of the depth buffer. A float's steps depend on the farthest corner.
   double moved(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front) const {
     const auto& s = packet_.bindings;
-    if (!(s.polygon >> (front ? 11 : 12) & 1) || !targets_.depth || !(s.depth_control & 2)) return 0;
+    if (thin_ || !(s.polygon >> (front ? 11 : 12) & 1) || !targets_.depth || !(s.depth_control & 2)) return 0;
     auto number = [&](unsigned k) { return double(std::bit_cast<float>(s.polygon_offset[k])); };
     const double across = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) / area, down = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) / area;
     const unsigned kind = targets_.depth->kind;

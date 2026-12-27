@@ -19,7 +19,8 @@ enum Table : unsigned {                         // word offsets in the table
   ALPHA_REFERENCE = 50,
   // For streamed vertices: the corners in order as words (or 0 when they simply count up), the first one, how many in an
   // instance and in all, and where each stream buffer starts, in words
-  STREAM_CORNERS = 51, STREAM_FIRST = 52, STREAM_COUNT = 53, STREAM_TOTAL = 54, STREAM_BUFFERS = 55, TABLE_WORDS = 60
+  STREAM_CORNERS = 51, STREAM_FIRST = 52, STREAM_COUNT = 53, STREAM_TOTAL = 54, STREAM_BUFFERS = 55,
+  POINT_SIZE = 60, TABLE_WORDS = 61
 };
 constexpr unsigned STREAM_GROUP = 64;           // vertices a compute group works out
 struct PixelInputs {                            // how the two shaders are joined
@@ -29,7 +30,8 @@ struct PixelInputs {                            // how the two shaders are joine
 struct Translation {
   std::vector<uint32_t> code;
   const char* fault = nullptr;
-  std::array<uint32_t, 16> block_words{};       // how much of each uniform block it reads for certain
+  // How much of each uniform block it reads for certain. Two words come before the block: zero, and how many it has.
+  std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
   std::bitset<18> textures, compared, cubes;
@@ -42,6 +44,8 @@ struct Translation {
 class Translator {
 public:
   bool assume = false;                           // see Shader::assume
+  unsigned coarse = 0;                           // targets with signs in 10, 10, 10 and 2 bits that are drawn in a wider format
+  bool points = false;                           // for a vertex shader: it draws points
   explicit Translator(const DrawPacket& packet, unsigned stage)
       : packet_(packet), stage_(stage), program_(packet.draw.shaders[stage].program) {}
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
@@ -128,6 +132,7 @@ private:
   Id as_float(Id v) { return make(124, float_(), {v}); }
   Id as_word(Id v) { return make(124, uint_(), {v}); }
   Id add(Id a, Id b) { return make(128, uint_(), {a, b}); }
+  Id sub(Id a, Id b) { return make(130, uint_(), {a, b}); }
   Id choose(Id type, Id when, Id a, Id b) { return make(169, type, {when, a, b}); }
   Id exact(unsigned op, Id a, Id b) { const Id r = make(op, float_(), {a, b}); decorate(r, {42}); return r; }   // never fused with another
   Id memory_ = 0, base_ = 0;
@@ -186,7 +191,11 @@ private:
     out_.blocks.set(block);
     if (indexed) out_.indexed.set(block);
     out_.block_words[block] = std::max(out_.block_words[block], certain);
-    return word_at(add(add(start_of((stage_ ? PIXEL_BLOCKS : VERTEX_BLOCKS) + block), make(196, uint_(), {row, u(2)})), u(part)));
+    const Id start = start_of((stage_ ? PIXEL_BLOCKS : VERTEX_BLOCKS) + block), at = add(make(196, uint_(), {row, u(2)}), u(part));
+    if (!indexed) return word_at(add(start, at));
+    // Before the block: a zero, which is what a place outside of it reads, and its size
+    const Id inside = make(176, bool_(), {at, word_at(sub(start, u(1)))});
+    return word_at(choose(uint_(), inside, add(start, at), sub(start, u(2))));
   }
   std::array<Id, 5> previous_{};
   Id operand(Pair clause, Pair op, uint32_t input, bool absolute, unsigned words, unsigned end) {
@@ -741,6 +750,16 @@ private:
     }
     return true;
   }
+  // What 10, 10, 10 and 2 bits with a sign can hold: to the nearest step, halves away from zero, as color::fixed does it.
+  Id stepped(Id v) {
+    std::array<Id, 4> parts;
+    for (unsigned k = 0; k < 4; ++k) {
+      const Id limited = extra(43, float_(), {make(81, float_(), {v, k}), f(-1), f(1)}), most = f(k == 3 ? 1.f : 511.f), n = make(133, float_(), {limited, most});
+      const Id near = make(129, float_(), {n, choose(float_(), make(184, bool_(), {n, f(0)}), f(-.5f), f(.5f))});
+      parts[k] = make(136, float_(), {extra(3, float_(), {near}), most});
+    }
+    return make(80, vector_(4), {parts[0], parts[1], parts[2], parts[3]});
+  }
   Id zero4_ = 0;
   Id zero4() { if (!zero4_) { const Id t = vector_(4), z = f(0); zero4_ = next_++; put(types_, 44, {t, zero4_, z, z, z, z}); } return zero4_; }
 
@@ -885,7 +904,7 @@ private:
       for (unsigned i = 0; i < 8; ++i) if (wanted_ & out_.exported & 1u << i) {
         const Id to = global(3, vector_(4));
         decorate(to, {30, i});
-        store(to, load(vector_(4), colors_[i]));
+        store(to, coarse >> i & 1 ? stepped(load(vector_(4), colors_[i])) : load(vector_(4), colors_[i]));
       }
       if (own_depth_) {
         const Id to = global(3, float_());
@@ -901,6 +920,11 @@ private:
         v = make(82, vector_(4), {make(133, float_(), {make(129, float_(), {z, w}), f(.5f)}), v, 2});
       }
       store(to, v);
+      if (points) {
+        const Id size = global(3, float_());
+        decorate(size, {11, 1});
+        store(size, as_float(start_of(latte::POINT_SIZE)));
+      }
       for (unsigned j = 0; j < parameters_.size(); ++j) for (unsigned i = 0; i < inputs_.count; ++i) if (inputs_.parameter[i] == j) {
         const Id p = global(3, vector_(4));
         decorate(p, {30, i});
