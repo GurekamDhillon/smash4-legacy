@@ -1,7 +1,7 @@
 // Plays the game with no picture, no sound and an input script, and writes down a hash of every frame.
 //
 //     headless --image image.bin --script input.txt --frames N --log out.txt [--game game.wua] [--saves folder]
-//              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu [--pictures 1500,2940]]
+//              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu|both [--pictures 1500,2940]]
 //
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
     const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
-    if (drawing) gfx::sink = draw;
+    if (drawing) { gfx::sink = draw; pictures->before(f); }
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
