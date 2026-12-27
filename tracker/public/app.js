@@ -131,7 +131,7 @@ function activity(){
   const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),hero:r.who===0,from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
     note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')})):relayFeed
   const items=[
-    ...board.events.map(v=>({...v,hero:v.author==='Hero',from:'test',symbol:'badge',url:'#tests?check='+v.id})),
+    ...board.events.map(v=>({...v,hero:v.author==='Hero',from:'test',symbol:'badge',url:typeof v.source==='string'&&/^[a-f0-9]{40}$/.test(v.source)?git+'/commit/'+v.source:'#tests?check='+v.id})),
     ...pulls,
     ...commits.map(c=>({at:c.at,hero:contributor(c.author)==='Hero',from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
     ...relayItems
@@ -153,7 +153,7 @@ function activity(){
   }
   const html=v=>{
     const el=v.url?'a':'div'
-    return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.from==='github'?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.from==='test'?'arrow':'external'):''}</${el}>`
+    return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.url?.startsWith(git+'/')?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.url.startsWith('#')?'arrow':'external'):''}</${el}>`
   }
   $('#latest').innerHTML=items.slice(0,5).map(html).join('')
   $('#relay-latest').innerHTML=relayItems.slice(0,2).map(html).join('')
