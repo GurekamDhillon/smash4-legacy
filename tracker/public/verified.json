@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T01:34:14.499Z",
+  "updated": "2026-12-27T01:56:28.973Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1318,6 +1318,42 @@
       "name": "Reviewed Seimy’s picture checks in PR #19",
       "at": "2026-12-27T01:34:14.499Z",
       "note": "Found false passes on incomplete frames, missing pictures and CPU or GPU mismatches. The isolated integration branch now passes 33 regression tests. Vulkan output still needs a real match."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Optimized replay matched 220 rows across 31 restores",
+      "at": "2026-12-27T01:53:47.048Z",
+      "note": "Partial-title build 7a71bca matched the straight run. All 30 timed corrections missed 12 ms. Median restore took 1.06 ms and the seven game steps took 101.28 ms."
+    },
+    {
+      "id": "live-subframe",
+      "name": "24,000 localhost peer frames agreed in two comparison runs",
+      "at": "2026-12-27T01:53:48.048Z",
+      "note": "Legacy and Vanilla matched with hints on and off. Under contention the second synthetic run had more stalled ticks with hints. Physical clients and long-distance play are still open."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace submitted preview and session tests in #22",
+      "at": "2026-12-27T01:53:49.048Z",
+      "note": "Hero’s review caught stale controller panels and mutable results. #23 preserves the completed matchup through controller changes and verifies preference recovery after a process restart."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Both player profiles reached the input sampler",
+      "at": "2026-12-27T01:53:50.048Z",
+      "note": "295 synthetic host checks covered early, revised and committed remaps, a disconnected P2 and rematches. The retail window and controller path still need validation."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace’s #22 merged through #23",
+      "at": "2026-12-27T01:56:27.973Z",
+      "note": "Main ed24104 includes the preview, two-player panels, settings retry and session fixtures. All 12 Windows programs and 72 Python tests passed. Hero verified the host adapter against that merge."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Final peer acknowledgements now have a deadline",
+      "at": "2026-12-27T01:56:28.973Z",
+      "note": "Missing ACKs or final checksums can no longer wait indefinitely. Both local profiles finished two simulated games each at 80 ms one way and rejected mismatched profiles."
     }
   ]
 }
