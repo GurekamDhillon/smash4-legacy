@@ -61,6 +61,11 @@ target_include_directories(defense_rewind PRIVATE "${root}/runtime/ppc")
 target_compile_options(defense_rewind PRIVATE -ffp-contract=off -fno-strict-aliasing)
 target_link_libraries(defense_rewind PRIVATE s4_net)
 add_test(NAME defense_rewind COMMAND defense_rewind)
+add_executable(landing_feedback landing_feedback.cpp)
+target_include_directories(landing_feedback PRIVATE "${root}/runtime/ppc")
+target_compile_options(landing_feedback PRIVATE -ffp-contract=off -fno-strict-aliasing)
+target_link_libraries(landing_feedback PRIVATE s4_net)
+add_test(NAME landing_feedback COMMAND landing_feedback)
 set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
 add_custom_command(OUTPUT "${fiber}"
     COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"
