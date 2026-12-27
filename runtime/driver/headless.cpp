@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   os::Options options;
-  bool inspect_draws = false, sample_only = false;
+  bool inspect_draws = false, sample_only = false, clear_signed_scene = false;
   std::string draw_with, picture_frames;
   const std::vector<std::string> args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
@@ -73,6 +73,7 @@ int main(int argc, char** argv) {
     if (k == "--probe-update-only") { options.probe_update_only = true; --i; continue; }
     if (k == "--probe-draws") { inspect_draws = true; --i; continue; }
     if (k == "--sample-only") { sample_only = true; --i; continue; }
+    if (k == "--clear-signed-scene") { clear_signed_scene = true; --i; continue; }
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
     bool ok = v != nullptr;
     if (!ok) {}
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
   options.start_time = time;
   if (!picture_frames.empty() && draw_with.empty()) { std::fputs("--pictures needs --draw\n", stderr); return 2; }
   if (sample_only && picture_frames.empty()) { std::fputs("--sample-only needs --pictures\n", stderr); return 2; }
+  if (clear_signed_scene && draw_with != "card") { std::fputs("--clear-signed-scene requires --draw card\n", stderr); return 2; }
   if (sample_only) std::fputs("Diagnostic samples only. Intermediate graphics history is incomplete.\n", stderr);
   if (!draw_with.empty() && options.probe_update_only) { std::fputs("--draw does not go with the partial boot probe\n", stderr); return 2; }
   if (options.partial_archives && !options.probe_update_only) { std::fputs("--probe-base-files requires --probe-update-only\n", stderr); return 2; }
@@ -114,7 +116,7 @@ int main(int argc, char** argv) {
   hash_commands = gfx::sink;
   if (!draw_with.empty()) {
     pictures = std::make_unique<driver::Pictures>();
-    if (!pictures->open(draw_with, picture_frames, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
+    if (!pictures->open(draw_with, picture_frames, problem, clear_signed_scene)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
   }
   if (inspect_draws) draw_probe = std::make_unique<gfx::DrawProbe>();
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);

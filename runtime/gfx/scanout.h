@@ -42,6 +42,7 @@ struct ColorSurface {
   bool dirty = false, other = false;             // other: drawn in frames that the game took back since
   bool lasting = false;                          // a later frame than the one it was drawn in used it
   uint64_t written = 0, frame = 0;
+  bool composited = false;                      // signed light pass since the last swap
   std::vector<uint64_t> pixels;
   CardCopy card;
   std::vector<uint64_t> seen;                    // a sum of the game's own bytes for each page, from when we took over
@@ -124,6 +125,10 @@ public:
   // Off: the first thing we cannot do ends the picture, so nothing wrong is ever shown. On, for finding out what a game
   // needs: leave that one thing out, count it by name and go on. Pictures made this way may be wrong.
   bool keep_going = false;
+  // Broad reset for a headless diagnostic run.
+  bool clear_signed_scene = false;
+  bool prevent_light_feedback = false;          // only the single-card headless preview
+  uint64_t scene_clears = 0;
   const std::map<std::string, uint64_t>& left_out() const { return left_out_; }
   void leave_out(const char* why) { ++left_out_[why]; }
   Scanout() = default;
@@ -358,8 +363,25 @@ private:
     if (card) {
       CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_};
       for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
+      // Test whether a prior frame's postprocessing is fed back into an
+      // uncleared scene. Never erase a clear, copy or draw from this swap.
+      if (keep_going && color[0] && (clear_signed_scene || (prevent_light_feedback && color[0]->composited)) && to.sign[0] &&
+          color[0]->s.format == color::RGB10A2 && color[0]->frame != swaps_) {
+        auto& c = *color[0];
+        if (card->clear(c, 0, true)) on_the_card(c);
+        else { std::fill(c.pixels.begin(), c.pixels.end(), 0); changed(c); }
+        ++scene_clears;
+      }
       if (!card->draw(packet, to)) return block(card->fault());
+      // Only discard a scene after a successful signed, RGB-only fullscreen
+      // blend. Later overlays in this same frame do not undo the blend.
+      const bool light_pass = prevent_light_feedback && color[0] && to.sign[0] &&
+          color[0]->s.format == color::RGB10A2 && packet.draw.shape == 6 && packet.draw.count == 3 &&
+          (b.channel_masks & 15) == 7 && (b.blend[0] & 0x1fff) == 0x501 &&
+          (b.stages[1].textures[0][4] & 255) == 0x55;
+      const bool keep_light = color[0] && color[0]->frame == swaps_ && color[0]->composited;
       for (auto* c : color) if (c) on_the_card(*c);
+      if (color[0]) color[0]->composited = light_pass || keep_light;
       if (depth && changes) on_the_card(*depth);
       return true;
     }
@@ -452,7 +474,7 @@ private:
     return true;
   }
   void wrote(Depth& d) { d.written = clock_; d.other = false; }
-  void wrote(Color& c) { c.written = clock_; c.frame = swaps_; c.other = c.lasting = false; }
+  void wrote(Color& c) { c.written = clock_; c.frame = swaps_; c.other = c.lasting = c.composited = false; }
   // Before something new is drawn into a surface. A picture that already lasted, like the scene behind a pause, may be
   // wanted again when the game goes back. Others are drawn anew in every frame, and keeping those would cost too much.
   struct Kept { Surface s; uint64_t written = 0, until = 0, card = 0; std::vector<uint64_t> pixels; };

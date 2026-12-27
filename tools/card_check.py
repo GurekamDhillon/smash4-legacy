@@ -35,6 +35,9 @@ import sys
 import tempfile
 import time
 
+# The Windows embeddable distribution omits the script directory from sys.path.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,7 +186,8 @@ def look_at_samples(out, samples, screens, black):
         for screen in screens:
             path = out / "pictures" / f"{frame}-{screen}.bmp"
             try:
-                blank = evidence.is_blank(evidence.read_picture(path)[2])
+                pixels = evidence.read_picture(path)[2]
+                blank = evidence.is_blank(pixels)
             except FileNotFoundError:
                 bad.append((frame, f"no {screen} picture"))
                 continue
@@ -192,6 +196,14 @@ def look_at_samples(out, samples, screens, black):
                 continue
             if blank and not any(a <= frame <= b for a, b in black):
                 bad.append((frame, f"{screen} picture is blank"))
+            # A moving HUD can hide a washed-out stage from the blank and
+            # freeze checks. A flash can also be intentional, so flag these
+            # samples for inspection separately from the transport verdict.
+            if not blank:
+                white = sum(b >= 245 and g >= 245 and r >= 245
+                            for b, g, r in zip(pixels[0::4], pixels[1::4], pixels[2::4]))
+                if white * 2 >= len(pixels) // 4:
+                    print(f"REVIEW frame {frame} {screen}: {white / (len(pixels) // 4):.2%} near-white pixels")
     return bad
 
 
@@ -244,6 +256,8 @@ def verdict(out, args, code, script, samples, console):
         same, lines, first = evidence.compare_folders(out, args.same_as)
         print("\n".join("SAME AS, picture " + line for line in lines))
         bad += [] if same else [(first[0] if first else -1, "a picture is not the one of the reference")]
+    if getattr(args, "clear_signed_scene", False) and not re.fullmatch(r"SCENE CLEARS [0-9]+, diagnostic only", last("SCENE CLEARS ")):
+        bad.append((-1, "missing scene clear count"))
     if args.where == "both":
         comparison = re.fullmatch(r"COMPARED ([0-9]+) draws on the card and the CPU, ([0-9]+) differences", last("COMPARED "))
         if not comparison or not int(comparison[1]):
@@ -262,7 +276,7 @@ def verdict(out, args, code, script, samples, console):
     if last("NO GRAPHICS CARD"):
         print("UNAVAILABLE -", last("NO GRAPHICS CARD"))
         return 3
-    label = "DIAGNOSTIC ONLY" if args.sample_only or args.fixture else "PASS"
+    label = "DIAGNOSTIC ONLY" if args.sample_only or args.fixture or last("SCENE CLEARS ") else "PASS"
     print("NOT YET" if bad else label, "- inspect the images separately for visual correctness")
     return 1 if bad else 0
 
@@ -278,6 +292,7 @@ def main():
     parser.add_argument("--frames", type=int)
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
+    parser.add_argument("--clear-signed-scene", action="store_true", help="diagnostic only: clear the first signed RGB10A2 scene target on reuse after a swap")
     parser.add_argument("--before", type=Path, help="frames.txt of an earlier run of the same script. All of it must agree")
     parser.add_argument("--same-as", type=Path, help="folder of another run of the same script. Its log and its pictures must agree")
     parser.add_argument("--shares-start-with", type=Path, metavar="LOG", help="frames.txt of a run whose first inputs are the same. Only the frames in both are compared")
@@ -288,6 +303,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args()
+    if args.clear_signed_scene and args.where != "card":
+        parser.error("--clear-signed-scene is only for --with card")
     if args.timed_match and args.fixture:
         parser.error("--timed-match requires the real game")
     if args.frames is None:
@@ -331,6 +348,9 @@ def main():
     if args.sample_only:
         command.append("--sample-only")
         print("Sparse diagnostic. Intermediate pictures and timings do not represent continuous rendering.")
+    if args.clear_signed_scene:
+        command.append("--clear-signed-scene")
+        print("Diagnostic only. Signed scene history is being cleared.")
     if not args.fixture:
         command += ["--game", str(game)]
     print(f"Playing {args.frames} frames in the background. Results: {out.name}", flush=True)
@@ -340,7 +360,7 @@ def main():
     seconds = time.monotonic() - started
     console = text(out / "console.txt").splitlines()
     for line in console:
-        if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ")):
+        if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
             print(line)
     last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
     for line in console[last:] if last is not None else []:
