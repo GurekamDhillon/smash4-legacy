@@ -97,6 +97,25 @@ for profile_replay.py in place of the original script. Confirm gameplay
 separately. The preview used diagnostic runtime changes, and these new inputs
 can change gameplay. A passing probe cannot authorize Task 7.
 
+### Partial title diagnostic
+
+With only the update and four loose base archives available, supply the
+update parent directory as UPDATE_PARENT and the loose archive directory
+as BASE_FILES. Use a fresh evidence directory and the same reviewed input.
+
+```text
+python tests/rollback/verify.py --preview-probe --bin-dir BIN_DIR --image IMAGE --archive UPDATE_PARENT --probe-base-files BASE_FILES --script private/preview-route.txt --evidence private/partial-probe-01
+```
+
+This option requires the short preview route. Both headless runs receive
+`--probe-update-only` and `--probe-base-files`. The rewind process receives
+the same base directory. Each trace must begin with
+`diagnostic incomplete base title`, which the normal verifier rejects.
+The report has scope `partial-title-diagnostic` and keeps `task7_accepted`
+false even when every comparison and timing check succeeds. Keep this
+evidence separate from full-title and performance runs. The standard
+profiler does not accept partial traces.
+
 ## Later private run
 
 Wait for a real matched build and a demonstrated controllable two-player

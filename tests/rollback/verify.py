@@ -69,12 +69,14 @@ def fixture_script(end: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_trace(path: Path, start: int, end: int, ticks: int):
+def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False):
     """Reject two identical truncations, skipped rows, stalls and extra output."""
     with path.open("r", encoding="ascii") as log:
         def line():
             return log.readline().rstrip("\n")
 
+        if partial and line() != "diagnostic incomplete base title":
+            raise Failed("missing partial title marker")
         if line() != "s4 frame log 1":
             raise Failed("wrong trace version")
         meta = {}
@@ -183,7 +185,14 @@ def run(args, folder):
             script.write_text(probe_script(rows, args.start, end), encoding="ascii")
         elif rows and end > 3190:
             raise Failed("preview pauses at 3190. Use --preview-probe or supply a longer playable route")
+    partial = args.probe_base_files is not None
     archive = ["--game", args.archive] if args.archive else []
+    trial_files = [args.archive] if args.archive else []
+    if partial:
+        if not args.preview_probe or not args.archive or synthetic:
+            raise Failed("partial title data is restricted to the short preview probe")
+        archive.extend(["--probe-update-only", "--probe-base-files", args.probe_base_files])
+        trial_files.extend(["--probe-base-files", args.probe_base_files])
     traces = [folder / f"straight-{i}.txt" for i in range(2)]
 
     def launch(label, command):
@@ -207,14 +216,14 @@ def run(args, folder):
         launch(f"straight-{i}", [binary / ("headless" + ext), "--image", image,
                                   "--script", script, "--frames", str(end), "--from", str(args.start),
                                   "--time", str(args.ticks), "--log", log, *archive])
-        parsed.append(read_trace(log, args.start, end, args.ticks))
+        parsed.append(read_trace(log, args.start, end, args.ticks, partial=partial))
     compare(*parsed)
     meta = parsed[0][0]
     if not synthetic and meta["revision"] == "unknown":
         raise Failed("rebuild external target with S4_REVISION set")
-    output = launch("rollback", [binary / ("rollback_trial" + ext), image, script, traces[0],
-                                 *([args.archive] if args.archive else [])])
-    report = {"scope": "synthetic" if synthetic else "external-unverified",
+    output = launch("rollback", [binary / ("rollback_trial" + ext), image, script, traces[0], *trial_files])
+    scope = "synthetic" if synthetic else "external-unverified"
+    report = {"scope": "partial-title-diagnostic" if partial else scope,
               "task7_accepted": False, "platform": platform.platform(), "headless": meta,
               "straight_processes": 2, "straight_rows_each": end - args.start,
               "first_confirmed": args.start, "last_confirmed": args.start + args.frames - 1,
@@ -237,9 +246,13 @@ def main():
     parser.add_argument("--script", type=Path)
     parser.add_argument("--image", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--probe-base-files", type=Path,
+                        help="private loose archive directory, only for --preview-probe with an update parent")
     parser.add_argument("--bin-dir", type=Path)
     parser.add_argument("--evidence", type=Path, help="new private directory, otherwise temporary")
     args = parser.parse_args()
+    if args.probe_base_files and not args.preview_probe:
+        parser.error("--probe-base-files is restricted to --preview-probe")
     if args.preview_probe and not (args.image and args.archive and args.evidence):
         parser.error("preview probe requires an external image, archive and fresh evidence directory")
     if args.frames is None:

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -51,6 +52,12 @@ class PreviewTests(unittest.TestCase):
             with self.assertRaisesRegex(verify.Failed, "reviewed"):
                 verify.run(args, Path(td))
 
+    def test_partial_requires_preview_cli(self):
+        result = subprocess.run([sys.executable, verify.__file__, "--probe-base-files", "unused"],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--probe-base-files is restricted to --preview-probe", result.stderr)
+
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
@@ -76,6 +83,55 @@ complete
     def read(self, text):
         self.trace.write_text(text, encoding="ascii")
         return verify.read_trace(self.trace, 5, 7, 0)
+
+    def test_partial_marker_is_mandatory_and_exclusive(self):
+        marker = "diagnostic incomplete base title\n"
+        expected = self.read(self.good)
+        with self.assertRaisesRegex(verify.Failed, "missing partial title marker"):
+            verify.read_trace(self.trace, 5, 7, 0, partial=True)
+        with self.assertRaisesRegex(verify.Failed, "wrong trace version"):
+            self.read(marker + self.good)
+        self.assertEqual(verify.read_trace(self.trace, 5, 7, 0, partial=True), expected)
+        self.trace.write_text(marker * 2 + self.good, encoding="ascii")
+        with self.assertRaisesRegex(verify.Failed, "wrong trace version"):
+            verify.read_trace(self.trace, 5, 7, 0, partial=True)
+
+    def test_preview_commands_and_scope(self):
+        # Isolate argument forwarding and reporting from the real game.
+        folder = self.trace.parent
+        args = argparse.Namespace(start=3000, frames=1, image=Path("image"), script=folder / "route",
+                                  bin_dir=folder, archive=Path("game"), preview_probe=True,
+                                  ticks=0, timeout=60, probe_base_files=None)
+        args.script.write_text("\n".join(PreviewTests.rows), encoding="ascii")
+        header = self.good.split("5 101 ")[0].replace("from 5\nframes 7", "from 3000\nframes 3007")
+        rows = "".join(f"{f} {f-100} " + " ".join(["0"*16]*4) + "\n" for f in range(3000, 3007))
+        summary = ("confirmed=1 depth=7 endpoints=1 predicted=7 divergent_draws=1 differences=0\n"
+                   "load_plus_seven_ms n=1 p50=1.0 p95=1.0 p99=1.0 max=1.0 at_or_over_12=0\n")
+
+        def fake(command, **kwargs):
+            if "--log" in command:
+                marker = "diagnostic incomplete base title\n" if "--probe-update-only" in command else ""
+                command[command.index("--log")+1].write_text(marker + header + rows + "complete\n")
+                return subprocess.CompletedProcess(command, 0, stdout="")
+            return subprocess.CompletedProcess(command, 0, stdout=summary)
+
+        for partial in (False, True):
+            args.probe_base_files = Path("loose") if partial else None
+            with self.subTest(partial=partial), patch.object(verify, "preview_records", return_value=PreviewTests.rows), \
+                    patch.object(verify.platform, "platform", return_value="fixture"), \
+                    patch.object(subprocess, "run", side_effect=fake) as launch, patch("builtins.print"):
+                verify.run(args, folder)
+                self.assertEqual(len(launch.call_args_list), 3)
+                extra = ["--probe-base-files", Path("loose")] if partial else []
+                for call in launch.call_args_list[:2]:
+                    command = call.args[0]
+                    self.assertEqual(command[command.index("--game")+1:],
+                                     [args.archive] + (["--probe-update-only"] if partial else []) + extra)
+                self.assertEqual(launch.call_args_list[-1].args[0][4:], [args.archive] + extra)
+                report = json.loads((folder / "result.json").read_text())
+                self.assertEqual(report["scope"], "partial-title-diagnostic" if partial else "external-unverified")
+                self.assertIs(report["task7_accepted"], False)
+                self.assertIn("No match or performance approval", report["diagnostic"])
 
     def test_identical_incomplete_logs_are_not_accepted(self):
         for variant in [self.good[:-9], self.good + "complete\n", self.good.replace("6 102", "5 102"),
