@@ -39,7 +39,7 @@ static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
   X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
+  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdFillBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
   X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkGetQueryPoolResults) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetDepthBias) \
@@ -188,6 +188,9 @@ public:
     // For comparing: S4_TILES=0 leaves all of that to the processor. Then the report has no pictures into the card's memory.
     const char* tiles = std::getenv("S4_TILES");
     tiles_ = streams_ && !(tiles && *tiles == '0');
+    // For finding pictures that differ from run to run: S4_FILL=0 to 255 puts this in all memory that nobody has written yet.
+    // Two runs with different numbers must be the same.
+    if (const char* fill = std::getenv("S4_FILL"); fill && *fill) { fill_ = uint8_t(std::atoi(fill)) * 0x01010101u; fills_ = true; }
     // Pixels for textures the shader names but the game never set would be a mistake: there is no stand-in picture.
     fault_ = name_.c_str();
     return begin(0) || (why = "Vulkan could not start recording", false);
@@ -854,6 +857,8 @@ private:
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
   struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving; } count_{};
+  bool fills_ = false;
+  uint32_t fill_ = 0;
   bool tiles_ = false;                           // pictures can be rearranged on the card
   VkDescriptorSetLayout tile_sets_ = VK_NULL_HANDLE;
   VkPipelineLayout tile_layout_ = VK_NULL_HANDLE;
@@ -951,7 +956,11 @@ private:
     VkMemoryRequirements r;
     vkGetBufferMemoryRequirements(device_, b.buffer, &r);
     b.size = size;
-    if (!here) return allocate(r, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, b.memory) && !vkBindBufferMemory(device_, b.buffer, b.memory, 0);
+    if (!here) {
+      if (!allocate(r, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, b.memory) || vkBindBufferMemory(device_, b.buffer, b.memory, 0)) return false;
+      if (fills_) { end_drawing(); barrier(); vkCmdFillBuffer(command_, b.buffer, 0, VK_WHOLE_SIZE, fill_); }
+      return true;
+    }
     return allocate(r, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT, b.memory) &&
            !vkBindBufferMemory(device_, b.buffer, b.memory, 0) && !vkMapMemory(device_, b.memory, 0, VK_WHOLE_SIZE, 0, (void**)&b.data);
   }
@@ -964,6 +973,7 @@ private:
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(command_, &info)) return false;
     batches_[now_].moves = 0;
+    if (fills_) std::memset(ring_.data + batches_[now_].begin, int(fill_ & 255), segment_);
     if (clock_) { vkCmdResetQueryPool(command_, clock_, now_ * times_each, times_each); vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, clock_, now_ * times_each); }
     return true;
   }
@@ -1155,7 +1165,23 @@ private:
     m.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; m.newLayout = VK_IMAGE_LAYOUT_GENERAL;
     m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; m.image = i.image; m.subresourceRange = {aspects, 0, levels, 0, layers};
     vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
+    if (fills_) blot(i);
     return true;
+  }
+  // For S4_FILL: something nobody asked for in every pixel
+  void blot(const Image& i) {
+    end_drawing();
+    barrier();
+    const VkImageSubresourceRange all{i.aspects, 0, i.levels, 0, i.layers};
+    const float v = float(fill_ & 255) / 255;
+    if (i.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
+      const VkClearDepthStencilValue z{v, fill_ & 255};
+      vkCmdClearDepthStencilImage(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &all);
+    } else if (i.format < VK_FORMAT_BC1_RGB_UNORM_BLOCK || i.format > VK_FORMAT_BC7_SRGB_BLOCK) {
+      const VkClearColorValue c{{v, 1 - v, v, 1 - v}};
+      vkCmdClearColorImage(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, &c, 1, &all);
+    }
+    stale_ = true;
   }
   // Rows of pixels or blocks into one level or aspect. The bytes go through the large buffer.
   uint8_t* into(size_t bytes, uint32_t& at) {
@@ -1431,6 +1457,7 @@ private:
       i = std::move(*it);
       spare_.erase(it);
       i.version = ++versions_; i.serial = 0; i.drawn = i.rough = false;
+      if (fills_) blot(i);
       return true;
     }
     return make_image(i, width, height, 1, format, usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspects);
