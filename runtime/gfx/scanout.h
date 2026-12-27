@@ -77,6 +77,11 @@ public:
   virtual uint64_t keep_screen(ColorSurface&, uint32_t, uint32_t) { return 0; }
   virtual bool read_screen(uint64_t, std::vector<uint32_t>&) { return false; }
   virtual void drop_screen(uint64_t) {}
+  // Kept screens in a window. The handles are the system's; `resize` after the window changed.
+  virtual bool window(void*, void*, uint32_t, uint32_t) { return false; }
+  virtual bool resize(uint32_t, uint32_t) { return false; }
+  virtual bool present(uint64_t) { return false; }
+  virtual uint64_t presented() const { return 0; }
   virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
   virtual void next_frame() {}
   virtual std::string report() const { return {}; }
@@ -163,6 +168,8 @@ public:
     }
     return out.image.rgba.empty() ? nullptr : &out.image;
   }
+  // The finished picture as the card has it, for Card::present. 0: there is none, or not on the card.
+  uint64_t on_card(uint32_t target) const { return valid_ && (target == 1 || target == 4) ? front_[target == 4].card : 0; }
   // How often pixels had to come back from the card, and for what. Each time the processor waits for the card.
   const std::map<std::string, uint64_t>& read_back() const { return read_back_; }
   uint64_t vertices_back() const { return memory_.settled(); }

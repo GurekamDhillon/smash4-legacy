@@ -21,32 +21,12 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include "arguments.h"
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
 #ifndef S4_BUILD
 #define S4_BUILD "unknown"
-#endif
-
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-// Windows gives main() names in an old code page. The .wua and the saves folder want UTF-8.
-static std::vector<std::string> arguments(int, char**) {
-  int n = 0;
-  std::vector<std::string> out;
-  wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n);
-  for (int i = 0; w && i < n; ++i) {
-    std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr), 0);
-    WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), (int)s.size(), nullptr, nullptr);
-    s.pop_back();
-    out.push_back(s);
-  }
-  LocalFree(w);
-  return out;
-}
-#else
-static std::vector<std::string> arguments(int argc, char** argv) { return {argv, argv + argc}; }
 #endif
 
 static bool number(const char* text, uint64_t& v) {

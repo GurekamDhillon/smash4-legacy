@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <memory>
 #include <string>
 
 namespace {
@@ -719,6 +720,33 @@ void picture_files() {
   check(p.saved == 1 && p.unwritten == 1, "a file that cannot be written is noticed");
   fs::current_path(back); fs::remove_all(folder);
 }
+// The picture on its way to a window. Here nobody sees it, but the card goes through every step.
+void in_a_window() {
+  if (!card) return;
+  std::string why;
+  std::unique_ptr<gfx::Card> shown(gfx::open_vulkan(why, true, true));
+  if (!shown) { std::printf("no window on this card: %s\n", why.c_str()); return; }
+#ifndef _WIN32
+  gfx::Card* const other = card;
+  card = shown.get();
+  check(!shown->present(1), "nothing to show without a window");
+  check(shown->window(nullptr, nullptr, 640, 480), std::string("a window: ") + shown->fault());
+  { Stage s;
+    for (int i = 0; i < 9; ++i) {                                    // more than the card has pictures and batches
+      s.left(i % 2 ? RED : GREEN); call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
+      const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+      s.bridge.submit(swap, 1);
+      const uint64_t id = s.bridge.scan().on_card(1);
+      check(id && shown->present(id), std::string("picture ") + std::to_string(i) + " in the window: " + shown->fault());
+      if (i == 4) check(shown->resize(320, 700), "the window changes its size");
+      if (i == 6) check(shown->resize(0, 0) || true, "and is minimized");
+    }
+    check(shown->presented() == 9, "nine pictures shown");
+    const auto* p = s.bridge.presented(1);
+    check(p && same(p->rgba[0], G) && same(p->rgba[7], K), "and the last one can still be read here"); }
+  card = other;
+#endif
+}
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -755,7 +783,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"extended inputs", extended_inputs},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

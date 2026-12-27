@@ -84,8 +84,8 @@ def optimized(folder, fast):
     return new
 
 
-def build(folder, out, jobs=2):
-    """Links headless-card next to headless, with its own scheduler. Returns the program."""
+def build(folder, out, jobs=2, target="headless"):
+    """Links headless-card next to headless (or play-card next to play), with its own scheduler. Returns the program."""
     subprocess.run(["cmake", str(folder)], check=True, stdout=subprocess.DEVNULL)
     source = (ROOT / "runtime/sched/scheduler.cpp").read_text(encoding="utf8")
     for near in ('"scheduler.h"', '"../platform/pages.h"'):
@@ -108,14 +108,14 @@ def build(folder, out, jobs=2):
         sys.exit("the build file is not what this tool expects")
     ninja = re.sub(r"(sched/scheduler\.cpp)(\.o(?:bj)?)(?=[ \n])", r"\1.card\2", ninja)
     end = ".exe" if (sys.platform == "win32") else ""
-    for name in ("headless.exe", "headless.pdb", "headless.lib") if end else ("headless",):
-        ninja = re.sub(r"(?<![\w./-])" + re.escape(name) + r"(?![\w./-])", name.replace("headless", "headless-card"), ninja)
+    for name in (f"{target}.exe", f"{target}.pdb", f"{target}.lib") if end else (target,):
+        ninja = re.sub(r"(?<![\w./-])" + re.escape(name) + r"(?![\w./-])", name.replace(target, target + "-card"), ninja)
     (folder / "card.ninja").write_text(ninja, encoding="utf8")
     with (out / "build-log.txt").open("wb") as log:
-        code = subprocess.run(["ninja", "-f", "card.ninja", f"-j{jobs}", "headless-card" + end], cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET).returncode
+        code = subprocess.run(["ninja", "-f", "card.ninja", f"-j{jobs}", target + "-card" + end], cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET).returncode
     if code:
         sys.exit("the build failed. The end of its log:\n" + "\n".join(text(out / "build-log.txt").splitlines()[-15:]))
-    return folder / ("headless-card" + end)
+    return folder / (target + "-card" + end)
 
 
 def main():

@@ -30,10 +30,19 @@ namespace {
   X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) \
+  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
   X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
+// Only for a window
+#define S4_VK_SURFACE(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
+#define S4_VK_SHOW(X) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
+#ifdef _WIN32
+// From vulkan_win32.h, the only thing we need of it
+struct Win32Surface { VkStructureType type; const void* next; VkFlags flags; HINSTANCE instance; HWND window; };
+constexpr auto WIN32_SURFACE = VkStructureType(1000009000);
+using CreateWin32Surface = VkResult(VKAPI_PTR*)(VkInstance, const Win32Surface*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+#endif
 
 uint64_t mix(uint64_t h, const void* data, size_t n) {
   const auto* p = static_cast<const uint8_t*>(data);
@@ -50,7 +59,7 @@ uint64_t mix(uint64_t h, const void* data, size_t n) {
 
 class VulkanDraw final : public Card {
 public:
-  bool check_shaders = false;
+  bool check_shaders = false, for_window = false;
   ~VulkanDraw() override { close(); }
 
   bool open(std::string& why) {
@@ -59,9 +68,16 @@ public:
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     info.pApplicationInfo = &app;
+#ifdef _WIN32
+    const char* extras[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
+#else
+    const char* extras[] = {"VK_KHR_surface", "VK_EXT_headless_surface"};
+#endif
+    if (for_window) { info.enabledExtensionCount = 2; info.ppEnabledExtensionNames = extras; }
     if (create_instance_(&info, nullptr, &instance_) != VK_SUCCESS) { why = "Vulkan 1.3 could not be started"; return false; }
 #define X(name) if (!(name = (PFN_##name)get_instance_(instance_, #name))) { why = "missing " #name; return false; }
     S4_VK_INSTANCE(X)
+    if (for_window) { S4_VK_SURFACE(X) }
 #undef X
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(instance_, &n, nullptr);
@@ -101,9 +117,12 @@ public:
     queue.queueFamilyIndex = family_; queue.queueCount = 1; queue.pQueuePriorities = &priority;
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &want};
     device.queueCreateInfoCount = 1; device.pQueueCreateInfos = &queue;
+    const char* show = "VK_KHR_swapchain";
+    if (for_window) { device.enabledExtensionCount = 1; device.ppEnabledExtensionNames = &show; }
     if (vkCreateDevice(physical_, &device, nullptr, &device_) != VK_SUCCESS) { why = "the graphics card could not be opened"; return false; }
 #define X(name) if (!(name = (PFN_##name)vkGetDeviceProcAddr(device_, #name))) { why = "missing " #name; return false; }
     S4_VK_DEVICE(X)
+    if (for_window) { S4_VK_SHOW(X) }
 #undef X
     vkGetDeviceQueue(device_, family_, 0, &queue_);
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
@@ -450,6 +469,105 @@ public:
     for (size_t i = 0; i < rgba.size(); ++i) { uint32_t v; std::memcpy(&v, p + i * 4, 4); rgba[i] = ppc::swapped(v); }
     return true;
   }
+  bool window(void* program, void* handle, uint32_t width, uint32_t height) override {
+    if (!for_window) return fail("opened without a window");
+#ifdef _WIN32
+    const auto create = (CreateWin32Surface)(void*)get_instance_(instance_, "vkCreateWin32SurfaceKHR");
+    const Win32Surface info{WIN32_SURFACE, nullptr, 0, (HINSTANCE)program, (HWND)handle};
+#else
+    (void)program; (void)handle;                                       // for tests: a window nobody sees
+    const auto create = (PFN_vkCreateHeadlessSurfaceEXT)get_instance_(instance_, "vkCreateHeadlessSurfaceEXT");
+    const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT, nullptr, 0};
+#endif
+    VkBool32 fits = VK_FALSE;
+    if (!create || create(instance_, &info, nullptr, &surface_) || vkGetPhysicalDeviceSurfaceSupportKHR(physical_, family_, surface_, &fits) || !fits) return fail("the graphics card cannot draw in a window");
+    VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (auto& b : batches_) if (vkCreateSemaphore(device_, &signal, nullptr, &b.arrived)) return fail("the graphics card is out of memory");
+    return resize(width, height);
+  }
+  // Pictures for the window, as many as the card wants to have at once. Called again when the window changes.
+  bool resize(uint32_t width, uint32_t height) override {
+    if (!surface_) return fail("no window");
+    wanted_width_ = width; wanted_height_ = height;
+    VkSurfaceCapabilitiesKHR can;
+    if (!flush(true) || vkDeviceWaitIdle(device_) || vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &can)) return fail("the window is gone");
+    if (can.currentExtent.width != 0xFFFFFFFF) { width = can.currentExtent.width; height = can.currentExtent.height; }
+    else { width = std::clamp(width, can.minImageExtent.width, can.maxImageExtent.width); height = std::clamp(height, can.minImageExtent.height, can.maxImageExtent.height); }
+    out_width_ = width; out_height_ = height;
+    if (!width || !height) return true;                                // minimized: nothing to show until it comes back
+    uint32_t n = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(n);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, formats.data());
+    const VkSurfaceFormatKHR* chosen = nullptr;                        // the game's colors are finished: no other conversion
+    for (const auto& f : formats) if (f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) { chosen = &f; break; }
+    if (!chosen || !(can.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return fail("the window has no usable format");
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &n, nullptr);
+    std::vector<VkPresentModeKHR> modes(n);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &n, modes.data());
+    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    info.surface = surface_; info.minImageCount = std::max(can.minImageCount + 1, 3u);
+    if (can.maxImageCount) info.minImageCount = std::min(info.minImageCount, can.maxImageCount);
+    info.imageFormat = chosen->format; info.imageColorSpace = chosen->colorSpace; info.imageExtent = {width, height}; info.imageArrayLayers = 1;
+    info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT; info.preTransform = can.currentTransform;
+    info.compositeAlpha = can.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    // Mailbox never makes the game wait for the screen and never tears. Every card has the other one.
+    info.presentMode = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_MAILBOX_KHR) != modes.end() ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+    info.clipped = VK_TRUE; info.oldSwapchain = chain_;
+    VkSwapchainKHR made = VK_NULL_HANDLE;
+    const bool ok = !vkCreateSwapchainKHR(device_, &info, nullptr, &made);
+    vkDestroySwapchainKHR(device_, chain_, nullptr);
+    for (auto s : shown_) vkDestroySemaphore(device_, s, nullptr);
+    shown_.clear(); outs_.clear();
+    chain_ = made;
+    if (!ok) return fail("the window has no pictures");
+    vkGetSwapchainImagesKHR(device_, chain_, &n, nullptr);
+    outs_.resize(n); shown_.resize(n);
+    vkGetSwapchainImagesKHR(device_, chain_, &n, outs_.data());
+    VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (auto& s : shown_) if (vkCreateSemaphore(device_, &signal, nullptr, &s)) return fail("the graphics card is out of memory");
+    return true;
+  }
+  // Puts a kept screen in the window, as large as it fits, with black around it.
+  bool present(uint64_t id) override {
+    const auto it = screens_.find(id);
+    if (!surface_ || it == screens_.end()) return fail("no picture for the window");
+    if (!out_width_ || !out_height_) return resize(wanted_width_, wanted_height_);
+    uint32_t which = 0;
+    VkResult got = vkAcquireNextImageKHR(device_, chain_, 1000000000ull, batches_[now_].arrived, VK_NULL_HANDLE, &which);
+    if (got == VK_ERROR_OUT_OF_DATE_KHR) return resize(wanted_width_, wanted_height_);      // this one is lost, the next one fits
+    if (got != VK_SUCCESS && got != VK_SUBOPTIMAL_KHR) return got == VK_TIMEOUT || got == VK_NOT_READY ? true : fail("the window is gone");
+    const Image& from = it->second.image;
+    end_drawing();
+    barrier();
+    auto turn = [&](VkImageLayout a, VkImageLayout b, VkAccessFlags before, VkAccessFlags after) {
+      VkImageMemoryBarrier m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+      m.srcAccessMask = before; m.dstAccessMask = after; m.oldLayout = a; m.newLayout = b; m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      m.image = outs_[which]; m.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
+    };
+    turn(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+    const VkClearColorValue black{};
+    const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(command_, outs_[which], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+    turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    const double size = std::min(double(out_width_) / from.width, double(out_height_) / from.height);
+    const int32_t w = std::max(1, int32_t(from.width * size + .5)), h = std::max(1, int32_t(from.height * size + .5)), x = (int32_t(out_width_) - w) / 2, y = (int32_t(out_height_) - h) / 2;
+    VkImageBlit b{};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = {int32_t(from.width), int32_t(from.height), 1};
+    b.dstOffsets[0] = {x, y, 0}; b.dstOffsets[1] = {x + w, y + h, 1};
+    vkCmdBlitImage(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, outs_[which], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+    turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
+    if (!flush(false, batches_[now_].arrived, shown_[which])) return false;
+    VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    info.waitSemaphoreCount = 1; info.pWaitSemaphores = &shown_[which]; info.swapchainCount = 1; info.pSwapchains = &chain_; info.pImageIndices = &which;
+    got = vkQueuePresentKHR(queue_, &info);
+    ++presented_;
+    if (got == VK_ERROR_OUT_OF_DATE_KHR || got == VK_SUBOPTIMAL_KHR) return resize(wanted_width_, wanted_height_);
+    return got == VK_SUCCESS || fail("the window is gone");
+  }
+  uint64_t presented() const override { return presented_; }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
   void touched(uint32_t at, uint32_t bytes) override {
     for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
@@ -477,7 +595,7 @@ private:
   static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
   static constexpr VkFormatFeatureFlags drawable = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 #define X(name) PFN_##name name = nullptr;
-  S4_VK_INSTANCE(X) S4_VK_DEVICE(X)
+  S4_VK_INSTANCE(X) S4_VK_DEVICE(X) S4_VK_SURFACE(X) S4_VK_SHOW(X)
 #undef X
   struct Buffer { VkBuffer buffer = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; uint8_t* data = nullptr; uint64_t size = 0; };
   struct Image {
@@ -501,6 +619,7 @@ private:
   }
   struct Batch {
     VkCommandPool commands = VK_NULL_HANDLE; VkCommandBuffer command = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE; VkDescriptorPool descriptors = VK_NULL_HANDLE;
+    VkSemaphore arrived = VK_NULL_HANDLE;        // the window has a free picture
     uint64_t begin = 0;                          // its part of the large buffer
     bool busy = false;
     std::vector<Image> retired;                  // pictures that go when the card is done with this batch
@@ -517,6 +636,12 @@ private:
   VkPhysicalDeviceMemoryProperties memory_{};
   uint32_t family_ = 0;
   VkQueue queue_ = VK_NULL_HANDLE;
+  VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+  VkSwapchainKHR chain_ = VK_NULL_HANDLE;
+  std::vector<VkImage> outs_;                    // the window's pictures
+  std::vector<VkSemaphore> shown_;               // for each of them: ready to be shown
+  uint32_t out_width_ = 0, out_height_ = 0, wanted_width_ = 0, wanted_height_ = 0;
+  uint64_t presented_ = 0;
   std::array<Batch, 3> batches_;
   unsigned now_ = 0;                             // the batch being written
   VkCommandBuffer command_ = VK_NULL_HANDLE;
@@ -578,9 +703,14 @@ private:
       for (auto* b : {&ring_, &back_}) { vkDestroyBuffer(device_, b->buffer, nullptr); vkFreeMemory(device_, b->memory, nullptr); }
       vkDestroyPipelineLayout(device_, layout_, nullptr); vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
       for (auto& b : batches_) { vkDestroyDescriptorPool(device_, b.descriptors, nullptr); vkDestroyFence(device_, b.fence, nullptr); vkDestroyCommandPool(device_, b.commands, nullptr); }
+      for (auto& b : batches_) vkDestroySemaphore(device_, b.arrived, nullptr);
+      for (auto s : shown_) vkDestroySemaphore(device_, s, nullptr);
+      if (chain_) vkDestroySwapchainKHR(device_, chain_, nullptr);
       vkDestroyDevice(device_, nullptr);
       device_ = VK_NULL_HANDLE;
     }
+    if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
+    surface_ = VK_NULL_HANDLE;
     if (instance_ && vkDestroyInstance) vkDestroyInstance(instance_, nullptr);
     instance_ = VK_NULL_HANDLE;
   }
@@ -637,11 +767,14 @@ private:
     return true;
   }
   // Hands over what was collected. wait: until the card has done it, because its results are wanted here.
-  bool flush(bool wait = false) {
+  bool flush(bool wait = false, VkSemaphore after = VK_NULL_HANDLE, VkSemaphore then = VK_NULL_HANDLE) {
     end_drawing();
     barrier();
     VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     info.commandBufferCount = 1; info.pCommandBuffers = &command_;
+    const VkPipelineStageFlags at = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    if (after) { info.waitSemaphoreCount = 1; info.pWaitSemaphores = &after; info.pWaitDstStageMask = &at; }
+    if (then) { info.signalSemaphoreCount = 1; info.pSignalSemaphores = &then; }
     if (vkEndCommandBuffer(command_) || vkQueueSubmit(queue_, 1, &info, batches_[now_].fence)) return fail("the graphics card stopped answering");
     count_.data += used_ - batches_[now_].begin; ++count_.batches;
     batches_[now_].busy = true;
@@ -1343,9 +1476,9 @@ private:
   }
 };
 
-Card* open_vulkan(std::string& why, bool check_shaders) {
+Card* open_vulkan(std::string& why, bool check_shaders, bool for_window) {
   auto* v = new VulkanDraw;
-  v->check_shaders = check_shaders;
+  v->check_shaders = check_shaders; v->for_window = for_window;
   if (v->open(why)) return v;
   delete v;
   return nullptr;
