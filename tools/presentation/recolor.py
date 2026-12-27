@@ -38,6 +38,11 @@ FIRST = 8               # the new outfits are c08 and c09, as Little Mac's own n
 PART = re.compile(r"fighter/(\w+)/model/(\w+)/c(\d\d)/")
 PORTRAITS = [kind for kind in outfits.PICTURES if kind != "stock_90"]
 MIIS = {"miifighter": [15, 60], "miigunner": [36, 60], "miiswordsman": [15, 60]}     # with the hues of skin and gold
+# How the game goes from a costume slot to the voice, for those with more than one. Read from the USA v304 program, in the
+# function at 0x030C0C34. A new outfit has to look like the one its slot sounds like.
+VOICES = {"wiifit": lambda slot: slot % 2, "reflet": lambda slot: slot % 2, "cloud": lambda slot: slot % 2, "kamui": lambda slot: slot % 2,
+          "bayonetta": lambda slot: slot >= 4, "pikmin": lambda slot: slot >= 4,
+          "koopajr": lambda slot: slot if slot < 8 else 0}      # there is no file for 8 and 9, and then the first one counts
 OPTIONAL = {"saturation", "brightness", "keep"}
 
 
@@ -49,11 +54,13 @@ def recipes(path=RECIPES):
         raise Invalid(f"{path.name}: {error}") from None
     for fighter, two in rows.items():
         need(len(two) == 2, fighter, "expected two outfits")
-        for r in two:
+        for slot, r in enumerate(two, FIRST):
             need({"from", "turn", "learn"} <= r.keys() <= {"from", "turn", "learn"} | OPTIONAL, fighter, "unknown recipe")
             need(r["from"] in range(8) and all(s in range(8) for s in r["learn"]), fighter, "unknown costume slot")
             need(not r["learn"] or (r["from"] in r["learn"] and len(set(r["learn"])) > 1), fighter, "cannot learn from these")
             need(r["learn"] or "keep" in r, fighter, "says nothing about what stays")
+            voice = VOICES.get(fighter, lambda slot: 0)
+            need(voice(slot) == voice(r["from"]), fighter, "would have the voice of another costume")
         need(two[0] != two[1], fighter, "the same outfit twice")
     return rows
 

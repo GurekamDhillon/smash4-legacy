@@ -39,6 +39,19 @@ at the sheet.
   the same recipe.
 - Portraits get an ID that starts with `0x2A`, and the game's own start with `0x28`. Whether the menus care is not known.
 
+## Voices
+
+Seven fighters have more than one voice, or sounds of their own for some costumes. The game's program goes from the slot to the
+voice, and a new outfit has to look like the costume its slot sounds like. The tool refuses a recipe that does not.
+
+| Fighter | Which voice | So slots 8 and 9 are made from |
+|---|---|---|
+| Wii Fit Trainer, Robin, Cloud, Corrin | Even or odd slot | An even and an odd one |
+| Bayonetta, Olimar | The first four, or all after them | Bayonetta's first look, and Alph |
+| Bowser Jr. | A file for each of the first eight. Without one, that of slot 0 | Bowser Jr. himself |
+
+Little Mac has 16 of his own. This was read from the program and has not been heard.
+
 ## Miis
 
 A Mii has 32 to 35 suits, all with their own model, and one picture for all of them. The game's table gives a Mii one costume,

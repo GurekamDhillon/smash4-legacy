@@ -215,6 +215,20 @@ class Outfits(unittest.TestCase):
             with self.assertRaises(dump.Invalid):
                 recolor.recipes(path)
 
+    def test_voices_fit(self):
+        """Slots 8 and 9 sound like an even and an odd one, or like the second half, or like the first costume."""
+        def two(first, second):
+            path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "r.json"
+            rows = [{"from": slot, "turn": turn, "learn": [], "keep": [0, 9]} for turn, slot in enumerate((first, second))]
+            path.write_text(json.dumps({fighter: rows}), "utf-8")
+            return path
+        for fighter, good, bad in (("reflet", (4, 3), (3, 4)), ("cloud", (0, 1), (0, 2)), ("bayonetta", (4, 7), (3, 7)), ("pikmin", (5, 4), (5, 0)),
+                                   ("koopajr", (0, 0), (0, 3)), ("fox", (1, 6), None)):
+            self.assertIn(fighter, recolor.recipes(two(*good)))
+            if bad:
+                with self.assertRaisesRegex(dump.Invalid, fighter + ": would have the voice"):
+                    recolor.recipes(two(*bad))
+
     def test_only_the_shirt_changes_on_model_and_pictures(self):
         costume = self.fighter.costume(self.recipe, 8)
         self.assertEqual(sorted(costume), [f"{k}/model.{e}" for k in "cl" for e in ("nud", "nut", "vbn")])

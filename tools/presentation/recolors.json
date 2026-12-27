@@ -1,6 +1,6 @@
 {
   "bayonetta": [
-    {"from": 1, "turn": 250, "learn": [0, 1, 2, 3]},
+    {"from": 7, "turn": 60, "learn": [4, 5, 6, 7]},
     {"from": 6, "turn": 50, "learn": [4, 5, 6, 7]}],
   "captain": [
     {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
@@ -49,7 +49,7 @@
     {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
   "koopajr": [
     {"from": 0, "turn": 150, "learn": [], "keep": [20, 60]},
-    {"from": 3, "turn": 210, "learn": [], "keep": [10, 60]}],
+    {"from": 0, "turn": 70, "learn": [], "keep": [20, 60]}],
   "link": [
     {"from": 0, "turn": 180, "learn": [0, 1, 2, 3]},
     {"from": 2, "turn": 320, "learn": [0, 1, 2, 3]}],
@@ -102,7 +102,7 @@
     {"from": 0, "turn": 130, "learn": [0, 2, 4, 6], "saturation": 0.55, "keep": [0, 28]},
     {"from": 0, "turn": 270, "learn": [0, 2, 4, 6], "saturation": 0.45, "keep": [0, 28]}],
   "pikmin": [
-    {"from": 0, "turn": 170, "learn": [0, 1, 2, 3]},
+    {"from": 6, "turn": 280, "learn": [4, 5, 6, 7]},
     {"from": 4, "turn": 150, "learn": [4, 5, 6, 7]}],
   "pit": [
     {"from": 7, "turn": 190, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [12, 60]},

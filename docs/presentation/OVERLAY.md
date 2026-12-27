@@ -55,5 +55,8 @@ python tests/presentation/test_overlay.py
 It builds a made-up game with one region that has packages of its own, and compares every file, row and package with ones it makes
 by hand. Run on Linux x64 only.
 
-Still open, in the game: that it starts, that slots 8 and 9 load on both ports, sounds that go by costume, such as the voices of
-the Koopalings, parts that only some costumes have, such as the hair of Bayonetta, and what a save file does with them.
+Still open, in the game: that it starts, that slots 8 and 9 load on both ports, [the voices](RECOLORS.md), parts that only some
+costumes have, such as the hair of Bayonetta, and what a save file does with them.
+
+If a body does not load, the game's program takes the first costume instead. So a new outfit that shows up as the standard one
+was not found.
