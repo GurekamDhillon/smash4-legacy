@@ -124,8 +124,14 @@ the pixel program has no color for keeps what it has (`CB_SHADER_MASK`). Polygon
 offset follows `PA_SU_POLY_OFFSET`: slopes in sixteenths, constants in steps of the
 depth format. The texture instructions follow the R600 instruction set. Points and
 lines are as wide as `PA_SU_POINT_SIZE` and `PA_SU_LINE_CNTL` say. A line has one
-pixel in each column, or in each row when it is steep. Which pixel its last end gets
-may differ from card to card.
+pixel in each column, or in each row when it is steep. At its ends the diamond exit
+rule decides: a pixel belongs to the line that leaves the diamond around its centre,
+and the pixel a line ends in is left out. Only the `LAST_PIXEL` bit of
+`PA_SC_LINE_CNTL` would keep it, and the console's library sets that register to 0
+(same reference, and decaf-emu's list below). `lines.h` has the rule for both paths.
+Three things are not known of the console: a line exactly between two pixels, an end
+exactly on the border of a diamond, and the ends of wide lines, which here follow
+the thin line in their middle, as in Vulkan.
 
 Clears and copies take one mipmap and one slice at a time, wherever it lies.
 Compressed pictures, formats that nobody draws into and thick tiles are copied block by
@@ -212,6 +218,16 @@ clears and copies happen there too, and a finished screen only comes back when
 somebody asks for its pixels. A texture is read again after the game says that
 it changed. In between, a sixteenth of it is checked in each frame.
 
+Cards disagree about the ends of lines, and so do versions of one driver. In
+Vulkan's Bresenham mode an Intel UHD 630 on Windows also drew the pixel each line
+ends in, which the console leaves out. So nothing here goes by the name of a card.
+Before the first line of each width the card draws 54 lines whose pixels are known,
+in the Bresenham mode and then in its default one, and the first mode without a
+wrong pixel is used (`line_mode`). If there is none, lines are refused by name. The
+report says so once, in a line that begins with `LINES`. A game without lines never
+gets there. For tests `S4_LINES=bresenham` or `default` names the only mode that
+seems right, and with `none` all of them seem wrong.
+
 Two things are worked out in the shader because cards disagree about them:
 sines, and the upper half of an integer product. An Intel UHD 630 on Windows
 gave other results in the programs that used the second.
@@ -261,7 +277,9 @@ been compiled or run yet.
 `output.cpp` draws random pictures into memory that they share, in every layout, and
 the card has to agree with the processor about every bit. `S4_SEEDS=1000` tries 400
 other scenes, and `random_textures` 3,000 other textures instead of 400: any kind,
-format, layout, filter and view over random bytes. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
+format, layout, filter and view over random bytes. `random_lines` draws 600 pictures
+of separate lines, strips and loops, or 6,000. It keeps a hundredth of a pixel away
+from what is not known of the console. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
 nobody has written yet: a picture that depends on the number read something it should
 not have. It works in normal runs too. A card that draws signs in half floats loses one of the two codes for
 -1, so there the scenes avoid it. `S4_SIGNED=1` includes it.
@@ -311,13 +329,36 @@ python tools/card_check.py private/complete "$env:WUA" --with both --sample-only
 The first draws every frame from boot. The second does the same for 12,101
 frames: the same inputs through frame 3649, then it resumes after the second
 pause and both players move. With `--rematch` it goes on to frame 14,600: both
-leave the results and the inputs of the first match come again. Nobody has seen
-the game take those yet, so look at the pictures from 12,160 on first. The third
+leave the results and go from the selection into another match. On the real game
+that has been seen up to frame 12,880, ready to fight, and not beyond. The third
 compares the card with the CPU, draw by draw, in the default samples.
 `--sample-only` draws each requested frame and the two before it. The commands of the
 other frames are only looked at (`DrawBridge::learn`), so buffers, shaders and render
 state are known, but what they would have drawn is missing: use it to narrow a fault
 down. The diagnostic uses 4 MiB host stacks and does not open a window or read input devices.
+
+### Does the second match start?
+
+```powershell
+python tools/run_evidence.py private/<an earlier run> --rematch
+python tools/card_check.py private/complete "$env:WUA" --rematch-look
+```
+
+The first takes seconds and plays nothing: it says whether the pictures that a run
+left, even one that was stopped, tell a match from the selection. The second plays
+the 14,601 frames of `--timed-match --rematch` and draws 24 of them with the two
+before each. `REMATCH` lines compare the pictures after the first match with those
+of its selection, stage screen and play, whose frames are known. Another stage does
+not matter: only the portraits and damage at the bottom count for a match, and it
+has to move in three pictures in a row. It is a hint. Look at the frames it names:
+both fighters, and a clock that started again. If the route goes as in the first
+match, the clock starts near 13,393 and frame 13,430 looks like 2,940.
+
+Anything but a moving match fails a run with `--rematch`, with the first frame of
+the reason. A match never excuses another failure, and a black sample still fails
+the full run. `--rematch-short-untried` is an experiment of 6,521 frames that quits
+the first match from its pause with L, R, A and then Plus. Nobody has seen the game
+take it, and it proves nothing about the end of a match.
 
 Review the private images. In particular check the selection grid, both
 fighters, the platform edges and the camera after unpausing. A matching

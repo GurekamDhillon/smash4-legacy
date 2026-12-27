@@ -13,10 +13,12 @@
 #include "../../third_party/vulkan/vulkan_core.h"
 #include "vulkan_draw.h"
 #include "latte_spirv.h"
+#include "lines.h"
 #include "retile_spirv.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -43,7 +45,7 @@ static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
   X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkGetQueryPoolResults) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetDepthBias) \
-  X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
+  X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdDraw)
 // Only for a window
 #define S4_VK_SURFACE(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 #define S4_VK_SHOW(X) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
@@ -128,13 +130,7 @@ public:
     if (std::any_of(known.begin(), known.end(), [](const auto& e) { return !std::strcmp(e.extensionName, VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); })) {
       VkPhysicalDeviceFeatures2 ask{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &lines};
       vkGetPhysicalDeviceFeatures2(physical_, &ask);
-      // UHD 630 on this Windows driver includes both terminal pixels in
-      // the separate-lines probe. Default rasterization matches the CPU.
-      VkPhysicalDeviceProperties device{};
-      vkGetPhysicalDeviceProperties(physical_, &device);
-      const bool extra_endpoints = device.vendorID == 0x8086 && device.deviceID == 0x9BC8 &&
-                                   device.driverVersion == 0x194861;
-      plain_lines_ = lines.bresenhamLines && !extra_endpoints;
+      plain_lines_ = lines.bresenhamLines;                             // whether they are right is asked later: see line_mode
       lines = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
       lines.bresenhamLines = VK_TRUE;
       if (plain_lines_) { extensions.push_back(VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); want13.pNext = &lines; }
@@ -225,6 +221,7 @@ public:
   bool draw(const DrawPacket& packet, const CardDraw& to) override {
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
+    const Phases::In timing(&phases, Phases::Shaders);
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
     ++serial_;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
@@ -255,15 +252,18 @@ public:
     // Streamed vertices this draw takes whole stay there.
 
     // Indices, always as separate triangles, lines or points with the first corner first
+    phases.enter(Phases::Corners);
     if (!list_corners(packet, corners)) return false;
     if (indices_.empty()) return true;
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
+    phases.enter(Phases::Data);
     if (!ready(packet, *vertex, pixel, *to.memory, low)) return false;
 
     // Textures. The samplers check views and layouts the same way as for drawing on the CPU.
     std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots> views{};
     std::array<Image*, DrawPacket::sampler_slots> sampled{};
+    phases.enter(Phases::Textures);
     for (unsigned i = 0; i < DrawPacket::sampler_slots; ++i) if (pixel->from.textures[i]) {
       if (!texture(packet, i, pixel->from.samplers[i], pixel->from.compared[i], to, views[i], sampled[i])) return false;
     }
@@ -272,6 +272,7 @@ public:
     std::array<Image*, 8> color{};
     Image* depth = nullptr;
     uint32_t width = ~0u, height = ~0u;
+    phases.enter(Phases::Targets);
     for (unsigned i = 0; i < 8; ++i) if (to.color[i]) {
       if (!(color[i] = target(*to.color[i], to.sign[i]))) return false;
       if (color[i]->rough && (b.color_control >> (8 + i) & 1) && reads_alpha(b.blend[i]) && !smooth(*to.color[i], *color[i])) return false;
@@ -283,6 +284,7 @@ public:
       width = std::min(width, depth->width); height = std::min(height, depth->height);
     }
     // Data. After the pictures, because sending those can empty the buffer.
+    phases.enter(Phases::Data);
     if (!room(need(packet, *vertex, pixel), "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     uint32_t base = 0;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
@@ -291,9 +293,11 @@ public:
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
+    phases.enter(Phases::Shaders);
     VkPipeline pipeline[2]{};
     for (unsigned i = 0; i < passes; ++i) if (!(pipeline[i] = make_pipeline(packet, *vertex, *pixel, to, color, depth, passes == 1 ? 0 : i ? 1 : 2))) return false;
 
+    phases.enter(Phases::Recording);
     // Pictures drawn and vertices streamed since the last barrier are finished before they are read
     bool wait = from_card && streaming_, looks = false;
     for (auto* s : sampled) if (s && s->drawn) wait = true;
@@ -772,16 +776,18 @@ public:
   uint64_t texture_bytes() const override { return texture_bytes_; }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
   void touched(uint32_t at, uint32_t bytes) override {
-    for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
-      if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.sure = false;
+    const uint32_t last = uint32_t((std::min<uint64_t>(uint64_t(at) + std::max(bytes, 1u), 1ull << 32) - 1) >> 20);
+    for (uint32_t part = at >> 20; part <= last; ++part) for (Known* k : known_at_[part]) for (unsigned i = 0; i < k->count && k->sure; ++i)
+      if (uint64_t(at) + bytes > k->at[i] && at < uint64_t(k->at[i]) + k->bytes[i]) k->sure = false;
   }
   void next_frame() override {
+    const Phases::In timing(&phases, Phases::Handing);
     ++frame_;
     flush();
     // Pictures nobody used lately. The more there are, the sooner they go.
     const uint64_t patience = texture_bytes_ > (512ull << 20) ? 2 : texture_bytes_ > (256ull << 20) ? 60 : 600;
     std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
-    std::erase_if(known_, [&](auto& k) { return k.second.used + 600 < frame_; });
+    std::erase_if(known_, [&](auto& k) { if (k.second.used + 600 >= frame_) return false; list(k.second, false); return true; });
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
     while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
   }
@@ -831,7 +837,11 @@ public:
                   double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
                   double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, count_.moving * 1e3 / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6,
                   pipelines_.size(), count_.compiling * 1e3, count_.longest * 1e3, (unsigned long long)count_.known);
-    return text;
+    char more[200];
+    std::snprintf(more, sizeof more, "\nTIME inside our side, for each frame of %.0f: ", each);
+    std::string out = std::string(text) + more + Phases::text(phases.milliseconds(), each) + " ms";
+    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known", double(phases.commands) / each, double(phases.changes) / each, known_.size());
+    return out + more + lines_text_;
   }
 
 private:
@@ -859,11 +869,33 @@ private:
   struct Screen { Image image; bool taken = false; };
   // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
   // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
-  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
-  // A sum of every sixteenth piece of 256 bytes, from the given one on
+  // `listed`: known_at_ has it, so that a change finds it.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // A sum of every sixteenth piece of 256 bytes, from the given one on. Each piece is on a page of its own, where no
+  // processor fetches ahead by itself: asking for them early takes a quarter of the time, or less when others use memory
+  // too. Each has its own sum, so that the next one does not wait for it.
   static uint64_t part_of(uint64_t h, const uint8_t* p, uint32_t n, unsigned which) {
-    for (uint64_t at = which * 256u; at < n; at += 4096) h = mix(h, p + at, std::min<uint64_t>(256, n - at));
+    constexpr uint64_t ahead = 8 * 4096;
+    auto ask = [&](uint64_t at) { if (at + 256 <= n) for (unsigned line = 0; line < 256; line += 64) __builtin_prefetch(p + at + line); };
+    for (uint64_t at = which * 256u; at < ahead; at += 4096) ask(at);
+    for (uint64_t at = which * 256u; at < n; at += 4096) {
+      ask(at + ahead);
+      h = (h ^ mix(at, p + at, std::min<uint64_t>(256, n - at))) * 0x9E3779B97F4A7C15ull; h ^= h >> 32;
+    }
     return h;
+  }
+  // Those that have bytes in each megabyte of the chip's addresses. A game tells hundreds of changes in a frame, one for each
+  // block of constants, and knows hundreds of textures.
+  std::array<std::vector<Known*>, 4096> known_at_;
+  void list(Known& k, bool in) {
+    if (k.listed == in) return;
+    k.listed = in;
+    for (unsigned i = 0; i < k.count; ++i) for (uint64_t part = k.at[i] >> 20, end = uint64_t(k.at[i]) + k.bytes[i]; part < 4096 && part << 20 < end; ++part) {
+      auto& there = known_at_[part];
+      const auto it = std::find(there.begin(), there.end(), &k);
+      if (in && it == there.end()) there.push_back(&k);
+      else if (!in && it != there.end()) { *it = there.back(); there.pop_back(); }
+    }
   }
   static constexpr unsigned looks_each = 2;      // for the TV and the GamePad
   struct Batch {
@@ -920,6 +952,8 @@ private:
   bool assume_ = false, limits_offset_ = false, plain_lines_ = false;
   bool thick_[2]{};                              // points and lines wider than one pixel
   float size_ = 1;                               // of the points or lines of this draw
+  std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or -1
+  std::string lines_text_;                       // the same for the report
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
@@ -948,12 +982,15 @@ private:
   std::array<VkImageView, 8> attached_{};
   Image* attached_depth_ = nullptr;
   bool attached_looks_ = false;
-  std::map<uint64_t, Image> targets_, textures_;
-  std::map<uint64_t, Known> known_;
-  std::map<uint64_t, Screen> screens_;
-  std::map<uint64_t, Shader> shaders_;
-  std::map<uint64_t, VkPipeline> pipelines_;
-  std::map<uint64_t, VkSampler> samplers_;
+  // Every draw looks up some twenty things. What is in a table stays where it is.
+  struct Same { size_t operator()(uint64_t key) const { return size_t(key); } };             // the keys are numbers one after another or good sums already
+  template <typename T> using Table = std::unordered_map<uint64_t, T, Same>;
+  Table<Image> targets_, textures_;
+  Table<Known> known_;
+  Table<Screen> screens_;
+  Table<Shader> shaders_;
+  Table<VkPipeline> pipelines_;
+  Table<VkSampler> samplers_;
   VkPipelineCache compiled_ = VK_NULL_HANDLE;
   std::vector<uint32_t> indices_;
   std::vector<uint8_t> scratch_;
@@ -1068,7 +1105,7 @@ private:
   bool finished(Batch& b) {
     if (!b.busy) return true;
     const auto start = std::chrono::steady_clock::now();
-    if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering");
+    { const Phases::In timing(&phases, Phases::Waiting); if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering"); }
     count_.waited += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); ++count_.waits;
     vkResetFences(device_, 1, &b.fence);
     vkResetCommandPool(device_, b.commands, 0);
@@ -1100,6 +1137,7 @@ private:
   }
   // Hands over what was collected. wait: until the card has done it, because its results are wanted here.
   bool flush(bool wait = false, VkSemaphore after = VK_NULL_HANDLE, VkSemaphore then = VK_NULL_HANDLE) {
+    const Phases::In timing(&phases, Phases::Handing);
     end_drawing();
     barrier();
     VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1810,6 +1848,7 @@ private:
     bool done = false;
     if (!texture_there(s, name, format, wider, aspect, image, done)) return false;
     if (done) return true;
+    const Phases::In timing(&phases, Phases::Looking);
     struct Quiet { VulkanDraw& v; ~Quiet() { if (v.chip) v.chip->reason = nullptr; } } quiet{*this};
     auto& known = known_[name];
     known.used = frame_;
@@ -1827,6 +1866,7 @@ private:
     if (!known.sure) {
       uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
       for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
+      list(known, false);
       known.count = s.count_;
       for (unsigned m = 0; m < s.count_; ++m) {
         auto& l = s.levels_[m];
@@ -1839,10 +1879,12 @@ private:
         count_.looked += bytes;
       }
       known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
+      list(known, true);
     }
     auto& t = textures_[known.key];
     image = &t;
     if (t.image) return true;
+    phases.enter(Phases::Sending);
     size_t total = 0;
     const bool blocks = surface::compressed(s.format_) && !wider;
     const unsigned out_bytes = !wider ? 0 : format == VK_FORMAT_R32_SFLOAT || format == VK_FORMAT_D32_SFLOAT ? 4 : 8;
@@ -2035,10 +2077,9 @@ private:
     raster.depthClampEnable = key.clamp; raster.lineWidth = key.corners == 2 ? size_ : 1; raster.depthBiasEnable = key.offset;
     raster.cullMode = (key.polygon & 1 ? VK_CULL_MODE_FRONT_BIT : 0u) | (key.polygon & 2 ? VK_CULL_MODE_BACK_BIT : 0u);
     raster.frontFace = key.polygon & 4 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    // One pixel in each column or row, as the chip does it. Without the extension it is up to the card.
     VkPipelineRasterizationLineStateCreateInfoEXT lines{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT};
-    lines.lineRasterizationMode = VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT;
-    if (key.corners == 2 && plain_lines_) raster.pNext = &lines;
+    if (key.corners == 2) lines.lineRasterizationMode = VkLineRasterizationModeEXT(line_modes_[size_]);
+    if (lines.lineRasterizationMode) raster.pNext = &lines;           // the default one also exists without the extension
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.alphaToCoverageEnable = key.coverage;
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -2173,6 +2214,90 @@ private:
     for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) to = std::max(to, end_of(packet, a));
     return to;
   }
+  // ---- lines ----
+  // Draws the known lines on a black square and gives back which pixels they got. It is part of the batch being written, like
+  // any picture that is wanted back. The driver may refuse a mode: then there are none.
+  bool trace(const std::vector<lines::Line>& all, float width, VkLineRasterizationModeEXT mode, std::vector<bool>& got) {
+    constexpr uint32_t side = lines::SIDE;
+    got.assign(size_t(side) * side, false);
+    VkPipelineShaderStageCreateInfo stage[2]{};
+    bool ok = true;
+    for (unsigned i = 0; i < 2; ++i) {
+      const auto code = i ? lines::Writer::white() : lines::Writer::places(all, side);
+      if (check_shaders) write_down(code, i ? "lines_white" : "lines_places");
+      VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+      m.codeSize = code.size() * 4; m.pCode = code.data();
+      stage[i] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, VK_NULL_HANDLE, "main", nullptr};
+      ok = ok && !vkCreateShaderModule(device_, &m, nullptr, &stage[i].module);
+    }
+    const VkViewport square{0, 0, float(side), float(side), 0, 1};
+    const VkRect2D whole{{0, 0}, {side, side}};
+    const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+    const VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    const VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_FALSE};
+    const VkPipelineViewportStateCreateInfo view{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, &square, 1, &whole};
+    const VkPipelineRasterizationLineStateCreateInfoEXT how{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT, nullptr, mode};
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, mode ? &how : nullptr};
+    raster.lineWidth = width;
+    const VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState all_of_it{};
+    all_of_it.colorWriteMask = 15;
+    const VkPipelineColorBlendStateCreateInfo merge{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE, VK_LOGIC_OP_CLEAR, 1, &all_of_it};
+    VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    rendering.colorAttachmentCount = 1; rendering.pColorAttachmentFormats = &format;
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering};
+    info.stageCount = 2; info.pStages = stage; info.pVertexInputState = &input; info.pInputAssemblyState = &assembly; info.pViewportState = &view; info.pRasterizationState = &raster;
+    info.pMultisampleState = &samples; info.pColorBlendState = &merge; info.layout = layout_;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (ok && vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline)) pipeline = VK_NULL_HANDLE;
+    for (const auto& s : stage) vkDestroyShaderModule(device_, s.module, nullptr);
+    if (!pipeline) return true;
+    Image picture;
+    const uint8_t* p = nullptr;
+    if (make_image(picture, side, side, 1, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) {
+      end_drawing();
+      barrier();
+      VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+      at.imageView = picture.view; at.imageLayout = VK_IMAGE_LAYOUT_GENERAL; at.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+      VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
+      r.renderArea = whole; r.layerCount = 1; r.colorAttachmentCount = 1; r.pColorAttachments = &at;
+      vkCmdBeginRendering(command_, &r);
+      vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+      vkCmdDraw(command_, uint32_t(all.size() * 2), 1, 0, 0);
+      vkCmdEndRendering(command_);
+      p = fetch(picture, VK_IMAGE_ASPECT_COLOR_BIT, 4);                // and waits, so nothing uses the pipeline afterwards
+    }
+    vkDestroyPipeline(device_, pipeline, nullptr);
+    for (size_t i = 0; p && i < got.size(); ++i) got[i] = p[4 * i];
+    retire(picture);
+    return p;
+  }
+  // How lines of this width are drawn here, or -1 when every way gives them other pixels than the console. Cards and even
+  // versions of a driver differ in the ends of a line, so the card draws some whose pixels are known. Once for each width, and
+  // never in a game without lines.
+  bool line_mode(float width, int& mode) {
+    if (const auto it = line_modes_.find(width); it != line_modes_.end()) { mode = it->second; return true; }
+    const auto all = lines::known();
+    const auto want = lines::picture(all, width, lines::SIDE);
+    // For tests: S4_LINES is the only mode that comes out right, bresenham or default, or none. The others then get the pixel
+    // each line ends in as well, as the Bresenham mode of an Intel UHD 630 on Windows does.
+    const char* only = check_shaders ? std::getenv("S4_LINES") : nullptr;
+    mode = -1;
+    for (const auto& [name, way] : {std::pair{"bresenham", VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT}, std::pair{"default", VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT}}) {
+      if (way && !plain_lines_) continue;
+      std::vector<bool> got;
+      if (!trace(all, width, way, got)) return false;
+      if (only && *only) got = lines::picture(all, width, lines::SIDE, std::strcmp(only, name));
+      if (got != want) continue;
+      mode = way;
+      break;
+    }
+    line_modes_[width] = mode;
+    char text[100];
+    std::snprintf(text, sizeof text, "\nLINES %g wide: %s", width, mode < 0 ? "refused, this card gives them other pixels than the console" : mode ? "Bresenham mode" : "default mode");
+    lines_text_ += text;
+    return true;
+  }
   // Points and lines have a width instead of sides.
   bool wide_enough(const DrawPacket& packet, unsigned corners) {
     size_ = 1;
@@ -2180,6 +2305,11 @@ private:
     if (const char* why = thickness(packet, corners, size_)) return fail(why);
     const float* range = corners == 1 ? limits_.pointSizeRange : limits_.lineWidthRange;
     if (size_ != 1 && (!thick_[corners - 1] || size_ < range[0] || size_ > range[1])) return fail(corners == 1 ? "points of this size on this graphics card" : "lines of this width on this graphics card");
+    if (corners == 1) return true;
+    int mode;
+    if (!line_mode(size_, mode)) return false;
+    if (mode < 0) return fail("lines on this graphics card differ from the console's");
+    if (mode && packet.bindings.alpha_to_mask) return fail("alpha to mask for lines on this graphics card");   // Vulkan does not allow it
     return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,

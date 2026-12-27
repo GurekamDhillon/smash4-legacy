@@ -16,6 +16,16 @@ that part later or shorter runs, and says how many. --with both draws on the CPU
 names the first draw that comes out differently in each frame asked for. Missing comparisons and differences fail the
 check. Use --sample-only to diagnose individual frames. Sparse results do not establish continuous rendering.
 
+--timed-match --rematch plays on into a second match. REMATCH says which screen each picture after the first match shows, by
+comparing it with pictures of the same run whose screens are known. It is a hint: it can fail a run, never excuse one. To see
+only whether the second match starts, in the least time:
+
+    python tools/card_check.py private/complete "<your .wua>" --rematch-look
+
+This is the same script to the same frame, drawing only the pictures that answer it, so DIAGNOSTIC ONLY is the best it says.
+--rematch-short-untried is an experiment of less than half the length: it quits the first match from its pause. Nobody has
+seen the game take that yet.
+
 Exit code: 0 all good, 1 not yet, 3 no usable graphics card.
 
 --fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
@@ -44,15 +54,58 @@ ROOT = Path(__file__).resolve().parents[1]
 FRAMES = 3530
 SHOWN = "1500,1900,2300,2500,2760,2940,3050,3160,3230,3435,3520"
 MATCH_SAMPLES = "2760,2940,3000,3050,3100,3160,3230,3435,3520,3700,3900,4500,5500,6500,7500,8500,9500,10000,10300,10440,10520,10650,10850,11100,11400,11800,12100"
-REMATCH_SAMPLES = "12160,12300,12600,12880,12960,13120,13400,13700,13775,13955,14065,14175,14400,14600"
-SELECTION, REMATCH = 1885, 12900               # the first Plus of the replay on the selection screen, and where it comes again
+STAGE_SAMPLES = "2490,2520"                     # the stage screen of the first match, to know the one of the second by
+REMATCH_SAMPLES = "12160,12300,12600,12880,12900,12980,13010,13080,13250,13430,13540,13650,13775,13955,14065,14175,14400,14600"
+LOOK_SAMPLES = f"{STAGE_SAMPLES},2940,3050,3160,3700,5500,8500," + REMATCH_SAMPLES[REMATCH_SAMPLES.index("12600"):]
+# What earlier runs of the first match showed: the Plus of frame 2410 takes both from the selection to the stage screen (2468,
+# after 39 black frames), the A of 2525 or the Plus of 2570 picks the stage, 2620 is black again, 2673 has the match in it and
+# its clock starts at 2903. Before 2410 are wrong turns: frame 1900 is half dark, and at 1963 the selection is loaded again.
+SELECTION, REMATCH = 2410, evidence.REMATCH["again"]     # that Plus, and where it comes again
+SHORT = 4820                                             # the same in the experiment that quits the first match
+SHORT_SAMPLES = ("1880,2490,2520,2940,3000,3050,3100,3160,3230,3300,3400,3600,3800,4000,4200,4400,4600,4790,"
+                 "4820,4900,4930,5000,5170,5350,5460,5570,5695,5875,5985,6095,6320,6520")
+SHORT_ROUTE = dict(selection=(1880,), stages=(2490, 2520), match=((2940, 3189),), over=3262, again=SHORT)
+
+
+def start_again(at):
+    """Both players stand on the selection, ready to fight: the way of the first match from there into the next one.
+
+    Not the whole replay. Its wrong turns could leave the selection again, and each Plus after the clock starts would pause
+    the match, the last one for good. Two are left. The second does what it did in the first match, and is another try if the
+    first did nothing. It cannot pause: a match is on screen for 230 frames before its clock starts (likely at + 493).
+    """
+    lines = []
+    for line in (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().splitlines()[1:]:
+        frame, rest = line.split(" ", 1)
+        # Up to the first pause. The A of 2450 fell on a black screen then. On another one it could take back a choice.
+        if SELECTION <= int(frame) < 3190 and int(frame) not in (2450, 2456):
+            lines.append(f"{int(frame) - SELECTION + at} {rest}")
+    # If no stage was under the hand: up in small steps, with an A on each. In a match the fighters jump and attack.
+    for frame in range(at + 680, at + 1040, 60):
+        for later, button, y in ((0, "none", 100), (5, "none", 0), (15, "a", 0), (21, "none", 0)):
+            lines += [f"{frame + later} {player} {kind} {button} 0 {y} 0 0 0 0" for player, kind in ((1, "gamepad"), (2, "pro"))]
+    return lines
+
+
+def short_inputs():
+    """The first match up to its first pause, then L + R + A held and Plus last, which quits it, A to leave what comes, and again.
+
+    Untried: how long the game shows that nobody won, and how many A it takes from there to the selection, are guesses.
+    """
+    replay = (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().splitlines()
+    lines = replay[:1] + [line for line in replay[1:] if int(line.split()[0]) < 3250]
+    lines += [f"{frame} 1 gamepad {held} 0 0 0 0 0 0" for frame, held in ((3250, "l+r+a"), (3262, "l+r+a+plus"), (3272, "none"))]
+    for frame in range(3500, 4701, 120):
+        for at, held in ((frame, "a"), (frame + 10, "none")):
+            lines += [f"{at} 1 gamepad {held} 0 0 0 0 0 0", f"{at} 2 pro {held} 0 0 0 0 0 0"]
+    return "\n".join(lines + start_again(SHORT)) + "\n"
 
 
 def timed_inputs(rematch=False):
     """Extend the original replay only after its 3,650-frame reference ends.
 
-    rematch: both players leave the results, then the inputs of the first match come again from the selection screen on.
-    Nobody has seen the game take these yet, so look at the pictures first.
+    rematch: both players leave the results and start again. Seen up to frame 12880, where both are ready to fight. What
+    comes after it nobody has seen yet, so look at the pictures first.
     """
     replay = (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().rstrip()
     lines = [replay]
@@ -84,10 +137,7 @@ def timed_inputs(rematch=False):
             for button, at in (("a", frame), ("none", frame + 10)):
                 pad(at, button)
                 pad(at, button, player=2)
-        for line in replay.splitlines()[1:]:
-            frame, rest = line.split(" ", 1)
-            if SELECTION <= int(frame) < 3190:                       # up to the first pause
-                lines.append(f"{int(frame) - SELECTION + REMATCH} {rest}")
+        lines += start_again(REMATCH)
     return "\n".join(lines) + "\n"
 
 
@@ -223,6 +273,13 @@ def look_at_samples(out, samples, screens, black):
     return bad
 
 
+def totals(console):
+    """The last report of a run. A kind of line that is not known here is left out, and the ones after it still count."""
+    last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=len(console))
+    return [line for line in console[last:] if line.startswith(("DRAWN", "APPROXIMATE", "CARD", "COMPILED", "LINES", "BACK", "BY HAND", "TAKEN AS", "LEFT OUT",
+                                                                "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED"))]
+
+
 def verdict(out, args, code, script, samples, console):
     """Everything the run left behind. Prints it, ends with RESULT and returns the exit code."""
     def last(prefix):
@@ -255,11 +312,15 @@ def verdict(out, args, code, script, samples, console):
         enough = 10500 if args.timed_match else 3521
         if args.script_is_known and not args.sample_only and args.frames < enough:
             bad.append((-1, f"the run ends before both pauses and the play after them were seen: it needs {enough} frames"))
-        parts = evidence.stretches(script, 2940, min(args.frames - 1, 10499)) if args.frames > 2940 and args.script_is_known else []
+        parts = evidence.stretches(script, 2940, min(args.frames - 1, getattr(args, "match_end", 10499))) if args.frames > 2940 and args.script_is_known else []
         _, lines, first = evidence.judge(rows, parts, samples, args.gamepad, args.sample_only, args.static)
         print("\n".join(lines))
         bad += [first] if first else []
         bad += look_at_samples(out, samples, ("tv", "gamepad") if args.gamepad else ("tv",), args.black)
+    if getattr(args, "rematch", False):
+        _, lines, first = evidence.judge_rematch(out, rows, samples, args.route, args.gamepad)
+        print("\n".join("REMATCH " + line for line in lines))
+        bad += [first] if first else []
     for reference, whole in ((args.before, True), (args.shares_start_with, False)):
         if reference:
             same, lines, first = evidence.compare_logs(log, evidence.Log(reference), whole)
@@ -297,7 +358,8 @@ def verdict(out, args, code, script, samples, console):
     return 1 if bad else 0
 
 
-def main():
+def arguments(argv=None):
+    """The options, with everything that follows from them. Returns (parser, options, frames to take pictures of)."""
     parser = argparse.ArgumentParser(description="Draw the scripted match with the new renderer and save pictures.")
     parser.add_argument("build", type=Path)
     parser.add_argument("game", type=Path, nargs="?")
@@ -305,7 +367,9 @@ def main():
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--script", type=Path)
     inputs.add_argument("--timed-match", action="store_true", help="resume after both pauses and play through the timer")
-    parser.add_argument("--rematch", action="store_true", help="after --timed-match: leave the results and start another match (its inputs have not been tried yet)")
+    inputs.add_argument("--rematch-look", action="store_true", help="diagnostic only: --timed-match --rematch --gamepad --sample-only with the pictures that show whether the second match starts")
+    inputs.add_argument("--rematch-short-untried", action="store_true", help="diagnostic only, an experiment: quit the first match from its first pause and start another, in less than half the frames")
+    parser.add_argument("--rematch", action="store_true", help="after --timed-match: leave the results and start another match (nobody has seen the game take its last inputs yet)")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
@@ -319,17 +383,28 @@ def main():
     parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.clear_signed_scene and args.where != "card":
         parser.error("--clear-signed-scene is only for --with card")
     if args.timed_match and args.fixture:
         parser.error("--timed-match requires the real game")
-    if args.rematch and not args.timed_match:
+    if (args.rematch_look or args.rematch_short_untried) and args.fixture:
+        parser.error("a rematch requires the real game")
+    if args.rematch and not (args.timed_match or args.rematch_look):
         parser.error("--rematch comes after --timed-match")
+    args.route, args.match_end = SHORT_ROUTE if args.rematch_short_untried else evidence.REMATCH, 10499
+    if args.rematch_look or args.rematch_short_untried:
+        args.rematch = args.gamepad = args.sample_only = True
+        args.timed_match = args.rematch_look
+        # What is loading may be black here, because these runs never end in PASS
+        args.black = args.black + [(args.route["over"] if args.rematch_short_untried else REMATCH + 1, args.route["again"] + 400)]
+    if args.rematch_short_untried:
+        args.match_end = 3199
     if args.frames is None:
-        args.frames = 14601 if args.rematch else 12101 if args.timed_match else FRAMES
+        args.frames = SHORT + 1701 if args.rematch_short_untried else 14601 if args.rematch else 12101 if args.timed_match else FRAMES
     if args.pictures is None:
-        args.pictures = f"{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN
+        args.pictures = (SHORT_SAMPLES if args.rematch_short_untried else LOOK_SAMPLES if args.rematch_look
+                         else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
     if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
@@ -337,6 +412,18 @@ def main():
     samples = [int(f) for f in args.pictures.split(",") if int(f) < args.frames]
     if args.sample_only and not samples:
         parser.error("no picture falls within the requested run")
+    if args.rematch:                                      # without known screens to compare with, hours of playing prove nothing
+        lacks = [f for f in args.route["selection"] if f < args.frames and f not in samples]
+        if not any(a <= f <= b for f in samples for a, b in args.route["match"]):
+            lacks += [f for f in (2940, 3050, 3160) if f < args.frames]
+        if lacks:
+            print("Pictures added to know the screens of the rematch by:", ", ".join(map(str, lacks)))
+            samples = sorted({*samples, *lacks})
+    return parser, args, samples
+
+
+def main():
+    parser, args, samples = arguments()
     work = args.build.resolve()
     private = work if args.fixture else (Path.cwd() / "private").resolve()
     folder, image = (work / "out", work / "gen/image.bin") if args.fixture else (work / "build/game", work / "generated/image.bin")
@@ -362,6 +449,10 @@ def main():
     if args.timed_match:
         script = out / "extended.txt"
         script.write_text(timed_inputs(args.rematch), encoding="utf8")
+    if args.rematch_short_untried:
+        script = out / "extended.txt"
+        script.write_text(short_inputs(), encoding="utf8")
+        print("Experiment: nobody has seen the game take these inputs yet.")
     command = [str(program), "--image", str(image), "--script", str(script.resolve()), "--frames", str(args.frames), "--log", "frames.txt",
                "--draw", args.where, "--pictures", ",".join(map(str, samples))]
     if args.sample_only:
@@ -381,11 +472,7 @@ def main():
     for line in console:
         if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
             print(line)
-    last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
-    for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "TAKEN AS", "LEFT OUT", "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED")):
-            break
-        print(line)
+    print("".join(line + "\n" for line in totals(console)), end="")
     print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")
     if code:
         print("\n".join(console[-6:]))

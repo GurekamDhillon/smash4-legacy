@@ -18,9 +18,11 @@ No game file is needed for any of these.
 | `python tests/gfx/aperture.py --output`, `--card`, `--shaders` | Depth, stencil, blending, surfaces and streamed vertices on the CPU, the same with Vulkan, and random shaders compared bit for bit. See `tests/gfx/draw_bridge.md` |
 | `python tools/play.py private/complete "<your .wua>" --fast` | Plays the original game in a window, with controllers, keyboard and sound. `--measure N` only times it. Not run on Windows or on the real game yet |
 | `python tools/card_check.py private/complete "<your .wua>"` | Plays the scripted match without a window, draws it with the new renderer, saves pictures in `private/` and lists what is still missing. Needs a real build. `--fast` compiles the game's code with optimization first. Fails when a screen is black while the match is paused (3230 and 3520 are such frames) or played |
+| `python tools/card_check.py private/complete "<your .wua>" --rematch-look` | Plays through the first match and says in lines with `REMATCH` whether a second one starts, from a few pictures. A hint and `DIAGNOSTIC ONLY`, never a pass |
 | `python tools/cemu_parity.py private/<run>/pictures private/<screenshots>` | Compares the pictures of a run with Cemu screenshots of the same moments and names the parts of the screen that differ. A hint, not a proof |
 | `python tests/driver/test_cemu_parity.py` | What that command says about made-up pictures. No build needed |
 | `python tests/driver/test_card_check.py` | What that command and `tools/run_evidence.py` say about made-up runs. No build needed |
+| `python tests/driver/test_rematch.py` | The inputs of the second match, and what `REMATCH` says about made-up pictures of it. No build needed |
 | `python3 tests/preview/run.py` | Draws a synthetic triangle in the optional CPU preview from 18 camera directions and refuses flat or broken matrices. Linux only so far |
 | `python tests/sched/order.py [frames]` | Three cores, contended locks, timers, events and queues: every system call comes at the same time, on the same core and with the same registers in separate runs and after going back. Needs only clang, `ld.lld` and `llvm-nm` |
 | `tests/oracle/run.sh <dolphin source> 3000` | Every instruction, every kind of branch and random small programs give the same bits as Dolphin's interpreter |

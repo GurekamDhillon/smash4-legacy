@@ -71,7 +71,9 @@ def judge_game(titles, programs):
     base, wanted = title(titles, "base")
     wrong = identity(base, wanted)
     if not wrong:
-        missing = [p for p in base_readiness.EXPECTED["base"] if p not in ("content/", "code/cross_f.rpx") and p not in base["entries"]]
+        # The table of files is inside the archives in the base game. Only the update, and some extractions, have it loose
+        inside = ("content/", "code/cross_f.rpx") + (("content/resource",) if base["resource_in_archives"] else ())
+        missing = [p for p in base_readiness.EXPECTED["base"] if p not in inside and p not in base["entries"]]
         if missing:
             wrong = "%d of the expected parts are missing" % len(missing)
         elif not program(programs / (base["folder"].lower() + ".rpx")):

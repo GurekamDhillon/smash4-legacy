@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "latte_shader.h"
+#include "lines.h"
 #include <vector>
 
 namespace gfx::latte {
@@ -169,6 +170,7 @@ private:
   const Output* first_ = nullptr;
   bool thin_ = false;                            // a point or a line
   float size_ = 1;                               // how wide those are
+  const lines::Line* path_ = nullptr;            // the line whose pixels are drawn
   Shader::Coordinates beside_, below_;
   uint64_t budget_ = 8388608;
   unsigned probe_budget_ = 4096;
@@ -363,8 +365,8 @@ private:
     for (unsigned i = 0; i < 4; ++i) { c[i].x += i & 1 ? size_ / 2 : -size_ / 2; c[i].y += i & 2 ? size_ / 2 : -size_ / 2; }
     return side(c[0], c[1], c[2]) && side(c[2], c[1], c[3]);
   }
-  // Lines are as wide as they should be up and down, or to the sides when they are steep. In each column, or row, that is
-  // one pixel for a width of one.
+  // Lines are as wide as they should be up and down, or to the sides when they are steep. Which pixels they have is in lines.h.
+  // What is between the ends comes from a triangle along the line, and goes on as evenly where a pixel's centre is past an end.
   bool line(const Vertex& from, const Vertex& to) {
     const uint32_t control = packet_.bindings.clip;
     first_ = &from.out; thin_ = true;
@@ -377,11 +379,15 @@ private:
     }
     if (!project(a) || !project(b)) return false;
     const bool steep = std::abs(b.y - a.y) > std::abs(b.x - a.x);
-    std::array<Vertex, 4> c{a, a, b, b};
-    for (unsigned i = 0; i < 4; ++i) (steep ? c[i].x : c[i].y) += i & 1 ? size_ / 2 : -size_ / 2;
-    return side(c[0], c[1], c[2]) && side(c[2], c[1], c[3]);
+    std::array<Vertex, 3> c{a, a, b};
+    for (unsigned i = 0; i < 3; ++i) (steep ? c[i].x : c[i].y) += i & 1 ? size_ / 2 : -size_ / 2;
+    const lines::Line path{a.x, a.y, b.x, b.y};
+    path_ = &path;
+    const bool ok = side(c[0], c[1], c[2]);
+    path_ = nullptr;
+    return ok;
   }
-  // Half of a point or a line. They have no back.
+  // Half of a point, or a line. They have no back.
   bool side(const Vertex& a, const Vertex& b, const Vertex& c) {
     const double area = edge(a, b, c.x, c.y);
     return area == 0 || (area > 0 ? fill(a, b, c, area, true) : fill(a, c, b, -area, true));
@@ -457,10 +463,11 @@ private:
     return area > 0 ? fill(a, b, c, area, front) : fill(a, c, b, -area, front);
   }
   bool fill(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front) {
-    const int x0 = std::max(int(left_), int(std::floor(std::min({a.x, b.x, c.x}))));
-    const int y0 = std::max(int(top_), int(std::floor(std::min({a.y, b.y, c.y}))));
-    const int x1 = std::min(int(right_), int(std::ceil(std::max({a.x, b.x, c.x}))));
-    const int y1 = std::min(int(bottom_), int(std::ceil(std::max({a.y, b.y, c.y}))));
+    const double more = path_ ? size_ : 0;                           // the corner of a line that its triangle leaves out
+    const int x0 = std::max(int(left_), int(std::floor(std::min({a.x, b.x, c.x}) - more)));
+    const int y0 = std::max(int(top_), int(std::floor(std::min({a.y, b.y, c.y}) - more)));
+    const int x1 = std::min(int(right_), int(std::ceil(std::max({a.x, b.x, c.x}) + more)));
+    const int y1 = std::min(int(bottom_), int(std::ceil(std::max({a.y, b.y, c.y}) + more)));
     if (x0 >= x1 || y0 >= y1) return true;
     const unsigned candidates = (x1 - x0) * (y1 - y0);
     if (candidates > budget_) return fail("draw exceeded fragment budget");
@@ -488,7 +495,7 @@ private:
     for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
       if (probe_ && !probe_budget_--) return fail("fragment search limit");
       place(x, y);
-      if (!inside(ea, b, c) || !inside(eb, c, a) || !inside(ec, a, b)) continue;
+      if (path_ ? !lines::covers(*path_, size_, x, y) : !inside(ea, b, c) || !inside(eb, c, a) || !inside(ec, a, b)) continue;
       Vec color;
       pixel_.beside = pixel_.below = nullptr;
       if (pixel_.wants_neighbours) {

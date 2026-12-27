@@ -10,6 +10,7 @@
 #include "aperture.h"
 #include "commands.h"
 #include "latte_raster.h"
+#include "phases.h"
 #include "presentation.h"
 #include "scan.h"
 #include "surface.h"
@@ -81,6 +82,7 @@ struct Look {
 class Card {
 public:
   virtual ~Card() = default;
+  Phases phases;                                 // where the time of everything between DrawBridge and here goes
   virtual bool draw(const DrawPacket& packet, const CardDraw& to) = 0;
   virtual const char* fault() const = 0;
   virtual bool read(ColorSurface& c) = 0;        // the card's pixels into ours
@@ -199,7 +201,7 @@ public:
       case INVALIDATE:
         if (count != 4) return reject();
         if (w[0] & 0x42) memory_.guest.touched(w[1], w[2]);
-        if (card && (w[0] & 0x42)) card->touched(w[1], w[2]);
+        if (card && (w[0] & 0x42)) { card->touched(w[1], w[2]); ++card->phases.changes; }
         // Without the processor's bit 6 the game only empties caches of the chip. That changes nothing: it is done
         // between drawing a picture and using it as a texture. Flushing all of memory names no surface.
         if (!(w[0] & 0x40) || !w[1] || w[2] >= 0x40000000) return true;

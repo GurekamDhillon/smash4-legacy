@@ -15,7 +15,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests"), str(ROOT / "tools/presentation")]
+import dump  # noqa: E402  its key() reads the real index
 import local_checks  # noqa: E402
 import melee_stats  # noqa: E402
 import test_tools  # noqa: E402
@@ -59,12 +60,22 @@ class LocalChecks(unittest.TestCase):
             p.write_bytes(hashlib.sha256(k.encode()).digest() * (500 + 700 * n))
         return t
 
+    def archives(self, content, name="resource", at=70000, size=4000, table=b"RF", dt=1, short=0):
+        """An index like the game's: three rows, one of them for the table of files, which lies across two blocks of the .wua."""
+        data = bytearray((content / "dt01").read_bytes())
+        data += bytes(max(0, at + size - len(data)))
+        data[at:at + size] = (table + bytes(size))[:size]
+        (content / "dt01").write_bytes(data[:len(data) - short])
+        rows = [(1, 0, 9, 0), (dump.key(name), at, size, dt), (0xFFFFFFFF, 0, 9, 1)]
+        (content / "ls").write_bytes(b"of\x02\0" + struct.pack("<I", len(rows)) + b"".join(struct.pack("<IIIHxx", *r) for r in rows))
+
     def game(self, change=lambda root: None, spoil=None):
         """A whole made-up game as a .wua. change: what to do to the folders before they are packed. spoil: to the archive."""
         with tempfile.TemporaryDirectory(dir=self.dir) as t:
             root = pathlib.Path(t)
-            base = self.title(root, "0005000010144f00_v0", BASE, ["content/dt00", "content/dt01", "content/ls", "content/resource", "content/movie/a.mp4", "content/sound/b.nus3bank"])
+            base = self.title(root, "0005000010144f00_v0", BASE, ["content/dt00", "content/dt01", "content/ls", "content/movie/a.mp4", "content/sound/b.nus3bank"])
             program(base / "code/cross_f.rpx", 0x60000000)
+            self.archives(base / "content")
             update = self.title(root, "0005000e10144f00_v304", UPDATE, ["content/patch/patchlist"])
             local_checks.check_smash4_dump.KNOWN = program(update / "code/cross_f.rpx")
             self.title(root, "0005000c10144f00_v288", DLC, ["content/0001/x.bin", "content/0001/y.bin", "content/0002/dummy_content.txt"])
@@ -112,6 +123,22 @@ class LocalChecks(unittest.TestCase):
                 self.assertFalse(record["results"][check]["passed"])
                 other = "dlc-content" if check == "base-content" else "base-content"
                 self.assertTrue(record["results"][other]["passed"], said)
+
+    def test_table_of_files(self):
+        """It is looked for where the base game has it, and it must really be one."""
+        inside = lambda root: root / "0005000010144f00_v0/content"
+        fine = [("in the archives", lambda root: None), ("as a file", lambda root: ((inside(root) / "ls").write_bytes(b"of\x02\0" + bytes(4)), (inside(root) / "resource").write_bytes(b"RF" * 99)))]
+        wrong = [("no row", dict(name="resources")), ("something else there", dict(table=b"xx")), ("past the end", dict(at=2000000, short=1)), ("an archive that is not there", dict(dt=5)), ("an empty one", dict(size=0))]
+        for what, change in fine:
+            with self.subTest(what):
+                code, said, _ = self.ask("--game", self.game(change))
+                self.assertEqual(code, 0, said)
+        for what, how in wrong + [("a cut index", None)]:
+            with self.subTest(what):
+                change = (lambda root: self.archives(inside(root), **how)) if how else (lambda root: (inside(root) / "ls").write_bytes((inside(root) / "ls").read_bytes()[:-1]))
+                code, said, _ = self.ask("--game", self.game(change))
+                self.assertEqual(code, 1, said)
+                self.assertIn("1 of the expected parts are missing", said)
 
     def test_damage(self):
         def block(archive):                                                 # the size of the second block is wrong
