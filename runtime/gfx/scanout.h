@@ -65,6 +65,8 @@ public:
   virtual void drop(uint64_t id) = 0;            // the surface is gone
   // Whether a texture can be the depth buffer itself.
   virtual bool can_sample(const DepthSurface&) const { return false; }
+  virtual bool clear(ColorSurface&, uint64_t, bool) { return false; }
+  virtual bool clear(DepthSurface&, uint32_t, float, uint8_t) { return false; }
   // Whole pictures from one surface to another without leaving the card. False: do it here.
   virtual bool copy(ColorSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
   virtual bool copy(DepthSurface&, ColorSurface&, uint32_t, uint32_t) { return false; }
@@ -523,7 +525,9 @@ private:
     ++clock_;
     Color* c = target(s, false);
     if (!c) return false;
-    std::fill(c->pixels.begin(), c->pixels.end(), color::pack(s.format, value, sign));
+    const uint64_t bits = color::pack(s.format, value, sign);
+    if (card && card->clear(*c, bits, sign)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+    std::fill(c->pixels.begin(), c->pixels.end(), bits);
     changed(*c);
     return true;
   }
@@ -545,6 +549,11 @@ private:
     ++clock_;
     Depth* slot = depth_target(image, size_word(l.pitch, l.height), shape.mode, kind, false);
     if (!slot) return true;
+    // The card needs a buffer that already has what this leaves alone
+    if (card && ((which & 1 && (which & 2 || !slot->pixels.has_stencil())) || slot->card.newer) && card->clear(*slot, which, z, (uint8_t)stencil)) {
+      slot->dirty = true; slot->card.newer = true; slot->card.stale = false;
+      return true;
+    }
     const size_t n = size_t(l.pitch) * l.height;
     if (which != 3 && slot->pixels.has_stencil() && !sync(*slot, "clearing only depth or only stencil")) return false;
     if (which & 1) slot->pixels.depth.assign(n, slot->pixels.encode(z));

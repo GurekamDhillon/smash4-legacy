@@ -30,7 +30,7 @@ namespace {
   X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) \
+  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
   X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
@@ -382,6 +382,34 @@ public:
   bool can_sample(const DepthSurface& d) const override {
     return usable(depth_format(d.pixels.kind), VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
   }
+  bool clear(ColorSurface& c, uint64_t bits, bool sign) override {
+    Image* i = target(c, sign, true);
+    if (!i) return false;
+    const auto v = color::unpack(c.s.format, bits, i->stand_in);
+    VkClearColorValue value;
+    std::copy_n(v.begin(), 4, value.float32);
+    const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    end_drawing();
+    barrier();
+    vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    i->drawn = true; ++i->version;
+    return true;
+  }
+  // which: 1 depth, 2 stencil. Clearing one of them needs a buffer that has the other.
+  bool clear(DepthSurface& d, uint32_t which, float z, uint8_t stencil) override {
+    const bool marks = d.pixels.has_stencil(), whole = (which & 1) && ((which & 2) || !marks);
+    Image* i = target(d, whole);
+    if (!i) return false;
+    VkClearDepthStencilValue value{std::clamp(z, 0.f, 1.f), stencil};
+    if (d.pixels.kind == 4 || d.pixels.kind == 5) value.depth = color::widen_depth(d.pixels.encode(z));
+    const VkImageSubresourceRange all{(which & 1 ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : 0u) | ((which & 2) && marks ? VkImageAspectFlags(VK_IMAGE_ASPECT_STENCIL_BIT) : 0u), 0, 1, 0, 1};
+    if (!all.aspectMask) return true;
+    end_drawing();
+    barrier();
+    vkCmdClearDepthStencilImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    i->drawn = true; ++i->version;
+    return true;
+  }
   bool copy(ColorSurface& from, ColorSurface& to, uint32_t width, uint32_t height) override {
     Image *a = target(from, false), *b = a ? target(to, false) : nullptr;
     // The second may have moved the first: ask again
@@ -424,8 +452,8 @@ public:
   }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
   void touched(uint32_t at, uint32_t bytes) override {
-    for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.frame == frame_; ++i)
-      if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.frame = 0;
+    for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
+      if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.sure = false;
   }
   void next_frame() override {
     ++frame_;
@@ -463,8 +491,14 @@ private:
     std::map<uint32_t, VkImageView> views;       // other channel orders
   };
   struct Screen { Image image; bool taken = false; };
-  // What a texture's bytes were the last time somebody looked, which is once a frame or after the game said it changed them.
-  struct Known { uint64_t key = 0, frame = 0, used = 0; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; };
+  // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
+  // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // A sum of every sixteenth piece of 256 bytes, from the given one on
+  static uint64_t part_of(uint64_t h, const uint8_t* p, uint32_t n, unsigned which) {
+    for (uint64_t at = which * 256u; at < n; at += 4096) h = mix(h, p + at, std::min<uint64_t>(256, n - at));
+    return h;
+  }
   struct Batch {
     VkCommandPool commands = VK_NULL_HANDLE; VkCommandBuffer command = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE; VkDescriptorPool descriptors = VK_NULL_HANDLE;
     uint64_t begin = 0;                          // its part of the large buffer
@@ -776,12 +810,13 @@ private:
   }
   Image* find(uint64_t id) { const auto it = targets_.find(id); return it == targets_.end() ? nullptr : &it->second; }
   // sign: this use needs numbers with a sign. Then a card that cannot draw them so gets a wider picture that stands in.
-  Image* target(ColorSurface& c, bool sign) {
+  // fresh: everything in it is about to be replaced, so nothing has to be sent.
+  Image* target(ColorSurface& c, bool sign, bool fresh = false) {
     auto* i = find(c.card.id);
     const bool stand_in = sign && !signs(format_of(c.s.format), true);
     if (i && i->stand_in != stand_in) {                                // from one to the other through our pixels
       if (i->serial == serial_) { fail("one surface with and without a sign in the same draw"); return nullptr; }
-      if (c.card.newer && !read(c)) return nullptr;
+      if (c.card.newer && !fresh && !read(c)) return nullptr;
       const uint64_t old = c.card.id;
       c.card = {};
       drop(old);
@@ -795,6 +830,7 @@ private:
       if (!make_image(*i, c.s.pitch, c.s.rows, 1, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return nullptr;
       i->stand_in = stand_in;
     }
+    if (fresh) c.card.stale = false;
     if (c.card.stale && !c.card.newer) {
       const unsigned each = stand_in ? 8 : color::bytes(c.s.format);
       uint32_t at = 0;
@@ -809,10 +845,10 @@ private:
     i->serial = serial_;
     return i;
   }
-  Image* target(DepthSurface& d) {
+  Image* target(DepthSurface& d, bool fresh = false) {
     auto& from = d.pixels;
-    if (from.depth.size() != size_t(from.width) * from.height) { fail("no matching depth target"); return nullptr; }
     auto* i = find(d.card.id);
+    if (!fresh && !(i && d.card.newer) && from.depth.size() != size_t(from.width) * from.height) { fail("no matching depth target"); return nullptr; }
     const bool stencil = from.has_stencil();
     if (!i) {
       const VkFormat format = depth_format(from.kind);
@@ -821,6 +857,7 @@ private:
       if (!make_image(*i, from.width, from.height, 1, format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (can_sample(d) ? VkImageUsageFlags(VK_IMAGE_USAGE_SAMPLED_BIT) : 0u),
                       VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u))) return nullptr;
     }
+    if (fresh) d.card.stale = false;
     if (d.card.stale && !d.card.newer) {
       const size_t n = from.depth.size(), each = from.kind == 1 ? 2 : 4;
       uint32_t at = 0, marks = 0;
@@ -921,19 +958,32 @@ private:
     const uint32_t how[] = {uint32_t(format), wider, aspect};
     auto& known = known_[mix(mix(2, words.data(), sizeof words), how, sizeof how)];
     known.used = frame_;
-    if (known.frame != frame_) {
+    if (known.sure && known.frame != frame_) {
+      const unsigned which = frame_ & 15;
+      uint64_t part = which;
+      for (unsigned m = 0; m < s.count_; ++m) {
+        if (!s.fetch(m, memory)) return fail(s.fault);
+        part = part_of(part, s.levels_[m].bytes, known.bytes[m], which);
+        count_.looked += known.bytes[m] / 16;
+      }
+      known.sure = part == known.parts[which];
+      known.frame = frame_;
+    }
+    if (!known.sure) {
       uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
+      for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
       known.count = s.count_;
       for (unsigned m = 0; m < s.count_; ++m) {
         auto& l = s.levels_[m];
         const uint32_t bytes = uint32_t(l.slice.size()) * s.faces_;
         if (!s.fetch(m, memory)) return fail(s.fault);
         const uint32_t shape[] = {l.width, l.height, l.slice.pitch, l.slice.rows, l.slice.mode, l.slice.swizzle, l.slice.depth, s.format_, s.packed_};
-        key = mix(mix(key, shape, sizeof shape), l.bytes, bytes);
+        key = mix(key, shape, sizeof shape);
+        for (unsigned i = 0; i < 16; ++i) known.parts[i] = part_of(known.parts[i], l.bytes, bytes, i);
         known.at[m] = l.at; known.bytes[m] = bytes;
         count_.looked += bytes;
       }
-      known.key = key; known.frame = frame_;
+      known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
     }
     auto& t = textures_[known.key];
     image = &t;
