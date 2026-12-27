@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The actual host port allocator, menus, option mapper and wire serializer.
+// Only device reports, content IDs and storage are synthetic.
+#include "../../host/menu_bridge.h"
+#include "../../host/driver_pad.h"
+#include "../../runtime/driver/play_pads.h"
+#include "../presentation/caller.h"
+#include "../presentation/cases.h"
+
+namespace {
+using namespace os;
+using namespace presentation;
+using namespace std::chrono_literals;
+using mu_net::SessionDescriptor;
+using host::menu::versus;
+
+host::menu::Bindings bindings(const caller::Content& data) {
+    host::menu::Bindings ids;
+    for (const auto& s : data.list) {
+        const uint16_t stage = s.id == "arena" ? 511 : 301;
+        ids.stages[{s.id, "legal"}] = {stage, 0};
+        ids.stages[{s.id, "alt1"}] = {stage, 7};
+    }
+    for (const auto& f : data.fighters.list) {
+        const uint8_t character = f.id == "alpha" ? 71 : 13;
+        uint8_t color = 40;
+        for (const auto& o : f.outfits) ids.fighters[{f.id, o.id}] = {character, color++};
+    }
+    return ids;
+}
+
+std::vector<uint8_t> bytes(const SessionDescriptor& d) {
+    std::vector<uint8_t> out;
+    mu_net::serialize(d, out);
+    return out;
+}
+
+struct Host {
+    caller::Content data;
+    host::menu::Bindings ids = bindings(data);
+    caller::Renderer renderer;
+    Menus menus;
+    SessionDescriptor base;
+    SessionSetup setup;
+    play::PadSlots<4> ports;
+    std::chrono::steady_clock::time_point now{};
+    driver::Pads raw{};
+    Go event = Go::Stay;
+    bool connected[2] = {true, true};
+    Host() {
+        setup.build = base.build_id = std::string(mu_net::kPadSchema) + "host-fixture";
+        setup.names = {"private A", "private B"};
+        setup.seed = base.rng_seed = 27;
+        base.players[0].present = base.players[1].present = true;
+        base.players[0].name = "One";
+        base.players[1].name = "Two";
+    }
+    void open() {
+        CHECK(menus.open(data.sources(), setup));
+        CHECK(frame() == Go::Stay);
+    }
+    Go frame(uint32_t one = 0, uint32_t two = 0, bool focused = true) {
+        now += 16ms;
+        raw = ports.poll(focused, now, [&](unsigned index, Pad& p) {
+            if (index != 1 && index != 3) return false;
+            const int i = index == 1 ? 0 : 1;
+            if (!connected[i]) return false;
+            p = {i ? PadKind::Pro : PadKind::GameCube, i ? two : one};
+            return true;
+        }, [] { return Pad{PadKind::Pro}; });
+        event = menus.frame(raw);
+        renderer.draw(preview(menus));
+        return event;
+    }
+    void tap(uint32_t one, uint32_t two = 0) { frame(one, two); frame(); }
+    void select() {
+        tap(0, PAD_A);
+        tap(PAD_A);
+        CHECK(menus.place() == Place::Fighters);
+        tap(0, PAD_RIGHT);
+        tap(PAD_X);
+        tap(PAD_A);
+        tap(0, PAD_PLUS);
+        CHECK(menus.place() == Place::Fighters && !launch());
+        tap(0, PAD_A);
+        tap(PAD_PLUS);
+        CHECK(menus.place() == Place::Stages && !launch());
+    }
+    std::optional<SessionDescriptor> launch() { return versus(menus, event, raw, ids, base); }
+};
+
+void players() {
+    Host h;
+    h.open();
+    h.select();
+    h.connected[0] = false;
+    h.frame(0, PAD_A);
+    CHECK(h.raw.player[0].kind == PadKind::None && h.raw.player[1].kind == PadKind::Pro);
+    CHECK(h.menus.place() == Place::Fighters && !h.launch());
+    CHECK(h.renderer.last->players[0].state == PlayerPanel::Absent);
+    CHECK(h.renderer.panels[0].first.empty() && h.renderer.panels[0].second.empty());
+    CHECK(h.renderer.last->players[1].state == PlayerPanel::Ready);
+    h.frame();
+    h.connected[0] = true;
+    h.now += 2s;
+    h.frame(PAD_PLUS);
+    CHECK(h.menus.place() == Place::Fighters); // held on rejoin is not a press
+    h.frame();
+    h.tap(0, PAD_PLUS);
+    CHECK(h.menus.place() == Place::Stages);
+    h.tap(0, PAD_RIGHT);
+    h.tap(PAD_X);
+    CHECK(h.renderer.last->stage.pick == StagePick{"harbor", "alt1", "harbor-alt1-picture"});
+    h.frame(PAD_A, PAD_A, false);
+    CHECK(!h.launch() && h.menus.place() == Place::Stages);
+    CHECK(h.frame(0, PAD_A) == Go::Game);
+    const auto original = bytes(h.base);
+    const auto match = h.launch();
+    CHECK(match.has_value());
+    if (!match) return;
+    CHECK(h.renderer.last->playing == Go::Game && h.renderer.last->match.has_value());
+    CHECK(h.renderer.last->match && h.renderer.last->match->stage.stage == "harbor" &&
+          h.renderer.last->match->stage.variant == "alt1");
+    CHECK(h.renderer.panels[0] == std::pair<std::string, std::string>{"alpha-c1-portrait", "alpha-c1-stock"});
+    CHECK(h.renderer.panels[1] == std::pair<std::string, std::string>{"beta-c0-portrait", "beta-c0-stock"});
+    CHECK(match->players[0].character == 71 && match->players[0].color == 41);
+    CHECK(match->players[1].character == 13 && match->players[1].color == 40);
+    CHECK(match->stage == 301 && match->alt_stage == 7 && match->rng_seed == 27);
+    CHECK(match->players[0].name == "One" && match->players[1].name == "Two");
+    CHECK(!match->manual_l_cancel && !match->action_buffer[0] && !match->action_buffer[1]);
+    auto ids = h.ids;
+    ids.fighters.erase({"beta","c0"});
+    CHECK(!versus(h.menus, h.event, h.raw, ids, h.base));
+    ids = h.ids;
+    ids.stages.erase({"harbor","alt1"});
+    CHECK(!versus(h.menus, h.event, h.raw, ids, h.base));
+    auto missing = h.raw;
+    missing.player[1] = {};
+    CHECK(!versus(h.menus, h.event, missing, h.ids, h.base));
+    auto bad = h.base;
+    bad.profile = Profile::Vanilla;
+    CHECK(!versus(h.menus, h.event, h.raw, h.ids, bad));
+    bad = h.base;
+    bad.players[1].present = false;
+    CHECK(!versus(h.menus, h.event, h.raw, h.ids, bad));
+    bad = h.base;
+    bad.input_delay = 1;
+    CHECK(!versus(h.menus, h.event, h.raw, h.ids, bad));
+    CHECK(!versus(h.menus, Go::Practice, h.raw, h.ids, h.base));
+    CHECK(!versus(h.menus, Go::Replay, h.raw, h.ids, h.base));
+    CHECK(bytes(h.base) == original);
+    CHECK(h.frame(0, PAD_A) == Go::Stay && !h.launch());
+}
+
+void second_port() {
+    Host h;
+    h.open();
+    h.select();
+    h.frame(PAD_A, PAD_RIGHT);         // conflicting simultaneous stage inputs
+    CHECK(h.menus.place() == Place::Stages && !h.launch());
+    h.frame();
+    h.connected[1] = false;
+    h.frame(PAD_A);
+    CHECK(h.raw.player[0].kind == PadKind::GameCube && h.raw.player[1].kind == PadKind::None);
+    CHECK(h.menus.place() == Place::Fighters && !h.launch());
+    h.tap(PAD_PLUS);
+    CHECK(h.menus.place() == Place::Fighters && !h.launch());
+    h.connected[1] = true;
+    h.now += 2s;
+    h.frame(0, PAD_PLUS);
+    CHECK(h.menus.place() == Place::Fighters && !h.launch());
+    h.frame();
+    h.tap(PAD_PLUS);
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const auto match = h.launch();
+    CHECK(match && match->stage == 511 && match->alt_stage == 0);
+}
+
+void settings() {
+    Host h;
+    h.open();
+    h.tap(PAD_A);
+    h.tap(PAD_DOWN);
+    h.tap(PAD_DOWN);
+    h.tap(0, PAD_A);
+    CHECK(h.menus.place() == Place::Options);
+    h.tap(PAD_RIGHT);                 // P1 maps A to B only in gameplay
+    h.tap(PAD_R, PAD_R);              // Assist
+    h.tap(0, PAD_RIGHT);             // P2 manual
+    h.tap(PAD_DOWN, PAD_DOWN);
+    h.tap(PAD_RIGHT, PAD_RIGHT);
+    h.tap(0, PAD_RIGHT);
+    h.tap(PAD_R);                     // Rules
+    h.tap(PAD_RIGHT);
+    h.tap(0, PAD_B);
+    CHECK(h.data.settings.size() == 3);
+    h.open();                          // re-read the same in-memory profile
+    const Pad a{PadKind::Pro, PAD_A};
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    h.select();
+    h.frame(PAD_A);
+    const auto match = h.launch();
+    CHECK(match.has_value());
+    if (!match) return;
+    CHECK(match->manual_l_cancel == 2 && match->cancel_switches == 1);
+    CHECK(match->action_buffer[0] == 1 && match->action_buffer[1] == 2);
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_A);
+    const int before = h.data.all_calls();
+    h.setup.profile = h.base.profile = Profile::Vanilla;
+    h.open();
+    h.tap(PAD_A, PAD_PLUS);
+    CHECK(h.menus.place() == Place::Closed && !h.launch());
+    CHECK(h.renderer.last == Preview{});
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(before == h.data.all_calls());
+}
+
+void session() {
+    // Use the upstream example caller, without treating its empty descriptor
+    // as a negotiated session. Inject a separately prepared host baseline.
+    caller::Content data;
+    auto setup = caller::Host::named();
+    setup.friendlies.rotation = Rotation::Same;
+    setup.build = std::string(mu_net::kPadSchema) + "caller";
+    caller::Host h(data, setup);
+    SessionDescriptor base;
+    base.build_id = setup.build;
+    base.rng_seed = setup.seed;
+    base.players[0].present = base.players[1].present = true;
+    const auto ids = bindings(data);
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A, PAD_RIGHT, PAD_B, PAD_UP, PAD_UP, PAD_A})
+        h.tap(key, 0);
+    h.tap(PAD_A, PAD_A);
+    h.tap(0, PAD_PLUS);
+    const auto go = h.tap(0, PAD_A);
+    CHECK(go == Go::Game && h.started == 1 && h.match == preview(h.menus).match);
+    const auto first = versus(h.menus, go, h.held, ids, base);
+    CHECK(first && first->stage == 511 && first->players[0].color != first->players[1].color);
+    const Pad a{PadKind::GameCube, PAD_A, .5f, -.5f, 0, 0, .75f, .25f};
+    CHECK(h.game_pad(0, a).buttons == PAD_B && host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
+    using launcher::io::Phase;
+    for (int i = 0; i < PORTS; ++i) {
+        host::pad_wire::Bytes packet{};
+        Pad decoded;
+        CHECK(host::pad_wire::pack(host::menu::local_pad(h.menus, i, a), packet));
+        CHECK(host::pad_wire::unpack(packet, decoded));
+        CHECK(decoded.buttons == (i ? PAD_A : PAD_B) && decoded.kind == a.kind);
+        CHECK(decoded.left_x == a.left_x && decoded.left_y == a.left_y);
+        CHECK(decoded.left_trigger == a.left_trigger && decoded.right_trigger == a.right_trigger);
+        launcher::io::SyntheticInput device(i);
+        host::menu::MappedDevice mapped(h.menus, device, i);
+        launcher::io::Sampler sampler(mapped);
+        // The first provisional report still carries the old button on the
+        // change frame. Its revision and commit must agree on the remapping.
+        const int change = 3 + i;
+        for (int frame = 0; frame <= change + 1; ++frame) {
+            for (auto phase : {Phase::Early, Phase::Revised, Phase::Commit}) {
+                Pad sampled;
+                CHECK(sampler.poll(frame, phase, sampled));
+                const bool pressed = frame > change || (frame == change && phase != Phase::Early);
+                CHECK(sampled.buttons == (pressed ? uint32_t(i ? PAD_A : PAD_B) : 0u));
+            }
+        }
+        CHECK(sampler.early == change + 2 && sampler.revisions == change + 2 && sampler.commits == change + 2);
+    }
+    launcher::io::SyntheticInput device(0);
+    host::menu::MappedDevice local(h.menus, device, 0);
+    Pad ignored;
+    CHECK(!host::menu::MappedDevice(h.menus, device, PORTS).sample(0, Phase::Commit, ignored));
+    const auto played = preview(h.menus).match;
+    h.held.player[1] = {};
+    CHECK(h.finish(Outcome::PlayerTwo) == Go::Moved && preview(h.menus).place == Place::Results);
+    CHECK(preview(h.menus).players[1].state == PlayerPanel::Absent && preview(h.menus).match == played);
+    CHECK(!local.sample(0, Phase::Commit, ignored));
+    CHECK(h.tap(PAD_A, 0) == Go::Stay && h.started == 1);
+    h.held.player[1].kind = PadKind::Pro;
+    h.step();
+    CHECK(preview(h.menus).players[1].state == PlayerPanel::Ready && preview(h.menus).match == played);
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(!versus(h.menus, Go::Game, h.held, ids, base));
+    const auto again = h.tap(PAD_A, 0);
+    CHECK(again == Go::Game && h.started == 2);
+    const auto next = versus(h.menus, again, h.held, ids, base);
+    CHECK(first && next && first->stage == next->stage && first->alt_stage == next->alt_stage);
+    CHECK(h.finish(Outcome::Tie) == Go::Moved && data.games.size() == 2);
+    for (uint32_t key : {PAD_B, PAD_B, PAD_B, PAD_UP, PAD_A}) h.tap(key, 0);
+    CHECK(h.menus.place() == Place::Replays);
+    CHECK(h.tap(PAD_A, 0) == Go::Replay && h.replay.has_value() && !preview(h.menus).match);
+    CHECK(!local.sample(0, Phase::Early, ignored));
+    CHECK(!versus(h.menus, Go::Game, h.held, ids, base));
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(h.finish(Outcome::Tie) == Go::Moved && h.menus.place() == Place::Replays);
+    for (uint32_t key : {PAD_B, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key, 0);
+    h.tap(PAD_A, PAD_A);
+    h.tap(PAD_PLUS, 0);
+    CHECK(h.tap(PAD_A, 0) == Go::Practice && preview(h.menus).match.has_value());
+    CHECK(!versus(h.menus, Go::Game, h.held, ids, base));
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
+}
+
+void seeded() {
+    for (uint32_t seed : {0u, 27u, 123456u}) {
+        std::vector<uint8_t> canonical;
+        for (int reverse = 0; reverse < 2; ++reverse) {
+            Host h;
+            if (reverse) std::reverse(h.data.list.begin(), h.data.list.end());
+            h.setup.seed = h.base.rng_seed = seed;
+            h.setup.alternates = Alternates::Random;
+            h.open();
+            h.select();
+            CHECK(h.renderer.last->stage.state == StagePanel::AnyLook);
+            CHECK(!h.renderer.last->match && h.renderer.last->stage.pick.variant.empty());
+            // Keep the stores alive. This is an in-process pre-confirm menu
+            // snapshot only. Never restore over tag writes or game results.
+            const auto saved = h.menus;
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                if (repeat) h.menus = saved;
+                CHECK(h.frame(0, PAD_PLUS) == Go::Game);
+                const auto match = h.launch();
+                CHECK(match.has_value());
+                if (!match || !h.renderer.last->match) return;
+                const auto& choice = h.renderer.last->match->stage;
+                const auto expected = h.ids.stages.at({choice.stage, choice.variant});
+                CHECK(match->stage == expected.stage && match->alt_stage == expected.alternate);
+                const auto wire = bytes(*match);
+                if (canonical.empty()) canonical = wire;
+                CHECK(wire == canonical);
+                SessionDescriptor decoded;
+                CHECK(mu_net::parse(wire.data(), wire.size(), decoded));
+                CHECK(bytes(decoded) == canonical);
+                CHECK(!mu_net::parse(wire.data(), wire.size() - 1, decoded));
+            }
+        }
+    }
+}
+} // namespace
+
+int main() {
+    return run_cases("host menu", {{"two ports, readiness and ID binding", players},
+        {"P2 disconnect and conflicting inputs", second_port},
+        {"preview caller, rematch and replay isolation", session},
+        {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});
+}
