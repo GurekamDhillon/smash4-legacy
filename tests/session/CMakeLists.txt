@@ -43,6 +43,8 @@ enable_testing()
 add_executable(checksum_order checksum_order.cpp)
 target_link_libraries(checksum_order PRIVATE s4_net)
 add_test(NAME heartbeat_order COMMAND checksum_order)
+add_executable(checksum_history checksum_history.cpp)
+add_test(NAME checksum_history COMMAND checksum_history)
 set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
 add_custom_command(OUTPUT "${fiber}"
     COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"
