@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
+#include <tuple>
 #ifdef _WIN32
 #include <windows.h>
 #else

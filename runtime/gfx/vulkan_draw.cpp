@@ -128,8 +128,9 @@ public:
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
     d24_ = usable(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
     streams_ = families[family_].queueFlags & VK_QUEUE_COMPUTE_BIT;
-    // For tests: take the other way for numbers with a sign, as on a card without them.
-    no_signed_ = check_shaders && std::getenv("S4_NO_SIGNED");
+    // For tests: S4_SIGNED=0 is a card without formats for numbers with a sign, 1 uses them even if it says it cannot blend.
+    const char* signed_ones = check_shaders ? std::getenv("S4_SIGNED") : nullptr;
+    no_signed_ = signed_ones && *signed_ones == '0'; all_signed_ = signed_ones && *signed_ones == '1';
     wide_ = usable(VK_FORMAT_R16G16B16A16_SNORM, drawable) ? VK_FORMAT_R16G16B16A16_SNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
 
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -647,7 +648,7 @@ private:
   VkCommandBuffer command_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
-  bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false;
+  bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
   const char* fault_ = "";
@@ -846,7 +847,9 @@ private:
   // Whether the card can read or draw a format with signs as it is. What it asks: see `drawable`.
   bool signs(VkFormat f, bool draw) const {
     const VkFormat s = signed_of(f);
-    return s && !no_signed_ && usable(s, draw ? drawable : VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+    // Ten bits with signs always get the stand-in for drawing: few cards have them, and llvmpipe loses their two bits of alpha
+    if (draw && f == VK_FORMAT_A2B10G10R10_UNORM_PACK32) return false;
+    return s && !no_signed_ && usable(s, draw ? drawable & ~(all_signed_ ? VkFormatFeatureFlags(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) : 0u) : VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
   }
   unsigned wide() const { return wide_ == VK_FORMAT_R16G16B16A16_SNORM ? color::RGBA16 : color::RGBA16F; }
   VkFormat depth_format(unsigned kind) const {
@@ -1316,7 +1319,7 @@ private:
       blends[i].srcColorBlendFactor = factor(w & 31); blends[i].colorBlendOp = how[w >> 5 & 7]; blends[i].dstColorBlendFactor = factor(w >> 8 & 31);
       blends[i].srcAlphaBlendFactor = factor(w >> 16 & 31); blends[i].alphaBlendOp = how[w >> 21 & 7]; blends[i].dstAlphaBlendFactor = factor(w >> 24 & 31);
       blends[i].colorWriteMask = key.masks >> (4 * i) & 15;
-      if (w >> 31 && !usable(formats[i], VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) { fail("blending this format on this graphics card"); return VK_NULL_HANDLE; }
+      if (w >> 31 && !all_signed_ && !usable(formats[i], VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) { fail("blending this format on this graphics card"); return VK_NULL_HANDLE; }
       count = i + 1;
     }
     VkPipelineColorBlendStateCreateInfo merge{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};

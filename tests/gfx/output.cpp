@@ -23,10 +23,9 @@ constexpr uint32_t BASE = 0x10020000, COLOR = BASE, SECOND = BASE + 0x100, DEPTH
                    IMAGE = 0x19000000, IMAGE2 = 0x19010000, ZIMAGE = 0x19020000;
 unsigned checks = 0, failures = 0;
 gfx::Card* card = nullptr;
-bool roughly = false;                                    // formats whose own steps are coarse get one step on the CPU too
+int steps = 0;                                           // how far off a channel may be, for formats whose own steps are coarse
 bool same(uint32_t a, uint32_t b) {
-  if (!card && !roughly) return a == b;
-  for (int i = 0; i < 32; i += 8) if (std::abs(int(a >> i & 255) - int(b >> i & 255)) > 1) return false;
+  for (int i = 0; i < 32; i += 8) if (std::abs(int(a >> i & 255) - int(b >> i & 255)) > std::max(steps, card ? 1 : 0)) return false;
   return true;
 }
 void check(bool ok, const std::string& what) {
@@ -277,6 +276,11 @@ void reuse() {
     call("GX2SetColorBuffer", {SECOND, 0});
     sampling(IMAGE); textured_full(s);
     s.expect(R, K, "a finished target used as a texture", SECOND); }
+  { Stage s; color_at(TEX, 0x19050000, 0x1A, 4);                      // rows with padding: textures get a copy without it
+    for (const auto& [tint, seen] : {std::pair{RED, R}, std::pair{GREEN, G}, std::pair{BLUE, B}}) {
+      color_at(TEX, 0x19050000, 0x1A, 4); call("GX2SetColorBuffer", {TEX, 0}); Stage::plain(); s.full(tint);
+      call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, 0x1A, 4, SIDE, 2); textured_full(s);
+      s.expect(seen, seen, "a target drawn again between two uses as a texture"); } }
   { Stage s; sampling(IMAGE); textured_full(s); s.refused("texture overlaps a target being drawn"); }
   { Stage s; s.left(RED); call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
     // The same bytes as plain rows. The first eight of a tile are x 0 to 3 of rows 0 and 1: all in the red half.
@@ -417,7 +421,7 @@ void show_signs() {
 }
 // Numbers from -1 to 1. Shown as v/2 + 1/2: -1 is 0, 0 is 128, 1 is 255.
 void signs() {
-  roughly = true;
+  steps = 2;                                                         // a step of 1/127, seen at half its size, twice in a row
   for (uint32_t format : {0x21Au, 0x219u, 0x21Fu}) {
     const auto name = " with signs, format " + std::to_string(format);
     auto start = [&](Stage& s, double r, double g, double b) {
@@ -445,7 +449,7 @@ void signs() {
     show_signs(); textured_full(s);
     s.expect(0x00C080FF, 0x00C080FF, "a compressed texture with signs");
     for (uint32_t i = 0; i < 0x1000; i += 4) wr32(0x19050000 + i, 0); }
-  roughly = false;
+  steps = 0;
 }
 void small_formats() {
   struct Case { uint32_t format, bytes, texel, want; const char* what; };
@@ -598,7 +602,7 @@ void streams() {
     check(!card || s.bridge.scan().vertices_back() == 1, "only the oldest had to come back"); }
   { Stage s; start(256);                                             // indexed, and with part of each vertex left alone
     code(385, 1u << 15 | 3u << 30, 32u << 23 | 3u << 12 | 7);        // only x and y of the position
-    for (uint32_t i = 0; i < 4; ++i) { set(OUT + 32 * i, {0, 0, 0, ppc::swapped(0x3F800000), 0, 0, ppc::swapped(0x3F800000), ppc::swapped(0x3F800000)}); wr32(BASE + 0x1600 + i * 4, 3 - i); }
+    for (uint32_t i = 0; i < 4; ++i) { set(OUT + 32 * i, {0, 0, 0, ppc::swapped(0x3F800000u), 0, 0, ppc::swapped(0x3F800000u), ppc::swapped(0x3F800000u)}); wr32(BASE + 0x1600 + i * 4, 3 - i); }
     set(WRITER + 0xD0, {24, PROG + 384 * 8, 0});
     corners(-1, 1, GREEN); call("GX2DrawIndexedEx", {1, 4, 9, BASE + 0x1600, 0, 1});
     show(4); call("GX2DrawEx", {6, 4, 0, 1});

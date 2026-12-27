@@ -138,7 +138,8 @@ inside a texture clause. Stream exports write all enabled component lanes
 even when the spacing between burst entries is one word.
 
 Colors from -1 to 1 (signed RGBA8, RGB10A2 and the others) keep their sign. A
-card that cannot draw one of them gets a wider picture that stands in. Cube
+card that cannot draw one of them gets a wider picture that stands in (tests:
+`S4_SIGNED=0` and `1` choose the way). Cube
 textures work, and so does drawing on one of their sides.
 
 Work goes to the card in batches, at the end of each frame. Three can be under
