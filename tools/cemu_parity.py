@@ -1,0 +1,235 @@
+"""Compares pictures of our renderer with screenshots of the same moments in Cemu, and says where on the screen they differ.
+
+  python tools/cemu_parity.py private/card-check-.../pictures private/cemu
+  python tools/cemu_parity.py private/card-check-.../pictures/2940-tv.bmp private/cemu/2940-tv.png
+
+The second folder has screenshots under the same names, for example 2940-tv.png. PNG and BMP both work, in any size.
+Take them with Cemu's own screenshot function, so that there is no window around them. Both must show the same scene:
+the same stage, fighters and camera. Small movements do not matter much, because the pictures are compared in small.
+
+A picture with both sides and their difference goes to private/parity. All of these pictures come from the game: they stay
+private. The numbers are a hint about where to look. They cannot prove that a picture is right.
+SPDX-License-Identifier: GPL-3.0-or-later"""
+import argparse
+from pathlib import Path
+import struct
+import sys
+import zlib
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+WIDE, HIGH = 160, 90                                                   # the size in which pictures are compared
+COLUMNS, ROWS = 16, 9                                                  # parts of the screen that are named
+CLOSE = 14                                                             # of 255: a part that differs less looks the same
+
+
+class Unreadable(Exception):
+    pass
+
+
+def read_png(data):
+    """Rows of red, green and blue bytes. Any depth and kind of color, but not interlaced."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise Unreadable("not a PNG")
+    at, packed, palette, head = 8, [], b"", None
+    while at + 8 <= len(data):
+        count, kind = struct.unpack(">I4s", data[at:at + 8])
+        part = data[at + 8:at + 8 + count]
+        if len(part) != count or data[at + 8 + count:at + 12 + count] != struct.pack(">I", zlib.crc32(kind + part)):
+            raise Unreadable("a damaged PNG")
+        at += 12 + count
+        if kind == b"IHDR":
+            head = struct.unpack(">IIBBBBB", part)
+        elif kind == b"PLTE":
+            palette = part
+        elif kind == b"IDAT":
+            packed.append(part)
+        elif kind == b"IEND":
+            break
+    if not head:
+        raise Unreadable("a PNG without a header")
+    width, height, depth, color, _, _, interlaced = head
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
+    if not channels or depth not in (8, 16) or interlaced or not 0 < width <= 16384 or not 0 < height <= 16384 or (color == 3 and depth != 8):
+        raise Unreadable("a kind of PNG this tool does not read. Save it as 24 bits without interlacing")
+    each = channels * depth // 8
+    stride = width * each
+    inflate = zlib.decompressobj()
+    try:
+        raw = inflate.decompress(b"".join(packed), (stride + 1) * height)
+    except zlib.error:
+        raise Unreadable("a damaged PNG") from None
+    if len(raw) != (stride + 1) * height:
+        raise Unreadable("a PNG that ends too early")
+    rows, before = [], bytearray(stride)
+    for y in range(height):
+        how, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        if how == 1:
+            for i in range(each, stride):
+                line[i] = line[i] + line[i - each] & 255
+        elif how == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, before))
+        elif how == 3:
+            for i in range(stride):
+                line[i] = line[i] + ((line[i - each] if i >= each else 0) + before[i] >> 1) & 255
+        elif how == 4:
+            for i in range(stride):
+                a, b, c = line[i - each] if i >= each else 0, before[i], before[i - each] if i >= each else 0
+                da, db, dc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = line[i] + (a if da <= db and da <= dc else b if db <= dc else c) & 255
+        elif how:
+            raise Unreadable("a damaged PNG")
+        before = line
+        top = line[::depth // 8] if depth == 16 else line              # the upper half of each number
+        if color == 3:
+            if max(top, default=0) * 3 + 3 > len(palette):
+                raise Unreadable("a damaged PNG")
+            rows.append(b"".join(palette[i * 3:i * 3 + 3] for i in top))
+        elif channels < 3:
+            rows.append(bytes(v for v in top[::channels] for _ in range(3)))
+        else:
+            out = bytearray(width * 3)
+            for k in range(3):
+                out[k::3] = top[k::channels]
+            rows.append(bytes(out))
+    return width, height, rows
+
+
+def read_bmp(data):
+    if len(data) < 54 or data[:2] != b"BM":
+        raise Unreadable("not a BMP")
+    start, = struct.unpack_from("<I", data, 10)
+    width, height, _, depth, packing = struct.unpack_from("<iiHHI", data, 18)
+    upside_down, height = height > 0, abs(height)
+    if depth not in (24, 32) or packing not in (0, 3) or not 0 < width <= 16384 or not 0 < height <= 16384:
+        raise Unreadable("a kind of BMP this tool does not read")
+    each = depth // 8
+    stride = (width * each + 3) & ~3
+    if start + stride * height > len(data):
+        raise Unreadable("a BMP that ends too early")
+    rows = []
+    for y in range(height):
+        line, out = data[start + y * stride:start + y * stride + width * each], bytearray(width * 3)
+        for k in range(3):
+            out[k::3] = line[2 - k::each]
+        rows.append(bytes(out))
+    return width, height, rows[::-1] if upside_down else rows
+
+
+def read(path):
+    data = Path(path).read_bytes()
+    return read_png(data) if data[:4] == b"\x89PNG" else read_bmp(data)
+
+
+def without_bars(picture):
+    """Leaves out black bars at the sides or above and below, but only when the picture is not 16 to 9 without that."""
+    width, height, rows = picture
+    if abs(width * 9 - height * 16) <= 16 * 2:
+        return picture
+    lit = [y for y, row in enumerate(rows) if max(row) > 8]
+    if not lit:
+        return picture
+    rows = rows[lit[0]:lit[-1] + 1]
+    columns = [x for x in range(width) if any(max(row[x * 3:x * 3 + 3]) > 8 for row in rows[::8])]
+    left, right = columns[0], columns[-1] + 1
+    return right - left, len(rows), [row[left * 3:right * 3] for row in rows]
+
+
+def small(picture):
+    """WIDE by HIGH averages, as three lists."""
+    width, height, rows = picture
+    if width < WIDE or height < HIGH:
+        raise Unreadable(f"a picture smaller than {WIDE} x {HIGH}")
+    out = [[], [], []]
+    edges = [x * width // WIDE for x in range(WIDE + 1)]
+    for y in range(HIGH):
+        lines = rows[y * height // HIGH:(y + 1) * height // HIGH]
+        for k in range(3):
+            planes = [line[k::3] for line in lines]
+            out[k] += [sum(sum(p[a:b]) for p in planes) / ((b - a) * len(planes)) for a, b in zip(edges, edges[1:])]
+    return out
+
+
+def compare(ours, theirs):
+    """One number for each part of the screen, how much brighter ours is there, and how alike the shapes are, from -1 to 1."""
+    a, b = small(without_bars(ours)), small(without_bars(theirs))
+    parts = {}
+    for row in range(ROWS):
+        for column in range(COLUMNS):
+            at = [y * WIDE + x for y in range(row * HIGH // ROWS, (row + 1) * HIGH // ROWS) for x in range(column * WIDE // COLUMNS, (column + 1) * WIDE // COLUMNS)]
+            off = [a[k][i] - b[k][i] for k in range(3) for i in at]
+            parts[column, row] = (sum(map(abs, off)) / len(off), sum(off) / len(off))
+    light = [[.299 * p[0][i] + .587 * p[1][i] + .114 * p[2][i] for i in range(WIDE * HIGH)] for p in (a, b)]
+    mean = [sum(v) / len(v) for v in light]
+    spread = [sum((x - m) ** 2 for x in v) for v, m in zip(light, mean)]
+    both = sum((x - mean[0]) * (y - mean[1]) for x, y in zip(*light))
+    alike = both / (spread[0] * spread[1]) ** .5 if min(spread) > 0 else float(spread[0] == spread[1])
+    return parts, mean[0] - mean[1], alike, a, b
+
+
+def write_side_by_side(path, a, b, times=4):
+    """Ours, theirs, and four times their difference, one above the other."""
+    rows = []
+    for one in (lambda k, i: a[k][i], lambda k, i: b[k][i], lambda k, i: 4 * abs(a[k][i] - b[k][i])):
+        for y in range(HIGH):
+            line = b"".join(bytes(min(255, max(0, round(one(k, y * WIDE + x)))) for k in (2, 1, 0)) * times for x in range(WIDE))
+            rows += [line + bytes(-len(line) % 4)] * times
+    body = b"".join(reversed(rows))
+    head = struct.pack("<2sIHHI", b"BM", 54 + len(body), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, WIDE * times, len(rows), 1, 24, 0, len(body), 0, 0, 0, 0)
+    Path(path).write_bytes(head + body)
+
+
+def told(name, parts, brighter, alike):
+    same = sum(v[0] < CLOSE for v in parts.values())
+    lines = [f"{name}: {same} of {len(parts)} parts look the same, shapes {alike:.2f} alike, ours is {abs(brighter):.0f} {'brighter' if brighter >= 0 else 'darker'} on the whole"]
+    for (column, row), (off, more) in sorted(parts.items(), key=lambda v: -v[1][0])[:5]:
+        if off >= CLOSE:
+            lines.append(f"  {column * 100 // COLUMNS}-{(column + 1) * 100 // COLUMNS} % across, {row * 100 // ROWS}-{(row + 1) * 100 // ROWS} % down: off by {off:.0f}, ours {'brighter' if more >= 0 else 'darker'} by {abs(more):.0f}")
+    return same / len(parts), lines
+
+
+def pairs(ours, theirs):
+    ours, theirs = Path(ours), Path(theirs)
+    if ours.is_file() and theirs.is_file():
+        return [(ours.stem, ours, theirs)], []
+    if not ours.is_dir() or not theirs.is_dir():
+        raise Unreadable("give two pictures or two folders")
+    known = {p.stem: p for p in sorted(ours.iterdir()) if p.suffix.lower() in (".bmp", ".png")}
+    shots = {p.stem: p for p in sorted(theirs.iterdir()) if p.suffix.lower() in (".bmp", ".png")}
+    key = lambda s: (int(s.split("-")[0]) if s.split("-")[0].isdigit() else 0, s)
+    return [(n, known[n], shots[n]) for n in sorted(known.keys() & shots.keys(), key=key)], sorted(shots.keys() - known.keys(), key=key)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("ours", type=Path)
+    parser.add_argument("cemu", type=Path)
+    parser.add_argument("--out", type=Path, default=ROOT / "private/parity")
+    parser.add_argument("--at-least", type=float, default=0, metavar="SHARE", help="fail when fewer parts than this look the same, 0 to 1")
+    args = parser.parse_args(argv)
+    out = args.out.resolve()
+    if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT / "private"):
+        parser.error("these pictures come from the game: --out has to be in private/")
+    try:
+        both, alone = pairs(args.ours, args.cemu)
+        if not both:
+            raise Unreadable("no two pictures have the same name")
+        out.mkdir(parents=True, exist_ok=True)
+        worst = 1.0
+        for name, a, b in both:
+            parts, brighter, alike, one, two = compare(read(a), read(b))
+            share, lines = told(name, parts, brighter, alike)
+            worst = min(worst, share)
+            print("\n".join(lines))
+            write_side_by_side(out / f"{name}.bmp", one, two)
+    except (Unreadable, OSError) as problem:
+        print(f"NOT COMPARED: {problem}")
+        return 2
+    for name in alone:
+        print(f"{name}: only in Cemu's folder")
+    print(f"COMPARED {len(both)} pictures. A hint, not a proof: look at the pictures in private too")
+    return int(worst < args.at_least)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

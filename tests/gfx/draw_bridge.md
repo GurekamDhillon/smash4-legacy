@@ -127,6 +127,8 @@ pixel in each column, or in each row when it is steep. Which pixel its last end 
 may differ from card to card.
 
 Clears and copies take one mipmap and one slice at a time, wherever it lies.
+Compressed pictures, formats that nobody draws into and thick tiles are copied block by
+block (`Scanout::copy_blocks`).
 
 `GX2SetDefaultState` sets the values listed in
 [decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
@@ -135,13 +137,20 @@ draw is refused.
 
 Shaders can branch, loop, use integers, address registers and the matrices of a
 uniform block by index. Textures can have mipmaps, sRGB colors and depth
-comparison.
+comparison. They can be flat, cubes, several slices or in three dimensions, with one
+row only, and with thick tiles. A slice is chosen by the nearest whole number, within
+the view. In three dimensions the filter between slices may differ from the one within
+them (`Z_FILTER`). The card can take the nearest slice while it mixes texels, without
+mipmaps, and refuses the other combinations by name. A texel outside of a texture with
+a border has the border's color in the channels its format has, and 0 and 1 in the
+others. That is Vulkan's rule. It has not been checked on the console.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
-loops counted by a loop constant, subroutines, 3D and array textures, gathers of
-four texels, rectangles by three corners (type 17), adjacency, points with another
-height than width or with a size from the vertex program, slices of surfaces with
-thick tiles, copies of compressed pictures, dual-source blending and logic operations.
+loops counted by a loop constant, subroutines, textures in vertex programs, textures
+with several samples or several cubes, a slice chosen by a fraction, gathers of four
+texels, rectangles by three corners (type 17), adjacency, points with another height
+than width or with a size from the vertex program, drawing into thick tiles or into one
+slice of a depth buffer, dual-source blending and logic operations.
 
 Some rules are not proven, so they only count where pictures may be wrong
 (`keep_going`, as in `headless --draw`). A vertex input or a vertex buffer that nothing
@@ -245,7 +254,8 @@ been compiled or run yet.
 
 `output.cpp` draws random pictures into memory that they share, in every layout, and
 the card has to agree with the processor about every bit. `S4_SEEDS=1000` tries 400
-other scenes. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
+other scenes, and `random_textures` 3,000 other textures instead of 400: any kind,
+format, layout, filter and view over random bytes. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
 nobody has written yet: a picture that depends on the number read something it should
 not have. It works in normal runs too. A card that draws signs in half floats loses one of the two codes for
 -1, so there the scenes avoid it. `S4_SIGNED=1` includes it.
@@ -277,6 +287,10 @@ transition and new textures, and a small game that guesses its inputs wrong in 3
 ways, goes back seven frames each time and has to end up with the pictures of a
 straight run. The real game has not been judged this way yet.
 
+`tools/cemu_parity.py` compares those pictures with screenshots of the same moments in
+Cemu, in small, and says which parts of the screen differ and whether ours is brighter.
+Its pictures stay in `private/parity`.
+
 ## Windows match diagnostics
 
 From a Visual Studio x64 developer shell, with the existing private boot
@@ -294,9 +308,10 @@ pause and both players move. With `--rematch` it goes on to frame 14,600: both
 leave the results and the inputs of the first match come again. Nobody has seen
 the game take those yet, so look at the pictures from 12,160 on first. The third
 compares the card with the CPU, draw by draw, in the default samples.
-`--sample-only` draws each requested frame and the two before it, so earlier
-graphics state can be missing: use it to narrow a fault down. The diagnostic uses
-4 MiB host stacks and does not open a window or read input devices.
+`--sample-only` draws each requested frame and the two before it. The commands of the
+other frames are only looked at (`DrawBridge::learn`), so buffers, shaders and render
+state are known, but what they would have drawn is missing: use it to narrow a fault
+down. The diagnostic uses 4 MiB host stacks and does not open a window or read input devices.
 
 Review the private images. In particular check the selection grid, both
 fighters, the platform edges and the camera after unpausing. A matching
