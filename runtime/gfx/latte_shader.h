@@ -278,7 +278,9 @@ private:
         const bool alone = !three && one_input(op);
         const unsigned changed = (p.a & (1u << 12)) | (alone ? 0 : p.a & (1u << 25)) |
                                  (three ? p.b & (1u << 12) : p.b & (alone ? 1 : 3));
-        if (integers && changed) return fail("sign change on an integer");
+        // CNDE_INT and its siblings test only the first operand as an integer.
+        // The two alternatives pass through, including their float sign bits.
+        if (integers && (three ? (p.a & (1u << 12)) : changed)) return fail("sign change on an integer");
         if (!three && op == 25 && (changed || (p.b & 0x60) || p.b >> 31) && !std::isfinite(a)) return fail("float change on an integer");
         const uint32_t ua = std::bit_cast<uint32_t>(a), ub = std::bit_cast<uint32_t>(b);
         const int32_t ia = int32_t(ua), ib = int32_t(ub);

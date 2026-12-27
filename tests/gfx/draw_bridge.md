@@ -239,3 +239,22 @@ fighters, the platform edges and the camera after unpausing. A matching
 frame log covers the simulation and graphics commands, not rendered pixels.
 Use `--before` with an earlier log of the same script for comparison.
 Do not treat sparse timings as continuous rendering performance.
+
+### Checking for accumulated light
+
+An image can be fresh and still have a white stage behind a moving HUD.
+The checker prints `REVIEW` for a saved picture when at least half of its
+pixels have all three RGB channels at 245 or above. Check the surrounding
+frames because an intentional flash can also trigger this warning.
+
+The headless card preview remembers signed RGB10A2 targets in slot zero
+after a three-vertex RGB-only blend with the observed lighting settings.
+On the first signed reuse after a swap it clears that target to zero to
+avoid feeding light back into the next scene. An intervening game clear
+or copy cancels the marker. Overlays in the same swap preserve it.
+
+For comparison, `--clear-signed-scene` applies this reset to all stale
+signed RGB10A2 targets in slot zero, even without the lighting blend.
+Both approaches can remove intentional history. The checker reports
+`SCENE CLEARS` and marks affected runs as diagnostic. Inspect the pictures
+separately. Strict rendering and CPU comparison retain the original contents.

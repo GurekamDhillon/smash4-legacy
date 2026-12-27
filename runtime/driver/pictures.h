@@ -20,7 +20,8 @@ public:
   uint64_t saved = 0, unwritten = 0;
   // where: "card", "cpu", or "both" to compare them draw by draw in the frames asked for, which are the card's then.
   // frames: numbers with commas between them.
-  bool open(const std::string& where, const std::string& frames, std::string& why) {
+  bool open(const std::string& where, const std::string& frames, std::string& why, bool clear_signed_scene = false) {
+    if (clear_signed_scene && where != "card") { why = "--clear-signed-scene requires --draw card"; return false; }
     if (where == "card" || where == "both") {
       card_.reset(gfx::open_vulkan(why));
       if (!card_) { why = "NO GRAPHICS CARD: " + why; return false; }
@@ -36,6 +37,8 @@ public:
     bridge_ = std::make_unique<gfx::DrawBridge>();
     bridge_->use(card_.get());
     bridge_->keep_going();
+    bridge_->surfaces().clear_signed_scene = clear_signed_scene;
+    bridge_->surfaces().prevent_light_feedback = where == "card" && !clear_signed_scene;
     if (where == "both") {
       other_ = std::make_unique<gfx::DrawBridge>();
       other_->keep_going();
@@ -73,6 +76,8 @@ public:
   }
   void skipped() { watch_.skipped(); }
   void finish() {
+    if (bridge_->surfaces().clear_signed_scene || bridge_->surfaces().scene_clears)
+      std::fprintf(stderr, "SCENE CLEARS %llu, diagnostic only\n", (unsigned long long)bridge_->surfaces().scene_clears);
     watch_.report(card_.get(), "screens.txt");
     if (sides_) std::fprintf(stderr, "COMPARED %llu draws on the card and the CPU, %llu differences\n", (unsigned long long)sides_->compared, (unsigned long long)sides_->found);
   }

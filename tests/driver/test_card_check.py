@@ -203,6 +203,19 @@ class Screens(Folder):
 
 
 class Pictures(Folder):
+    def test_white_scene_with_a_moving_hud_needs_visual_review(self):
+        picture(self.at / "pictures/12-tv.bmp", color=245)
+        picture(self.at / "pictures/12-gamepad.bmp", color=244, spot=0)
+        picture(self.at / "pictures/13-tv.bmp", color=0)
+        path = self.at / "pictures/12-tv.bmp"
+        data = bytearray(path.read_bytes())
+        data[-4:] = bytes((255, 255, 0, 255))
+        path.write_bytes(data)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(card_check.look_at_samples(self.at, [12], ("tv", "gamepad"), []), [])
+            self.assertEqual(card_check.look_at_samples(self.at, [13], ("tv",), []), [(13, "tv picture is blank")])
+        self.assertEqual(output.getvalue().splitlines(), ["REVIEW frame 12 tv: 96.88% near-white pixels"])
+
     def test_missing_cut_and_blank(self):
         for name, k in (("10-tv", {}), ("20-tv", {"cut": 5}), ("30-tv", {"color": 0}), ("40-tv", {"color": 0})):
             picture(self.at / f"pictures/{name}.bmp", **k)
@@ -262,6 +275,20 @@ class Verdict(Folder):
         result, said = self.run_it()
         self.assertEqual(result, 0, said)
         self.assertIn("RESULT card, device: A Card. 90 draws made, 4 of them approximate, 10 left out since frame 1501. No failure found", said)
+
+    def test_scene_clearing_never_reports_a_normal_pass(self):
+        result, said = self.run_it(clear_signed_scene=True, console=("SCENE CLEARS 3, diagnostic only",))
+        self.assertEqual(result, 0, said)
+        self.assertIn("DIAGNOSTIC ONLY", said)
+        self.assertNotIn("PASS", said)
+        result, said = self.run_it(clear_signed_scene=True)
+        self.assertEqual(result, 1, said)
+        self.assertIn("missing scene clear count", said)
+
+    def test_automatic_scene_clear_marks_the_preview_as_diagnostic(self):
+        result, said = self.run_it(console=("SCENE CLEARS 3, diagnostic only",))
+        self.assertEqual(result, 0, said)
+        self.assertIn("DIAGNOSTIC ONLY", said)
 
     def test_the_first_failure(self):
         def change(run):

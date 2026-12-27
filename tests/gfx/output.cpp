@@ -422,6 +422,64 @@ void show_signs() {
   for (uint32_t k = 0; k < 4; ++k) code(70 + k, k << 10 | 252u << 13 | (k == 3) << 31, 252 | 16u << 13 | k << 29);
 }
 // Numbers from -1 to 1. Shown as v/2 + 1/2: -1 is 0, 0 is 128, 1 is 255.
+void scene_history() {
+  if (!card) return;
+  for (unsigned scenario = 0; scenario < 4; ++scenario) {
+    Stage s;
+    s.bridge.keep_going();
+    auto& scan = s.bridge.surfaces();
+    scan.prevent_light_feedback = scenario != 0;
+    constexpr uint32_t scene = 0x19050000;
+    color_at(SECOND, scene, 0x219);
+    call("GX2SetColorBuffer", {SECOND, 0});
+    s.full(RED);
+    sampling(IMAGE, 0x21A);
+    call("GX2SetColorControl", {0xCC, 1, 0, 1});
+    call("GX2SetBlendControl", {0, 1, 5, 0, 0, 0, 0, 0});
+    call("GX2SetTargetChannelMasks", {scenario == 2 ? 15u : 7u, 0, 0, 0, 0, 0, 0, 0});
+    s.strip({{-1,1,0,1}, {-1,-3,0,1}, {3,1,0,1}}, GREEN);
+    Stage::plain();
+    call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0});
+    call("GX2SetColorControl", {0xCC, 0, 0, 1});
+    s.left(RED);
+    const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+    s.bridge.submit(swap, 1);
+    if (scenario == 3) call("GX2ClearColor", {SECOND}, {0, 1, 0, 1});
+    s.left(GREEN);
+    s.left(BLUE);
+    check(scan.scene_clears == unsigned(scenario == 1) && !s.bridge.draws_left_out(),
+          "only the preview resets an uncleared signed RGB composite, once per swap");
+  }
+  for (bool enabled : {false, true}) {
+    Stage s;
+    s.bridge.keep_going();
+    auto& scan = s.bridge.surfaces();
+    scan.clear_signed_scene = enabled;
+    color_at(TEX, 0x19050000, 0x219);
+    call("GX2SetColorBuffer", {TEX, 0});
+    s.full(RED);
+    const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+    s.bridge.submit(swap, 1);
+    s.left(GREEN);
+    s.left(BLUE);
+    std::vector<uint64_t> pixels;
+    auto right_is = [&](unsigned channel, float expected) {
+      return s.bridge.inspect(TEX, pixels) && pixels.size() >= SIDE &&
+             gfx::color::unpack(gfx::color::RGB10A2, pixels[SIDE - 1], true)[channel] == expected;
+    };
+    check(right_is(0, enabled ? 0.f : 1.f), "only the diagnostic drops signed scene history");
+    check(scan.scene_clears == unsigned(enabled), "only one signed scene clear per swap");
+    s.bridge.submit(swap, 1);
+    call("GX2ClearColor", {TEX}, {0, 1, 0, 1});
+    s.left(RED);
+    check(right_is(1, 1.f) && scan.scene_clears == unsigned(enabled), "preserve the game's explicit clear");
+    call("GX2SetColorBuffer", {COLOR, 0});
+    s.full(RED);
+    s.bridge.submit(swap, 1);
+    s.left(GREEN);
+    s.expect(G, R, "the diagnostic preserves unsigned surfaces");
+  }
+}
 void signs() {
   steps = 2;                                                         // a step of 1/127, seen at half its size, twice in a row
   for (uint32_t format : {0x21Au, 0x219u, 0x21Fu}) {
@@ -639,6 +697,20 @@ void streams() {
   { Stage s; start(96); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer is full"); }
   { Stage s; start(256); call("GX2SetStreamOutContext", {0, STREAM_INFO + 4, 0}); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer or its position never set"); }
   { Stage s; start(256); call("GX2DrawEx", {6, 4, 0, 1}); s.refused("stream output of this primitive type"); }
+}
+void conditional_signs() {
+  // CNDE_INT tests an integer, but either selected value can be a float.
+  constexpr uint32_t negate = 1u << 12, last = 1u << 31, select = 28u << 13;
+  for (bool first : {true, false}) {
+    Stage s;
+    set(PS + 0xA4, {24, PROG + 64 * 8, 0});
+    code(64, 2, 8u << 26);
+    code(65, 0, DONE | END | XYZW);
+    code(66, (first ? 248u : 250u) | (first ? negate : 248u) << 13 | last,
+         select | (first ? 248u : negate));
+    s.full({-1, 0, 0, 1});
+    s.expect(R, R, first ? "signed float in first choice" : "signed float in second choice");
+  }
 }
 void extended_inputs() {
   if (!card) return;
@@ -1023,7 +1095,7 @@ int main(int argc, char** argv) {
   call("GX2InitFetchShaderEx", {FETCH + 0x40, STREAM + 0x80, 2, ATTRS, 0, 0});
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
-           {"extended inputs", extended_inputs},
+           {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
