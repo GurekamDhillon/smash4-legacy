@@ -152,7 +152,7 @@ def stretches(script, first, last):
         if len(c) < 4 or not c[0].isdigit():
             continue
         down = "plus" in c[3].split("+")
-        if down and c[1] not in held and int(c[0]) >= first:
+        if down and c[1] not in held and first <= int(c[0]) <= last:
             presses.append(int(c[0]))
         (held.add if down else held.discard)(c[1])
     out, begin, paused = [], first, False
