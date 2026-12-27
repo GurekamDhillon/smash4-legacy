@@ -43,8 +43,11 @@ target_link_libraries(content PUBLIC zstd_reader)
 target_compile_options(content PRIVATE -ffp-contract=off)
 add_executable(wua_get tools/wua_get.cpp)
 target_link_libraries(wua_get PRIVATE content)
+add_executable(content_inventory EXCLUDE_FROM_ALL tools/content_inventory.cpp)   # for tools/local_checks.py
+target_link_libraries(content_inventory PRIVATE zstd_reader)
 if(WIN32)
   target_link_libraries(wua_get PRIVATE shell32)
+  target_link_libraries(content_inventory PRIVATE shell32)
 endif()
 
 if(S4_GENERATED)

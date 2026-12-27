@@ -24,7 +24,8 @@ RULES = {"launch_speed_per_knockback": 0x100, "hitstun_per_knockback": 0x154, "l
          "shield_health": 0x260, "air_dodge_speed": 0x338, "air_dodge_decay": 0x33C, "air_dodge_landing_lag": 0x344}
 
 
-def main(iso, out):
+def read_disc(iso):
+    """first_struct(name) for a whole Melee 1.02 image."""
     f = open(iso, "rb")
     if f.read(6) != b"GALE01":
         sys.exit("not a plain Melee .iso (RVZ/CISO: convert it in Dolphin first)")
@@ -46,21 +47,36 @@ def main(iso, out):
                 sys.exit("this disc image is cut short: it has %d bytes and needs at least %d. Nothing was written" % (size, start + length))
 
     def first_struct(name):
-        """The first structure the file's first root points at, as bytes from there on."""
+        """The first structure the file's first root points at: where it lies on the disc, and its bytes from there on."""
         start, length = disc[name]
         f.seek(start)
         d = f.read(length)
         data, relocs = struct.unpack(">II", d[4:12])
         root = struct.unpack(">I", d[0x20 + data + relocs * 4:][:4])[0]
-        return d[0x20 + struct.unpack(">I", d[0x20 + root:][:4])[0]:]
+        at = 0x20 + struct.unpack(">I", d[0x20 + root:][:4])[0]
+        return start + at, d[at:]
+    return first_struct
 
-    read = lambda d, at: round(struct.unpack(">f", d[at:at + 4])[0], 6)
+
+def read(d, at):
+    return round(struct.unpack(">f", d[at:at + 4])[0], 6)
+
+
+def rule_sources(iso):
+    """The seven shared values with the place each one comes from. A private record: made from the disc."""
+    start, d = read_disc(iso)("PlCo.dat")
+    return [{"rule": k, "file": "PlCo.dat", "offset_in_structure": "0x%X" % at, "offset_on_disc": "0x%X" % (start + at),
+             "bytes": d[at:at + 4].hex(), "value": read(d, at)} for k, at in RULES.items()]
+
+
+def main(iso, out):
+    first_struct = read_disc(iso)
     fighters = {}
     for who, code in FILES.items():
-        d = first_struct("Pl%s.dat" % code)
+        d = first_struct("Pl%s.dat" % code)[1]
         fighters[who] = {k: read(d, at) for k, at in FLOATS.items()}
         fighters[who]["max_jumps"] = struct.unpack(">i", d[0x58:0x5C])[0]
-    rules = first_struct("PlCo.dat")
+    rules = first_struct("PlCo.dat")[1]
     fox = fighters["Fox"]
     if (fox["dash_max_velocity"], fox["gravity"], fox["weight"]) != (2.2, 0.23, 75.0):
         print("Fox check: FAILED, nothing was written")          # wrong numbers must never reach a file
