@@ -35,6 +35,8 @@ at the sheet.
 - Maps of the surface's shape and light ramps are recognized and left alone.
 - Texture IDs have the costume slot in them. A new outfit gets IDs of its own in textures and models, so both can be on
   screen. The game's face animations have no textures or IDs, so they are copied.
+- Weapons and other parts with a folder for each costume, such as the gun of Samus or the kart of Bowser Jr., are painted with
+  the same recipe.
 - Portraits get an ID that starts with `0x2A`, and the game's own start with `0x28`. Whether the menus care is not known.
 
 ## Miis
@@ -47,7 +49,7 @@ does not show the suit.
 ## Host hook needed
 
 The game has to know that slots 8 and 9 exist. [TABLES.md](TABLES.md) has the table that says so, and makes one with ten for
-everybody. The files of the new outfits also have to be in the update's index, which nothing here writes yet. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
+everybody. [The overlay](OVERLAY.md) puts it all together for the host. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
 outfit.
 
 ## Checks

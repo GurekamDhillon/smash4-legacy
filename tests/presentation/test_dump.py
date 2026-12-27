@@ -130,7 +130,7 @@ class Game:
                 names += name.encode() + b"\0"
         self.referenced = sum(at >> 23 for at in places.values())
         names = names.ljust(0x2000, b"\0")
-        entries = struct.pack("<I", 0) + struct.pack("<I", 0) + struct.pack("<6I", *[dump.EMPTY] * 6)
+        entries = struct.pack("<6I", 0, 0, 0, 0, 0, 0x200)      # the root
         entries += b"".join(struct.pack("<6I", offset, places[name], stored, full, 0, depth | flags)
                             for _, name, depth, offset, stored, full, flags in rows)
         data = entries + struct.pack("<I", 1) + names + struct.pack("<II", 1, 0)

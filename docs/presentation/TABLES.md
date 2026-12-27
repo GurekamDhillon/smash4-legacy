@@ -46,11 +46,8 @@ second Boxing Ring. All 56 have a name.
 
 ## Host hook needed
 
-The new outfits load in a match when the Legacy session, and only that one, sees:
-
-1. This table in place of all four copies.
-2. The files of slots 8 and 9 under the paths they would have in the update, such as `fighter/fox/model/body/c08/`.
-3. An index, the update's `resource` file, that lists them. The game finds every file through it. Nothing here writes one yet.
+[The overlay](OVERLAY.md) has this table in all four places, with the files of slots 8 and 9 and an index that lists them. The host
+mounts it in Legacy and only there.
 
 ## Checks
 
