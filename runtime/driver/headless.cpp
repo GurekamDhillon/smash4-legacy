@@ -158,7 +158,8 @@ int main(int argc, char** argv) {
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
     const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
-    if (drawing) { gfx::sink = probe_pictures ? inspect_and_draw : draw; pictures->before(f); }
+    if (pictures) { gfx::sink = probe_pictures ? inspect_and_draw : draw; pictures->drawing = drawing; }
+    if (drawing) pictures->before(f);
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn

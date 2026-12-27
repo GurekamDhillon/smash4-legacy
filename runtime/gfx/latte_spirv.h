@@ -34,7 +34,7 @@ struct Translation {
   std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
-  std::bitset<18> textures, compared, cubes;
+  std::bitset<18> textures, compared;
   std::array<uint8_t, 18> samplers{};
   unsigned exported = 0;                        // pixel colors it writes
   unsigned streams = 0;                         // stream buffers it writes
@@ -621,39 +621,58 @@ private:
       }
       const unsigned image = op.image;
       if (image >= images_.size() || op.sampler >= images_.size()) return fail("texture number");
-      const bool cube = Sampler::is_cube(packet_.bindings.stages[1].textures[image]), plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE;
-      if (plain && cube) return fail("texels or size of a cube");
+      const auto& about = packet_.bindings.stages[1];
+      const auto kind = Sampler::kind_of(about.textures[image]);
+      const bool cube = kind == Sampler::CUBE, plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE, line = Sampler::is_line(about.textures[image]);
+      const bool stack = kind == Sampler::STACK, volume = kind == Sampler::VOLUME;
+      const uint32_t parts = stack || volume ? 3 : 2;                  // of its size and of a place in it
+      if (const char* why = op.against(kind)) return fail(why);
       const bool compared = plain ? out_.compared[image] : op.compared;
       if (sampled_[image] ? !plain && (out_.samplers[image] != op.sampler || out_.compared[image] != compared) : out_.textures[image] && compared) return fail("one texture with two samplers");
-      const Id picture = declare(25, {float_(), cube ? 3u : 1u, compared, 0, 0, 1, 0}), type = declare(27, {picture});     // sampled
+      const Id picture = declare(25, {float_(), cube ? 3u : volume ? 2u : 1u, compared, stack, 0, 1, 0}), type = declare(27, {picture});     // sampled
       if (!images_[image]) {
         images_[image] = global(0, type);
         decorate(images_[image], {34, 0}); decorate(images_[image], {33, image + 1});
-        out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared; out_.cubes[image] = cube;
+        out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared;
       }
       if (!plain) { sampled_.set(image); out_.samplers[image] = uint8_t(op.sampler); }
-      const Id from = load(type, images_[image]), pair = declare(23, {uint_(), 2});
+      const Id from = load(type, images_[image]), sizes = declare(23, {uint_(), parts});
       if (op.opcode == TextureOp::LOAD) {
         if (compared) return fail("texels of a texture for depth comparison");
-        spread(make(95, vector_(4), {make(100, picture, {from}), make(80, pair, {word(0), word(1)}), 2, word(3)}));
+        auto moved = [&](unsigned k) { return op.moved[k] ? add(word(k), u(uint32_t(op.moved[k] / 2))) : word(k); };
+        Words texel{moved(0), line ? u(0) : moved(1)};
+        if (parts == 3) texel.push_back(word(2));
+        spread(make(95, vector_(4), {make(100, picture, {from}), make_from(80, sizes, texel), 2, word(3)}));
         assign(op.to, op.order, v);
         continue;
       }
       if (op.opcode == TextureOp::SIZE) {
         asks_size_ = true;
-        const Id size = make(103, pair, {make(100, picture, {from}), word(0)});
-        v = {make(81, uint_(), {size, 0}), make(81, uint_(), {size, 1}), u(1), make(106, uint_(), {make(100, picture, {from})})};
+        if (stack && ((about.textures[image][5] >> 4 & 0x1FFF) || (about.textures[image][5] >> 17 & 0x1FFF) != (about.textures[image][1] >> 13 & 0x1FFF))) return fail("size of a part of a texture with slices");
+        const Id size = make(103, sizes, {make(100, picture, {from}), word(0)});
+        v = {make(81, uint_(), {size, 0}), make(81, uint_(), {size, 1}), parts == 3 ? make(81, uint_(), {size, 2}) : u(1), make(106, uint_(), {make(100, picture, {from})})};
         assign(op.to, op.order, v);
         continue;
       }
-      if (cube && (op.in_texels || op.moved[0] || op.moved[1] || op.how == TextureOp::SLOPES)) return fail("cube texture with an offset or slopes");
-      if ((op.moved[0] | op.moved[1]) & 1) return fail("texture offset by half a texel");
-      if (compared && op.how == TextureOp::ADDED) return fail("depth comparison with a level offset");
-      Id place = cube ? direction(source(0), source(1), source(2)) : make(80, vector_(2), {source(0), source(1)}), size = 0;
-      if (op.in_texels) {
+      const int down = line ? 0 : op.moved[1];
+      if ((op.moved[0] | down) & 1) return fail("texture offset by half a texel");
+      // The filter takes texels of one slice, which Vulkan cannot say: the place moves to the middle of that slice.
+      const auto& filter = about.samplers[op.sampler];
+      const bool whole_slice = volume && Sampler::one_slice(filter);
+      Id size = 0;
+      if (op.in_texels || whole_slice) {
         asks_size_ = true;
-        size = make(112, vector_(2), {make(103, pair, {make(100, picture, {from}), u(0)})});
-        place = make(136, vector_(2), {place, size});
+        size = make(112, vector_(parts), {make(103, sizes, {make(100, picture, {from}), u(0)})});
+      }
+      auto part = [&](Id of, unsigned k) { return make(81, float_(), {of, k}); };
+      auto share = [&](Id v, unsigned k) { return op.in_texels && !(stack && k == 2) ? make(136, float_(), {v, part(size, k)}) : v; };
+      Id place;
+      if (cube) place = direction(source(0), source(1), source(2));
+      else {
+        Words at{share(source(0), 0), line ? f(.5f) : share(source(1), 1)};
+        if (parts == 3) at.push_back(share(source(2), 2));
+        if (whole_slice) at[2] = make(136, float_(), {make(129, float_(), {extra(8, float_(), {make(133, float_(), {at[2], part(size, 2)})}), f(.5f)}), part(size, 2)});
+        place = make_from(80, vector_(parts), at);
       }
       // Image operands, in the order of their bits: added to the level, the level, slopes, offset
       uint32_t which = 0;
@@ -668,15 +687,15 @@ private:
       if (op.how == TextureOp::SLOPES) {
         if (op.added != 0) return fail("texture slopes with a level offset");
         which |= 4;
-        for (unsigned down = 0; down < 2; ++down) {
-          Id s = make(80, vector_(2), {as_float(load(uint_(), slope(down, 0))), as_float(load(uint_(), slope(down, 1)))});
-          if (size) s = make(136, vector_(2), {s, size});
-          more.push_back(s);
+        for (unsigned way = 0; way < 2; ++way) {
+          Words s;
+          for (unsigned k = 0; k < (volume ? 3 : 2); ++k) s.push_back(k == 1 && line ? f(0) : share(as_float(load(uint_(), slope(way, k))), k));
+          more.push_back(make_from(80, vector_(volume ? 3 : 2), s));
         }
       }
-      if (op.moved[0] || op.moved[1]) {
-        const Id whole = declare(21, {32, 1}), two = declare(23, {whole, 2}), at = next_++, x = literal(whole, uint32_t(op.moved[0] / 2)), y = literal(whole, uint32_t(op.moved[1] / 2));
-        put(types_, 44, {two, at, x, y});
+      if (op.moved[0] || down) {
+        const Id whole = declare(21, {32, 1}), all = declare(23, {whole, volume ? 3u : 2u}), at = next_++, x = literal(whole, uint32_t(op.moved[0] / 2)), y = literal(whole, uint32_t(down / 2));
+        if (volume) put(types_, 44, {all, at, x, y, literal(whole, 0)}); else put(types_, 44, {all, at, x, y});
         which |= 8; more.push_back(at);
       }
       Words all{from, place};

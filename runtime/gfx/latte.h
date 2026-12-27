@@ -2,6 +2,7 @@
 // Descriptors are PowerPC byte order. Instruction bytes are GPU byte order.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "latte_sampler.h"
 #include "primitives.h"
 #include <bit>
 #include <span>
@@ -55,6 +56,7 @@ struct TextureOp {
   unsigned opcode, image, sampler, from, to;
   uint32_t order, select;                        // which parts go where, and where the coordinates come from
   bool compared = false, in_texels = false;      // in_texels: coordinates from 0 to the size instead of 0 to 1
+  bool third_in_texels = false;                  // the same for the third one
   How how = SCREEN;
   float added = 0;                               // to the level
   std::array<int, 2> moved{};                    // half texels
@@ -65,17 +67,27 @@ struct TextureOp {
     if (!known && (opcode < 16 || opcode > 27 || (opcode > 20 && opcode < 24))) { fault = name(opcode); return; }
     if ((op.a & 0x1800000) || (op.b & 128)) { fault = "texture instruction with an address register"; return; }
     if (op.a & 32) { fault = "texture instruction that returns fractions"; return; }
+    for (unsigned k = 0; k < 2; ++k) moved[k] = int32_t(last << (27 - 5 * k)) >> 27;
+    if (opcode == LOAD && ((moved[0] | moved[1]) & 1 || last >> 10 & 31)) { fault = "texel offset that is not whole"; return; }
     if (known) return;
     compared = opcode >= 24;
     how = opcode == 20 ? SLOPES : How(opcode & 3);
     added = float(int32_t(op.b << 4) >> 25) / 16;
-    for (unsigned k = 0; k < 2; ++k) moved[k] = int32_t(last << (27 - 5 * k)) >> 27;
     const uint32_t kind = op.b >> 28 & 3;
     if (kind != 0 && kind != 3) { fault = "texture coordinates of two kinds"; return; }
-    in_texels = !kind;
+    in_texels = !kind; third_in_texels = !(op.b >> 30 & 1);
     if (last >> 10 & 31) fault = "texture offset between slices";
   }
   uint32_t part(unsigned k) const { return select >> (20 + 3 * k) & 7; }
+  // What a texture of this kind cannot do with it, or null
+  const char* against(Sampler::Kind kind) const {
+    if (opcode == LOAD || opcode == SIZE) return kind == Sampler::CUBE ? "texels or size of a cube" : nullptr;
+    if (kind == Sampler::CUBE && (in_texels || moved[0] || moved[1] || how == SLOPES)) return "cube texture with an offset or slopes";
+    if (kind == Sampler::STACK && !third_in_texels) return "slice chosen by a fraction";
+    if (kind == Sampler::VOLUME && third_in_texels != in_texels) return "texture coordinates of two kinds";
+    if (kind == Sampler::VOLUME && compared) return "depth comparison in three dimensions";
+    return compared && how == ADDED ? "depth comparison with a level offset" : nullptr;
+  }
 
 private:
   // The text outlives every shader.

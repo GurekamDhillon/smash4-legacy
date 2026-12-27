@@ -65,7 +65,7 @@ public:
   std::vector<StreamWord> stream;
   // Texture coordinates in the order they were used, and the same from the pixels beside and above or below this one.
   // They give the size of a texel on the screen. Without neighbours the first level is used.
-  struct Coordinates { std::array<std::array<float, 2>, 32> at; unsigned count = 0; std::array<Vec, 16> asked; unsigned asks = 0; } coordinates;
+  struct Coordinates { std::array<std::array<float, 3>, 32> at; unsigned count = 0; std::array<Vec, 16> asked; unsigned asks = 0; } coordinates;
   const Coordinates *beside = nullptr, *below = nullptr;
   float across = 1, down = 1;                   // -1: the pixel beside is to the left, or the other one above
   bool wants_neighbours = false, approximate = false;
@@ -527,35 +527,36 @@ private:
       if (op.image >= samplers_.size()) return fail("texture number");
       auto& texture = samplers_[op.image];
       if (!texture.prepare(resources_, op.image, op.sampler, render_targets, memory)) return fail(texture.fault);
+      if (const char* why = op.against(texture.kind())) return fail(why);
       if (op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE) {
-        if (texture.cube()) return fail("texels or size of a cube");
         auto whole = [&](unsigned k) { return std::bit_cast<uint32_t>(select(src, op.part(k))); };
         Vec v;
-        if (op.opcode == TextureOp::LOAD) { if (!texture.load(whole(0), whole(1), whole(3), v)) return fail("texel outside the texture"); }
-        else { const auto size = texture.size(whole(0)); for (unsigned k = 0; k < 4; ++k) v[k] = std::bit_cast<float>(size[k]); }
+        if (op.opcode == TextureOp::LOAD) { if (!texture.load(whole(0) + op.moved[0] / 2, whole(1) + op.moved[1] / 2, whole(2), whole(3), v)) return fail("texel outside the texture"); }
+        else { std::array<uint32_t, 4> size; if (!texture.size(whole(0), size)) return fail("size of a part of a texture with slices"); for (unsigned k = 0; k < 4; ++k) v[k] = std::bit_cast<float>(size[k]); }
         give(v);
         continue;
       }
       const auto how = op.how;
       const bool compare = op.compared;
       approximate |= texture.approximate;
-      if (texture.cube() && (op.in_texels || op.moved[0] || op.moved[1] || how == TextureOp::SLOPES)) return fail("cube texture with an offset or slopes");
-      if (compare && how == TextureOp::ADDED) return fail("depth comparison with a level offset");
       const float part_u = op.in_texels ? 1.f / float(texture.width()) : 1.f, part_v = op.in_texels ? 1.f / float(texture.height()) : 1.f;
-      const float u = select(src, op.part(0)) * part_u, v = select(src, op.part(1)) * part_v;
+      const bool volume = texture.kind() == Sampler::VOLUME;
+      const float part_w = op.in_texels ? 1.f / float(texture.depth()) : 1.f;
+      const float u = select(src, op.part(0)) * part_u, v = texture.line() ? .5f : select(src, op.part(1)) * part_v;
+      const float third = texture.kind() == Sampler::FLAT ? 0.f : volume ? select(src, op.part(2)) * part_w : select(src, op.part(2));
       const float extra = select(src, op.part(3));
       float lod = 0;
       if (how == TextureOp::LEVEL) lod = extra;
       else if (how == TextureOp::SLOPES) {
-        auto size = [&](const Vec& s) { return std::hypot(s[0] * part_u * float(texture.width()), s[1] * part_v * float(texture.height())); };
+        auto size = [&](const Vec& s) { return std::hypot(s[0] * part_u * float(texture.width()), texture.line() ? 0.f : s[1] * part_v * float(texture.height()), volume ? s[2] * part_w * float(texture.depth()) : 0.f); };
         lod = std::log2(std::max(std::max(size(slopes_[0]), size(slopes_[1])), 1e-8f));
       } else if (how != TextureOp::FIRST) {
         const unsigned n = coordinates.count;
-        if (n < coordinates.at.size()) { coordinates.at[n] = {u, v}; ++coordinates.count; }
+        if (n < coordinates.at.size()) { coordinates.at[n] = {u, v, volume ? third : 0.f}; ++coordinates.count; }
         wants_neighbours |= texture.wants_lod();
         if (beside && below && n < beside->count && n < below->count && n < coordinates.count) {
-          auto size = [&](const std::array<float, 2>& other) {
-            return std::hypot((other[0] - u) * float(texture.width()), (other[1] - v) * float(texture.height()));
+          auto size = [&](const std::array<float, 3>& other) {
+            return std::hypot((other[0] - u) * float(texture.width()), (other[1] - v) * float(texture.height()), volume ? (other[2] - third) * float(texture.depth()) : 0.f);
           };
           lod = std::log2(std::max(std::max(size(beside->at[n]), size(below->at[n])), 1e-8f));
         }
@@ -563,9 +564,8 @@ private:
       }
       lod += op.added;
       texture.shift = {float(op.moved[0]) / 2, float(op.moved[1]) / 2};
-      const float side = texture.cube() ? select(src, op.part(2)) : 0.f;
       Vec rgba;
-      if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr, side))
+      if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr, third))
         return fail("invalid texture coordinates");
       give(rgba);
     }

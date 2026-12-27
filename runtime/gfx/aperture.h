@@ -14,14 +14,15 @@ struct Slice {
   uint32_t thickness() const { return mode == 3 || mode == 7 || mode == 11 || mode == 13 || mode == 15 ? 4 : 1; }
   uint32_t aspect() const { return mode == 5 || mode == 9 ? 2 : mode == 6 || mode == 10 ? 4 : 1; }
   uint64_t size() const { return uint64_t(pitch) * rows * bytes; }
-  bool valid() const {
+  // whole: also for transfer(), not only for offset()
+  bool valid(bool whole = true) const {
     if (!pitch || pitch > 65536 || !rows || rows > 65536 || !std::has_single_bit(bytes) || bytes > 16 ||
         mode > 15 || layer > 65535 || swizzle > 7 || depth > 1 || endian > 3 || size() * thickness() > UINT32_MAX) return false;
     if ((endian == 1 && pitch * bytes % 2) || (endian == 2 && pitch * bytes % 4)) return false;
     if (mode < 2) return true;
     if (pitch % 8 || rows % 8) return false;
     // The 8-bit tiled aperture permutes 16 columns at a time.
-    if (bytes == 1 && pitch % 16) return false;
+    if (whole && bytes == 1 && pitch % 16) return false;
     if (mode < 4) return true;
     return pitch % (32 / aspect()) == 0 && rows % (16 * aspect()) == 0 &&
            (size() * thickness()) % 2048 == 0;
