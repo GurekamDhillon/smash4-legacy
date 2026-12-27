@@ -24,10 +24,11 @@ for (const Sprite& s : fighter_screen(menus.fighters(), list, name)) draw(s);   
 
 - **Settings** are one file per tag in `options/`, and the shared rules another. **Tag outfits** are in `tags/`. The file names
   are the bytes of the tag as digits, so any tag is a safe name on every system.
-- **A write is whole or not at all.** It goes to a second file that then takes the place of the first.
+- **Saving** stages a file in an exclusively created `.new` directory before replacing the existing file. A stale directory blocks saves to that file until cleared. Close all writers and inspect it before recovering.
 - **A damaged file** counts as none. **Storage that fails** keeps the game going, and `failed` says so.
 - **Vanilla** makes no file and no folder.
-- **The outfit list** comes from [recolor.py](RECOLORS.md) with `--all`. An outfit whose file is missing is passed over.
+- **The outfit list** comes from [recolor.py](RECOLORS.md) with `--all` and `--out private/full/review`. Keep the list beside `review/`. Fighter and slot IDs allow ASCII letters, digits, underscores and dashes. Missing files are skipped. Reopen the screen if its selected outfit changes on disk and the sprite list comes back empty.
+- **Keep profiles private.** The names on disk are reversible. Pass a dedicated Legacy folder under `private/` or outside the checkout. Use single-line preview tags without tabs.
 
 Positions are in the units of `mod/menus/layers/layout.json`. The grid is the one of the v9 design, with 58 fighters instead of 56.
 

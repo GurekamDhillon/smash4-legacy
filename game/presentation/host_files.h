@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <sstream>
 
 namespace presentation {
 namespace files {
@@ -27,23 +28,27 @@ inline std::string read(const fs::path& path) {
     text.resize(size_t(file.gcount()));
     return file.bad() || text.size() > LIMIT ? "" : text;
 }
-// All of it, or the old file stays: a full disk or a crash leaves no half of one behind.
+// Own a staging directory before opening any stream. Never truncate or remove
+// a pre-existing file, link or another writer's staging area.
 inline bool write(const fs::path& path, const std::string& text) {
     std::error_code error;
     fs::create_directories(path.parent_path(), error);
+    if (error) return false;
     auto fresh = path;
     fresh += ".new";
-    {
-        std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
-        file.write(text.data(), std::streamsize(text.size()));
-        file.close();
-        if (!file) return fs::remove(fresh, error), false;
-    }
-    fs::rename(fresh, path, error);
-    if (!error) return true;
+    if (!fs::create_directory(fresh, error)) return false;
+    const auto staged = fresh / "data";
+    std::ofstream file(staged, std::ios::binary);
+    file.write(text.data(), std::streamsize(text.size()));
+    file.close();
+    if (file) fs::rename(staged, path, error);
     std::error_code ignored;
+    if (!file || error) fs::remove(staged, ignored);
     fs::remove(fresh, ignored);
-    return false;
+    return file && !error;
+}
+inline bool component(const std::string& id) {
+    return !id.empty() && id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;
 }
 inline std::vector<std::string> split(const std::string& line, char at) {
     std::vector<std::string> parts(1);
@@ -73,8 +78,8 @@ class FileCatalog final : public Catalog {
         if (!std::getline(in, line) || line != "s4-tag-1") return {};
         while (std::getline(in, line)) {
             const auto parts = files::split(line, '\t');
-            if (parts.size() != 2) return {};           // damaged. Start over instead of guessing
-            all[parts[0]] = parts[1];
+            if (parts.size() != 2 || !files::component(parts[0]) || !files::component(parts[1]) ||
+                !all.emplace(parts[0], parts[1]).second) return {};
         }
         return all;
     }
@@ -90,19 +95,25 @@ public:
         std::istringstream in(files::read(list));
         std::string line;
         if (!std::getline(in, line) || line != "s4-outfits-1") return {};
-        const auto review = list.parent_path() / "review" / "fighters";
+        std::error_code ec;
+        const auto parent = files::fs::canonical(list.parent_path() / ".", ec);
+        if (ec) return {};
+        const auto review = parent / "review" / "fighters";
+        std::map<std::string, std::string> parsed;
         while (std::getline(in, line)) {                // "Fx<tab>Fox<tab>c03"
             const auto parts = files::split(line, '\t');
-            if (parts.size() != 3 || std::find(parts.begin(), parts.end(), "") != parts.end()) return {};
+            if (parts.size() != 3 || !files::component(parts[0]) || parts[1].empty() || !files::component(parts[2])) return {};
             if (all.empty() || all.back().id != parts[0]) all.push_back({parts[0], {}});
-            names[parts[0]] = parts[1];
+            parsed[parts[0]] = parts[1];
             const auto file = [&](const char* name) {
                 std::error_code error;
                 const auto path = review / parts[0] / parts[2] / name;
-                return files::fs::is_regular_file(path, error) ? path.generic_string() : "";
+                if (!files::fs::is_regular_file(path, error) || files::fs::canonical(path, error) != path) return std::string{};
+                return path.generic_string();
             };
             all.back().outfits.push_back({parts[2], file("costume.zip"), file("portrait.zip"), file("stock.nut")});
         }
+        names = std::move(parsed);
         return all;
     }
     // To show. The IDs stay what saves and sessions use.
@@ -116,6 +127,7 @@ public:
         return at == all.end() ? "" : at->second;
     }
     void save(const std::string& tag, const std::string& fighter, const std::string& outfit) override {
+        if (!files::component(fighter) || !files::component(outfit)) { failed = true; return; }
         auto all = tag_file(tag);
         all[fighter] = outfit;
         std::string text = "s4-tag-1\n";

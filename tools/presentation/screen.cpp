@@ -50,6 +50,8 @@ int main(int count, char** words) {
         tap(held[0], held[1]);
     }
     if (menus.place() != Place::Fighters) return std::fputs("The script left fighter select.\n", stderr), 2;
-    for (const auto& s : fighter_screen(menus.fighters(), fighters.fighters(), [&](const std::string& id) { return fighters.name(id); }))
+    const auto screen = fighter_screen(menus.fighters(), fighters.fighters(), [&](const std::string& id) { return fighters.name(id); });
+    if (screen.empty()) return std::fputs("The outfit list changed. Reopen fighter select.\n", stderr), 1;
+    for (const auto& s : screen)
         std::printf("%d\t%d\t%g\t%g\t%g\t%g\t%s\n", s.kind, s.port, s.x, s.y, s.w, s.h, s.id.c_str());
 }

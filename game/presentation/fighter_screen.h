@@ -77,8 +77,13 @@ inline std::vector<Sprite> fighter_screen(const OutfitSelect& select, const std:
         add(Sprite::Portrait, v.preview.portrait, x + 14, 514, 214, 190, i);
         add(Sprite::Stock, v.preview.stock, x + 196, 516, 42, 42, i);
         add(Sprite::Text, name(v.focus), x + 12, 682, 220, 34, i);
-        const auto& outfits = fighters[size_t(std::max(0, find_id(fighters, v.focus)))].outfits;
-        const auto number = std::to_string(find_id(outfits, v.preview.id) + 1) + " / " + std::to_string(outfits.size());
+        // A refreshed catalog may no longer match the selection made at open.
+        const int fighter = find_id(fighters, v.focus);
+        if (fighter < 0) return {};
+        const auto& outfits = fighters[fighter].outfits;
+        const int slot = find_id(outfits, v.preview.id);
+        if (slot < 0 || outfits[slot] != v.preview) return {};
+        const auto number = std::to_string(slot + 1) + " / " + std::to_string(outfits.size());
         add(Sprite::Text, v.confirmed ? "READY" : (v.tag.empty() ? "PLAYER " + std::to_string(i + 1) : v.tag), x + 30, 722, 184, 38, i);
         add(Sprite::Text, number, x + 150, 548, 88, 22, i);
     }

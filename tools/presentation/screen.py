@@ -95,8 +95,15 @@ def main(argv=None):
     parser.add_argument("presses", nargs="*")
     args = parser.parse_args(argv)
     try:
-        out = args.out.resolve()
-        need(not out.is_relative_to(ROOT) or out.is_relative_to(ROOT / "private"), "--out", "inside the repository only private/ is ignored by git")
+        for option, path in (("--out", args.out), ("--profile", args.profile)):
+            if path is not None:
+                # Older Windows Python can leave missing relative paths unresolved.
+                target = (Path.cwd() / path).resolve()
+                private = ROOT / "private"
+                outside = target != ROOT and ROOT not in target.parents
+                need(outside or private in target.parents or (option == "--profile" and target == private), option,
+                     "inside the repository only private/ is ignored by git")
+        need(all(not any(c in tag for c in "\t\r\n") for tag in args.tag), "--tag", "use single-line names without tabs")
         draw(args)
     except (Invalid, OSError, subprocess.CalledProcessError) as error:
         print(f"Cannot be used. {error}", file=sys.stderr)

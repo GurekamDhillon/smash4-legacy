@@ -128,8 +128,14 @@ void damaged_and_missing() {
     run.tap(PAD_X, 0);
     CHECK(run.menus.fighters().view(0).preview.id == "c02");    // the one without a stock is passed over
     FileCatalog catalog(f.list, f.profile);
+    for (const std::string row : {"../Fx\tFox\tc00", "Fx\tFox\t..", "C:\\Fx\tFox\tc00", "Fx\tFox\t/slot"}) {
+        CHECK(files::write(f.list, "s4-outfits-1\nFx\tFox\tc00\n" + row + "\n"));
+        CHECK(catalog.fighters().empty() && catalog.name("Fx") == "Fx");
+    }
     catalog.save("t", "Fx", "c03");
     catalog.save("t", "Fc", "c04");
+    catalog.save("t", "Fx", "c00\nFc\tc08");
+    CHECK(catalog.failed);
     CHECK(catalog.saved("t", "Fx") == "c03" && catalog.saved("t", "Fc") == "c04" && catalog.saved("T", "Fx").empty());
     CHECK(files::write(f.profile / "tags" / files::safe("t"), "s4-tag-1\nFx\tc03\nFc"));
     CHECK(catalog.saved("t", "Fx").empty());
@@ -152,6 +158,10 @@ void storage_that_fails() {
     // The old text stays if the new one cannot take its place.
     CHECK(files::write(f.path / "kept.txt", "old") && fs::create_directory(f.path / "kept.txt.new"));
     CHECK(!files::write(f.path / "kept.txt", "new") && files::read(f.path / "kept.txt") == "old");
+    CHECK(fs::is_directory(f.path / "kept.txt.new"));
+    CHECK(files::write(f.path / "other", "old") && files::write(f.path / "other.new", "not ours"));
+    CHECK(!files::write(f.path / "other", "new") && files::read(f.path / "other") == "old");
+    CHECK(files::read(f.path / "other.new") == "not ours");
     CHECK(!files::write(f.path / "review", "a file where a full folder is") && !fs::exists(f.path / "review.new"));
     std::error_code error;                              // a full disk, where the system has one to try
     if (fs::exists("/dev/full", error)) {
@@ -193,6 +203,12 @@ void both_players_on_screen() {
     CHECK(find(s, Sprite::Layer, "slot-none-p2", 1) && !find(s, Sprite::Layer, "cell-selected-p2", 1));
     for (const auto& x : s) CHECK(x.port != 1 || x.id == "slot-none-p2");
     for (const auto& x : s) CHECK(x.id.find("cpu") == std::string::npos);
+    fs::remove(f.path / "review/fighters/Fx/c01/stock.nut");
+    CHECK(run.screen().empty());
+    CHECK(files::write(f.list, "s4-outfits-1\nFc\tFalco\tc00\n"));
+    CHECK(run.screen().empty());
+    fs::remove(f.list);
+    CHECK(run.screen().empty());
 }
 
 void grid() {

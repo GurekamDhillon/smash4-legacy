@@ -4,12 +4,15 @@
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
+import contextlib
 import io
+import json
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 try:
@@ -261,6 +264,70 @@ class Outfits(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(recolor.bundle(files))) as archive:
             self.assertEqual({n: archive.read(n) for n in archive.namelist()}, files)
         self.assertEqual(self.fighter.costume(self.recipe, 8), recolor.Fighter(Fake(), "hero").costume(self.recipe, 8))
+
+
+class OutputTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.private = self.root / "private"
+        self.private.mkdir()
+        self.out = self.private / "review"
+        patch = mock.patch.object(recolor, "ROOT", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def generate(self, out, *extra, slots=10):
+        args = ["--game", "unused", "--update", "unused", "--all", "--out", str(out), *extra]
+        with mock.patch.object(recolor, "ProcessPoolExecutor") as pool, \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            submit = pool.return_value.__enter__.return_value.submit
+            submit.return_value.result.return_value = {f"c{i:02}": {} for i in reversed(range(slots))}
+            return recolor.main(args), submit.call_count
+
+    def test_full_roster_only(self):
+        existing = self.private / "roster.json"
+        existing.write_bytes(b"previous")
+        self.assertEqual(self.generate(self.private), (2, 0))
+        self.assertEqual(self.generate(self.root / "review"), (2, 0))
+        self.assertEqual(self.generate(self.out, "--fighter", "fox"), (2, 0))
+        self.assertEqual(self.generate(self.out, slots=9), (2, 58))
+        self.assertEqual(existing.read_bytes(), b"previous")
+        self.assertFalse((self.root / "roster.json").exists())
+        self.assertFalse((self.private / "outfits.txt").exists())
+        self.assertEqual(self.generate(self.out), (0, 58))
+        manifest = json.loads(existing.read_bytes())
+        codes = {row["name"]: code for code, row in manifest["fighters"].items()}
+        lines = [f"{codes[name]}\t{name}\tc{i:02}\n" for name in recolor.roster.planned() for i in range(10)]
+        self.assertEqual((self.private / "outfits.txt").read_bytes(),
+                         ("s4-outfits-1\n" + "".join(lines)).encode("utf-8"))
+
+    def test_linked_manifest_and_nested_file(self):
+        target = self.root / "other"
+        target.write_bytes(b"original")
+        for filename in ("roster.json", "outfits.txt"):
+            path = self.private / filename
+            path.hardlink_to(target)
+            self.assertEqual(self.generate(self.out), (2, 0))
+            path.unlink()
+        nested = self.out / "fighters" / "test" / "c00" / "stock.nut"
+        nested.parent.mkdir(parents=True)
+        nested.hardlink_to(target)
+        with self.assertRaises(dump.Invalid):
+            recolor.publish(nested, b"changed")
+        self.assertEqual(target.read_bytes(), b"original")
+
+    def test_nested_directory_link(self):
+        self.out.mkdir()
+        link = self.out / "fighters"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaises(dump.Invalid):
+            recolor.publish(link / "test" / "stock.nut", b"changed")
+        self.assertFalse((self.root / "test").exists())
 
 
 if __name__ == "__main__":

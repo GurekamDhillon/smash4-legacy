@@ -16,6 +16,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import zipfile
 
 import numpy as np
@@ -23,10 +24,12 @@ import numpy as np
 from dump import Dump, Invalid, need
 import outfits
 import roster
+from stages import plain
 import textures
 
 ROOT = Path(__file__).resolve().parents[2]
-CODES = roster.FILES        # veterans keep the codes of tools/melee_stats.py
+CODES = roster.FILES  # Veterans keep the codes of tools/melee_stats.py
+
 SOURCES = {"game": {"kind": "dump", "by": "Nintendo", "record": "The player's own copy. Never distributed"},
            "recolors": {"kind": "dump", "by": "tools/presentation/recolors.json", "record": "Made from the player's own copy. Never distributed"}}
 RECIPES = Path(__file__).with_name("recolors.json")
@@ -198,6 +201,32 @@ def bundle(files):
     return out.getvalue()
 
 
+def check_output(path, *, folder=False):
+    """Validate the entire destination, including pre-existing nested directories."""
+    need(".." not in path.parts, "output", "use a path without parent traversal")
+    path = path.absolute()
+    for parent in reversed(path.parents):
+        plain(parent, True, optional=True)
+    plain(path, folder, optional=True)
+    dest = path.resolve()
+    need(not dest.is_relative_to(ROOT) or dest.is_relative_to(ROOT / "private"),
+         "output", "inside the repository only private/ is ignored by git")
+
+
+def publish(path, data):
+    """Replace a regular file atomically without opening existing links for writing."""
+    check_output(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    temp = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(data)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def make(game, update, name, two, out, sheet, everything):
     """The new outfits of one fighter, or all ten. Returns its part of the manifest."""
     fighter = Fighter(Dump(game, update), name)
@@ -208,10 +237,9 @@ def make(game, update, name, two, out, sheet, everything):
         files = {"costume": bundle(costume), "portrait": bundle(portraits), "stock": stock}
         code = CODES.get(outfits.NAMES[name], name)
         folder = out / "fighters" / code / f"c{slot:02}"
-        folder.mkdir(parents=True, exist_ok=True)
         record[folder.name] = {}
         for part, data in files.items():
-            (folder / f"{part}.{'nut' if part == 'stock' else 'zip'}").write_bytes(data)
+            publish(folder / f"{part}.{'nut' if part == 'stock' else 'zip'}", data)
             record[folder.name][part] = {"sha256": hashlib.sha256(data).hexdigest(), "for": f"{code}/{folder.name}", "source": source}
         record[folder.name]["portrait"]["art"] = "unchanged" if source == "game" else "recolored"
 
@@ -242,8 +270,9 @@ def draw(path, files):
         image = Image.fromarray(np.rint(own).astype(np.uint8))
         image.thumbnail((side, side))
         page.paste(image, (side * i, 0), image if len(shown) == 1 else None)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    page.save(path)
+    buffer = io.BytesIO()
+    page.save(buffer, format="PNG")
+    publish(path, buffer.getvalue())
 
 
 def main(argv=None):
@@ -252,15 +281,21 @@ def main(argv=None):
     parser.add_argument("--update", type=Path, required=True, help="extracted update")
     parser.add_argument("--out", type=Path, help="write fighters/<fighter>/<slot>/ here")
     parser.add_argument("--sheet", type=Path, help="write a picture of each fighter's old and new outfits here")
-    parser.add_argument("--all", action="store_true", help="also the game's own outfits, and roster.json and outfits.txt next to --out")
+    parser.add_argument("--all", action="store_true", help="complete roster, requires --out <folder>/review and no --fighter; writes roster.json and outfits.txt next to review/")
     parser.add_argument("--fighter", action="append", help="only this one. Can be given again")
     args = parser.parse_args(argv)
     try:
         for path in (args.out, args.sheet):
-            need(not path or not path.resolve().is_relative_to(ROOT) or path.resolve().is_relative_to(ROOT / "private"),
-                 "output", "inside the repository only private/ is ignored by git")
+            if path:
+                check_output(path, folder=True)
+        if args.all:
+            need(not args.fighter, "--all", "cannot be combined with --fighter")
+            need(args.out and args.out.name == "review", "--all", "needs --out <folder>/review")
+            manifest_path = args.out.parent / "roster.json"
+            list_path = args.out.parent / "outfits.txt"
+            check_output(manifest_path)
+            check_output(list_path)
         rows = recipes()
-        need(args.out or not args.all, "--all", "needs --out")
         known = outfits.NAMES if args.all else rows
         need(all(f in known for f in args.fighter or ()), "--fighter", "is not one of " + ", ".join(sorted(known)))
         todo = {f: rows.get(f, []) for f in args.fighter or known}
@@ -270,12 +305,17 @@ def main(argv=None):
         if args.all:
             manifest = {"schema": "s4-roster-1", "sources": SOURCES, "fighters": {
                 CODES.get(outfits.NAMES[f], f): {"name": outfits.NAMES[f], "outfits": record} for f, record in records.items()}}
-            (args.out.parent / "roster.json").write_text(json.dumps(manifest, indent=1), "utf-8")
-            lines = ["s4-outfits-1"]            # for FileCatalog in host_files.h
-            for code, row in sorted(manifest["fighters"].items(), key=lambda item: roster.planned().index(item[1]["name"])):
+            order = roster.planned()
+            fighters = manifest["fighters"]
+            need(len(fighters) == len(order) and {row["name"] for row in fighters.values()} == set(order),
+                 "--all", "incomplete roster")
+            lines = ["s4-outfits-1"]
+            for code, row in sorted(fighters.items(), key=lambda item: order.index(item[1]["name"])):
+                need(set(row["outfits"]) == {f"c{i:02}" for i in range(outfits.LEAST)}, code, "incomplete outfits")
                 lines += [f"{code}\t{row['name']}\t{slot}" for slot in sorted(row["outfits"])]
-            (args.out.parent / "outfits.txt").write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
-    except (Invalid, OSError) as error:
+            publish(manifest_path, json.dumps(manifest, indent=1).encode("utf-8"))
+            publish(list_path, ("\n".join(lines) + "\n").encode("utf-8"))
+    except (Invalid, roster.Invalid, OSError) as error:
         print(f"Cannot be used. {error}", file=sys.stderr)
         return 2
     print(f"{sum(map(len, todo.values()))} new outfits for {sum(map(bool, todo.values()))} fighters.")
