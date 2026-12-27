@@ -739,6 +739,20 @@ void shapes() {
     call("GX2SetAttribBuffer", {0, 32 * 8, 32, VERTS}); call("GX2SetPrimitiveRestartIndex", {0xFFFF});
     set(STREAM + 0x40, {0x00000001, 0x00020003, 0xFFFF0004, 0x00050006, 0x00070000}); call("GX2DrawIndexedEx", {20, 9, 4, STREAM + 0x40, 0, 1});
     const char* row = "##....##"; shown(s, "two strips of squares", {row, row, row, row, row, row, row, row}); }
+  // Indices of two and four bytes in both byte orders, as a list and as a strip
+  for (const uint32_t format : {0u, 1u, 4u, 9u}) for (const uint32_t shape : {4u, 6u}) {
+    Stage s; put({{8, 8, GREEN}, {0, 0, RED}, {0, 8, RED}, {4, 0, RED}, {4, 8, RED}});
+    const uint32_t list[] = {1, 2, 3, 3, 2, 4}, strip[] = {1, 2, 3, 4}, count = shape == 4 ? 6 : 4;
+    for (uint32_t i = 0; i < 8; ++i) wr32(STREAM + 0x40 + 4 * i, 0);
+    for (uint32_t i = 0; i < count; ++i) {
+      const uint32_t v = shape == 4 ? list[i] : strip[i], at = STREAM + 0x40;
+      if (format & 1) wr32(at + 4 * i, format == 9 ? v : ppc::swapped(v));
+      else wr32(at + i / 2 * 4, os::rd32(at + i / 2 * 4) | (format == 4 ? v : v << 8) << (i & 1 ? 0 : 16));
+    }
+    call("GX2DrawIndexedEx", {shape, count, format, STREAM + 0x40, 0, 1});
+    shown(s, "indices of format " + std::to_string(format) + ", shape " + std::to_string(shape), {half, half, half, half, half, half, half, half}); }
+  { Stage s; put({{0, 0, RED}, {0, 8, RED}, {4, 0, RED}}); set(STREAM + 0x40, {0x00000001, 0x0002FFFF, 0x00000001});
+    call("GX2SetPrimitiveRestartIndex", {0xFFFF}); call("GX2DrawIndexedEx", {4, 6, 4, STREAM + 0x40, 0, 1}); s.refused("restart inside primitive list"); }
   // Points
   { Stage s; call("GX2SetPointSize", {}, {1, 1}); put({{1.5f, 2.5f, RED}, {6.4f, 5.6f, RED}, {9, 1, RED}}); draw(1, 3); shown(s, "points of one pixel", {none, none, ".#......", none, none, "......#.", none, none}); }
   { Stage s; call("GX2SetPointSize", {}, {3, 3}); put({{2.5f, 2.5f, RED}, {7.5f, 7.5f, RED}}); draw(1, 2); shown(s, "points of three pixels", {none, ".###....", ".###....", ".###....", none, none, "......##", "......##"}); }
@@ -1299,6 +1313,12 @@ void pieces() {
     for (uint32_t t = first; t < first + count; ++t) for (uint32_t y = 0; y < l.height; ++y) for (uint32_t x = 0; x < l.pitch; ++x) want[(spot(TO, b, mip, t, x, y) - THERE) / 4] = 0xFFFF00FF;
     check(bytes(s, THERE) == want && !s.bridge.render_error(), "clear of pieces, surface " + std::to_string(k));
   }
+  // Blocks from and into surfaces whose newest pixels are in a picture
+  { Stage s; Whole thick{surface::D3, 8, 4, 1, 3, 0, THERE, 0}, flat{surface::D2, 8, 1, 1, 2, 0, HERE, 0};
+    fill(HERE, 1); fill(THERE, 2); whole_at(FROM, flat, 2); whole_at(TO, thick, 2);
+    call("GX2InitColorBufferRegs", {FROM}); call("GX2SetColorBuffer", {FROM, 0}); s.full(RED); s.left(BLUE);
+    call("GX2CopySurface", {FROM, 0, 0, TO, 0, 2}); call("GX2SetColorBuffer", {COLOR, 0}); s.full(GREEN);
+    call("GX2CopySurface", {TO, 0, 2, COLOR, 0, 0}); s.expect(B, R, "a drawn picture into thick tiles, and those into a picture that is drawn"); }
   // A clear and a draw into the same slice and mipmap are the same picture
   { Stage s; Whole b{surface::CUBE, 32, 6, 3, 4, 3, THERE, THERE + 0x60000};
     whole_at(TO, b, 2, 2, 4); call("GX2InitColorBufferRegs", {TO}); call("GX2ClearColor", {TO}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {TO, 0}); s.left(RED);
@@ -1769,12 +1789,13 @@ void compiled_programs() {
   std::string why;
   std::vector<uint8_t> kept;
   gfx::Card* const other = card;
-  for (int run = 0; run < 6; ++run) {
+  for (int run = 0; run < 7; ++run) {
     std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
     auto bytes = kept;
     if (run == 2) bytes[bytes.size() / 2] ^= 1;                      // damaged, cut off, too short, or from another card
     if (run == 3) bytes.resize(bytes.size() - 1);
     if (run == 4) bytes.resize(9);
+    if (run == 6) { bytes.resize(bytes.size() + 8); const uint64_t n = bytes.size() - 24; std::memcpy(&bytes[8], &n, 8); }      // the sum is the old one
     const bool taken = run && mine->use_compiled(bytes.data(), bytes.size());
     check(taken == (run == 1 || run == 5), "compiled programs are taken over only when they are whole, " + std::to_string(run));
     card = mine.get();
