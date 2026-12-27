@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -780,8 +781,9 @@ public:
   uint64_t texture_bytes() const override { return texture_bytes_; }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
   void touched(uint32_t at, uint32_t bytes) override {
-    for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
-      if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.sure = false;
+    const uint32_t last = uint32_t((std::min<uint64_t>(uint64_t(at) + std::max(bytes, 1u), 1ull << 32) - 1) >> 20);
+    for (uint32_t part = at >> 20; part <= last; ++part) for (Known* k : known_at_[part]) for (unsigned i = 0; i < k->count && k->sure; ++i)
+      if (uint64_t(at) + bytes > k->at[i] && at < uint64_t(k->at[i]) + k->bytes[i]) k->sure = false;
   }
   void next_frame() override {
     const Phases::In timing(&phases, Phases::Handing);
@@ -790,7 +792,7 @@ public:
     // Pictures nobody used lately. The more there are, the sooner they go.
     const uint64_t patience = texture_bytes_ > (512ull << 20) ? 2 : texture_bytes_ > (256ull << 20) ? 60 : 600;
     std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
-    std::erase_if(known_, [&](auto& k) { return k.second.used + 600 < frame_; });
+    std::erase_if(known_, [&](auto& k) { if (k.second.used + 600 >= frame_) return false; list(k.second, false); return true; });
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
     while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
   }
@@ -872,11 +874,33 @@ private:
   struct Screen { Image image; bool taken = false; };
   // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
   // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
-  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
-  // A sum of every sixteenth piece of 256 bytes, from the given one on
+  // `listed`: known_at_ has it, so that a change finds it.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // A sum of every sixteenth piece of 256 bytes, from the given one on. Each piece is on a page of its own, where no
+  // processor fetches ahead by itself: asking for them early takes a quarter of the time, or less when others use memory
+  // too. Each has its own sum, so that the next one does not wait for it.
   static uint64_t part_of(uint64_t h, const uint8_t* p, uint32_t n, unsigned which) {
-    for (uint64_t at = which * 256u; at < n; at += 4096) h = mix(h, p + at, std::min<uint64_t>(256, n - at));
+    constexpr uint64_t ahead = 8 * 4096;
+    auto ask = [&](uint64_t at) { if (at + 256 <= n) for (unsigned line = 0; line < 256; line += 64) __builtin_prefetch(p + at + line); };
+    for (uint64_t at = which * 256u; at < ahead; at += 4096) ask(at);
+    for (uint64_t at = which * 256u; at < n; at += 4096) {
+      ask(at + ahead);
+      h = (h ^ mix(at, p + at, std::min<uint64_t>(256, n - at))) * 0x9E3779B97F4A7C15ull; h ^= h >> 32;
+    }
     return h;
+  }
+  // Those that have bytes in each megabyte of the chip's addresses. A game tells hundreds of changes in a frame, one for each
+  // block of constants, and knows hundreds of textures.
+  std::array<std::vector<Known*>, 4096> known_at_;
+  void list(Known& k, bool in) {
+    if (k.listed == in) return;
+    k.listed = in;
+    for (unsigned i = 0; i < k.count; ++i) for (uint64_t part = k.at[i] >> 20, end = uint64_t(k.at[i]) + k.bytes[i]; part < 4096 && part << 20 < end; ++part) {
+      auto& there = known_at_[part];
+      const auto it = std::find(there.begin(), there.end(), &k);
+      if (in && it == there.end()) there.push_back(&k);
+      else if (!in && it != there.end()) { *it = there.back(); there.pop_back(); }
+    }
   }
   static constexpr unsigned looks_each = 2;      // for the TV and the GamePad
   struct Batch {
@@ -961,12 +985,15 @@ private:
   std::array<VkImageView, 8> attached_{};
   Image* attached_depth_ = nullptr;
   bool attached_looks_ = false;
-  std::map<uint64_t, Image> targets_, textures_;
-  std::map<uint64_t, Known> known_;
-  std::map<uint64_t, Screen> screens_;
-  std::map<uint64_t, Shader> shaders_;
-  std::map<uint64_t, VkPipeline> pipelines_;
-  std::map<uint64_t, VkSampler> samplers_;
+  // Every draw looks up some twenty things. What is in a table stays where it is.
+  struct Same { size_t operator()(uint64_t key) const { return size_t(key); } };             // the keys are numbers one after another or good sums already
+  template <typename T> using Table = std::unordered_map<uint64_t, T, Same>;
+  Table<Image> targets_, textures_;
+  Table<Known> known_;
+  Table<Screen> screens_;
+  Table<Shader> shaders_;
+  Table<VkPipeline> pipelines_;
+  Table<VkSampler> samplers_;
   VkPipelineCache compiled_ = VK_NULL_HANDLE;
   std::vector<uint32_t> indices_;
   std::vector<uint8_t> scratch_;
@@ -1842,6 +1869,7 @@ private:
     if (!known.sure) {
       uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
       for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
+      list(known, false);
       known.count = s.count_;
       for (unsigned m = 0; m < s.count_; ++m) {
         auto& l = s.levels_[m];
@@ -1854,6 +1882,7 @@ private:
         count_.looked += bytes;
       }
       known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
+      list(known, true);
     }
     auto& t = textures_[known.key];
     image = &t;
