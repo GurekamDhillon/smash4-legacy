@@ -1,5 +1,7 @@
 # Private Task 12 evidence audit
 
+The release identity also covers [the private same-PC comparison](../../docs/PC-COMPARISON.md). Include `shootout.json` for the exact candidate. Both cache groups must meet the target for every control.
+
 Run from the repository root with Python 3.12. The script reads a private
 review folder. It never stages files, publishes a build or grants approval.
 Keep that entire folder, the catalog and all measurements out of distribution.

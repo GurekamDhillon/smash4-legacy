@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests/rollback")]
 from melee_stats import FILES
 import verify as replay
+import shootout
 
 VETERANS = frozenset(FILES.values())
 PILOTS = {FILES[n] for n in ("Fox", "Falco", "Marth", "Sheik", "Captain Falcon", "Mario")}
@@ -294,6 +295,12 @@ def inspect(root, catalog_path, revision):
     tested = platforms(matrix, doc, revision)
     frames = traces(root, matrix, doc, revision, evidence)
     reviews(strict(read("reviews.json"), "reviews.json"), revision)
+    comparison = strict(read("shootout.json"), "shootout.json")
+    try:
+        result = shootout.grade(comparison, revision)
+    except ValueError as exc:
+        raise Invalid("shootout.json", str(exc)) from None
+    need(result["target_met"], "shootout.json", "PC benchmark target missed")
     for name in ("CREDITS.md", "LICENSE", "NOTES.md"):
         body = read(name).decode("utf-8")
         need(text(body), name, "empty release document")

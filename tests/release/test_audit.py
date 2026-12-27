@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 import audit
+from test_shootout import receipt
 
 REV = "a" * 40
 OTHER = "b" * 40
@@ -78,6 +79,7 @@ def materialize(root):
     write(root / "motion.json", report())
     write(root / "platforms.json", results())
     write(root / "reviews.json", records())
+    write(root / "shootout.json", receipt(REV))
     for platform in audit.PLATFORMS:
         folder = root / "traces" / platform
         folder.mkdir(parents=True)
@@ -178,6 +180,23 @@ class PrivateFolder(unittest.TestCase):
             code = audit.main([*self.args, *extra])
         self.assertNotIn(str(self.root), out.getvalue())
         return code, json.loads(out.getvalue())
+
+    def test_benchmark_must_cover_every_control_and_meet_speed_goal(self):
+        path = self.root / "shootout.json"
+        self.addCleanup(path.write_bytes, path.read_bytes())
+        doc = receipt(REV)
+        for i, pair in enumerate(doc["controls"]["smash4pc"]["rounds"]):
+            pair[i % 2]["work_us"] = [[9000, 3600]]
+        write(path, doc)
+        with self.assertRaisesRegex(audit.Invalid, "target missed"):
+            audit.inspect(self.root, self.catalog, REV)
+        del doc["controls"]["4glory-poyo"]
+        write(path, doc)
+        with self.assertRaisesRegex(audit.Invalid, "missing PC comparator"):
+            audit.inspect(self.root, self.catalog, REV)
+        path.unlink()
+        with self.assertRaisesRegex(audit.Invalid, "shootout.json"):
+            audit.inspect(self.root, self.catalog, REV)
 
     def test_consistency_is_not_release_authority(self):
         code, result = self.cli()

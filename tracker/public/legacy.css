@@ -227,3 +227,19 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
  #crew span{grid-column:1/-1}
  #crew i{margin-top:3px}
 }
+
+#shootout{scroll-margin-top:86px;margin:30px 0}
+.bench-card{position:relative;overflow:hidden;background:linear-gradient(114deg,#142d58,#091735 68%,#20245c);border:1px solid #3b588c;border-radius:16px;padding:clamp(14px,2.5vw,26px)}
+.bench-card:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(100deg,#5af5cd 0 32%,transparent 32% 33%,#5bbcff 33% 61%,transparent 61% 62%,#b899ff 62%)}
+.bench-lead{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.bench-lead h3{font:800 clamp(20px,3vw,30px)/1.15 Oxanium,sans-serif;margin:6px 0 0}
+.bench-lead strong{color:#7fe8ff;font:700 18px Oxanium,sans-serif}
+.bench-card p,#bench-list small{font-size:14px;line-height:1.55;color:#c4d5f1;margin:12px 0}
+#bench-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#bench-list article{background:#071330a6;border-left:3px solid #ffc77c;padding:13px 15px;display:grid;gap:4px;border-radius:4px 10px 10px 4px}
+#bench-list article.measured{border-color:#64ecd0}
+#bench-list b{font-size:16px}
+#bench-list em{font-size:12px;color:#ffc77c;font-weight:bold;font-style:normal;letter-spacing:.04em;text-transform:uppercase}
+#bench-list .measured em{color:#64ecd0}
+#bench-list small{margin:0;font-size:13px}
+@media(max-width:700px){#bench-list{grid-template-columns:1fr}.bench-card .action{font-size:13px}}
