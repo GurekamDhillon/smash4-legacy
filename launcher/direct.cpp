@@ -226,6 +226,14 @@ int run(Options& opts) {
     }
 
     if (!acknowledge(session, link)) {
+#ifdef S4_DIRECT_SESSION
+        // A paused process can receive the peer's BYE while draining setup
+        // ACKs after both descriptors matched. Report a local fixture refusal
+        // consistently. This branch can only fail, even with a valid image.
+        if (session.counters().setup_matched) {
+            if (const int error = opts.simulation.check_fixture(session.descriptor())) return error;
+        }
+#endif
         std::fputs("Peer did not confirm. Check the invitation, opposite slots, build, profile, endpoint and setup.\n", stderr);
         return 4;
     }

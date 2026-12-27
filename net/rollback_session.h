@@ -99,6 +99,9 @@ struct SessionCounters {
   int32_t transcript_frames = 0;
   bool desync = false;
   bool peer_gone = false;
+  // Diagnostic only. A peer may leave after matching our descriptor but
+  // before setup drains. This is never permission to start a match.
+  bool setup_matched = false;
   TransportStats transport;
 };
 

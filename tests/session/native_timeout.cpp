@@ -37,7 +37,7 @@ struct Pair {
     uint8_t neutral[kPadWireSize]{};
     InputTransport snapshot;
 
-    Pair() {
+    explicit Pair(bool mismatch = false) {
         SessionDescriptor d;
         d.build_id = std::string(kPadSchema) + "native-timeout";
         d.players[0].present = d.players[1].present = true;
@@ -57,10 +57,15 @@ struct Pair {
             sessions[i].set_identity(id);
             id.wipe();
             sessions[i].configure(callbacks,opts);
+            if (mismatch && i == 1) d.content_hash[0] = 2;
             CHECK(sessions[i].start(d,i,wires[i]));
+            CHECK(!sessions[i].counters().setup_matched);
         }
         pump();
-        for (auto& s : sessions) CHECK(s.state() == SessionState::Ready);
+        for (auto& s : sessions) {
+            CHECK(s.state() == (mismatch ? SessionState::Failed : SessionState::Ready));
+            CHECK(s.counters().setup_matched == !mismatch);
+        }
     }
     void pump() {
         for (int i = 0; i < 12; ++i) for (auto& s : sessions) s.tick();
@@ -119,6 +124,14 @@ struct Pair {
 
 int main() {
     constexpr int blocked = kRollbackHorizon + 2; // remote frame 1, local frame 9
+    {
+        Pair mismatch(true);
+        Pair matched;
+        matched.sessions[0].stop();
+        matched.sessions[1].tick();
+        CHECK(matched.sessions[1].state() == SessionState::Failed);
+        CHECK(matched.sessions[1].counters().setup_matched);
+    }
     {
         Pair p;
         CHECK(p.exchange(1,1));

@@ -363,6 +363,7 @@ struct RollbackSession::Impl {
     counters = SessionCounters();
     counters.packets_rejected = kept.packets_rejected;
     counters.messages_malformed = kept.messages_malformed;
+    counters.setup_matched = kept.setup_matched;
     checksums.clear();
     game = GameResult();
     for (auto& m : marks) m = Mark();
@@ -477,6 +478,7 @@ struct RollbackSession::Impl {
           fail("The two games do not agree on the match setup (build, mods, characters, stage or rules differ)");
           return;
         }
+        counters.setup_matched = true;
         state = SessionState::Ready;
         run.next_ping_us = now_us;
         log("ready: both games hold match setup %s", to_hex(digest.data(), 8).c_str());

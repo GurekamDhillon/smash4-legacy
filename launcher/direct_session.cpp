@@ -162,6 +162,13 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     return true;
 }
 
+int Simulation::check_fixture(const SessionDescriptor& agreed) const {
+    Bytes32 current;
+    if (!image_digest(image, current, true) || current != agreed.content_hash)
+        return fail(5, "The driver requires its original synthetic fixture image.");
+    return 0;
+}
+
 int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link, int slot,
                     GameplayProfile profile) const {
     std::ostringstream reply;
@@ -170,9 +177,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
           << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
           << (synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
     for (int game = 1; game <= games; ++game) {
-        Bytes32 current;
-        if (!image_digest(image, current, true) || current != session.descriptor().content_hash)
-            return fail(5, "The driver requires its original synthetic fixture image.");
+        if (const int error = check_fixture(session.descriptor())) return error;
         if (session.state() != SessionState::Ready || session.descriptor().profile != profile ||
             !driver::start(image, {}))
             return fail(5, "The driver could not start with the agreed profile.");

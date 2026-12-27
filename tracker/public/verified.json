@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T01:56:28.973Z",
+  "updated": "2026-12-27T02:02:19.285Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1354,6 +1354,12 @@
       "name": "Final peer acknowledgements now have a deadline",
       "at": "2026-12-27T01:56:28.973Z",
       "note": "Missing ACKs or final checksums can no longer wait indefinitely. Both local profiles finished two simulated games each at 80 ms one way and rejected mismatched profiles."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Fixed a setup race exposed by a 500 ms pause",
+      "at": "2026-12-27T02:02:19.285Z",
+      "note": "When both peers had matched the same invalid test image, one could report a connection failure after its peer left. Both now report the correct refusal. Four delayed and 24 ordinary pairs passed without a success receipt."
     }
   ]
 }
