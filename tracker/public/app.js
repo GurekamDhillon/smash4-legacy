@@ -77,8 +77,32 @@ function comparison(){
   }).join('')
   $('#bench-note').textContent=proof?'Reviewed at '+review.evidence.revision.slice(0,7):'Hero’s partial build completed two 1,200-frame startup runs with matching final trace rows. Startup timings cannot establish a match winner.'
 }
+function testUpdates(){
+  const panel=$('#proof-ledger'), list=$('#proof-items')
+  const events=[...(latest.events||[])].reverse().filter(e=>find(e.id)&&e.name&&Number.isFinite(Date.parse(e.at)))
+    .sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,3)
+  panel.hidden=!events.length
+  const key=JSON.stringify(events)
+  if(list.dataset.snapshot===key)return
+  const fresh=!!list.dataset.snapshot
+  list.dataset.snapshot=key
+  list.replaceChildren(...events.map(e=>{
+    const link=document.createElement('a'), label=document.createElement('span'), stamp=document.createElement('time')
+    link.href='#tests?check='+encodeURIComponent(e.id)
+    link.title=e.note||e.name
+    label.textContent=e.name
+    stamp.dateTime=e.at
+    stamp.textContent=new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+    stamp.title=new Date(e.at).toLocaleString()
+    link.append(label,stamp)
+    return link
+  }))
+  if(fresh&&events.length&&!document.hidden&&!document.documentElement.classList.contains('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    list.firstChild.animate([{background:'#39ffd540',transform:'translateX(-6px)'},{background:'transparent',transform:'none'}],{duration:1100})
+}
 function overview(){
   comparison()
+  testUpdates()
   const {totals:t,checks}=board
   const {people,percent,assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
   const retained=teamScore(board,{},latest.seimyOriginalPercent)

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090f21"><title>Logo Battle · Smash 4 Legacy</title>
+<link rel="icon" href="/mark.svg"><link rel="preload" as="font" href="/fonts/oxanium.woff2" crossorigin>
+<link rel="stylesheet" href="/logos.css"><script type="module" src="/logos.js"></script>
+</head><body>
+<header><div class="bound row">
+<a class="home" href="/"><img src="/mark.svg" width="36" height="36" alt="">SMASH 4 <em>LEGACY</em></a>
+<a href="/" class="back"><i data-i="back"></i> Tracker</a><div class="spacer"></div>
+<a href="#collection" class="navlink">Collection</a>
+<button id="showSaved"><i data-i="star"></i><span>Favorites</span> <b id="savedN">0</b></button>
+<button id="motion" class="square" aria-label="Pause animation"></button></div></header>
+<main class="bound">
+<section id="stage" aria-label="Compare logos">
+<div class="heading"><div><div class="eyebrow"><b>ART DIRECTION</b><span id="live" role="status">Connecting</span></div>
+<h1>Logo <em>Battle</em></h1></div>
+<div class="tools"><div class="group"><button id="duel" aria-pressed="true"><i data-i="dual"></i>Side by side</button><button id="wipe" aria-pressed="false"><i data-i="split"></i>Slider</button></div>
+<button id="paper" class="square" title="Change canvas" aria-label="Change canvas"><i data-i="palette"></i></button>
+<button id="mix"><i data-i="mix"></i>Shuffle</button><button id="next" class="hot">Next pair<i data-i="arrow"></i></button></div></div>
+<p id="notice" role="status" hidden></p>
+<div id="match">
+<div id="boards"></div><div id="clash" aria-hidden="true">VS</div>
+<div id="slider" hidden></div>
+</div>
+<div class="subrow">
+<span id="voter">One vote per design per browser. Stars save your favorites.</span>
+<div class="row"><button id="originals">Hero’s picks</button><button id="remix">Fire edits</button><button id="share"><i data-i="link"></i>Share pair</button></div>
+</div>
+</section>
+<section id="collection" aria-label="Logo collection">
+<div class="row title"><h2>Collection <small id="count"></small></h2><div class="spacer"></div><label class="search"><i data-i="search"></i><input id="find" type="search" aria-label="Find a design" placeholder="Search name, ID, prompt"></label><select id="order" aria-label="Sort designs"><option value="picks">Featured</option><option value="net">Top rated</option><option value="total">Most votes</option><option value="code">By ID</option><option value="unseen">Unvoted first</option></select></div>
+<div class="row filters"><div id="tabs"></div><div class="spacer"></div><select id="series" aria-label="Design series"><option value="">All styles</option></select></div>
+<div id="grid"></div><button id="more" hidden>Load more</button>
+</section>
+<footer>Smash 4 Legacy <span>·</span> Artwork votes are separate from release progress. <a href="/#activity">Development timeline ↗</a></footer>
+</main>
+<dialog id="detail"><div class="row"><h2 id="detailName"></h2><button class="square" id="close" aria-label="Close"><i data-i="x"></i></button></div><div id="dialogArt"></div><div id="dialogInfo"></div></dialog>
+<dialog id="sharing"><div class="row"><h2>Share this pair</h2><button class="square" id="closeShare" aria-label="Close"><i data-i="x"></i></button></div><input aria-label="Pair link" readonly id="pairlink"><p>Select and copy this public link to share the matchup.</p></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
