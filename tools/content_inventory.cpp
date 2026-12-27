@@ -52,6 +52,26 @@ static std::string field(const std::string& xml, const char* name) {
   const auto end = open == std::string::npos ? open : xml.find("</", open);
   return end == std::string::npos || end - open > 65 ? "" : xml.substr(open + 1, end - open - 1);
 }
+// The base game keeps its table of files inside the archives, under the name "resource" in the index `ls`. Only the update has
+// it as a file. An index row: crc32 of the name, started
+// from zero, then place, size and which archive, little endian. A table starts with "RF".
+static bool resource_in_archives(const std::vector<Item>& files) {
+  auto find = [&](const std::string& name) { return std::find_if(files.begin(), files.end(), [&](const Item& f) { return lower(f.path) == name; }); };
+  const auto ls = find("content/ls");
+  std::string index;
+  if (ls == files.end() || ls->size > 1 << 20 || !whole(*ls, &index, nullptr) || index.size() < 8 || index.compare(0, 4, std::string("of\x02\0", 4))) return false;
+  auto word = [&](size_t at) { uint32_t v = 0; for (int i = 3; i >= 0; --i) v = v << 8 | (uint8_t)index[at + i]; return v; };
+  if (index.size() != 8 + 16ull * word(4)) return false;
+  uint32_t crc = 0;
+  for (const char c : std::string("resource")) { crc ^= (uint8_t)c; for (int i = 0; i < 8; ++i) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0); }
+  for (size_t at = 8; at < index.size(); at += 16) if (word(at) == ~crc) {
+    const auto dt = find("content/dt0" + std::to_string(word(at + 12) & 0xFFFF));
+    const uint64_t from = word(at + 4), n = word(at + 8);
+    std::string table;
+    return dt != files.end() && n > 0x80 && from + n <= dt->size && whole({"", dt->at + from, n}, &table, nullptr) && !table.compare(0, 2, "RF");
+  }
+  return false;
+}
 static int inventory(const std::string& archive, const std::string& programs) {
   std::string problem;
   if (!open(archive.c_str(), problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 1; }
@@ -91,7 +111,7 @@ static int inventory(const std::string& archive, const std::string& programs) {
     bad |= unreadable || !complete;
     out += std::string(first ? "\n" : ",\n") + "{\"folder\": " + quoted(t.name) + ", \"title_id\": " + quoted(field(app, "title_id")) + ", \"title_version\": " + quoted(field(app, "title_version")) +
            ", \"region\": " + quoted(field(meta, "region")) + ", \"whole_tree\": " + (complete ? "true" : "false") + ", \"folders\": " + std::to_string(folders) + ", \"files\": " + std::to_string(files.size()) +
-           ", \"bytes\": " + std::to_string(bytes) + ", \"unreadable\": " + std::to_string(unreadable) + ", \"first_unreadable\": [" + lost + "], \"parts\": " + sums(parts) + ", \"entries\": " + sums(second) + "}";
+           ", \"bytes\": " + std::to_string(bytes) + ", \"unreadable\": " + std::to_string(unreadable) + ", \"first_unreadable\": [" + lost + "], \"resource_in_archives\": " + (resource_in_archives(files) ? "true" : "false") + ", \"parts\": " + sums(parts) + ", \"entries\": " + sums(second) + "}";
     first = false;
   }
   std::printf("%s]}\n", out.c_str());
