@@ -1,3 +1,6 @@
+import {pullActivity,workSummary,contributor} from './pulls.mjs'
+import {describeBuild} from './build-status.mjs'
+import {teamScore} from './team-score.mjs'
 import {score,labels,kinds,fingerprint,git} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
@@ -13,7 +16,7 @@ const tag=(state,name=labels[state])=>'<span class="tag '+state+'"><i class="dot
 const tint=['#4bf0c8','#66c9ff','#ffa67f','#c49aff','#54e3ef','#ffd477','#fe8998','#73adff','#57ecc5','#ffcc63']
 const pages=['overview','tests','activity','defense']
 const refreshCircuit=circuit(tint,icon)
-let board, course, digest, commits=[], latest, rows=[], feed='all', units=0, relay=false, access=false, branchOnline=false
+let board, course, digest, commits=[], pulls=[], latest, rows=[], feed='all', signals={}, relay=false, access=false, branchOnline=false
 const scoped='legacy-readonly'
 const start=location.hash.slice(1)
 if(/^view=[0-9a-f]{64}$/.test(start)){
@@ -28,8 +31,18 @@ const link=(path,text)=>'<a class="action" href="'+git+'/'+path+'" target="_blan
 
 function overview(){
   const {totals:t,checks}=board
-  const partial=Math.min(t.active*60,Math.max(0,units))
-  const percent=t.pass===checks.length?100:Math.min(99.9,Math.floor((100*t.pass+partial)*10/checks.length)/10)
+  const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
+  $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
+    '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
+  const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Connect P2 and saved options','Test seed restore across processes']
+  for(const [i,el] of $$('#crew>div').entries()){
+    const work=teamWork[i], local=rows.find(r=>r.who===i)
+    const newest=work.commit&&(!work.latest||Date.parse(work.commit.at)>Date.parse(work.latest.date))
+    const action=newest?link('commit/'+work.commit.sha,work.commit.title.slice(0,62)):
+      work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
+    el.insertAdjacentHTML('beforeend','<div class="assignment"><em>Next</em> '+tasks[i]+'</div><span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
+      (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
+  }
   $('#hero').style.setProperty('--point',percent+'%')
   $('#major').textContent=Math.floor(percent)
   $('#minor').textContent=percent===100?'':percent.toFixed(1).slice(-2)
@@ -37,7 +50,7 @@ function overview(){
   $('#meter').setAttribute('aria-label','Estimated progress')
   $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
   $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
-  $('#basis').textContent='How the estimate works ↗'
+  $('#basis').textContent='How the team total works ↗'
   $('#age').textContent='Updated '+date(board.updated,true)
   const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
   $('#summary').style.setProperty('--states',states.length)
@@ -64,29 +77,32 @@ function tests(){
     return `<section><div class="test-top" style="color:${tint[i]}">${icon(s.id)}<h3>${escape(s.name)}</h3><strong>${rows.filter(c=>c.state==='pass').length} / ${rows.length} verified</strong></div>${rows.map(c=>`<button class="check" data-id="${c.id}"><span><strong>${escape(c.name)}</strong><small>${escape(c.test)}</small></span><span class="kind">${kinds[c.kind]}</span>${tag(c.state)}${icon('arrow')}</button>`).join('')}</section>`
   }).join('')||'<p class="empty">No matching tests. Try another term or clear the filters.</p>'
 }
+const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
-  const people=['Hero88go','Seimy']
+  const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
+    note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')})):relayFeed
   const items=[
     ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
-    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[c.author,c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
-    ...rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
-      note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')}))
+    ...pulls,
+    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
+    ...relayItems
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const html=v=>{
     const el=v.url?'a':'div'
     return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.from==='github'?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.from==='test'?'arrow':'external'):''}</${el}>`
   }
   $('#latest').innerHTML=items.slice(0,5).map(html).join('')
+  $('#relay-latest').innerHTML=relayItems.slice(0,2).map(html).join('')
   $('#history').innerHTML=items.filter(v=>feed==='all'||v.from===feed).map(html).join('')||'<p class="empty">'+(feed==='relay'&&!access?'<button class="action" id="teamOpen">Connect a private Relay view ↗</button>':'No activity in this feed yet.')+'</p>'
   if($('#teamOpen'))$('#teamOpen').onclick=team
 }
 function team(){
-  modal('<div class="cap">'+icon('online')+' Relay Duo</div><h2 id="detail-title">Team activity</h2>'+
-    (access?['Hero88go','Seimy'].map((who,i)=>{
+  modal('<div class="cap">'+icon('online')+' Relay</div><h2 id="detail-title">Team activity</h2>'+
+    (access?people.map((who,i)=>{
       const r=rows.find(r=>r.who===i)
       return '<h3>'+who+'</h3><p>'+(r?date(r.at)+' · '+escape(r.topics.join(', ')||'Snapshot received'):'No new snapshot in the past 24 hours.')+'</p>'
     }).join('')+'<button class="action" id="teamevents">Open the private timeline →</button><button class="action" id="remove">Disconnect this tab</button>':
-    '<p>The estimate includes project signals from both team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
+    '<p>The estimate includes project signals from all four team members when available. The team timeline shows private branch names, commit times and work categories for 24 hours.</p><p>Open your private Legacy shortcut, or use your Relay link here. This tab derives a read-only code locally. Your original Relay key stays in your browser.</p><form id="connect"><input type="password" autocomplete="off" aria-label="Private team link" placeholder="Private Relay or Legacy link" required><button>Connect this tab</button><p role="status"></p></form>'))
   if(access){
     $('#remove').onclick=()=>{sessionStorage.removeItem(scoped);rows=[];access=false;overview();activity();close()}
     $('#teamevents').onclick=()=>{close();location.hash='activity';$('#feeds [data-view="relay"]').click()}
@@ -110,7 +126,7 @@ async function loadRows(view){
     const res=await fetch('/api/team',{headers:{Authorization:'Bearer '+view},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
     if(!res.ok)return false
     const data=await res.json()
-    rows=data.rows.filter(r=>r.at>Date.now()-86400000&&[0,1].includes(r.who))
+    rows=data.rows.filter(r=>r.at>Date.now()-86400000&&Number.isInteger(r.who)&&r.who>=0&&r.who<people.length)
     access=true
   } catch {}
   return access
@@ -132,7 +148,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Estimated</strong> adds 0.25 for each check marked in progress. In that checkpoint, a matching public commit within seven days adds 0.15 and relevant local activity in the last day adds 0.10 per person. Multiple commits earn no extra points. Blocked, failed and untested checks earn zero.</p><p>The estimate can fall as activity ages out. It measures progress through the checklist, not hours worked. Both totals round down. Only a fully verified release reaches 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Active checks earn 25%, plus 15% for related GitHub work this week and 10% per active Relay member today up to 30% from Relay. Other states earn zero. Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return
@@ -231,6 +247,46 @@ function render(report) {
   activity()
   route(false)
 }
+let lastBuild,teamWork=workSummary([]),prsAvailable=false,relayFeed=[]
+let lastCards=''
+function integration(data){
+  relayFeed=(data.relayActivity||[]).map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',
+    name:'Relay · local development',note:r.commits+' commit observations · '+r.updates+' work updates'}))
+  if(data.buildStatus){
+    const b=describeBuild(data.buildStatus)
+    if(b)relayFeed.unshift({at:new Date(b.at).toISOString(),from:'relay',symbol:'online',name:'Relay · optimized PC build',note:b.label+' · '+b.steps})
+  }
+  relayFeed.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const prs=data.pulls||[]
+  const received=[...prs].filter(p=>p.created).sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0]
+  const current=prs.filter(p=>!p.merged)
+  const merged=prs.filter(p=>p.merged&&p.mergedAt).sort((a,b)=>Date.parse(b.mergedAt)-Date.parse(a.mergedAt))[0]
+  const card=(kind,label,p,at,desc)=>'<a class="pr-event '+kind+'" target="_blank" rel="noopener" href="'+git+(p?'/pull/'+Number(p.id):'/pulls')+'">'+
+    '<small>'+icon(kind==='done'?'pass':kind==='review'?'active':'github')+label+'</small><strong>'+escape(p?'#'+p.id+' · '+contributor(p.user):desc)+'</strong>'+
+    '<span>'+escape(p?p.title:'View GitHub queue')+'</span><time>'+(at?date(at,true):'')+'</time></a>'
+  const taking=current.find(p=>p.head&&reviewed[p.id]===p.head)
+  const content=card('in','Received',received,received?.created,'Waiting for a PR')+
+    card('review',taking?'Integration tests':current.length?'Awaiting review':'Review queue',taking||current[0],(taking||current[0])?.date,'Queue clear')+
+    card('done','Merged',merged,merged?.mergedAt,'No merges recorded')+
+    '<div class="pr-queue">'+(data.prOnline?'':'Last known PRs · ')+current.length+' open '+
+      current.map(p=>'<a href="'+git+'/pull/'+Number(p.id)+'" target="_blank" rel="noopener" title="'+escape(p.title)+'">#'+Number(p.id)+'</a>').join('')+'</div>'
+  $('#team-live').hidden=!prs.length&&!relayFeed.length
+  if(lastCards!==content){$('#pr-board').innerHTML=content;lastCards=content}
+}
+const reviewed={"2":"e51e01d53565134fe72f6887b8b93e6d9f691a1e","3":"95c716faad63dd3ee9dc9a6a75689bb412e7fcfa","4":"3a79b2af4cfa9b16769cd98b0d8f1a7960b2f720","5":"3665027d5f94891ccda7b87d599ef1544dc2788d","6":"07390753474d4f7a1721205e03e03dada1e30804","7":"054ef6d0514a70917ad23be7591cdb74523a013f","8":"ef9d4f92f2cb46e6d1ea03893fcad2a88cce58ea","9":"c42375db5e364bbc6c212c95f73d43b348d4cc45","11":"0d5e0a8a07640e66e1e309daf273f8e50ae2adec"}
+function showBuild(record){
+  const el=$('#build-status'), build=describeBuild(record)
+  el.hidden=!build
+  if(!build)return
+  el.dataset.state=build.status
+  el.querySelector('span').textContent=build.label
+  el.querySelector('b').textContent=build.steps
+  const meter=el.querySelector('progress'), stamp=el.querySelector('time')
+  meter.max=build.total
+  meter.value=build.done
+  stamp.dateTime=new Date(build.at).toISOString()
+  stamp.textContent=date(build.at,true)
+}
 async function sync() {
   const b=$('#sync')
   if(b.disabled)return
@@ -248,10 +304,17 @@ async function sync() {
       render(snapshot)
     }
     const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
+    if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline)){
+      teamWork=workSummary(data.pulls,data.commits)
+      pulls=pullActivity(data.pulls)
+      prsAvailable=true
+    }
     commits=data.commits.filter(c=>/^[a-f0-9]{40}$/.test(c.sha)&&typeof c.title==='string'&&Number.isFinite(Date.parse(c.at)))
     relay=!!data.relay
     branchOnline=!!data.branchOnline
-    units=Number.isSafeInteger(data.units)?data.units:board.totals.active*25
+    signals=data.signals||{}
+    lastBuild=data.buildStatus
+    integration(data)
     overview()
     activity()
     if(!data.report)throw Error('No report received')
@@ -265,6 +328,7 @@ async function sync() {
     notice.hidden=false
     b.title='Check again'
   } finally {
+    showBuild(lastBuild)
     $('#sync span').textContent=connected?(branchOnline&&relay?'Live':'Partial'):'Offline'
     b.classList.toggle('offline',!connected)
     b.disabled=false

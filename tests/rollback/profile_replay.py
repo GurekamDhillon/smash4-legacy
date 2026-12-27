@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-from verify import DEPTH, FIXTURE, Failed, compare, read_trace
+from verify import DEPTH, FIXTURE, Failed, compare, read_trace, validate_timings
 
 SPLIT = ["restore", *(f"step_{i + 1}" for i in range(DEPTH))]
 FIELDS = ["frame", "capture", "predict_7", "predict_hash", *SPLIT, "replay_hash",
@@ -31,10 +31,13 @@ def baseline(folder, frames):
             or source["straight_processes"] != 2 or source["straight_rows_each"] != count + DEPTH - 1
             or source["last_confirmed"] != start + count - 1 or source["depth"] != DEPTH
             or source["replayed_endpoints"] != count or source["predicted_steps"] != DEPTH * count
-            or source["differences"] != 0 or not 0 < source["changed_draws"] <= count
-            or source["load_plus_seven_ms"]["samples"] != count
-            or not 0 <= source["load_plus_seven_ms"]["at_or_over_12"] <= count):
+            or source["differences"] != 0 or not 0 < source["changed_draws"] <= count):
         raise Failed("incomplete trial")
+    stats = source["load_plus_seven_ms"]
+    validate_timings(stats, count)
+    if ("all_windows_under_12_ms" in source
+            and source["all_windows_under_12_ms"] is not (stats["at_or_over_12"] == 0)):
+        raise Failed("inconsistent timing verdict")
     n = count if frames is None else frames
     if not 1 <= n <= count:
         raise Failed("profile length outside verified interval")

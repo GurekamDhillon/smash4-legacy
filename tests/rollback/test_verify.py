@@ -1,13 +1,62 @@
 """Regression tests using the built fixture only. Run python tests/rollback/test_verify.py -v."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import verify
+
+
+class PreviewTests(unittest.TestCase):
+    rows = ["s4 input script 1", "0 1 gamepad none 0 0 0 0 0 0", "0 2 pro none 0 0 0 0 0 0",
+            "3190 1 gamepad plus 0 0 0 0 0 0"]
+
+    def test_preview_preserves_preroll_and_covers_both_controllers(self):
+        end = verify.PROBE_START + verify.PROBE_COUNT + verify.DEPTH - 1
+        tag, *lines = verify.probe_script(self.rows, verify.PROBE_START, end).splitlines()
+        self.assertEqual(tag, "# s4 preview probe only")
+        self.assertEqual(lines[:3], self.rows[:3])
+        self.assertEqual(len(lines[3:]), 2 * 126)
+        for i in range(126):
+            first, second = [line.split() for line in lines[3 + i * 2:5 + i * 2]]
+            self.assertEqual(first[:3], [str(3000 + i), "1", "gamepad"])
+            self.assertEqual(second[:3], [str(3000 + i), "2", "pro"])
+            self.assertEqual(int(first[4]), -int(second[4]))
+            self.assertNotIn("plus", first + second)
+        for start, end in [(2999, 3126), (3000, 3162), (3000, 13006)]:
+            with self.assertRaises(verify.Failed):
+                verify.probe_script(self.rows, start, end)
+
+    def test_preview_identity_and_pause_guard(self):
+        digest = hashlib.sha256("\n".join(self.rows).encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as td, patch.object(verify, "PREVIEW_ID", digest):
+            source = Path(td) / "input.txt"
+            source.write_bytes("\r\n".join(x + "  # comment" for x in self.rows).encode())
+            self.assertEqual(verify.preview_records(source), self.rows)
+            args = argparse.Namespace(start=3000, frames=10000, image="image", script=source,
+                                      bin_dir=Path(td), preview_probe=False)
+            with self.assertRaisesRegex(verify.Failed, "pauses at 3190"):
+                verify.run(args, Path(td))
+            source.write_text(verify.probe_script(self.rows, 3000, 3126))
+            with self.assertRaisesRegex(verify.Failed, "for profiling"):
+                verify.run(args, Path(td))
+            source.write_text("\n".join(self.rows[:-1]))
+            args.preview_probe = True
+            with self.assertRaisesRegex(verify.Failed, "reviewed"):
+                verify.run(args, Path(td))
+
+    def test_partial_requires_preview_cli(self):
+        result = subprocess.run([sys.executable, verify.__file__, "--probe-base-files", "unused"],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--probe-base-files is restricted to --preview-probe", result.stderr)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -35,6 +84,55 @@ complete
         self.trace.write_text(text, encoding="ascii")
         return verify.read_trace(self.trace, 5, 7, 0)
 
+    def test_partial_marker_is_mandatory_and_exclusive(self):
+        marker = "diagnostic incomplete base title\n"
+        expected = self.read(self.good)
+        with self.assertRaisesRegex(verify.Failed, "missing partial title marker"):
+            verify.read_trace(self.trace, 5, 7, 0, partial=True)
+        with self.assertRaisesRegex(verify.Failed, "wrong trace version"):
+            self.read(marker + self.good)
+        self.assertEqual(verify.read_trace(self.trace, 5, 7, 0, partial=True), expected)
+        self.trace.write_text(marker * 2 + self.good, encoding="ascii")
+        with self.assertRaisesRegex(verify.Failed, "wrong trace version"):
+            verify.read_trace(self.trace, 5, 7, 0, partial=True)
+
+    def test_preview_commands_and_scope(self):
+        # Isolate argument forwarding and reporting from the real game.
+        folder = self.trace.parent
+        args = argparse.Namespace(start=3000, frames=1, image=Path("image"), script=folder / "route",
+                                  bin_dir=folder, archive=Path("game"), preview_probe=True,
+                                  ticks=0, timeout=60, probe_base_files=None)
+        args.script.write_text("\n".join(PreviewTests.rows), encoding="ascii")
+        header = self.good.split("5 101 ")[0].replace("from 5\nframes 7", "from 3000\nframes 3007")
+        rows = "".join(f"{f} {f-100} " + " ".join(["0"*16]*4) + "\n" for f in range(3000, 3007))
+        summary = ("confirmed=1 depth=7 endpoints=1 predicted=7 divergent_draws=1 differences=0\n"
+                   "load_plus_seven_ms n=1 p50=1.0 p95=1.0 p99=1.0 max=1.0 at_or_over_12=0\n")
+
+        def fake(command, **kwargs):
+            if "--log" in command:
+                marker = "diagnostic incomplete base title\n" if "--probe-update-only" in command else ""
+                command[command.index("--log")+1].write_text(marker + header + rows + "complete\n")
+                return subprocess.CompletedProcess(command, 0, stdout="")
+            return subprocess.CompletedProcess(command, 0, stdout=summary)
+
+        for partial in (False, True):
+            args.probe_base_files = Path("loose") if partial else None
+            with self.subTest(partial=partial), patch.object(verify, "preview_records", return_value=PreviewTests.rows), \
+                    patch.object(verify.platform, "platform", return_value="fixture"), \
+                    patch.object(subprocess, "run", side_effect=fake) as launch, patch("builtins.print"):
+                verify.run(args, folder)
+                self.assertEqual(len(launch.call_args_list), 3)
+                extra = ["--probe-base-files", Path("loose")] if partial else []
+                for call in launch.call_args_list[:2]:
+                    command = call.args[0]
+                    self.assertEqual(command[command.index("--game")+1:],
+                                     [args.archive] + (["--probe-update-only"] if partial else []) + extra)
+                self.assertEqual(launch.call_args_list[-1].args[0][4:], [args.archive] + extra)
+                report = json.loads((folder / "result.json").read_text())
+                self.assertEqual(report["scope"], "partial-title-diagnostic" if partial else "external-unverified")
+                self.assertIs(report["task7_accepted"], False)
+                self.assertIn("No match or performance approval", report["diagnostic"])
+
     def test_identical_incomplete_logs_are_not_accepted(self):
         for variant in [self.good[:-9], self.good + "complete\n", self.good.replace("6 102", "5 102"),
                         self.good.replace("6 102", "6 101"), self.good.replace("6 102", "6 104"),
@@ -58,6 +156,22 @@ complete
         for change in ["confirmed=10", "endpoints=10", "divergent_draws=8", "n=10", "predicted=70", "depth=7"]:
             with self.subTest(change=change), self.assertRaises(verify.Failed):
                 verify.parse_trial(result.replace(change, change.split("=")[0] + "=0"), 10)
+
+    def test_10000_window_budget_and_rounded_boundary(self):
+        line = ("confirmed=10000 depth=7 endpoints=10000 predicted=70000 divergent_draws=8 differences=0\n"
+                "load_plus_seven_ms n=10000 p50=1.0 p95=2.0 p99=3.0 max=12.00000 at_or_over_12=")
+        for over in (0, 1, 100):
+            result = verify.parse_trial(line + str(over), 10000)
+            self.assertEqual(result["all_windows_under_12_ms"], over == 0)
+        for invalid in [line + "101", line.replace("12.00000", "12.00001") + "0",
+                        line.replace("12.00000", "11.99999") + "1",
+                        line.replace("12.00000", "9" * 400 + ".0") + "1"]:
+            with self.assertRaises(verify.Failed):
+                verify.parse_trial(invalid, 10000)
+
+    def test_one_sample_cannot_have_multiple_percentile_values(self):
+        with self.assertRaises(verify.Failed):
+            verify.validate_timings(dict(samples=1, p50=1, p95=2, p99=2, max=2, at_or_over_12=0), 1)
 
 
 class FixtureTests(unittest.TestCase):

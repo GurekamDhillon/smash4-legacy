@@ -152,11 +152,14 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "\nstopped in frame %llu: %s, code %u\n%s", (unsigned long long)f, s == driver::Step::Ended ? "the game ended" : "no thread can run", code, driver::threads().c_str());
       return 1;
     }
-    if (f < from && !every) continue;                    // hashing takes time
+    // During warmup only restore endpoints need a reference hash. Keep
+    // capturing every frame so the first rollback can cross the log boundary.
+    const bool checking = every && driver::frame() % every == 0;
+    if (f < from && !checking) continue;
     last = driver::hashes();
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0 || options.probe_update_only) std::fflush(log);
-    if (every && driver::frame() % every == 0) {
+    if (checking) {
       if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }
       for (int i = 0; i < 7; ++i) { driver::capture(); if (driver::step(script.at(driver::frame())) != driver::Step::Done) break; }
       ++restores;

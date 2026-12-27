@@ -54,3 +54,41 @@ requested windows. The report excludes hash values, input data and file paths.
 
 The additional clock samples change the timing workload. Keep this diagnostic
 separate from the original uninstrumented trial and its acceptance decision.
+
+## Short controller diagnostic
+
+Build the input_window target in the same directory as headless. Run
+`input_window IMAGE SCRIPT GAME` with a local image, the GamePad-Pro route
+and a complete archive. For a diagnostic-only partial boot use
+`input_window IMAGE SCRIPT UPDATE_PARENT PARTIAL_ARCHIVES`. The final argument
+selects the four loose archives. Omit both game arguments for the synthetic
+driver fixture with its own two-controller script.
+
+At frames 3000, 3060 and 3120 the tool records a straight seven-step endpoint.
+It goes back, changes one player's left stick for seven steps, restores again
+and times a corrected replay of the original inputs. It repeats for the other
+port. Any correction mismatch in frame, swaps, RAM, threads, drawing or audio
+fails the run. A zero draw_changed is a diagnostic finding, even on exit 0.
+An input-dependent command stream is insufficient to prove visible control
+of a fighter. These six samples cannot replace two independent runs or the
+10,000-window check. Do not use a boot build for performance acceptance.
+
+For a warm measurement, append options after the positional arguments.
+
+```text
+input_window IMAGE SCRIPT GAME --start 3000 --windows 2 --stride 60 --warmup 2 --repeat 5
+```
+
+At each starting frame, the first two correction pairs still check both
+endpoints but print only on mismatch (sample 0). Five measured pairs follow,
+numbered from 1 per frame and player. This example emits 20 measured lines.
+Defaults are start 3000, three windows, stride 60, zero warmups and one pair.
+Each window finishes seven ticks beyond its start, so stride must be at least
+seven. Warmup plus measured pairs across all windows cannot exceed 100,000.
+
+`restore_ms` measures the corrected restore and `steps_7_ms` measures the
+seven corrected steps. Their combined wall time appears in `replay_ms`.
+Use `at_or_over_12` for the threshold because printed times are rounded.
+Hash comparisons, the wrong-input run and the straight reference stay
+outside the timed interval. Repeated pairs reuse one capture and reference
+at that frame and do not count as additional independent confirmations.

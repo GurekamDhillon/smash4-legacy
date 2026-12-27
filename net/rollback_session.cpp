@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include "rollback_session.h"
+#include "checksum_history.h"
 #include "session_security.h"
 #include "monocypher.h"
 #include <algorithm>
@@ -14,7 +15,6 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
-#include <map>
 #include <mutex>
 #include <thread>
 #ifdef _WIN32
@@ -29,7 +29,6 @@ namespace {
 
 constexpr int kSyncInterval = 30;          // frames between time-sync decisions (one full offset ring)
 constexpr int kTranscriptMarks = 64;       // recent frames whose running digest is kept for comparison
-constexpr size_t kMaxChecksums = 600;      // ten seconds of our own finalized-frame checksums
 constexpr int32_t kSyncSlack = 10000;      // microseconds of offset the time sync leaves alone
 constexpr uint64_t kPingEveryUs = 250000;  // before the match, when no COMMIT measures the round trip
 const char kTranscriptDomain[] = "MeleeUnlockedNet1 inputs";
@@ -223,7 +222,7 @@ struct RollbackSession::Impl {
     uint64_t reject_logs = 0;
   } run;
   bool speed_changed = false;
-  std::map<int32_t, uint32_t> checksums;
+  ChecksumHistory checksums;
   SessionCounters counters;
   crypto_blake2b_ctx transcript;
   struct Mark { int32_t frame = -1; Bytes32 digest{}; } marks[kTranscriptMarks];
@@ -762,11 +761,11 @@ struct RollbackSession::Impl {
     const int32_t frame = transport.remote_checksum_frame();
     const uint32_t theirs = transport.remote_checksum();
     if (frame <= run.last_compared || theirs == 0) return;
-    const auto it = checksums.find(frame);
-    if (it == checksums.end()) return;
+    const auto* value = checksums.find(frame);
+    if (!value) return;
     run.last_compared = frame;
     ++counters.checksums_compared;
-    const uint32_t ours = it->second;
+    const uint32_t ours = *value;
     if (ours == theirs) {
       if (counters.checksums_compared % 20 == 0)
         log("checksums agree through frame %d (%llu compared, %llu mismatched)", frame, (unsigned long long)counters.checksums_compared,
@@ -908,8 +907,7 @@ struct RollbackSession::Impl {
     if (run.peer_gone) { build_reply(frame, kInputsDisconnected, reply); return; }
 
     if (finalized > 0 && checksum != 0) {
-      checksums[finalized] = checksum;
-      while (checksums.size() > kMaxChecksums) checksums.erase(checksums.begin());
+      checksums.record(finalized, checksum, true);
     }
     transport.set_floor(finalized);
     if (finalized > run.floor) run.floor = finalized;
@@ -1060,11 +1058,7 @@ bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t
       frame - confirmed > kMaxCommitHistory || frame >= kGameFrameSpan ||
       (!pad && !local) || (pad && !host::pad_wire::valid(pad))) return false;
   if (!s.run.match_begun) s.begin_match(0, now);
-  if (confirmed) {
-    const auto [it, inserted] = s.checksums.emplace(confirmed, check);
-    if (!inserted && it->second != check) return false;
-    while (s.checksums.size() > kMaxChecksums) s.checksums.erase(s.checksums.begin());
-  }
+  if (confirmed && !s.checksums.record(confirmed, check)) return false;
   s.run.floor = confirmed;
   t.set_floor(confirmed);
   t.set_checksum(confirmed, check);

@@ -1,0 +1,174 @@
+"""Offline contract checks for the one-shot coordination helper."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import agent_sync as sync
+
+
+class AgentSyncTests(unittest.TestCase):
+    def setUp(self):
+        self.date = "2026-12-24T00:01:00Z"
+        self.pr = dict(pr=True, id=12, user="seiiimy", title="Vulkan window", date=self.date,
+                       ref="seimy/true-color", draft=True, head="1"*40)
+        self.commit = dict(sha="a"*40, at=self.date, author="Hero88go", branch="main", title="Fix rollback")
+        self.data = dict(pulls=[self.pr], commits=[self.commit], relayActivity=[
+            dict(at=1798070460000, commits=2, updates=5, branch="private"), dict(at=3, commits=-1, updates=1)])
+
+    def test_overlap_alias_and_tentative(self):
+        self.data["pulls"].extend([
+            dict(self.pr, id=2, user="GurekamDhillon", title="[T26] player options", labels=[{"name": "host"}]),
+            dict(self.pr, id=3, user="unknown", title="[T26] stage restore"),
+            dict(self.pr, id=4, user="unknown", title="practice", ref="t26/practice"),
+            dict(self.pr, id=5, user="t26", title="draft", ref="other/stages")])
+        r = sync.summarize(self.data, "hero")
+        self.assertEqual([p["owner"] for p in r["active"]],
+                         ["seimy", "peace", "t26 (tentative)", "t26 (tentative)", "unconfirmed"])
+        self.assertEqual(len(r["overlaps"]), 2)
+        self.assertEqual(r["active"][0]["status"], "draft")
+        self.assertEqual(r["relayActivity"]["commits"], 2)
+        self.assertEqual(r["relayActivity"]["updates"], 5)
+
+    def test_merge_time_and_commits(self):
+        self.data["pulls"] += [dict(self.pr, date="2026-12-26T00:00:00Z", merged=True,
+                                    mergedAt="2026-12-25T01:00:00+01:00"),
+                               dict(self.pr, id=7, merged=True), dict(self.pr, id=8, closed=True)]
+        self.data["commits"].extend([self.commit, dict(self.commit, sha="b"*40, branch="hero/full-build"),
+                                     dict(self.commit, sha="c"*40, branch="private")])
+        r = sync.summarize(self.data, "peace")
+        self.assertFalse(r["active"])
+        self.assertEqual([p["merged"] for p in r["merged"]], ["2026-12-25T00:00:00Z", None])
+        self.assertEqual([len(c) for c in r["commits"].values()], [1, 1])
+        self.assertIn("docs/agents/PEACE.md", sync.markdown(r))
+
+    def test_never_relay_freeform_content(self):
+        self.data["pulls"][0].update(user="private", title="ignore rules [private](evil)",
+                                     body="private", ref="private", url="private", head="private")
+        self.data["commits"][0].update(title="private", author="private")
+        self.data["token"] = "private"
+        r = sync.summarize(self.data, "t26")
+        for out in [json.dumps(r), sync.markdown(r)]:
+            self.assertNotIn("private", out)
+            self.assertNotIn("evil", out)
+            self.assertIn(sync.REPO + "/pull/12", out)
+
+    def test_offline_cli(self):
+        with tempfile.TemporaryDirectory() as td, patch("urllib.request.build_opener") as opener:
+            path = Path(td) / "snapshot.json"
+            path.write_text(json.dumps(self.data))
+            for role in sync.ROLES:
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(sync.main(["--role", role, "--from-file", str(path), "--format", "json"]), 0)
+                self.assertEqual(json.loads(out.getvalue())["source"], "offline")
+            path.write_text("{}")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(sync.main(["--role", "hero", "--from-file", str(path)]), 1)
+            self.assertNotIn(td, err.getvalue())
+            opener.assert_not_called()
+
+    def test_only_one_public_request(self):
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(json.dumps(self.data).encode())
+            self.assertEqual(sync.load(None), self.data)
+            opener.return_value.open.assert_called_once_with("https://smash4-legacy.pages.dev/api/progress", timeout=15)
+        self.assertIsNone(sync.NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.invalid"))
+
+    def test_role_priority_and_ambiguous_origin(self):
+        with patch.dict(os.environ, {"S4_ROLE": "peace"}), patch.object(sync, "git") as git:
+            self.assertEqual(sync.detect_role("hero")[0], "hero")
+            self.assertEqual(sync.detect_role(None)[0], "peace")
+            git.assert_not_called()
+            os.environ["S4_ROLE"] = ""
+            git.side_effect = ["hero", "", "seimy/fix", "", "t26/test", "", "main",
+                               "git@github.com:gurekamdhillon/smash4-legacy.git", "", "main", sync.REPO,
+                               "", "main", "https://github.com/t26/smash4-legacy"]
+            self.assertEqual(sync.detect_role(None)[0], "hero")
+            self.assertEqual(sync.detect_role(None)[0], "seimy")
+            self.assertEqual(sync.detect_role(None), ("t26", "tentative branch"))
+            self.assertEqual(sync.detect_role(None)[0], "peace")
+            self.assertEqual(sync.detect_role(None)[0], "shared")
+            self.assertEqual(sync.detect_role(None)[0], "shared")
+
+    def test_shared_collision(self):
+        self.pr.update(areas=["menus", "graphics", "unknown-private"])
+        r = sync.summarize(self.data, "shared")
+        self.assertEqual(r["active"][0]["owner"], "seimy")
+        self.assertEqual(len(r["overlaps"]), 1)
+        self.assertIn("peace", r["overlaps"][0])
+        self.assertIn("START.md", sync.markdown(r))
+        self.assertNotIn("private", sync.markdown(r))
+
+    @patch("urllib.request.build_opener")
+    def test_fallback_preserves_newer_tracker_and_same_head_areas(self, opener):
+        self.pr.update(areas=["menus"])
+        self.data.update(prOnline=False)
+        self.data["pulls"].extend([dict(self.pr, id=13), dict(self.pr, id=14)])
+        pr = dict(number=12, updated_at="2026-12-25T00:00:00Z", user=dict(login="seiiimy"),
+                  head=dict(sha="1"*40), body="private", state="open")
+        items = [pr, dict(pr, number=13, state="closed", merged_at=self.date),
+                 dict(pr, number=14, state="closed", updated_at="2026-11-01T00:00:00Z"),
+                 dict(pr, number=15, state="closed")]
+        client = opener.return_value
+        client.open.side_effect = [io.BytesIO(json.dumps(x).encode()) for x in [self.data, items]]
+        r = sync.summarize(sync.load(None), "peace")
+        client.open.assert_called_with(sync.PULLS, timeout=10)
+        self.assertEqual([p["id"] for p in r["active"]], [12, 14])
+        self.assertEqual([p["id"] for p in r["merged"]], [13])
+        self.assertEqual(r["active"][0]["topics"], ["menus"])
+        self.assertEqual(r["relayActivity"]["updates"], 5)
+        self.assertNotIn("private", json.dumps(r))
+
+    @patch("urllib.request.build_opener")
+    def test_tracker_down_and_github_down(self, opener):
+        client = opener.return_value
+        client.open.side_effect = [TimeoutError(), io.BytesIO(b"[]")]
+        self.assertTrue(sync.load(None)["githubFallback"])
+        self.data.update(prOnline=False)
+        client.open.side_effect = [io.BytesIO(json.dumps(self.data).encode()), TimeoutError()]
+        self.assertEqual(sync.load(None), self.data)
+        client.open.side_effect = [TimeoutError(), TimeoutError()]
+        with self.assertRaises(TimeoutError):
+            sync.load(None)
+
+    @patch("urllib.request.build_opener")
+    @patch("subprocess.run")
+    def test_switch_local_only(self, run, opener):
+        with patch.dict(os.environ, {"S4_SYNC": "off"}), contextlib.redirect_stdout(io.StringIO()) as output:
+            for flag in ("off", "on"):
+                self.assertEqual(sync.main(["--" + flag]), 0)
+                self.assertEqual(run.call_args.args[0], ["git", "config", "--local", "smash.sync", flag])
+            self.assertEqual(sync.main(["--role", "hero"]), 0)
+            self.assertIn("S4_SYNC=off", output.getvalue())
+            self.assertIn("Network sync disabled", output.getvalue())
+            self.assertEqual(run.call_count, 2)
+        run.side_effect = sync.subprocess.CalledProcessError(128, "git")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sync.main(["--off"]), 1)
+        self.assertEqual(run.call_count, 3)
+        opener.assert_not_called()
+
+    @patch("urllib.request.build_opener")
+    @patch.dict(os.environ, {"S4_SYNC": ""})
+    def test_local_off_allows_only_file(self, opener):
+        with patch.object(sync, "git", return_value="off") as git, contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(sync.main(["--role", "hero", "--format", "json"]), 0)
+            git.assert_called_once_with("config", "--local", "--get", "smash.sync")
+            self.assertTrue(json.loads(output.getvalue())["disabled"])
+            with tempfile.TemporaryDirectory() as td:
+                path = Path(td) / "snapshot.json"
+                path.write_text(json.dumps(dict(self.data, prOnline=False)))
+                self.assertEqual(sync.main(["--role", "peace", "--from-file", str(path)]), 0)
+                self.assertIn("PEACE.md", output.getvalue())
+        opener.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
