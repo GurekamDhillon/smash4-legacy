@@ -39,6 +39,28 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
 #sources>span{display:inline-flex;gap:6px;align-items:center}
 #sources svg{width:17px}
 #sources .pass{color:#55f9db}
+#crew>div{align-content:start;grid-template-columns:auto minmax(0,1fr)}
+#crew .assignment,#crew a{grid-column:1/-1;font:650 12px/1.5 Manrope,sans-serif;overflow-wrap:anywhere}
+#crew em{font-style:normal;color:var(--ink);margin-right:3px}
+#crew a,.allocation a{color:var(--ink,#7fe8ff);text-decoration:underline;text-underline-offset:3px}
+.allocation{font-size:12px;line-height:1.8;color:#becfe6;padding:10px 0}
+.allocation a{margin-left:8px;white-space:nowrap}
+#build-status:not([hidden]){--accent:#52e5ff;display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:-6px 0 24px;padding:14px 18px;border-left:4px solid var(--accent);background:linear-gradient(115deg,#113765,#101c38 64%);font-size:14px}
+#build-status[data-state=linked]{--accent:#53f4c8}
+#build-status[data-state=failed]{--accent:#ff899d}
+#build-status[data-state=stale]{--accent:#ffd071}
+#build-status span{color:var(--accent);font-weight:bold}
+#build-status b{font-variant-numeric:tabular-nums}
+#build-status time{color:#bdcbe4;font-size:12px}
+#build-status progress{flex:1;min-width:95px;appearance:none;height:9px;transform:skewX(-17deg);border:0;background:#070e24;color:var(--accent);accent-color:var(--accent)}
+#build-status progress::-webkit-progress-bar{background:#070e24}
+#build-status progress::-webkit-progress-value{background:repeating-linear-gradient(90deg,transparent 0 15px,#0e264179 15px 17px),linear-gradient(90deg,#3281ff,var(--accent))}
+#build-status progress::-moz-progress-bar{background:var(--accent)}
+@media(max-width:780px){
+ #build-status:not([hidden]){display:grid;grid-template-columns:1fr auto;gap:9px 6px;padding:12px;font-size:12px}
+ #build-status progress{width:100%;grid-column:1/-1}
+ #build-status span,#build-status time{text-align:right}
+}
 #latest,#history{background:#101d34;border:1px solid #293e5f;border-radius:18px;padding:0 24px}
 #latest .entry,#history .entry{display:grid;grid-template-columns:168px 43px 1fr auto;gap:16px}
 .entry:first-child{border-top:none}

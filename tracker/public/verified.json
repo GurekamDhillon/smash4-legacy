@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-26T23:46:49.335Z",
+  "updated": "2026-12-27T00:25:54.337Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -534,8 +534,8 @@
       "note": "The compiled USA v304 guest initialized memory and executed 300 startup frames on Windows, with 75 swap requests and zero mismatches over four restores. This diagnostic used four local base archives. The display was blank and no match was reached."
     },
     "first-match": {
-      "at": "2026-12-26T23:42:50.427Z",
-      "note": "Larger stacks and Seimy’s uniform guard got the partial installation past the earlier crash. All 31 sampled seven-frame restores matched. All 5,800 screen sources were blank. A controllable full match through results still needs verification.",
+      "at": "2026-12-27T00:18:26.856Z",
+      "note": "All ten CPU preview images were visible, including the two paused samples. Luigi and Meta Knight appeared with both damage counters and a running clock. The standard display path, full base files and a controllable match through results remain open.",
       "state": "blocked"
     },
     "rollback-budget": {
@@ -594,9 +594,9 @@
       "note": "Both simulated sound paths passed 4,636 checks and 1,000 seven-frame rewinds. Hardware output remains untested."
     },
     "menu-boot": {
-      "state": "active",
-      "at": "2026-12-26T21:06:24.928Z",
-      "note": "Seimy reports the menu at frame 1,500 and selection at 1,900 with scripted inputs on the full USA archive. Controller navigation on the standard build still needs testing."
+      "at": "2026-12-27T00:18:25.856Z",
+      "note": "The scripted CPU preview showed the menu at frame 1,500 and fighter selection at 1,900 on the recovered partial installation. Live navigation remains open.",
+      "state": "active"
     },
     "vulkan-output": {
       "state": "active",
@@ -784,14 +784,79 @@
       "note": "Eight cache tests and 14 build checks passed. The small synthetic guest regenerated after a same-size mutation. Verified reuse skipped generation only, with compilation and replay checks retained."
     },
     "repeat-match": {
-      "state": "active",
-      "at": "2026-12-26T21:06:25.928Z",
-      "note": "Seimy compared 3,650 frame records from two scripted Windows runs. The published sample table at 17b258d shows eight identical images out of ten. Both paused samples were blank. The camera fix needs a fresh comparison."
+      "at": "2026-12-27T00:18:27.856Z",
+      "note": "From frame 2,940 through 3,159, memory, threads, drawing, sound and display counts matched with and without the CPU preview. The reference run matched 31 sampled restores over its full route. This is a partial installation with scripted inputs.",
+      "state": "active"
     },
     "rewind-match": {
       "at": "2026-12-26T23:46:49.335Z",
       "state": "active",
       "note": "Partial USA v304 boot build at frames 3000, 3060 and 3120. All six deliberate stick changes affected RAM and five changed drawing commands. All six seven-frame corrections matched the original endpoints. Replay took 209–436 ms with unoptimized game code. Visible control and full-match timing remain unverified."
+    },
+    "costume-selection": {
+      "at": "2026-12-27T00:25:42.337Z",
+      "note": "Two-player selection, mirrored picks, missing files and restoration passed synthetic Windows checks. Host integration and visual confirmation remain open.",
+      "state": "active"
+    },
+    "te-outfits": {
+      "at": "2026-12-27T00:25:43.337Z",
+      "note": "The selection model covers alternate costumes and team display. Verify every approved fighter and costume with its matching visual assets.",
+      "state": "active"
+    },
+    "te-stages": {
+      "at": "2026-12-27T00:25:44.337Z",
+      "note": "Peace built the stage picker. T26 owns cross-process deterministic playback and integration. The earlier test found a catalog-order dependency.",
+      "state": "active"
+    },
+    "stage-collision": {
+      "at": "2026-12-27T00:25:45.337Z",
+      "note": "A geometry reader and comparison tests exist. Runtime contact and moving-stage checks remain open.",
+      "state": "active"
+    },
+    "stage-camera": {
+      "at": "2026-12-27T00:25:46.337Z",
+      "note": "Stage files expose camera fields to the comparison model. Live camera behavior still needs to be measured.",
+      "state": "active"
+    },
+    "stage-blast-zones": {
+      "at": "2026-12-27T00:25:47.337Z",
+      "note": "The geometry tool compares exported boundaries. Runtime blast limits and validation across all forms remain open.",
+      "state": "active"
+    },
+    "content-audit": {
+      "at": "2026-12-27T00:25:48.337Z",
+      "note": "Hero reran all 14 roster audit tests successfully. A complete manifest with ten reviewed outfits per fighter is still required.",
+      "state": "active"
+    },
+    "code-menu": {
+      "at": "2026-12-27T00:25:49.337Z",
+      "note": "The menu logic includes remapping, scrolling and resets. Rendering, persistence and game bindings remain open.",
+      "state": "active"
+    },
+    "te-access": {
+      "at": "2026-12-27T00:25:50.337Z",
+      "note": "Windows fixtures exercised remapping, rumble, saved options and failure handling. Real devices and menu access still need testing.",
+      "state": "active"
+    },
+    "te-friendlies": {
+      "at": "2026-12-27T00:25:51.337Z",
+      "note": "Peace’s fixtures tested rotations, rematches and controller loss. T26 owns connecting this flow to deterministic mode rules.",
+      "state": "active"
+    },
+    "te-training": {
+      "at": "2026-12-27T00:25:52.337Z",
+      "note": "Practice controls, frame stepping and saved positions passed synthetic checks. T26 owns the integration tests. A real practice session is still open.",
+      "state": "active"
+    },
+    "te-replays": {
+      "at": "2026-12-27T00:25:53.337Z",
+      "note": "Peace added replay controls and compatibility checks. T26 owns the cross-process playback checks and host integration tests.",
+      "state": "active"
+    },
+    "menu-navigation": {
+      "at": "2026-12-27T00:25:54.337Z",
+      "note": "Hero ran the eight C++ presentation programs on Windows with Peace’s stack through #9. All eight passed. Live controller navigation and artwork are still open.",
+      "state": "active"
     }
   },
   "events": [
@@ -1028,6 +1093,114 @@
       "at": "2026-12-26T23:46:49.335Z",
       "name": "Both controller ports tested on the partial game build",
       "note": "Partial USA v304 boot build at frames 3000, 3060 and 3120. All six deliberate stick changes affected RAM and five changed drawing commands. All six seven-frame corrections matched the original endpoints. Replay took 209–436 ms with unoptimized game code. Visible control and full-match timing remain unverified."
+    },
+    {
+      "id": "rematch-fixture",
+      "name": "Two simulated peers completed a rematch at 80 ms",
+      "at": "2026-12-27T00:18:23.856Z",
+      "note": "All 16 session tests passed with the bounded checksum history. The 80 ms test covered two games. Live players still need an independent two-machine test."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Optimized PC build started",
+      "at": "2026-12-27T00:18:24.856Z",
+      "note": "The optimized build will separate restore time from seven replayed frames on both controller ports. Each start and port gets a warmup and five timed runs. The 12 ms release check still requires 10,000 real corrections."
+    },
+    {
+      "id": "menu-boot",
+      "name": "Hero reproduced the menu and fighter select",
+      "at": "2026-12-27T00:18:25.856Z",
+      "note": "The scripted CPU preview showed the menu at frame 1,500 and fighter selection at 1,900 on the recovered partial installation. Live navigation remains open."
+    },
+    {
+      "id": "first-match",
+      "name": "GO appeared at frame 2,940 on Hero’s PC",
+      "at": "2026-12-27T00:18:26.856Z",
+      "note": "All ten CPU preview images were visible, including the two paused samples. Luigi and Meta Knight appeared with both damage counters and a running clock. The standard display path, full base files and a controllable match through results remain open."
+    },
+    {
+      "id": "repeat-match",
+      "name": "All 220 compared match frames agreed",
+      "at": "2026-12-27T00:18:27.856Z",
+      "note": "From frame 2,940 through 3,159, memory, threads, drawing, sound and display counts matched with and without the CPU preview. The reference run matched 31 sampled restores over its full route. This is a partial installation with scripted inputs."
+    },
+    {
+      "id": "costume-selection",
+      "name": "Peace · #2 two-player outfit selection",
+      "at": "2026-12-27T00:25:42.337Z",
+      "note": "Two-player selection, mirrored picks, missing files and restoration passed synthetic Windows checks. Host integration and visual confirmation remain open."
+    },
+    {
+      "id": "te-outfits",
+      "name": "Peace · #2 Legacy outfit rules",
+      "at": "2026-12-27T00:25:43.337Z",
+      "note": "The selection model covers alternate costumes and team display. Verify every approved fighter and costume with its matching visual assets."
+    },
+    {
+      "id": "te-stages",
+      "name": "Peace · #3 stage variants → T26",
+      "at": "2026-12-27T00:25:44.337Z",
+      "note": "Peace built the stage picker. T26 owns cross-process deterministic playback and integration. The earlier test found a catalog-order dependency."
+    },
+    {
+      "id": "stage-collision",
+      "name": "Peace · #3 and #11 collision comparison",
+      "at": "2026-12-27T00:25:45.337Z",
+      "note": "A geometry reader and comparison tests exist. Runtime contact and moving-stage checks remain open."
+    },
+    {
+      "id": "stage-camera",
+      "name": "Peace · #11 camera bounds",
+      "at": "2026-12-27T00:25:46.337Z",
+      "note": "Stage files expose camera fields to the comparison model. Live camera behavior still needs to be measured."
+    },
+    {
+      "id": "stage-blast-zones",
+      "name": "Peace · #11 blast boundaries",
+      "at": "2026-12-27T00:25:47.337Z",
+      "note": "The geometry tool compares exported boundaries. Runtime blast limits and validation across all forms remain open."
+    },
+    {
+      "id": "content-audit",
+      "name": "Peace · #4 roster audit",
+      "at": "2026-12-27T00:25:48.337Z",
+      "note": "Hero reran all 14 roster audit tests successfully. A complete manifest with ten reviewed outfits per fighter is still required."
+    },
+    {
+      "id": "code-menu",
+      "name": "Peace · #5 options menu",
+      "at": "2026-12-27T00:25:49.337Z",
+      "note": "The menu logic includes remapping, scrolling and resets. Rendering, persistence and game bindings remain open."
+    },
+    {
+      "id": "te-access",
+      "name": "Peace · #5 accessibility",
+      "at": "2026-12-27T00:25:50.337Z",
+      "note": "Windows fixtures exercised remapping, rumble, saved options and failure handling. Real devices and menu access still need testing."
+    },
+    {
+      "id": "te-friendlies",
+      "name": "Peace · #6 friendlies → T26",
+      "at": "2026-12-27T00:25:51.337Z",
+      "note": "Peace’s fixtures tested rotations, rematches and controller loss. T26 owns connecting this flow to deterministic mode rules."
+    },
+    {
+      "id": "te-training",
+      "name": "Peace · #7 practice → T26",
+      "at": "2026-12-27T00:25:52.337Z",
+      "note": "Practice controls, frame stepping and saved positions passed synthetic checks. T26 owns the integration tests. A real practice session is still open."
+    },
+    {
+      "id": "te-replays",
+      "name": "Peace · #8 replays → T26",
+      "at": "2026-12-27T00:25:53.337Z",
+      "note": "Peace added replay controls and compatibility checks. T26 owns the cross-process playback checks and host integration tests."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace · #9 full menu flow",
+      "at": "2026-12-27T00:25:54.337Z",
+      "note": "Hero ran the eight C++ presentation programs on Windows with Peace’s stack through #9. All eight passed. Live controller navigation and artwork are still open."
     }
   ]
 }

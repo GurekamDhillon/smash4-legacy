@@ -1,3 +1,5 @@
+import {publicPulls} from '../../public/pulls.mjs'
+import {readBuild} from '../../public/build-status.mjs'
 // Fixed upstreams. No local record, member identity or unpublished branch leaves this endpoint.
 import {snapshots} from './team.js'
 import {estimate} from '../../signals.mjs'
@@ -20,8 +22,8 @@ async function branch(name){
   return {commits,result}
 }
 export async function onRequestGet({env}){
-  const [hero,main,relay,rows]=await Promise.all([branch('hero/full-build'),branch('main'),
-    read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null)])
+  const [hero,main,relay,rows,buildStatus]=await Promise.all([branch('hero/full-build'),branch('main'),
+    read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null),readBuild(env.STATUS)])
   const fromRelay=(relay?.data?.commits||[]).filter(c=>/^[a-f0-9]{40}$/.test(c.id)).map(c=>({
     sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
   }))
@@ -29,7 +31,7 @@ export async function onRequestGet({env}){
   const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
   const signals={}
   const units=estimate(course,report,commits,rows||[],Date.now(),signals)
-  return Response.json({report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale},{
+  return Response.json({buildStatus,pulls:publicPulls(relay?.data?.items),report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale},{
     headers:{'Cache-Control':'public, max-age=45, s-maxage=60','X-Content-Type-Options':'nosniff'}
   })
 }

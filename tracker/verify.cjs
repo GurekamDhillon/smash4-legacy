@@ -35,7 +35,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
      if(['https://www.smashbros.com','https://raw.githubusercontent.com'].includes(url.origin))return route.continue()
      return route.abort()
     }
-    if(url.pathname==='/api/progress')return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,commits:[],branchOnline:true,relay:true}})
+    if(url.pathname==='/api/progress')return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,commits:[],branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:Date.now()}}})
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
     const file=path.resolve(root,rel)
     if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.fulfill({status:404})
@@ -48,6 +48,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    console.log(w,await page.locator('#sync').innerText(),await page.locator('#score').innerText(),failures)
    const shot=async name=>page.screenshot({path:path.join(out,(live?'live-':'local-')+w+'-'+name+'.png'),animations:'disabled'})
    await shot('home')
+   if(!live)assert.match(await page.locator('#build-status').innerText(),/516 \/ 1,564 steps/)
    assert.equal(await page.locator('#crew b').count(),4)
    assert.match(await page.locator('#crew').innerText(),/44% reported/)
    const points=await page.locator('#crew strong').allTextContents()

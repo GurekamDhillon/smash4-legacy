@@ -1,3 +1,5 @@
+import {pullActivity,workSummary,contributor} from './pulls.mjs'
+import {describeBuild} from './build-status.mjs'
 import {teamScore} from './team-score.mjs'
 import {score,labels,kinds,fingerprint,git} from './rules.mjs'
 import {gallery} from './gallery.js'
@@ -14,7 +16,7 @@ const tag=(state,name=labels[state])=>'<span class="tag '+state+'"><i class="dot
 const tint=['#4bf0c8','#66c9ff','#ffa67f','#c49aff','#54e3ef','#ffd477','#fe8998','#73adff','#57ecc5','#ffcc63']
 const pages=['overview','tests','activity','defense']
 const refreshCircuit=circuit(tint,icon)
-let board, course, digest, commits=[], latest, rows=[], feed='all', signals={}, relay=false, access=false, branchOnline=false
+let board, course, digest, commits=[], pulls=[], latest, rows=[], feed='all', signals={}, relay=false, access=false, branchOnline=false
 const scoped='legacy-readonly'
 const start=location.hash.slice(1)
 if(/^view=[0-9a-f]{64}$/.test(start)){
@@ -32,6 +34,13 @@ function overview(){
   const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
+  const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Connect P2 and saved options','Test seed restore across processes']
+  for(const [i,el] of $$('#crew>div').entries()){
+    const work=teamWork[i], local=rows.find(r=>r.who===i)
+    const action=work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
+    el.insertAdjacentHTML('beforeend','<div class="assignment"><em>Next</em> '+tasks[i]+'</div><span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
+      (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
+  }
   $('#hero').style.setProperty('--point',percent+'%')
   $('#major').textContent=Math.floor(percent)
   $('#minor').textContent=percent===100?'':percent.toFixed(1).slice(-2)
@@ -70,7 +79,8 @@ const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
   const items=[
     ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
-    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[c.author,c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
+    ...pulls,
+    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
     ...rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
       note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')}))
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
@@ -233,6 +243,20 @@ function render(report) {
   activity()
   route(false)
 }
+let lastBuild,teamWork=workSummary([]),prsAvailable=false
+function showBuild(record){
+  const el=$('#build-status'), build=describeBuild(record)
+  el.hidden=!build
+  if(!build)return
+  el.dataset.state=build.status
+  el.querySelector('span').textContent=build.label
+  el.querySelector('b').textContent=build.steps
+  const meter=el.querySelector('progress'), stamp=el.querySelector('time')
+  meter.max=build.total
+  meter.value=build.done
+  stamp.dateTime=new Date(build.at).toISOString()
+  stamp.textContent=date(build.at,true)
+}
 async function sync() {
   const b=$('#sync')
   if(b.disabled)return
@@ -250,10 +274,16 @@ async function sync() {
       render(snapshot)
     }
     const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
+    if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline)){
+      teamWork=workSummary(data.pulls)
+      pulls=pullActivity(data.pulls)
+      prsAvailable=true
+    }
     commits=data.commits.filter(c=>/^[a-f0-9]{40}$/.test(c.sha)&&typeof c.title==='string'&&Number.isFinite(Date.parse(c.at)))
     relay=!!data.relay
     branchOnline=!!data.branchOnline
     signals=data.signals||{}
+    lastBuild=data.buildStatus
     overview()
     activity()
     if(!data.report)throw Error('No report received')
@@ -267,6 +297,7 @@ async function sync() {
     notice.hidden=false
     b.title='Check again'
   } finally {
+    showBuild(lastBuild)
     $('#sync span').textContent=connected?(branchOnline&&relay?'Live':'Partial'):'Offline'
     b.classList.toggle('offline',!connected)
     b.disabled=false
