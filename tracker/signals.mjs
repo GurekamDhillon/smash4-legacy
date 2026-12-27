@@ -2,6 +2,8 @@
 // identify a task. File lists take precedence over titles when available.
 export const members=[0,1,2,3]
 const phrases={
+  'match-input':/\b(?:player input responses|independent pad responses)\b/,
+  'disconnect-recovery':/\b(?:rematch timing|reconnect recovery)\b/,
   'graphics-fixture':/\bgraphics comparison\b/,
   'sixty-fps':/\bframe pacing benchmark\b/,
   'high-refresh':/\bhigh refresh presentation\b/,
@@ -51,6 +53,13 @@ const phrases={
   'content-audit':/\b(?:content inventory|roster audit|outfit inventory|ten whole outfits|outfit export paths)\b/
 }
 const paths=[
+  [/^tests\/rollback\/pad_responses\.cpp$/, 'match-input'],
+  [/^tests\/netplay\/rematch_timing\.cpp$/, 'disconnect-recovery'],
+  [/^tests\/driver\/(?:test_)?probe_match\.py$/, 'repeat-match'],
+  [/^tests\/rollback\/(?:test_)?correction_cost\.(?:cpp|py)$/, 'rollback-budget'],
+  [/^tests\/rollback\/(?:test_)?checkpoint_pair\.py$/, 'live-rollback'],
+  [/^tests\/netplay\/late_hints\.cpp$/, 'live-subframe'],
+
   [/^(?:game|tests\/game)\/shield\.(?:h|cpp)$/, 'shield-sdi'],
   [/^tools\/hero_moves\.py$/, 'roster-catalog'],
   [/^tests\/gfx\/(?:compare|latte|reference)\.(?:cpp|h)$/, 'graphics-fixture'],
@@ -125,7 +134,7 @@ export function localRows(people,activity,now){
     const add=(r,type,at)=>{
       if(r?.p!==1||!fresh(at))return
       const n=v=>Number.isSafeInteger(v)&&v>=0?v:null
-      const topics=Array.isArray(r.topics)?r.topics.filter(t=>typeof t==='string' && t.length<=64).slice(0,10):[]
+      const topics=Array.isArray(r.topics)?r.topics.filter(t=>typeof t==='string' && t.length<=64).slice(0,20):[]
       rows.push({who:i,at,type,topics,changed:n(r.changed),ahead:n(r.ahead),outside:n(r.outside),lastCommit:n(r.lastCommit)||n(r.commit),branch:typeof r.branch==='string'?r.branch.slice(0,100):''})
     }
     if(raw&&fresh(raw.time)){

@@ -110,3 +110,27 @@ assert.deepEqual(gateSignals([{...targeted,implemented:[]}]),{})
 assert.deepEqual(gateSignals([{...targeted,closed:true}]),{})
 for(const state of ['blocked','failed','pass'])assert.deepEqual(gateSignals([targeted],namedGates,[],state),{})
 console.log('PASS T26 targeted test files and topics, no credit for generic work or titles on pending matches')
+
+const routes=[
+  ['tests/rollback/pad_responses.cpp','Player input responses','match-input'],
+  ['tests/netplay/rematch_timing.cpp','Rematch timing','disconnect-recovery'],
+  ['tests/driver/probe_match.py','Independent match replays','repeat-match'],
+  ['tests/rollback/correction_cost.cpp','Rollback cost','rollback-budget'],
+  ['tests/rollback/checkpoint_pair.py','Peer correction trial','live-rollback'],
+  ['tests/netplay/late_hints.cpp','Early input sampling','live-subframe']
+]
+const batch={stages:[{checks:routes.map(([, ,id])=>({id}))}]}
+for(const [file,topic,id] of routes){
+  const collect=(files,topics)=>{
+    const signals={}
+    const local=localRows([null,{time:now,data:[{p:1,topics,changed:0,ahead:null,outside:1}]}],[],now)
+    estimate(batch,{results:{}},[],local,now,signals,files.length?[{head:'c'.repeat(40),files}]:[])
+    return signals
+  }
+  const last=Array(19).fill('Testing').concat(topic)
+  assert.deepEqual(collect([],last),{[id]:10})
+  assert.deepEqual(collect([file],[]),{[id]:15})
+  assert.deepEqual(collect([file],last),{[id]:15})
+  assert.deepEqual(collect(['private/'+file,file+'.bak'],['Testing','Online play']),{})
+}
+console.log('PASS extended Relay batches and public diagnostic files refer to the same checkpoints')
