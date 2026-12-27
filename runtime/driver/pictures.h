@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -38,7 +39,10 @@ public:
     bridge_->use(card_.get());
     bridge_->keep_going();
     bridge_->surfaces().clear_signed_scene = clear_signed_scene;
-    bridge_->surfaces().prevent_light_feedback = where == "card" && !clear_signed_scene;
+    // S4_SCENE_CLEARS=0: see whether the scene still needs this help. It was written before colors with signs were rounded
+    // to what their format holds, which made lights pile up.
+    const char* help = std::getenv("S4_SCENE_CLEARS");
+    bridge_->surfaces().prevent_light_feedback = where == "card" && !clear_signed_scene && !(help && *help == '0');
     if (where == "both") {
       other_ = std::make_unique<gfx::DrawBridge>();
       other_->keep_going();

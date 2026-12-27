@@ -214,6 +214,10 @@ public:
     if ((b.color_control & 2) && wanted & ~1u) return fail("one shader color for several targets");
     if (wanted && (b.color_control >> 16 & 255) != 0xCC) return fail("unsupported logic operation");
     const unsigned alpha = b.alpha_test & 8 ? b.alpha_test & 7 : 8;
+    // Targets with signs in ten bits get a wider format. Without blending the program rounds to what they can hold.
+    // Blended ones are rounded before somebody reads their alpha: see `rough`.
+    coarse_ = 0;
+    for (unsigned i = 0; i < 8; ++i) if (to.color[i] && to.sign[i] && to.color[i]->s.format == color::RGB10A2 && !(b.color_control >> (8 + i) & 1)) coarse_ |= 1u << i;
     const Shader *vertex = shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
     if (!vertex || !pixel) return false;
     // Anything the game can see that is still on the card comes back now, because that ends the batch.
@@ -239,6 +243,7 @@ public:
     uint32_t width = ~0u, height = ~0u;
     for (unsigned i = 0; i < 8; ++i) if (to.color[i]) {
       if (!(color[i] = target(*to.color[i], to.sign[i]))) return false;
+      if (color[i]->rough && (b.color_control >> (8 + i) & 1) && reads_alpha(b.blend[i]) && !smooth(*to.color[i], *color[i])) return false;
       width = std::min(width, color[i]->width); height = std::min(height, color[i]->height);
     }
     if (to.depth) {
@@ -296,7 +301,10 @@ public:
     vkCmdSetDepthBias(command_, bias[0], bias[1], bias[2]);
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
-    for (auto* c : color) if (c) { c->drawn = true; c->version = ++versions_; }
+    for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
+      c->drawn = true; c->version = ++versions_;
+      if (c->stand_in && to.color[i]->s.format == color::RGB10A2 && (b.color_control >> (8 + i) & 1) && (b.channel_masks >> (4 * i) & 8)) c->rough = true;
+    }
     if (depth && !looks) { depth->drawn = true; if ((b.depth_control & 6) == 6 || (b.depth_control & 1)) depth->version = ++versions_; }
     ++draws_;
     return true;
@@ -495,7 +503,7 @@ public:
     end_drawing();
     barrier();
     vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
-    i->drawn = true; i->version = ++versions_;
+    i->drawn = true; i->rough = false; i->version = ++versions_;
     return true;
   }
   // which: 1 depth, 2 stencil. Clearing one of them needs a buffer that has the other.
@@ -518,7 +526,7 @@ public:
     // The second may have moved the first: ask again
     if (!b || !(a = find(from.card.id)) || a->format != b->format) return false;
     between(*a, VK_IMAGE_ASPECT_COLOR_BIT, *b, width, height);
-    b->drawn = true; b->version = ++versions_;
+    b->drawn = true; b->version = ++versions_; b->rough |= a->rough;
     return true;
   }
   bool copy(DepthSurface& from, ColorSurface& to, uint32_t width, uint32_t height) override {
@@ -757,6 +765,7 @@ private:
     VkFormat format = VK_FORMAT_UNDEFINED; VkImageAspectFlags aspects = 0;
     uint32_t width = 0, height = 0, levels = 1, layers = 1;
     bool drawn = false;                          // drawn to since the last barrier
+    bool rough = false;                          // a stand-in whose alpha was blended to something its two bits cannot hold
     bool stand_in = false;                       // numbers with a sign in a wider format, because the card cannot draw the real one
     uint64_t serial = 0;                         // the draw that used it last
     std::pair<uint64_t, uint64_t> checked{};     // GpuMemory::changes when its bytes were compared last
@@ -820,6 +829,7 @@ private:
   VkCommandBuffer command_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
+  unsigned coarse_ = 0;                          // for the shader being looked up: Translator::coarse
   bool assume_ = false, limits_offset_ = false;
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
@@ -1327,12 +1337,25 @@ private:
     ++count_.copies;
     return true;
   }
+  // The blend equation of a target looks at the alpha that is there: factors 6, 7 and 10
+  static bool reads_alpha(uint32_t w) {
+    for (unsigned at : {0u, 8u, 16u, 24u}) if (const unsigned f = w >> at & 31; f == 6 || f == 7 || f == 10) return true;
+    return w >> 29 & 1 ? w >> 24 & 31 : w >> 8 & 31;                   // the alpha itself, unless it is multiplied by zero
+  }
+  // Rounds a stand-in to what the real format holds
+  bool smooth(ColorSurface& c, Image& i) {
+    i.rough = false;
+    if (turn(c, i, i)) { i.version = ++versions_; return true; }
+    if (!read(c)) return false;                                        // our pixels are the real format
+    c.card.newer = false; c.card.stale = true;
+    return target(c, true);
+  }
   // A target that nobody has now, or a new one
   bool target_image(Image& i, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspects) {
     for (auto it = spare_.begin(); it != spare_.end(); ++it) if (it->width == width && it->height == height && it->format == format && it->aspects == aspects) {
       i = std::move(*it);
       spare_.erase(it);
-      i.version = ++versions_; i.serial = 0; i.drawn = false;
+      i.version = ++versions_; i.serial = 0; i.drawn = i.rough = false;
       return true;
     }
     return make_image(i, width, height, 1, format, usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspects);
@@ -1385,6 +1408,7 @@ private:
       if (stand_in) for (size_t k = 0; k < c.pixels.size(); ++k) { const uint64_t v = to_stand_in(c.s.format, c.pixels[k]); std::memcpy(p + k * 8, &v, 8); }
       else for (size_t k = 0; k < c.pixels.size(); ++k) std::memcpy(p + k * each, &c.pixels[k], each);
       copy_in(*i, at, 0, 0, VK_IMAGE_ASPECT_COLOR_BIT, i->width, i->height);
+      i->rough = false;
       ++count_.sent; count_.sent_bytes += c.pixels.size() * each;
       c.card.stale = false; i->version = ++versions_;
     }
@@ -1458,6 +1482,7 @@ private:
       auto& c = (*to.surfaces)[top.id - 1];
       if (!target(c, s.sign_)) return false;
       Image* from = find(c.card.id);
+      if (from->rough && !smooth(c, *from)) return false;
       wide_sign = from->stand_in;
       auto again = [&]() -> Image* { return target(c, s.sign_); };
       if (compared) {
@@ -1712,7 +1737,7 @@ private:
       for (uint32_t i = 0; i < s.sampler_count && i < DrawPacket::sampler_slots; ++i)
         if (const auto* p = ppc::span(s.samplers + i * 12 + 8, 4, false)) if (const uint32_t slot = word(p); slot < DrawPacket::sampler_slots) cubes |= uint32_t(latte::Sampler::is_cube(packet.bindings.stages[1].textures[slot])) << slot;
       const char* why;
-      const uint32_t more[] = {wanted, alpha, cubes, latte::sets_depth(packet, why), why != nullptr};
+      const uint32_t more[] = {wanted, alpha, cubes, latte::sets_depth(packet, why), why != nullptr, coarse_};
       key = mix(key, more, sizeof more);
     }
     else {
@@ -1726,7 +1751,7 @@ private:
     if (!s.id) {
       s.id = next_id_++;
       latte::Translator t(packet, stage);
-      t.assume = assume_;
+      t.assume = assume_; t.coarse = coarse_;
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }

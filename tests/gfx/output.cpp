@@ -511,6 +511,33 @@ void signs() {
     for (uint32_t i = 0; i < 0x1000; i += 4) wr32(0x19050000 + i, 0); }
   steps = 0;
 }
+// Ten bits with signs have an alpha of -1, 0 or 1. A card draws them in a wider format, which must not show.
+void coarse_alpha() {
+  constexpr uint32_t GLOW = 0x19050000, SCENE = 0x19058000;
+  constexpr uint32_t ALPHA = (3u | 3u << 3 | 3u << 6 | 5u << 9) << 9 | 3u << 28;                 // the texture's alpha as a gray
+  for (const auto& [alpha, seen] : {std::pair{.6f, 0xFFFFFFFFu}, std::pair{.4f, 0x000000FFu}}) {
+    const auto name = ", drawn with " + std::to_string(alpha);
+    // What a texture says about it
+    { Stage s; color_at(TEX, GLOW, 0x219); call("GX2SetColorBuffer", {TEX, 0}); s.full({0, 0, 0, alpha});
+      call("GX2SetColorBuffer", {COLOR, 0}); sampling(GLOW, 0x219); code(66, 16, ALPHA); textured_full(s);
+      s.expect(seen, seen, "an alpha of one bit and a sign" + name); }
+    // The same when it is blended in
+    { Stage s; color_at(TEX, GLOW, 0x219); call("GX2ClearColor", {TEX}, {0, 0, 0, 0}); call("GX2SetColorBuffer", {TEX, 0});
+      call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); s.full({0, 0, 0, alpha});
+      call("GX2SetColorControl", {0xCC, 0, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0}); sampling(GLOW, 0x219);
+      code(66, 16, ALPHA); textured_full(s);
+      s.expect(seen, seen, "also when it was blended" + name); }
+    // A light laid over a scene that nobody clears: with an alpha between the two it would pile up from frame to frame
+    { Stage s; color_at(TEX, GLOW, 0x219); call("GX2SetColorBuffer", {TEX, 0}); s.full({.25f, .125f, 0, alpha});
+      color_at(SECOND, SCENE, 0x219); call("GX2ClearColor", {SECOND}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {SECOND, 0}); sampling(GLOW, 0x219);
+      call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 5, 0, 0, 0, 0, 0}); call("GX2SetTargetChannelMasks", {7, 0, 0, 0, 0, 0, 0, 0});
+      for (int i = 0; i < 3; ++i) textured_full(s);
+      call("GX2SetColorControl", {0xCC, 0, 0, 1}); call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); call("GX2SetColorBuffer", {COLOR, 0});
+      sampling(SCENE, 0x219); textured_full(s);
+      const uint32_t want = alpha > .5f ? 0x402000FF : 0xC06000FF;
+      s.expect(want, want, "three times the same light" + name); }
+  }
+}
 void small_formats() {
   struct Case { uint32_t format, bytes, texel, want; const char* what; };
   for (const auto& c : {Case{0x0B, 2, 0xA05F, 0xFF5500AA, "four bits each"}, Case{0x08, 2, 0x041F, 0xFF8200FF, "5, 6 and 5 bits"},
@@ -1497,7 +1524,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();

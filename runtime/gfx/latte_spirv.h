@@ -42,6 +42,7 @@ struct Translation {
 class Translator {
 public:
   bool assume = false;                           // see Shader::assume
+  unsigned coarse = 0;                           // targets with signs in 10, 10, 10 and 2 bits that are drawn in a wider format
   explicit Translator(const DrawPacket& packet, unsigned stage)
       : packet_(packet), stage_(stage), program_(packet.draw.shaders[stage].program) {}
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
@@ -741,6 +742,16 @@ private:
     }
     return true;
   }
+  // What 10, 10, 10 and 2 bits with a sign can hold: to the nearest step, halves away from zero, as color::fixed does it.
+  Id stepped(Id v) {
+    std::array<Id, 4> parts;
+    for (unsigned k = 0; k < 4; ++k) {
+      const Id limited = extra(43, float_(), {make(81, float_(), {v, k}), f(-1), f(1)}), most = f(k == 3 ? 1.f : 511.f), n = make(133, float_(), {limited, most});
+      const Id near = make(129, float_(), {n, choose(float_(), make(184, bool_(), {n, f(0)}), f(-.5f), f(.5f))});
+      parts[k] = make(136, float_(), {extra(3, float_(), {near}), most});
+    }
+    return make(80, vector_(4), {parts[0], parts[1], parts[2], parts[3]});
+  }
   Id zero4_ = 0;
   Id zero4() { if (!zero4_) { const Id t = vector_(4), z = f(0); zero4_ = next_++; put(types_, 44, {t, zero4_, z, z, z, z}); } return zero4_; }
 
@@ -885,7 +896,7 @@ private:
       for (unsigned i = 0; i < 8; ++i) if (wanted_ & out_.exported & 1u << i) {
         const Id to = global(3, vector_(4));
         decorate(to, {30, i});
-        store(to, load(vector_(4), colors_[i]));
+        store(to, coarse >> i & 1 ? stepped(load(vector_(4), colors_[i])) : load(vector_(4), colors_[i]));
       }
       if (own_depth_) {
         const Id to = global(3, float_());
