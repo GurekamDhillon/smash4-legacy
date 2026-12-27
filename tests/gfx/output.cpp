@@ -2106,15 +2106,16 @@ void contexts() {
   { Stage s; two();
     s.full(GREEN); into(ONE); s.full({1, 1, 1, 1}); into(TWO); s.left(BLUE); into(ONE);
     s.expect(R, K, "a context is as it was left"); s.expect(B, G, "and so is the other one", SECOND); }
-  for (unsigned missing = 0; missing < 11; ++missing) {              // in one never seen before, nothing that counts may be left to chance
+  for (unsigned missing = 0; missing < 12; ++missing) {              // in one never seen before, nothing that counts may be left to chance
     Stage s; two(); into(THREE); call("GX2SetColorBuffer", {COLOR, 0});
     call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
     unsigned k = 0; auto unless = [&](const char* name, std::initializer_list<uint32_t> a) { if (++k != missing) call(name, a); };
     unless("GX2SetViewportReg", {VIEW}); unless("GX2SetScissor", {0, 0, SIDE, SIDE}); unless("GX2SetDepthOnlyControl", {0, 0, 7}); unless("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0});
-    unless("GX2SetColorControl", {0xCC, 1, 0, 1}); unless("GX2SetBlendControl", {0, 1, 0, 0, 1, 1, 0, 0}); unless("GX2SetRasterizerClipControl", {1, 1});
+    unless("GX2SetColorControl", {0xCC, missing != 11, 0, 1}); if (missing == 11) ++k; else unless("GX2SetBlendControl", {0, 1, 0, 0, 1, 1, 0, 0}); unless("GX2SetRasterizerClipControl", {1, 1});
     if (++k != missing) call("GX2SetAlphaTest", {0, 1}, {0}); unless("GX2SetAlphaToMask", {0, 0}); unless("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 0});
     s.full(GREEN);
-    if (missing) s.refused("state left from another context"); else s.expect(G, G, "a context can be filled in by hand");
+    if (missing % 11) s.refused("state left from another context");
+    else s.expect(G, G, missing ? "without blending its factors do not count" : "a context can be filled in by hand");
   }
   { Stage s; two(); into(ONE); into(0); s.full({1, 1, 1, 1}); s.expect(R, K, "without a context the state stays"); }
   { Stage s; two(); into(ONE); into(0); call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); into(ONE);
