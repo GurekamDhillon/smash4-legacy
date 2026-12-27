@@ -36,6 +36,7 @@ static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
   X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
+  X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkGetQueryPoolResults) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
   X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
@@ -136,6 +137,12 @@ public:
     // For tests: S4_SIGNED=0 is a card without formats for numbers with a sign, 1 uses them even if it says it cannot blend.
     const char* signed_ones = check_shaders ? std::getenv("S4_SIGNED") : nullptr;
     no_signed_ = signed_ones && *signed_ones == '0'; all_signed_ = signed_ones && *signed_ones == '1';
+    if (families[family_].timestampValidBits) {
+      VkQueryPoolCreateInfo clock{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+      clock.queryType = VK_QUERY_TYPE_TIMESTAMP; clock.queryCount = uint32_t(2 * batches_.size());
+      if (vkCreateQueryPool(device_, &clock, nullptr, &clock_)) clock_ = VK_NULL_HANDLE;
+      clock_mask_ = families[family_].timestampValidBits >= 64 ? ~0ull : (1ull << families[family_].timestampValidBits) - 1;
+    }
     wide_ = usable(VK_FORMAT_R16G16B16A16_SNORM, drawable) ? VK_FORMAT_R16G16B16A16_SNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
 
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -475,8 +482,17 @@ public:
     for (size_t i = 0; i < rgba.size(); ++i) { uint32_t v; std::memcpy(&v, p + i * 4, 4); rgba[i] = ppc::swapped(v); }
     return true;
   }
+  bool put_back(uint64_t id, ColorSurface& c) override {
+    const auto it = screens_.find(id);
+    Image* to = it == screens_.end() ? nullptr : target(c, false, true);
+    if (!to || to->stand_in || to->format != it->second.image.format || to->width != it->second.image.width || to->height != it->second.image.height) return false;
+    between(it->second.image, VK_IMAGE_ASPECT_COLOR_BIT, *to, to->width, to->height);
+    to->drawn = true; ++to->version;
+    return true;
+  }
   bool window(void* program, void* handle, uint32_t width, uint32_t height) override {
     if (!for_window) return fail("opened without a window");
+    if (surface_) return fail("there is a window already");
 #ifdef _WIN32
     const auto create = (CreateWin32Surface)(void*)get_instance_(instance_, "vkCreateWin32SurfaceKHR");
     const Win32Surface info{WIN32_SURFACE, nullptr, 0, (HINSTANCE)program, (HWND)handle};
@@ -488,13 +504,14 @@ public:
     VkBool32 fits = VK_FALSE;
     if (!create || create(instance_, &info, nullptr, &surface_) || vkGetPhysicalDeviceSurfaceSupportKHR(physical_, family_, surface_, &fits) || !fits) return fail("the graphics card cannot draw in a window");
     VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    for (auto& b : batches_) if (vkCreateSemaphore(device_, &signal, nullptr, &b.arrived)) return fail("the graphics card is out of memory");
+    for (auto& b : batches_) if (!b.arrived && vkCreateSemaphore(device_, &signal, nullptr, &b.arrived)) return fail("the graphics card is out of memory");
     return resize(width, height);
   }
   // Pictures for the window, as many as the card wants to have at once. Called again when the window changes.
   bool resize(uint32_t width, uint32_t height) override {
     if (!surface_) return fail("no window");
     wanted_width_ = width; wanted_height_ = height;
+    if (!width || !height) { out_width_ = out_height_ = 0; return true; }        // hidden: the old pictures stay until there is a size
     VkSurfaceCapabilitiesKHR can;
     if (!flush(true) || vkDeviceWaitIdle(device_) || vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &can)) return fail("the window is gone");
     if (can.currentExtent.width != 0xFFFFFFFF) { width = can.currentExtent.width; height = can.currentExtent.height; }
@@ -534,15 +551,39 @@ public:
     for (auto& s : shown_) if (vkCreateSemaphore(device_, &signal, nullptr, &s)) return fail("the graphics card is out of memory");
     return true;
   }
+  void close_window() override {
+    if (!surface_) return;
+    if (command_) flush(true);
+    vkDeviceWaitIdle(device_);
+    for (auto& s : shown_) vkDestroySemaphore(device_, s, nullptr);
+    vkDestroySwapchainKHR(device_, chain_, nullptr);
+    vkDestroySurfaceKHR(instance_, surface_, nullptr);
+    shown_.clear(); outs_.clear(); chain_ = VK_NULL_HANDLE; surface_ = VK_NULL_HANDLE; out_width_ = out_height_ = 0;
+  }
+  void pretend(int acquire, int present) override { pretend_acquire_ = VkResult(acquire); pretend_present_ = VkResult(present); }
+  const PresentLog& presents() const override { return log_; }
+  Spent spent() const override { return {count_.waited, count_.back_time}; }
+  const std::vector<float>& card_times() const override { return card_times_; }
   // Puts a kept screen in the window, as large as it fits, with black around it.
-  bool present(uint64_t id) override {
+  bool present(uint64_t id, uint64_t number) override {
+    using Clock = PresentLog::Clock;
     const auto it = screens_.find(id);
     if (!surface_ || it == screens_.end()) return fail("no picture for the window");
-    if (!out_width_ || !out_height_) return resize(wanted_width_, wanted_height_);
+    if (log_.any() && number < log_.last()) { log_.add(number, PresentLog::Backwards, {}); return true; }
+    if (!out_width_ || !out_height_) {                                 // look whether it is back without stopping the card
+      VkSurfaceCapabilitiesKHR can;
+      if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &can)) { log_.add(number, PresentLog::Failed, {}); return fail("the window is gone"); }
+      if (!wanted_width_ || !wanted_height_ || !can.currentExtent.width || !can.currentExtent.height) { log_.add(number, PresentLog::Hidden, {}); return true; }
+      if (!resize(wanted_width_, wanted_height_)) { log_.add(number, PresentLog::Failed, {}); return false; }
+      if (!out_width_ || !out_height_) { log_.add(number, PresentLog::Hidden, {}); return true; }
+    }
     uint32_t which = 0;
-    VkResult got = vkAcquireNextImageKHR(device_, chain_, 1000000000ull, batches_[now_].arrived, VK_NULL_HANDLE, &which);
-    if (got == VK_ERROR_OUT_OF_DATE_KHR) return resize(wanted_width_, wanted_height_);      // this one is lost, the next one fits
-    if (got != VK_SUCCESS && got != VK_SUBOPTIMAL_KHR) return got == VK_TIMEOUT || got == VK_NOT_READY ? true : fail("the window is gone");
+    const auto start = Clock::now();
+    VkResult got = pretend_acquire_ ? std::exchange(pretend_acquire_, VK_SUCCESS) : vkAcquireNextImageKHR(device_, chain_, 1000000000ull, batches_[now_].arrived, VK_NULL_HANDLE, &which);
+    const auto acquired = Clock::now();
+    if (got == VK_ERROR_OUT_OF_DATE_KHR) { log_.add(number, PresentLog::Out_of_date, {}); return resize(wanted_width_, wanted_height_); }      // this one is lost, the next one fits
+    if (got == VK_TIMEOUT || got == VK_NOT_READY) { log_.add(number, PresentLog::Busy, {}); return true; }
+    if (got != VK_SUCCESS && got != VK_SUBOPTIMAL_KHR) { log_.add(number, PresentLog::Failed, {}); return fail(got == VK_ERROR_DEVICE_LOST ? "the graphics card stopped answering" : "the window is gone"); }
     const Image& from = it->second.image;
     end_drawing();
     barrier();
@@ -565,22 +606,31 @@ public:
     b.dstOffsets[0] = {x, y, 0}; b.dstOffsets[1] = {x + w, y + h, 1};
     vkCmdBlitImage(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, outs_[which], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
     turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
-    if (!flush(false, batches_[now_].arrived, shown_[which])) return false;
+    if (!flush(false, batches_[now_].arrived, shown_[which])) { log_.add(number, PresentLog::Failed, {}); return false; }
     VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     info.waitSemaphoreCount = 1; info.pWaitSemaphores = &shown_[which]; info.swapchainCount = 1; info.pSwapchains = &chain_; info.pImageIndices = &which;
+    const auto ready = Clock::now();
     got = vkQueuePresentKHR(queue_, &info);
-    if (accepted(got)) ++presented_;
-    if (got == VK_ERROR_OUT_OF_DATE_KHR || got == VK_SUBOPTIMAL_KHR) return resize(wanted_width_, wanted_height_);
-    return got == VK_SUCCESS || fail("the window is gone");
+    if (pretend_present_) got = std::exchange(pretend_present_, VK_SUCCESS);
+    const auto done = Clock::now();
+    if (got == VK_ERROR_OUT_OF_DATE_KHR) { log_.add(number, PresentLog::Out_of_date, {}); return resize(wanted_width_, wanted_height_); }
+    if (!accepted(got)) { log_.add(number, PresentLog::Failed, {}); return fail(got == VK_ERROR_DEVICE_LOST ? "the graphics card stopped answering" : "the window is gone"); }
+    auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    log_.add(number, log_.any() && number == log_.last() ? PresentLog::Again : PresentLog::Shown, done, ms(acquired - start), ms(done - ready));
+    if (got == VK_SUBOPTIMAL_KHR) {                                    // still shown. New pictures only if the size is another one, not every time
+      VkSurfaceCapabilitiesKHR can;
+      if (!vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &can) && can.currentExtent.width != 0xFFFFFFFF && (can.currentExtent.width != out_width_ || can.currentExtent.height != out_height_)) return resize(wanted_width_, wanted_height_);
+    }
+    return true;
   }
-  uint64_t presented() const override { return presented_; }
   // A small copy of a kept screen, on its way back with this batch. Read when the card is done with it anyway.
   bool watch(uint64_t id, uint64_t tag) override {
     const auto it = screens_.find(id);
     if (it == screens_.end()) return false;
-    if (!looks_.buffer && !make_buffer(looks_, look_bytes * batches_.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
+    if (!looks_.buffer && !make_buffer(looks_, look_bytes * looks_each * batches_.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
     if (!small_.image && !make_image(small_, look_width, look_height, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
-    if (batches_[now_].watching && !flush()) return false;             // room for one in each batch
+    if (batches_[now_].watching == looks_each && !flush()) return false;
+    const unsigned slot = batches_[now_].watching;
     end_drawing();
     barrier();
     VkImageBlit b{};
@@ -590,9 +640,9 @@ public:
     vkCmdBlitImage(command_, it->second.image.image, VK_IMAGE_LAYOUT_GENERAL, small_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
     barrier();
     VkBufferImageCopy c{};
-    c.bufferOffset = now_ * look_bytes; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {look_width, look_height, 1};
+    c.bufferOffset = (now_ * looks_each + slot) * look_bytes; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {look_width, look_height, 1};
     vkCmdCopyImageToBuffer(command_, small_.image, VK_IMAGE_LAYOUT_GENERAL, looks_.buffer, 1, &c);
-    batches_[now_].watching = true; batches_[now_].tag = tag;
+    batches_[now_].tags[slot] = tag; ++batches_[now_].watching;
     return true;
   }
   std::vector<Look> watched(bool all) override {
@@ -649,12 +699,15 @@ private:
     for (uint64_t at = which * 256u; at < n; at += 4096) h = mix(h, p + at, std::min<uint64_t>(256, n - at));
     return h;
   }
+  static constexpr unsigned looks_each = 2;      // for the TV and the GamePad
   struct Batch {
     VkCommandPool commands = VK_NULL_HANDLE; VkCommandBuffer command = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE; VkDescriptorPool descriptors = VK_NULL_HANDLE;
     VkSemaphore arrived = VK_NULL_HANDLE;        // the window has a free picture
     uint64_t begin = 0;                          // its part of the large buffer
     bool busy = false;
-    bool watching = false; uint64_t tag = 0;     // it brings a small copy of a screen back
+    uint64_t frame = 0;                          // the one it was begun in
+    unsigned watching = 0;                       // so many small copies of screens come back with it
+    std::array<uint64_t, looks_each> tags{};
     std::vector<Image> retired;                  // pictures that go when the card is done with this batch
   };
   struct Shader { latte::Translation from; VkShaderModule module = VK_NULL_HANDLE; uint64_t id = 0; };
@@ -674,9 +727,14 @@ private:
   std::vector<VkImage> outs_;                    // the window's pictures
   std::vector<VkSemaphore> shown_;               // for each of them: ready to be shown
   uint32_t out_width_ = 0, out_height_ = 0, wanted_width_ = 0, wanted_height_ = 0;
-  uint64_t presented_ = 0;
+  PresentLog log_;
+  VkResult pretend_acquire_ = VK_SUCCESS, pretend_present_ = VK_SUCCESS;
+  VkQueryPool clock_ = VK_NULL_HANDLE;           // when the card began and ended each batch
+  uint64_t clock_mask_ = 0, card_end_ = 0, card_frame_ = 0;
+  double card_frame_ms_ = 0;
+  std::vector<float> card_times_;
   static constexpr uint32_t look_width = 320, look_height = 180, look_bytes = look_width * look_height * 4;
-  Buffer looks_;                                 // small copies of screens, one for each batch
+  Buffer looks_;                                 // small copies of screens, some for each batch
   Image small_;
   std::vector<Look> seen_;
   std::array<Batch, 3> batches_;
@@ -693,7 +751,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies; double waited; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies; double waited, back_time; } count_{};
   uint32_t sets_used_ = 0;
   bool drawing_ = false, stale_ = false;          // stale: something was copied into a picture since rendering began
   std::array<VkImageView, 8> attached_{};
@@ -730,6 +788,7 @@ private:
   void close() {
     if (device_) {
       vkDeviceWaitIdle(device_);
+      if (clock_) vkDestroyQueryPool(device_, clock_, nullptr);
       for (auto& [id, i] : targets_) destroy(i);
       for (auto& [id, i] : textures_) destroy(i);
       for (auto& [id, s] : screens_) destroy(s.image);
@@ -778,9 +837,12 @@ private:
     now_ = batch;
     command_ = batches_[now_].command;
     used_ = batches_[now_].begin; sets_used_ = 0;
+    batches_[now_].frame = frame_;
     VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    return vkBeginCommandBuffer(command_, &info) == VK_SUCCESS;
+    if (vkBeginCommandBuffer(command_, &info)) return false;
+    if (clock_) { vkCmdResetQueryPool(command_, clock_, now_ * 2, 2); vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, clock_, now_ * 2); }
+    return true;
   }
   // Everything written before is finished and visible to everything after. Pictures always stay in the general layout.
   void barrier() {
@@ -802,13 +864,21 @@ private:
     vkResetDescriptorPool(device_, b.descriptors, 0);
     for (auto& i : b.retired) destroy(i);
     b.retired.clear();
-    if (b.watching) {
-      std::vector<uint32_t> cells(look_width * look_height);
-      std::memcpy(cells.data(), looks_.data + size_t(&b - batches_.data()) * look_bytes, look_bytes);
-      for (auto& v : cells) v = ppc::swapped(v);
-      seen_.push_back(Look::of(b.tag, cells.data(), cells.size()));
-      b.watching = false;
+    uint64_t at[2];
+    if (clock_ && !vkGetQueryPoolResults(device_, clock_, uint32_t(&b - batches_.data()) * 2, 2, sizeof at, at, 8, VK_QUERY_RESULT_64_BIT)) {
+      if (b.frame != card_frame_) { if (card_frame_ && card_times_.size() < 1 << 20) card_times_.push_back((float)card_frame_ms_); card_frame_ = b.frame; card_frame_ms_ = 0; }
+      at[0] &= clock_mask_; at[1] &= clock_mask_;
+      const uint64_t from = std::max(at[0], card_end_);                // it may begin one before the last is done
+      if (at[1] > from && at[1] - from < 1ull << 40) card_frame_ms_ += double(at[1] - from) * limits_.timestampPeriod / 1e6;
+      card_end_ = at[1];
     }
+    for (unsigned i = 0; i < b.watching; ++i) {
+      std::vector<uint32_t> cells(look_width * look_height);
+      std::memcpy(cells.data(), looks_.data + (size_t(&b - batches_.data()) * looks_each + i) * look_bytes, look_bytes);
+      for (auto& v : cells) v = ppc::swapped(v);
+      seen_.push_back(Look::of(b.tags[i], cells.data(), cells.size()));
+    }
+    b.watching = 0;
     b.busy = false;
     return true;
   }
@@ -821,6 +891,7 @@ private:
     const VkPipelineStageFlags at = VK_PIPELINE_STAGE_TRANSFER_BIT;
     if (after) { info.waitSemaphoreCount = 1; info.pWaitSemaphores = &after; info.pWaitDstStageMask = &at; }
     if (then) { info.signalSemaphoreCount = 1; info.pSignalSemaphores = &then; }
+    if (clock_) vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, clock_, now_ * 2 + 1);
     if (vkEndCommandBuffer(command_) || vkQueueSubmit(queue_, 1, &info, batches_[now_].fence)) return fail("the graphics card stopped answering");
     count_.data += used_ - batches_[now_].begin; ++count_.batches;
     batches_[now_].busy = true;
@@ -987,7 +1058,11 @@ private:
     c.imageSubresource = {aspect, 0, 0, 1}; c.imageExtent = {i.width, i.height, 1};
     vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, back_.buffer, 1, &c);
     ++count_.back; count_.back_bytes += bytes;
-    return flush(true) ? back_.data : nullptr;
+    const auto start = std::chrono::steady_clock::now();
+    const double waited = count_.waited;
+    const bool ok = flush(true);
+    count_.back_time += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() - (count_.waited - waited);
+    return ok ? back_.data : nullptr;
   }
   Image* find(uint64_t id) { const auto it = targets_.find(id); return it == targets_.end() ? nullptr : &it->second; }
   // sign: this use needs numbers with a sign. Then a card that cannot draw them so gets a wider picture that stands in.
