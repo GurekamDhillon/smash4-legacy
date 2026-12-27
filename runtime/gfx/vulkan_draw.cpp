@@ -185,8 +185,8 @@ public:
     if (vkCreateDescriptorSetLayout(device_, &layout, nullptr, &tile_sets_)) { why = "Vulkan ran out of memory"; return false; }
     pipe.pSetLayouts = &tile_sets_; pipe.pPushConstantRanges = &numbers;
     if (vkCreatePipelineLayout(device_, &pipe, nullptr, &tile_layout_)) { why = "Vulkan ran out of memory"; return false; }
-    // For tests: S4_TILES=0 leaves all of that to the processor.
-    const char* tiles = check_shaders ? std::getenv("S4_TILES") : nullptr;
+    // For comparing: S4_TILES=0 leaves all of that to the processor. Then the report has no pictures into the card's memory.
+    const char* tiles = std::getenv("S4_TILES");
     tiles_ = streams_ && !(tiles && *tiles == '0');
     // Pixels for textures the shader names but the game never set would be a mistake: there is no stand-in picture.
     fault_ = name_.c_str();

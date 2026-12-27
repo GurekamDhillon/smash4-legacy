@@ -165,7 +165,8 @@ pictures into it and out of it with compute shaders, so nothing comes back.
 is filled in just before the card reads it. A form that the shaders do not know goes
 through the processor as before: signed formats other than RGB10A2 on a card that
 cannot draw them, depth with 24 bits on a card without D24, textures in 16 bits a
-pixel. `BACK` names them. `S4_TILES=0` leaves all of it to the processor (tests only).
+pixel. `BACK` names them. With `S4_TILES=0` in the environment all of it is left to the
+processor, for comparing the two ways with the same program.
 
 Work goes to the card in batches, at the end of each frame. Three can be under
 way at once. Streamed vertices are worked out by a compute shader and stay on
