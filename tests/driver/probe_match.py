@@ -8,6 +8,7 @@ Use tools/card_check.py for the full-game validation path.
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -48,6 +49,43 @@ def compare(base, actual):
     return dict(baseline=meta["revision"], revision=other["revision"],
                 compared=len(rows), swaps=counts["swaps"], draws=counts["draws"],
                 imports_missing=int(other["system_functions_missing"]), gameplay_accepted=False)
+
+
+def coverage(console, screens, samples=SAMPLES):
+    # Renderer summaries are cumulative. Never add up the periodic reports.
+    final = next((i for i in range(len(console)-1, -1, -1) if console[i].startswith("DRAWN ")), None)
+    if final is None:
+        raise Failed("no final draw report")
+    counts = re.fullmatch(r"DRAWN ([0-9]+) of ([0-9]+) draws, .*", console[final])
+    if not counts or not 0 < int(counts[1]) <= int(counts[2]):
+        raise Failed("invalid draw report")
+    drawn, total = map(int, counts.groups())
+    if not screens or any(frame not in screens for frame in samples):
+        raise Failed("missing screen observations for diagnostic samples")
+    stale = sum(screens[f][name][0] != "new" for f in samples for name in ("tv", "gamepad"))
+    approximated = [line for line in console[final:] if line.startswith("APPROXIMATE ")]
+    approx = 0
+    if approximated:
+        match = re.fullmatch(r"APPROXIMATE ([0-9]+) draws with an anisotropic filter", approximated[0])
+        if len(approximated) != 1 or not match or int(match[1]) > total:
+            raise Failed("invalid approximation count")
+        approx = int(match[1])
+    return dict(sample_draws=total, sample_draws_omitted=total-drawn,
+                sample_draws_approximate=approx, stale_screens=stale)
+
+
+def review(out, report, renderer):
+    console = (out / "pictures-run-console.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+    counts = coverage(console, card_check.evidence.read_screens(out))
+    bad = card_check.look_at_samples(out, SAMPLES, ("tv", "gamepad"), [])
+    report.update(renderer=renderer, sampled_frames=len(SAMPLES), picture_issues=len(bad), **counts)
+    (out / "diagnostic.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    print(json.dumps(report))
+    if bad:
+        raise Failed(f"review {len(bad)} missing or blank images starting at frame {bad[0][0]}")
+    if counts["stale_screens"] or counts["sample_draws_omitted"] or counts["sample_draws_approximate"]:
+        raise Failed("incomplete renderer coverage, review the private diagnostic")
+    print("Inspect samples privately. Output changes alone do not identify fighters, results or rematch.")
 
 
 def main():
@@ -107,13 +145,7 @@ def main():
     else:
         base = run("reference", False)
     report = compare(base, run("pictures-run", True))
-    bad = card_check.look_at_samples(out, SAMPLES, ("tv", "gamepad"), [])
-    report.update(renderer=args.renderer, sampled_frames=len(SAMPLES), picture_issues=len(bad))
-    (out / "diagnostic.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-    print(json.dumps(report))
-    if bad:
-        raise Failed(f"review {len(bad)} missing or blank images starting at frame {bad[0][0]}")
-    print("Inspect samples privately. Output changes alone do not identify fighters, results or rematch.")
+    review(out, report, args.renderer)
 
 
 if __name__ == "__main__":

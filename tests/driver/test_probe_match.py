@@ -62,6 +62,20 @@ class MatchProbe(unittest.TestCase):
         with self.assertRaises(probe.Failed):
             self.read()
 
+    def test_render_coverage(self):
+        rows = {1: {"tv": ("new", 10, 1), "gamepad": ("old", 0, 0)}}
+        logs = ["DRAWN 1 of 2 draws, ...", "DRAWN 3 of 5 draws, ...",
+                "APPROXIMATE 1 draws with an anisotropic filter"]
+        result = probe.coverage(logs, rows, [1])
+        self.assertEqual(result, dict(sample_draws=5, sample_draws_omitted=2,
+                                      sample_draws_approximate=1, stale_screens=1))
+        for bad in ([], ["DRAWN 0 of 0 draws, ..."], ["DRAWN 6 of 5 draws, ..."],
+                    logs + ["DRAWN invalid"], logs + ["APPROXIMATE malformed"]):
+            with self.assertRaises(probe.Failed):
+                probe.coverage(bad, rows, [1])
+        with self.assertRaises(probe.Failed):
+            probe.coverage(logs, rows, [1, 2])
+
     def test_sample_timeline(self):
         self.assertEqual(sorted(set(probe.SAMPLES)), list(probe.SAMPLES))
         self.assertEqual((probe.START, probe.END - 1), (probe.SAMPLES[0], probe.SAMPLES[-1]))
