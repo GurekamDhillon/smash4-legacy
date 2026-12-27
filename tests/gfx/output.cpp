@@ -4,6 +4,7 @@
 // 255 is allowed there: cards may round either way.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../runtime/gfx/draw_bridge.h"
+#include "../../runtime/gfx/lines.h"
 #include "../../runtime/gfx/vulkan_draw.h"
 #include "../../runtime/driver/pictures.h"
 #include "../../runtime/os/os.h"
@@ -712,6 +713,20 @@ void missing_vertices() {
     check(taken.size() == 1 && taken.begin()->second == 2, "and that is written down"); }
   wr32(VS + 0x48, 1);
 }
+// A card may have no way to draw lines with the console's pixels. Then all of them are refused, and by this name.
+constexpr const char* OTHER_LINES = "lines on this graphics card differ from the console's";
+void level_line(float y, Color c) {
+  call("GX2SetLineWidth", {}, {1});
+  floats(VERTS, {-.6875f, 1 - y / 4, 0, 1, c.r, c.g, c.b, c.a, .5625f, 1 - y / 4, 0, 1, c.r, c.g, c.b, c.a});       // from 1.25 to 6.25
+  call("GX2DrawEx", {2, 2, 0, 1});
+}
+bool has_lines() {
+  if (!card) return true;
+  Stage s; level_line(2.5f, RED);
+  if (s.screen()) return true;
+  s.refused(OTHER_LINES);
+  return false;
+}
 // Every way to put vertices together. Places are in pixels from the upper left corner.
 void shapes() {
   struct Place { float x, y; Color c; };
@@ -762,10 +777,11 @@ void shapes() {
     shown(s, "points behind, before and too near", {none, none, "...#....", none, none, none, none, none}); }
   // Lines. A line has a pixel in each column, or in each row when it is steep.
   auto lines = [&](Stage& s, float width) { call("GX2SetLineWidth", {}, {width}); (void)s; };
+  if (has_lines()) {
   { Stage s; lines(s, 1); put({{1.25f, 2.5f, RED}, {6.25f, 2.5f, RED}, {3.5f, 4.25f, RED}, {3.5f, 7.25f, RED}}); draw(2, 4); shown(s, "separate lines", {none, none, ".#####..", none, "...#....", "...#....", "...#....", none}); }
   { Stage s; lines(s, 1); put({{1.25f, 1.25f, RED}, {6.25f, 6.25f, RED}}); draw(3, 2); shown(s, "a slanted line", {none, ".#......", "..#.....", "...#....", "....#...", ".....#..", none, none}); }
   { Stage s; lines(s, 3); put({{1.25f, 3.5f, RED}, {6.25f, 3.5f, RED}}); draw(3, 2);
-    if (card && !s.screen()) s.refused("lines of this width on this graphics card"); else shown(s, "a line of three pixels", {none, none, ".#####..", ".#####..", ".#####..", none, none, none}); }
+    if (card && !s.screen()) s.refused(s.bridge.render_error() == std::string(OTHER_LINES) ? OTHER_LINES : "lines of this width on this graphics card"); else shown(s, "a line of three pixels", {none, none, ".#####..", ".#####..", ".#####..", none, none, none}); }
   for (const bool closed : {false, true}) {
     Stage s; lines(s, 1); put({{1.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {1.25f, 1.5f, RED}});
     put({{1.5f, 1.25f, RED}, {1.5f, 6.25f, RED}, {5.75f, 6.5f, RED}}); draw(closed ? 18 : 3, 3);
@@ -779,12 +795,143 @@ void shapes() {
     check(ok, "colors along a line"); }
   { Stage s; lines(s, 1); uint32_t at = VERTS; for (const float z : {-3.f, 1.f}) { floats(at, {z < 0 ? -1.f : 1.f, .125f, z, 1, 1, 0, 0, 1}); at += 32; }           // visible from z = -1: the right half
     draw(2, 2); shown(s, "a line that comes from before the near limit", {none, none, none, "....####", none, none, none, none}); }
+  // The console's rule for the ends: a pixel belongs to the line that leaves the diamond around its centre.
+  for (const auto& [ax, ay, bx, by, row, there, back] : std::initializer_list<std::tuple<float, float, float, float, int, const char*, const char*>>{
+           {1.5f, 2.5f, 6.5f, 2.5f, 2, ".#####..", "..#####."}, {1.75f, 2.5f, 6.75f, 2.5f, 2, ".#####..", "..#####."}, {1.25f, 4.5f, 6.25f, 4.5f, 4, ".#####..", "..#####."},
+           {1.25f, 4.5f, 6.75f, 4.5f, 4, ".#####..", "..#####."}, {1.875f, 2.25f, 6.875f, 2.75f, 2, "..#####.", "..#####."}, {1.125f, 2.25f, 6.125f, 2.75f, 2, ".#####..", ".#####.."}}) for (const bool turned : {false, true}) {
+    Stage s; lines(s, 1); if (turned) put({{bx, by, RED}, {ax, ay, RED}}); else put({{ax, ay, RED}, {bx, by, RED}}); draw(2, 2);
+    std::vector<const char*> rows(8, none); rows[row] = turned ? back : there;
+    shown(s, "a line from " + std::to_string(turned ? bx : ax) + " to " + std::to_string(turned ? ax : bx), {rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7]}); }
+  { Stage s; lines(s, 1); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); call("GX2SetColorControl", {0xCC, 1, 0, 1});
+    const Color some{.25f, 0, 0, 1}; put({{1.5f, 1.5f, some}, {6.5f, 1.5f, some}, {6.5f, 6.5f, some}, {1.5f, 6.5f, some}}); draw(18, 4);
+    shown(s, "the lines of a loop share no pixel", {none, ".######.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", ".######.", none}, 0x400000FF); }
+  { Stage s; lines(s, 1); put({{1, 1, RED}, {5, 1, RED}, {5, 1, RED}}); draw(2, 3); s.refused("invalid or oversized primitive batch"); }
+  }
   { Stage s; put({{1, 1, RED}}); draw(1, 1); s.refused("size of points never set"); }
   { Stage s; put({{1, 1, RED}, {5, 1, RED}}); draw(2, 2); s.refused("width of lines never set"); }
   { Stage s; call("GX2SetPointSize", {}, {1, 2}); put({{1, 1, RED}}); draw(1, 1); s.refused("points that are not square"); }
   { Stage s; call("GX2SetPointSize", {}, {1, 1}); wr32(VS + 0x38, 1u << 16); put({{1, 1, RED}}); draw(1, 1); s.refused("points whose size the vertex program gives"); wr32(VS + 0x38, 0); }
-  { Stage s; lines(s, 1); put({{1, 1, RED}, {5, 1, RED}, {5, 1, RED}}); draw(2, 3); s.refused("invalid or oversized primitive batch"); }
   { Stage s; draw(17, 3); s.refused("unsupported primitive type 17"); }
+}
+// How far a line is from everything that is not known of the console: between two pixels, or an end on a diamond's border.
+double known_by(const gfx::lines::Line& l, double width) {
+  double ax = l.ax, ay = l.ay, bx = l.bx, by = l.by, least = std::abs(std::abs(bx - ax) - std::abs(by - ay));
+  if (std::abs(by - ay) > std::abs(bx - ax)) { std::swap(ax, ay); std::swap(bx, by); }
+  if (ax == bx) return 0;
+  for (double u = std::floor(std::min(ax, bx)) + .5; u <= std::ceil(std::max(ax, bx)); ++u) {
+    const double up = (width - 1) / 2, at = ay + (by - ay) * (u - ax) / (bx - ax) - up, middle = std::ceil(at) - .5;
+    least = std::min({least, std::abs(at - std::round(at)), std::abs(std::abs(ax - u) + std::abs(ay - up - middle) - .5), std::abs(std::abs(bx - u) + std::abs(by - up - middle) - .5)});
+  }
+  return least;
+}
+// Separate lines, strips and loops between random places, some of them outside. Every line adds a little, so a pixel drawn
+// twice shows. The processor has to follow the rule, and the card the processor.
+void random_lines() {
+  if (!has_lines()) return void(std::puts("lines are refused on this graphics card"));
+  constexpr uint32_t WIDE = 64, PLACE = 0x1A000000;
+  const char* more = std::getenv("S4_SEEDS");
+  const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 6000 : 600;
+  unsigned wrong = 0, unlike = 0, lines = 0, refused = 0;
+  for (const auto& l : gfx::lines::known()) check(known_by(l, 1) > .03 || std::abs(l.bx - l.ax) == std::abs(l.by - l.ay), "no line that a card is asked for depends on what is not known");
+  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+    uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
+    auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
+    const uint32_t shape = seed % 3 == 0 ? 2 : seed % 3 == 1 ? 3 : 18, parts = 1u << roll(3) * 4, count = shape == 2 ? 12 : 3 + roll(6);      // parts: of a pixel, 1, 16 or 256
+    const double width = seed % 5 ? 1 : 3;
+    struct Point { double x, y; };
+    std::vector<Point> at;
+    std::vector<gfx::lines::Line> all;
+    auto line = [&](const Point& a, const Point& b) { return gfx::lines::Line{a.x, a.y, b.x, b.y}; };
+    auto good = [&](const Point& a, const Point& b) { return known_by(line(a, b), width) > .01; };
+    for (unsigned tries = 0; at.size() < count; ++tries) {
+      // Whole numbers are the centres of pixels here. Most lines are short, so that some long ones are found as well.
+      const uint32_t reach = roll(2) ? 8 : 72;
+      auto place = [&](double near) { const double v = (reach == 8 ? std::floor(near) - 4 : -4) + roll(reach) + roll(parts) / double(parts); return parts == 1 ? v + .5 : v; };
+      const Point p{place(at.empty() ? 32 : at.back().x), place(at.empty() ? 32 : at.back().y)};
+      const bool joins = !at.empty() && (shape != 2 || at.size() % 2);
+      if ((joins && !good(at.back(), p)) || (shape == 18 && at.size() + 1 == count && !good(p, at.front()))) {
+        if (tries > 2000) { at.clear(); all.clear(); tries = 0; }      // from some places no line is good
+        continue;
+      }
+      if (joins) all.push_back(line(at.back(), p));
+      at.push_back(p);
+    }
+    if (shape == 18) all.push_back(line(at.back(), at.front()));
+    lines += unsigned(all.size());
+    std::vector<uint32_t> rule(WIDE * WIDE, K);
+    for (const auto& l : all) { const auto one = gfx::lines::picture({l}, width, WIDE); for (size_t i = 0; i < one.size(); ++i) rule[i] += one[i] * 0x10000000u; }
+    auto draw = [&](std::string& why) {
+      Stage s;
+      for (uint32_t i = 0; i < 0x100; i += 4) wr32(COLOR + i, 0);
+      set(COLOR, {surface::D2, WIDE, WIDE, 1, 1, 0x1A, 0, 2, 0, IMAGE, 0, 0, 2}); set(COLOR + 0x74, {0, 0, 1});
+      call("GX2CalcSurfaceSizeAndAlignment", {COLOR}); call("GX2InitColorBufferRegs", {COLOR}); call("GX2ClearColor", {COLOR}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0});
+      floats(VIEW, {WIDE / 2, WIDE / 2, -float(WIDE / 2), WIDE / 2, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, WIDE, WIDE});
+      call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetLineWidth", {}, {width});
+      for (uint32_t i = 0; i < at.size(); ++i) floats(PLACE + 32 * i, {float(at[i].x / (WIDE / 2) - 1), float(1 - at[i].y / (WIDE / 2)), 0, 1, 16 / 255.f, 0, 0, 1});
+      call("GX2SetAttribBuffer", {0, 32 * count, 32, PLACE}); call("GX2DrawEx", {shape, count, 0, 1});
+      const auto* p = s.screen();
+      why = s.bridge.render_error() ? s.bridge.render_error() : "";
+      return p ? *p : std::vector<uint32_t>{};
+    };
+    auto told = [&](const std::vector<uint32_t>& got, const std::string& why) {
+      std::fprintf(stderr, "  seed %u: shape %u, %g wide, %s\n", seed, shape, width, why.c_str());
+      for (const auto& l : all) std::fprintf(stderr, "    %.9g %.9g to %.9g %.9g\n", l.ax, l.ay, l.bx, l.by);
+      for (size_t i = 0, shown = 0; i < got.size() && shown < 6; ++i) if (!same(got[i], rule[i])) { std::fprintf(stderr, "    (%zu, %zu) has %u lines and not %u\n", i % WIDE, i / WIDE, got[i] >> 28, rule[i] >> 28); ++shown; }
+    };
+    auto equal = [&](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) { bool ok = a.size() == b.size(); for (size_t i = 0; ok && i < a.size(); ++i) ok = same(a[i], b[i]); return ok; };
+    std::string why;
+    auto* const real = std::exchange(card, nullptr);
+    const auto want = draw(why);
+    if (!equal(want, rule) && ++wrong < 4) told(want, "on the processor: " + why);
+    card = real;
+    if (!card) continue;
+    const auto got = draw(why);
+    if (got.empty() && width != 1 && (why == OTHER_LINES || why == "lines of this width on this graphics card")) { ++refused; continue; }
+    if (!equal(got, want) && ++unlike < 4) told(got, "on the card: " + why);
+  }
+  check(!wrong, "random lines on the processor: " + std::to_string(wrong) + " of " + std::to_string(seeds) + " pictures wrong");
+  check(!unlike, "random lines on the card: " + std::to_string(unlike) + " of " + std::to_string(seeds) + " pictures wrong");
+  std::printf("%u random lines in %u pictures, %u of them with wide lines that this card refuses\n", lines, seeds, refused);
+  for (uint32_t i = 0; i < 0x400; i += 4) wr32(PLACE + i, 0);
+}
+// Which way of drawing lines a card gets. S4_LINES says what its own test of them sees.
+void setting(const char* name, const char* value) {
+#ifdef _WIN32
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 1);
+#endif
+}
+void line_modes() {
+  if (!card) return;
+  const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
+  gfx::Card* const other = card;
+  for (const std::string only : {"", "bresenham", "default", "none"}) {
+    setting("S4_LINES", only.c_str());
+    std::string why;
+    std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
+    card = mine.get();
+    auto told = [&](const char* what) { return mine->report().find(what) != std::string::npos; };
+    const std::string name = only.empty() ? "the card's own lines" : "S4_LINES=" + only;
+    { Stage s; s.bridge.keep_going();                                // the first line comes in the middle of a picture
+      depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.left(BLUE, .75f);
+      check(!told("LINES"), name + ": nothing is asked before the first line");
+      level_line(2.5f, RED); s.strip({{0, 1, .5f, 1}, {0, -1, .5f, 1}, {1, 1, .5f, 1}, {1, -1, .5f, 1}}, GREEN); level_line(5.5f, RED);
+      const bool none = told("LINES 1 wide: refused");
+      const auto* p = s.screen();
+      bool ok = p;
+      for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], !none && (i / 8 == 2 || i / 8 == 5) && i % 8 > 0 && i % 8 < 6 ? R : i % 8 < 4 ? B : G);
+      check(ok, name + ": two lines between triangles" + (none ? ", which are left out" : ""));
+      check(s.bridge.left_out().size() == none && s.bridge.left_out().count(OTHER_LINES) == none, name + ": and nothing else is left out");
+      const std::string report = mine->report();
+      check(report.find("LINES") == report.rfind("LINES"), name + ": it is asked once");
+      if (only.empty()) std::printf("%s\n", report.substr(report.find("LINES")).c_str());
+      check(only == "" || told(only == "bresenham" ? "LINES 1 wide: Bresenham mode" : only == "default" ? "LINES 1 wide: default mode" : "LINES 1 wide: refused"), name + " decides: " + report.substr(report.find("LINES"))); }
+    if (only == "none") { Stage s; level_line(2.5f, RED); s.refused(OTHER_LINES); }
+    if (only == "bresenham") { Stage s; call("GX2SetAlphaToMask", {1, 0}); level_line(2.5f, RED); s.refused("alpha to mask for lines on this graphics card"); }
+    card = other;
+  }
+  setting("S4_LINES", before.c_str());
 }
 // Uniform blocks and vertex buffers that the programs name and the game did not bind, or not in full. Without all
 // their bytes a draw is refused. With pictures that may be wrong what they lack is zero, never what lies behind them.
@@ -2152,7 +2299,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}}) {
     const unsigned before = failures;
     run();

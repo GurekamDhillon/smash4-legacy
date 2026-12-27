@@ -124,8 +124,14 @@ the pixel program has no color for keeps what it has (`CB_SHADER_MASK`). Polygon
 offset follows `PA_SU_POLY_OFFSET`: slopes in sixteenths, constants in steps of the
 depth format. The texture instructions follow the R600 instruction set. Points and
 lines are as wide as `PA_SU_POINT_SIZE` and `PA_SU_LINE_CNTL` say. A line has one
-pixel in each column, or in each row when it is steep. Which pixel its last end gets
-may differ from card to card.
+pixel in each column, or in each row when it is steep. At its ends the diamond exit
+rule decides: a pixel belongs to the line that leaves the diamond around its centre,
+and the pixel a line ends in is left out. Only the `LAST_PIXEL` bit of
+`PA_SC_LINE_CNTL` would keep it, and the console's library sets that register to 0
+(same reference, and decaf-emu's list below). `lines.h` has the rule for both paths.
+Three things are not known of the console: a line exactly between two pixels, an end
+exactly on the border of a diamond, and the ends of wide lines, which here follow
+the thin line in their middle, as in Vulkan.
 
 Clears and copies take one mipmap and one slice at a time, wherever it lies.
 Compressed pictures, formats that nobody draws into and thick tiles are copied block by
@@ -212,6 +218,16 @@ clears and copies happen there too, and a finished screen only comes back when
 somebody asks for its pixels. A texture is read again after the game says that
 it changed. In between, a sixteenth of it is checked in each frame.
 
+Cards disagree about the ends of lines, and so do versions of one driver. In
+Vulkan's Bresenham mode an Intel UHD 630 on Windows also drew the pixel each line
+ends in, which the console leaves out. So nothing here goes by the name of a card.
+Before the first line of each width the card draws 54 lines whose pixels are known,
+in the Bresenham mode and then in its default one, and the first mode without a
+wrong pixel is used (`line_mode`). If there is none, lines are refused by name. The
+report says so once, in a line that begins with `LINES`. A game without lines never
+gets there. For tests `S4_LINES=bresenham` or `default` names the only mode that
+seems right, and with `none` all of them seem wrong.
+
 Two things are worked out in the shader because cards disagree about them:
 sines, and the upper half of an integer product. An Intel UHD 630 on Windows
 gave other results in the programs that used the second.
@@ -261,7 +277,9 @@ been compiled or run yet.
 `output.cpp` draws random pictures into memory that they share, in every layout, and
 the card has to agree with the processor about every bit. `S4_SEEDS=1000` tries 400
 other scenes, and `random_textures` 3,000 other textures instead of 400: any kind,
-format, layout, filter and view over random bytes. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
+format, layout, filter and view over random bytes. `random_lines` draws 600 pictures
+of separate lines, strips and loops, or 6,000. It keeps a hundredth of a pixel away
+from what is not known of the console. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
 nobody has written yet: a picture that depends on the number read something it should
 not have. It works in normal runs too. A card that draws signs in half floats loses one of the two codes for
 -1, so there the scenes avoid it. `S4_SIGNED=1` includes it.
