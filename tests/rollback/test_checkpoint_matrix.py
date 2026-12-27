@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -122,6 +123,33 @@ class Schedules(unittest.TestCase):
             runs, comparisons = cp.matrix(paths, expected, None, None, [])
         self.assertEqual((len(runs),len(comparisons)), (12,6))
         self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
+        report = dict(complete=True, task10_accepted=False, origin=3000, frames=36,
+                      scope="partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay",
+                      late_stick="immediate", reference={"revision":"a"*40,"from":"2999","frames":"3036",
+                                                       "script":"private","build":"private"},
+                      runs=runs, comparisons=comparisons)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verified.json"
+            tracker = dict(updated="2020-01-01T00:00:00.000Z", events=[],
+                           results={"live-subframe":{"state":"active","milestone":"integration"}})
+            path.write_text(json.dumps(tracker))
+            self.assertTrue(cp.record_progress(report, path))
+            before = path.read_bytes()
+            self.assertFalse(cp.record_progress(report, path))
+            self.assertNotIn(b"private", before)
+            tracker = json.loads(before)
+            result = tracker["results"]["live-subframe"]
+            self.assertIn("864 confirmed rows",result["note"])
+            self.assertEqual((result["state"],result["milestone"]),("active","partial"))
+            for bad in [dict(complete=False), dict(task10_accepted=True), dict(runs=runs[2:]),
+                        dict(scope="synthetic"), dict(comparisons=comparisons[::-1])]:
+                with self.assertRaises(cp.Failed):
+                    cp.record_progress({**report,**bad}, path)
+            self.assertEqual(before, path.read_bytes())
+            result["state"] = "pass"
+            path.write_text(json.dumps(tracker))
+            with self.assertRaises(cp.Failed):
+                cp.record_progress(report,path)
         for slot in (0,1):
             for key in ("duplicated_commits","reordered_commits","delivered_acks","delivered_commits"):
                 pair = copy.deepcopy(runs[-2:])

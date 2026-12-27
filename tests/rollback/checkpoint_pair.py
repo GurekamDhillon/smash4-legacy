@@ -7,6 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import re
 import hashlib
 import json
 from pathlib import Path
@@ -210,6 +212,81 @@ def split(folder, route, origin, frames):
     return paths[:2], paths[2], paths[3]
 
 
+def progress_note(report):
+    """Summarize only the paired partial-title diagnostic. No log strings leave the host."""
+    if (report.get("complete") is not True or report.get("task10_accepted") is not False or
+            report.get("scope") != "partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay" or
+            report.get("late_stick") != "immediate"):
+        raise Failed("expected a finished partial-title comparison")
+    revision = report["reference"]["revision"]
+    frames, origin = report["frames"], report["origin"]
+    runs, comparisons = report["runs"], report["comparisons"]
+    if (not re.fullmatch("[0-9a-f]{40}", revision) or type(frames) is not int or not 24 <= frames <= 10000 or
+            type(origin) is not int or not 1 <= origin <= 1000000 or
+            report["reference"]["from"] != str(origin - 1) or report["reference"]["frames"] != str(origin + frames) or
+            len(runs) != 2 * len(SCENARIOS) or len(comparisons) != len(SCENARIOS)):
+        raise Failed("inconsistent checkpoint manifest")
+    extra, stalls = [], [0, 0]
+    for i, delays in enumerate(SCENARIOS):
+        pair = runs[2*i:2*i+2]
+        for run in pair:
+            schedule = Schedule(delays)
+            if (tuple(run["one_way_ms"]) != delays or tuple(run["scheduled_ticks"]) != schedule.ticks or
+                    run["faults"] is not schedule.impaired or not re.fullmatch("[0-9a-f]{64}", run["control_schedule"])):
+                raise Failed("wrong comparison schedule")
+            for counts in [*run["peers"], *run["directions"]]:
+                if any(type(n) is not int or not 0 <= n < 10**8 for n in counts.values()):
+                    raise Failed("invalid numeric receipt")
+            schedule.totals = run["directions"]
+            schedule.validate(run["early"], frames)
+        delta = verify_pair(pair, frames)
+        if tuple(comparisons[i]["one_way_ms"]) != delays or delta != comparisons[i]["on_minus_off"]:
+            raise Failed("comparison does not match directional receipts")
+        extra.append(delta["replayed"])
+        for arm, run in enumerate(pair):
+            stalls[arm] += sum(p["stalls"] for p in run["peers"])
+    stalls_note = (f"Both settings saw {stalls[0]} stalls." if stalls[0] == stalls[1]
+                   else f"Stalls went from {stalls[0]} to {stalls[1]}.")
+    total = sum(extra)
+    change = (f"{abs(total)} {'more' if total > 0 else 'fewer'} frames" if total else "the same number of frames")
+    return (revision, f"All {2*frames*len(runs):,} confirmed rows matched across 12 partial-title runs. "
+            f"With early inputs the peers replayed {change} in total. {stalls_note} "
+            f"Replay differences at 0, 40, 80 and 120 ms one way were {', '.join(map(str, extra[:4]))}. "
+            f"At 40/120 and 120/40 ms with jitter, loss, duplicates and reordering they were {extra[4]} and {extra[5]}. "
+            "One-PC UDP relay with scripted samples. Two-PC timing and full matches remain open.")
+
+
+def record_progress(report, path):
+    """Update a single active estimate. Only called on the host after fresh comparisons."""
+    revision, note = progress_note(report)
+    before = path.read_bytes()
+    tracker = json.loads(before)
+    key = "live-subframe"
+    result = tracker["results"][key]
+    if result.get("state") != "active":
+        raise Failed("cannot replace a closed, blocked or unstarted check")
+    if result.get("revision") == revision and result.get("note") == note:
+        return False
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    if now <= tracker["updated"]:
+        raise Failed("tracker is newer than the local clock")
+    tracker["updated"] = now
+    tracker["results"][key] = dict(state="active", milestone="partial", revision=revision, at=now,
+                                   proof="tests/rollback/checkpoint_pair.py", note=note)
+    tracker["events"].append(dict(id=key, at=now, source=revision, author="Hero",
+                                  name="Early inputs compared across six partial-title links", note=note))
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
+        target.write((json.dumps(tracker, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    staged = Path(target.name)
+    try:
+        if path.read_bytes() != before:
+            raise Failed("tracker changed during the run")
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("bins", "image", "script", "report"):
@@ -225,7 +302,11 @@ def main():
     ap.add_argument("--compare", action="store_true", help="also repeat 80 ms without samples and with faults")
     ap.add_argument("--matrix", action="store_true",
                     help="paired OFF/ON on all four delays plus asymmetric jitter, burst loss and reordering")
+    ap.add_argument("--record-progress", action="store_true",
+                    help="host only, record a completed partial matrix in the local tracker for review")
     args = ap.parse_args()
+    if args.record_progress and not (args.matrix and args.partial_archives):
+        ap.error("--record-progress requires --matrix and --partial-archives")
     if args.partial_archives and not args.game:
         ap.error("archive diagnostics require --game")
     if not 1 <= args.origin <= 1000000 or not 24 <= args.frames <= 10000:
@@ -244,6 +325,13 @@ def main():
             for i in range(1, len(SCENARIOS) + 1))):
         ap.error("use a new report path without existing partial receipts")
     partial = bool(args.partial_archives)
+    if args.record_progress:
+        root = Path(__file__).resolve().parents[2]
+        ledger = root / "tracker/public/verified.json"
+        starting_report = ledger.read_bytes()
+        def head():
+            return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        revision = head()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         paths, prefix, both = split(folder, args.script, args.origin, args.frames)
@@ -298,6 +386,10 @@ def main():
         with args.report.open("x", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2)
             stream.write("\n")
+        if args.record_progress:
+            if meta["revision"] != revision or head() != revision or ledger.read_bytes() != starting_report:
+                raise Failed("kept private report only because the build, ledger or checkout changed")
+            record_progress(report, ledger)
 
 
 if __name__ == "__main__":
