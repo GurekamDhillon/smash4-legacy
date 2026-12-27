@@ -78,12 +78,20 @@ def shutdown(peer):
     peer.stdout.close()
 
 
-def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=()):
+def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None):
+    """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
+
+    Empty drops, two delays duplicate. The fixed lag is the minimum in either
+    direction. Only the default fault injector uses global datagram counts.
+    """
+    if scheduler is not None and faults:
+        raise Failed("choose only one packet scheduler")
     frames = len(expected)
     lag = (ms * 60 + 1000) // 1001
     queued = defaultdict(list)
     sent = dropped = repeated = delayed = carried = 0
     counts, acks = [0, 0], [0, 0]
+    last_row, longest_silence, largest_batch = [-1, -1], [0, 0], [0, 0]
 
     def queue(tick, source, packets):
         nonlocal sent, dropped, repeated, delayed
@@ -92,6 +100,16 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             if not data or len(data) > 1100:
                 raise Failed("unexpected datagram length")
             sent += 1
+            if scheduler is not None:
+                delays = scheduler(tick, source, data)
+                if not isinstance(delays, tuple) or len(delays) > 2 or any(
+                        type(d) is not int or not lag <= d <= 32 for d in delays):
+                    raise Failed("invalid scheduled delivery")
+                dropped += int(not delays)
+                repeated += int(len(delays) == 2)
+                for delta in delays:
+                    queued[tick + delta].append((source, data))
+                continue
             due = tick + lag
             if faults:
                 if sent % 13 == 0:
@@ -145,10 +163,15 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                 send(p, "R " + " ".join(inbound[slot]))
             for slot, p in enumerate(peers):
                 words = read(p)
+                before = counts[slot]
                 while words[0] == "H":
                     check_frame(words[1:], expected, slot, counts[slot])
                     counts[slot] += 1
                     words = read(p)
+                if scheduler is not None and counts[slot] != before:
+                    longest_silence[slot] = max(longest_silence[slot], tick - last_row[slot] - 1)
+                    largest_batch[slot] = max(largest_batch[slot], counts[slot] - before)
+                    last_row[slot] = tick
                 if words[0] != "A" or len(words) < 2:
                     raise Failed("missing ACK phase")
                 acks[slot] = int(words[1])
@@ -180,6 +203,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                 raise Failed("exceeded the replay budget without stalling")
             if not lag and (s["rewinds"] or s["predicted"]):
                 raise Failed("unnecessary speculation with zero delay")
+            if scheduler is not None:
+                s.update(confirmed_rows=counts[slot], max_ticks_without_row=longest_silence[slot],
+                         max_rows_in_tick=largest_batch[slot], last_row_tick=last_row[slot])
             results.append(s)
         if faults and not min(dropped, repeated, delayed):
             raise Failed("insufficient packet fault coverage")

@@ -1,0 +1,131 @@
+"""Offline checkpoint scheduler and transcript verification. No peers or sockets."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import contextlib
+import copy
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+import checkpoint_pair as cp
+import peers
+
+
+def exercise(schedule, early, frames=36):
+    for tick in range(frames):
+        for slot in (0, 1):
+            schedule(tick, slot, bytes([cp.COMMIT, tick]))
+            if early and tick+1 < frames:
+                schedule(tick, slot, bytes([cp.SAMPLE, tick+1]))
+            schedule(tick, slot, bytes([cp.ACK, tick]))
+    schedule.validate(early, frames)
+
+
+class Schedules(unittest.TestCase):
+    def test_directions(self):
+        for ms in cp.SCENARIOS:
+            off, on = cp.Schedule(ms), cp.Schedule(ms)
+            exercise(off, False)
+            exercise(on, True)
+            self.assertEqual(off.control.digest(), on.control.digest())
+            for before, after in zip(off.totals, on.totals):
+                self.assertEqual(before["samples"], 0)
+                self.assertEqual(after["samples"], 35)
+                self.assertEqual(before["lost_commits"] > 0, ms[0] != ms[1])
+            on(37, 1, b"\x11")
+            self.assertNotEqual(off.control.digest(), on.control.digest())
+
+    def test_deterministic_burst_and_overtake(self):
+        for source in (0, 1):
+            scheduler = cp.Schedule((40, 120))
+            start = 4 - source*3
+            deliveries = [scheduler(t, source, b"\x10") for t in range(start, start+11)]
+            self.assertGreater(deliveries[0][0], deliveries[1][0]+1)
+            self.assertEqual(deliveries[3:5], [(), ()])
+            self.assertEqual(len(deliveries[-1]), 2)
+            self.assertEqual(min(d[0] for d in deliveries if d), (3,8)[source])
+            with self.assertRaises(cp.Failed):
+                scheduler.validate(True, 36)
+
+    def test_single_route(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            route = folder / "route.txt"
+            route.write_text("s4 input script 1\n0 1 gamecube none 0 0 0 0 0 0\n"
+                             "0 2 pro none 0 0 0 0 0 0\n10 1 gamecube plus 0 0 0 0 0 0\n")
+            own, prefix, both = cp.split(folder, route, 10, 36)
+            self.assertNotIn("plus", both.read_text())
+            self.assertEqual(len(prefix.read_text().splitlines()), 3)
+            for i, path in enumerate(own):
+                rows = [row.split() for row in path.read_text().splitlines()[1:]]
+                self.assertEqual([int(r[0]) for r in rows], list(range(0,36,3+i)))
+                self.assertTrue(all(int(r[1]) == i+1 for r in rows))
+
+    def test_matrix(self):
+        expected = [None]*36
+        paths = ["left", "right"]
+        def fake(inputs, reference, ms, early, faults, *, scheduler, **kwargs):
+            self.assertIs(paths, inputs)
+            self.assertIs(expected, reference)
+            self.assertFalse(faults)
+            self.assertEqual(ms, min(scheduler.ms))
+            exercise(scheduler, early)
+            results = [dict(confirmed=36, ack=36, confirmed_rows=36, max_rows_in_tick=1,
+                            max_ticks_without_row=8, last_row_tick=43, rewinds=2,
+                            replayed=5-int(early), stalls=1, predicted=10, early_used=int(early),
+                            samples_exact=0, samples_judged=int(early), commits_received=36,
+                            acks_received=35, tv_blocks=200,gamepad_blocks=200)
+                       for _ in range(2)]
+            return dict(early=early, differences=0, peers=results, held_two_extra_ticks=0)
+        with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
+            runs, comparisons = cp.matrix(paths, expected, None, None, [])
+        self.assertEqual((len(runs),len(comparisons)), (12,6))
+        self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
+        for slot in (0,1):
+            for key in ("ack","confirmed","confirmed_rows","max_rows_in_tick","last_row_tick"):
+                pair = copy.deepcopy(runs[:2])
+                pair[1]["peers"][slot][key] = 0
+                with self.assertRaises(cp.Failed):
+                    cp.verify_pair(pair,36)
+        pair = copy.deepcopy(runs[:2])
+        pair[0]["control_schedule"] = "unexpected"
+        with self.assertRaises(cp.Failed):
+            cp.verify_pair(pair,36)
+        for key,value in (("commits_received", 20), ("replayed", 1), ("samples_exact", 2),
+                          ("max_ticks_without_row", 6), ("stalls", -1)):
+            pair = copy.deepcopy(runs[:2])
+            pair[1]["peers"][1][key] = value
+            with self.assertRaises(cp.Failed):
+                cp.verify_pair(pair,36)
+
+    def test_row_gaps_and_duplicates(self):
+        rows = [["100","1","a","b","c","d"],["101","2","e","f","g","h"]]
+        def trial(fault_slot=-1, wrong_row=""):
+            def peer(slot):
+                p = MagicMock()
+                p.poll.return_value = p.wait.return_value = 0
+                second = wrong_row if slot == fault_slot else "101 2 e f g h"
+                p.stdout = io.StringIO("S 10\nA 0\nS 10\nH 100 1 a b c d\nH "+second+
+                                       "\nA 2\nS 10\nD 2 2 0 0 0 0 0 0 0 0 2 1 10 10\n")
+                return p
+            sock = MagicMock()
+            sock.__enter__.return_value = sock
+            sock.send.return_value = 1
+            sock.recv.return_value = b"\x10"
+            with patch.object(peers.socket,"socket",return_value=sock), \
+                    patch.object(peers.subprocess,"Popen",side_effect=[peer(0),peer(1)]), \
+                    patch.object(peers.threading,"Timer"):
+                return peers.match(["a","b"],rows,0,False,False,scheduler=cp.Schedule((0,0)))
+        for p in trial()["peers"]:
+            self.assertEqual(p["max_rows_in_tick"], 2)
+            self.assertEqual(p["max_ticks_without_row"], 1)
+            self.assertEqual(p["confirmed_rows"], 2)
+        for slot in (0,1):
+            for text in ("100 1 a b c d", "102 2 e f g h", "101 2 e f g X"):
+                with self.assertRaises(cp.Failed):
+                    trial(slot,text)
+
+
+if __name__ == "__main__":
+    unittest.main()
