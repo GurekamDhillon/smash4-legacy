@@ -1,0 +1,164 @@
+{
+  "bayonetta": [
+    {"from": 1, "turn": 250, "learn": [0, 1, 2, 3]},
+    {"from": 6, "turn": 50, "learn": [4, 5, 6, 7]}],
+  "captain": [
+    {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 5, "turn": 190, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "cloud": [
+    {"from": 2, "turn": 270, "learn": [0, 2, 4, 6]},
+    {"from": 7, "turn": 90, "learn": [], "saturation": 2.5, "keep": [8, 215]}],
+  "dedede": [
+    {"from": 0, "turn": 170, "learn": [0, 2, 6], "keep": [190, 235]},
+    {"from": 3, "turn": 60, "learn": [0, 2, 3, 6], "keep": [190, 235]}],
+  "diddy": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 5]},
+    {"from": 0, "turn": 290, "learn": [0, 1, 5]}],
+  "donkey": [
+    {"from": 3, "turn": 280, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [0, 60]},
+    {"from": 3, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [0, 60]}],
+  "duckhunt": [
+    {"from": 0, "turn": 190, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 6, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "falco": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [38, 60]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [38, 60]}],
+  "fox": [
+    {"from": 0, "turn": 120, "learn": [0, 2, 3, 4, 5, 6]},
+    {"from": 0, "turn": 260, "learn": [0, 2, 3, 4, 5, 6]}],
+  "gamewatch": [
+    {"from": 1, "turn": 275, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "saturation": 1.1, "brightness": 1.3},
+    {"from": 1, "turn": 28, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "saturation": 1.2, "brightness": 1.7}],
+  "ganon": [
+    {"from": 4, "turn": 270, "learn": [0, 2, 3, 4, 5]},
+    {"from": 4, "turn": 45, "learn": [0, 2, 3, 4, 5]}],
+  "gekkouga": [
+    {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "ike": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "kamui": [
+    {"from": 2, "turn": 270, "learn": [0, 2, 4, 6]},
+    {"from": 3, "turn": 150, "learn": [1, 3, 5, 7]}],
+  "kirby": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6], "keep": [210, 255]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6], "keep": [210, 255]}],
+  "koopa": [
+    {"from": 0, "turn": 150, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "koopajr": [
+    {"from": 0, "turn": 150, "learn": [], "keep": [20, 60]},
+    {"from": 3, "turn": 210, "learn": [], "keep": [10, 60]}],
+  "link": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3]},
+    {"from": 2, "turn": 320, "learn": [0, 1, 2, 3]}],
+  "lizardon": [
+    {"from": 0, "turn": 140, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "lucario": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "lucas": [
+    {"from": 0, "turn": 180, "learn": [0, 3, 6, 7], "keep": [34, 54]},
+    {"from": 0, "turn": 290, "learn": [0, 3, 6, 7], "keep": [34, 54]}],
+  "lucina": [
+    {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]}],
+  "luigi": [
+    {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "mario": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "mariod": [
+    {"from": 1, "turn": 30, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 1, "turn": 215, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "marth": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]}],
+  "metaknight": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "mewtwo": [
+    {"from": 1, "turn": 100, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 1, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "murabito": [
+    {"from": 0, "turn": 170, "learn": [], "keep": [8, 58]},
+    {"from": 1, "turn": 200, "learn": [], "keep": [10, 58]}],
+  "ness": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "pacman": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 270, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "palutena": [
+    {"from": 4, "turn": 80, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [25, 170]},
+    {"from": 5, "turn": 170, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [25, 170]}],
+  "peach": [
+    {"from": 0, "turn": 190, "learn": [0, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 250, "learn": [0, 2, 3, 4, 5, 6, 7]}],
+  "pikachu": [
+    {"from": 0, "turn": 130, "learn": [0, 2, 4, 6], "saturation": 0.55, "keep": [0, 28]},
+    {"from": 0, "turn": 270, "learn": [0, 2, 4, 6], "saturation": 0.45, "keep": [0, 28]}],
+  "pikmin": [
+    {"from": 0, "turn": 170, "learn": [0, 1, 2, 3]},
+    {"from": 4, "turn": 150, "learn": [4, 5, 6, 7]}],
+  "pit": [
+    {"from": 7, "turn": 190, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [12, 60]},
+    {"from": 4, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [12, 60]}],
+  "pitb": [
+    {"from": 1, "turn": 45, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [8, 60]},
+    {"from": 4, "turn": 30, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [8, 60]}],
+  "purin": [
+    {"from": 0, "turn": 215, "learn": [], "keep": [22, 210]},
+    {"from": 0, "turn": 140, "learn": [], "keep": [22, 210]}],
+  "reflet": [
+    {"from": 4, "turn": 90, "learn": [0, 2, 4, 6]},
+    {"from": 3, "turn": 190, "learn": [1, 3, 5, 7]}],
+  "robot": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 240, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "rockman": [
+    {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 110, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "rosetta": [
+    {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "roy": [
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]},
+    {"from": 1, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [34, 60]}],
+  "ryu": [
+    {"from": 4, "turn": 110, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 4, "turn": 255, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "samus": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "sheik": [
+    {"from": 0, "turn": 300, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]},
+    {"from": 0, "turn": 100, "learn": [0, 1, 2, 3, 4, 5, 6, 7], "keep": [30, 60]}],
+  "shulk": [
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5, 6]},
+    {"from": 0, "turn": 210, "learn": [0, 1, 2, 3, 4, 5, 6]}],
+  "sonic": [
+    {"from": 0, "turn": 120, "learn": [], "keep": [18, 150]},
+    {"from": 0, "turn": 180, "learn": [], "keep": [18, 150]}],
+  "szerosuit": [
+    {"from": 0, "turn": 60, "learn": [0, 1, 2, 3, 4, 5]},
+    {"from": 0, "turn": 120, "learn": [0, 1, 2, 3, 4, 5]}],
+  "toonlink": [
+    {"from": 0, "turn": 75, "learn": [0, 1, 2, 3, 6], "keep": [12, 52]},
+    {"from": 0, "turn": 200, "learn": [0, 1, 2, 3, 6], "keep": [12, 52]}],
+  "wario": [
+    {"from": 0, "turn": 180, "learn": [0, 1, 2, 3]},
+    {"from": 4, "turn": 210, "learn": [4, 5, 6, 7]}],
+  "wiifit": [
+    {"from": 0, "turn": 110, "learn": [0, 2, 4, 6]},
+    {"from": 3, "turn": 80, "learn": [1, 3, 5, 7]}],
+  "yoshi": [
+    {"from": 0, "turn": 40, "learn": [0, 1, 2, 3, 4, 5, 6, 7]},
+    {"from": 3, "turn": 335, "learn": [0, 1, 2, 3, 4, 5, 6, 7]}],
+  "zelda": [
+    {"from": 0, "turn": 240, "learn": [0, 2, 4, 7], "keep": [30, 60]},
+    {"from": 0, "turn": 60, "learn": [0, 2, 4, 7], "keep": [30, 60]}]
+}
