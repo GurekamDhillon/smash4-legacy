@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Deterministic PCM counters only. No audio client, hardware or real clock.
+#include "../../host/confirmed_audio.h"
+#include "../../host/windows_devices.h"
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+
+void (*sound::sink)(sound::Device, const int16_t*) = nullptr;
+
+namespace {
+void check(bool ok, int line) {
+    if (!ok) {
+        std::fprintf(stderr, "Audio handoff failed at line %d\n", line);
+        std::exit(1);
+    }
+}
+#define CHECK(x) check((x), __LINE__)
+constexpr int priming = 16 * sound::PAIRS;  // same 48 ms start as play::Speakers
+constexpr int frames = 3600;
+constexpr int elapsed_pairs(int n) { return n * 8008 / 10; } // 48 kHz at 60000/1001 Hz
+constexpr int16_t value(int n) { return int16_t((n % 60001) - 30000); }
+
+struct Endpoint {
+    int16_t buffer[2 * 480]{};
+    UINT32 wanted = 0;
+    int cursor = -priming;
+    HRESULT GetCurrentPadding(UINT32* filled) {
+        *filled = 480 - wanted;
+        return S_OK;
+    }
+    HRESULT GetBuffer(UINT32 n, BYTE** out) {
+        CHECK(n == wanted && n <= 480);
+        *out = reinterpret_cast<BYTE*>(buffer);
+        return S_OK;
+    }
+    HRESULT ReleaseBuffer(UINT32 n, DWORD flags) {
+        CHECK(n == wanted && !flags);
+        for (UINT32 i = 0; i < n; ++i, ++cursor) {
+            const int expected = cursor < 0 ? 0 : value(cursor);
+            CHECK(buffer[i * 2] == expected && buffer[i * 2 + 1] == -expected);
+        }
+        return S_OK;
+    }
+};
+}
+
+int main() {
+    host::PcmPipe<> queue;
+    host::ConfirmedAudio confirmed;
+    Endpoint endpoint;
+    int16_t samples[2 * sound::PAIRS]{};
+    for (int i = 0; i < 16; ++i) CHECK(queue.submit(sound::TV, samples));
+    CHECK(confirmed.install());
+    int generated = 0;
+    // Irregular synthetic render wakes, independent of 144-pair producer blocks.
+    auto drain = [&](int end) {
+        while (endpoint.cursor < end) {
+            endpoint.wanted = std::min(127 + (endpoint.cursor + priming) % 349, end - endpoint.cursor);
+            CHECK(host::windows::service(endpoint, endpoint, 480, queue) == S_OK);
+        }
+    };
+    for (int n = 1; n <= frames; ++n) {
+        // Service before frame production to exercise the priming reserve.
+        drain(elapsed_pairs(n) - priming);
+        CHECK(confirmed.begin(n));
+        std::fill_n(samples, 2 * sound::PAIRS, int16_t(32767));
+        sound::sink(sound::TV, samples);
+        CHECK(confirmed.finish());
+        CHECK(confirmed.begin(n));
+        while (generated + sound::PAIRS <= elapsed_pairs(n)) {
+            for (int i = 0; i < sound::PAIRS; ++i, ++generated) {
+                samples[2 * i] = value(generated);
+                samples[2 * i + 1] = -value(generated);
+            }
+            sound::sink(sound::GAMEPAD, samples);
+            sound::sink(sound::TV, samples);
+        }
+        CHECK(confirmed.finish() && confirmed.publish(n, std::ref(queue)));
+        CHECK(!confirmed.publish(n, std::ref(queue)));
+    }
+    drain(generated);
+    CHECK(endpoint.cursor == elapsed_pairs(frames) && !queue.silenced() && !queue.dropped());
+    CHECK(queue.pull(samples, 1) == 0 && !samples[0] && !samples[1]);
+    std::printf("PASS %d corrected frames, %d ordered stereo pairs, memory endpoint only\n", frames, generated);
+}

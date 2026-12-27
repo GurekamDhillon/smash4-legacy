@@ -20,7 +20,7 @@ $revision = git rev-parse HEAD
 $generated = (Resolve-Path build/driver-fixture/gen).Path
 cmake -S tests/session -B build/session -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DS4_DEPENDENCIES=$dependencies" "-DS4_GENERATED=$generated" "-DS4_REVISION=$revision" -DS4_CHECK_RETURNS=ON
 cmake --build build/session --target session_trial headless --parallel 2
-cmake --build build/session --target checksum_order checksum_history defense_rewind subframe link_matrix native_timeout s4_direct s4_direct_session
+cmake --build build/session --target checksum_order checksum_history defense_rewind stall_replay subframe link_matrix native_timeout s4_direct s4_direct_session
 ctest --test-dir build/session --output-on-failure
 python tests/session/direct_session.py
 python tests/session/pair.py --compare --profile legacy --frames 300 --report build/legacy-ab.json
@@ -54,6 +54,27 @@ costs exclude scheduled sleep. `max_streak` is the longest consecutive
 stall run on either peer in one game. `late_stalls` independently counts
 stalls that began at least one display interval behind schedule and can
 overlap either group. Coincidence alone cannot establish a cause.
+
+At the seven-frame limit, the peer still polls the network and accepts
+revised hints. If another local input is queued and the confirmed remote
+frame has not advanced, the simulation remains stationary. On the next
+commit the peer reconciles the newest eligible hint and any authoritative
+corrections in one rewind before stepping forward. The stall still counts.
+This saves speculative work during a wait, without shortening the wait or
+changing the network's prediction horizon.
+
+The `stall_replay` test sends three revisions while the window is full,
+then resumes with either a matching or a contradictory commit. It checks
+the rewind depth, latest button state, final corrections and publication
+order on both seats with both late-hint policies. Run it with
+`ctest --test-dir build/session -R stall_replay --output-on-failure`.
+
+The deterministic `link_matrix` comparison against `0381ea5` used the same
+fourteen packet schedules for each input policy. With the full-window
+guard, filtered hints replayed 40,421 frames instead of 41,112. Unfiltered
+hints replayed 41,011 instead of 42,000. Ignoring hints replayed 46,729 on
+both builds. Each arm had 16,800 confirmations and 1,240 stalled ticks.
+These are synthetic work counts. They do not establish wall-clock latency.
 
 ### Local input and asymmetric links
 
