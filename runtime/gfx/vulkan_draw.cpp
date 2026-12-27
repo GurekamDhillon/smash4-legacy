@@ -218,6 +218,12 @@ public:
 
   const char* fault() const override { return fault_; }
 
+  bool cpu_lines(const DrawPacket& packet) override {
+    float width;
+    int mode;
+    if (thickness(packet, 2, width) || width != 1 || !line_mode(width, mode)) return false;
+    return cpu_thin_ && !(mode > 0 && packet.bindings.alpha_to_mask);
+  }
   bool draw(const DrawPacket& packet, const CardDraw& to) override {
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
@@ -953,6 +959,7 @@ private:
   bool thick_[2]{};                              // points and lines wider than one pixel
   float size_ = 1;                               // of the points or lines of this draw
   std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or -1
+  bool cpu_thin_ = false;                       // read back one-pixel line targets if neither native mode matches
   std::string lines_text_;                       // the same for the report
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
@@ -2287,14 +2294,23 @@ private:
       if (way && !plain_lines_) continue;
       std::vector<bool> got;
       if (!trace(all, width, way, got)) return false;
+      // A simulated choice cannot make a real driver cover different pixels.
+      const bool exact = got == want;
       if (only && *only) got = lines::picture(all, width, lines::SIDE, std::strcmp(only, name));
       if (got != want) continue;
+      if (!exact && width == 1) cpu_thin_ = true;
       mode = way;
       break;
     }
+    // S4_LINES=none explicitly tests the refusal path. S4_LINES=cpu simulates
+    // the common case where neither of the two native modes fits.
+    if (width == 1 && mode < 0 && (!only || std::strcmp(only, "none"))) cpu_thin_ = true;
     line_modes_[width] = mode;
     char text[100];
-    std::snprintf(text, sizeof text, "\nLINES %g wide: %s", width, mode < 0 ? "refused, this card gives them other pixels than the console" : mode ? "Bresenham mode" : "default mode");
+    const bool cpu = width == 1 && cpu_thin_;
+    const char* label = mode < 0 ? (cpu ? "CPU rasterization (native coverage differs)" : "refused, this card gives them other pixels than the console")
+                                 : mode ? "Bresenham mode" : "default mode";
+    std::snprintf(text, sizeof text, "\nLINES %g wide: %s%s", width, label, cpu && mode >= 0 ? " (simulated, CPU rasterization)" : "");
     lines_text_ += text;
     return true;
   }
