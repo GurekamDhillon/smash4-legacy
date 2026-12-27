@@ -23,6 +23,11 @@
 
 namespace gfx {
 namespace {
+// Only the result of vkQueuePresentKHR counts, never acquisition or swapchain repair.
+constexpr bool accepted(VkResult r) { return r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR; }
+static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
+              !accepted(VK_ERROR_OUT_OF_DATE_KHR) && !accepted(VK_ERROR_DEVICE_LOST));
+
 #define S4_VK_INSTANCE(X) X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures2) \
   X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define S4_VK_DEVICE(X) X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences) \
@@ -564,7 +569,7 @@ public:
     VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     info.waitSemaphoreCount = 1; info.pWaitSemaphores = &shown_[which]; info.swapchainCount = 1; info.pSwapchains = &chain_; info.pImageIndices = &which;
     got = vkQueuePresentKHR(queue_, &info);
-    ++presented_;
+    if (accepted(got)) ++presented_;
     if (got == VK_ERROR_OUT_OF_DATE_KHR || got == VK_SUBOPTIMAL_KHR) return resize(wanted_width_, wanted_height_);
     return got == VK_SUCCESS || fail("the window is gone");
   }

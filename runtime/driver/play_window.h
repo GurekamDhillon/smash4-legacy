@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "driver.h"
+#include "play_pads.h"
 #include "../sound/output.h"
 #include <atomic>
 #include <chrono>
@@ -47,25 +48,16 @@ public:
   void title(const std::string& text) { SetWindowTextW(window_, std::wstring(text.begin(), text.end()).c_str()); }   // plain letters only
   // The first two controllers play. Without one, the keyboard is player 1. Only while the window is in front.
   driver::Pads pads() {
-    driver::Pads out;
-    int players = 0;
-    if (GetForegroundWindow() != window_) { out.player[0].kind = os::PadKind::Pro; return out; }
-    const auto now = Clock::now();
-    for (unsigned port = 0; port < XUSER_MAX_COUNT && players < driver::PLAYERS; ++port) {
-      if (now < again_[port]) continue;                  // asking for a controller that is not there takes long
-      os::Pad p;
-      if (host::windows::read_pad(port, p) == ERROR_SUCCESS) out.player[players++] = p;
-      else again_[port] = now + std::chrono::seconds(2);
-    }
-    if (!players) out.player[0] = keyboard();
-    return out;
+    return slots_.poll(GetForegroundWindow() == window_, Clock::now(),
+                       [](unsigned port, os::Pad& p) { return host::windows::read_pad(port, p) == ERROR_SUCCESS; },
+                       keyboard);
   }
 
 private:
   HWND window_ = nullptr;
   bool full_ = false;
   WINDOWPLACEMENT before_{sizeof(WINDOWPLACEMENT)};
-  Clock::time_point again_[XUSER_MAX_COUNT]{};
+  PadSlots<XUSER_MAX_COUNT> slots_;
   static os::Pad keyboard() {
     auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
     os::Pad p;

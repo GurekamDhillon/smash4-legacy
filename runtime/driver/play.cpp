@@ -16,6 +16,7 @@
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
 #include "run_watch.h"
+#include "present_pacing.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -77,10 +78,10 @@ int main(int argc, char** argv) {
   const auto period = std::chrono::duration_cast<play::Clock::duration>(std::chrono::duration<double>(1001. / 60000));
   const auto start = play::Clock::now();
   auto next = start, counted = start;
-  uint64_t before = 0, shown = 0;
-  std::vector<float> took, apart;                          // milliseconds for each frame without the waiting, and between two pictures in the window
-  took.reserve(1 << 16); apart.reserve(1 << 16);
-  play::Clock::time_point last_shown{};
+  uint64_t before = 0, attempted = 0, queued_before = 0;
+  std::vector<float> took;
+  took.reserve(1 << 16);
+  driver::PresentPacing pacing;
   driver::RunWatch watch;
   driver::Step step = driver::Step::Done;
   bool lost = false;
@@ -91,18 +92,19 @@ int main(int argc, char** argv) {
     step = driver::step(window.pads());
     if (step != driver::Step::Done) break;
     if (frames) watch.after(driver::frame() - 1, *bridge, card.get());
-    if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != shown) {
-      shown = driver::pictures();
-      if (!card->present(id)) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; }
-      const auto at = play::Clock::now();
-      if (last_shown != play::Clock::time_point{} && apart.size() < apart.capacity()) apart.push_back(std::chrono::duration<float, std::milli>(at - last_shown).count());
-      last_shown = at;
+    if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != attempted) {
+      attempted = driver::pictures();
+      const bool ok = card->present(id);
+      pacing.after(card->presented(), play::Clock::now());
+      if (!ok) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; }
     }
     const auto now = play::Clock::now();
     if (took.size() < took.capacity()) took.push_back(std::chrono::duration<float, std::milli>(now - began).count());
     if (now - counted >= std::chrono::seconds(1)) {
       char text[80];
-      std::snprintf(text, sizeof text, "Smash 4 | %.1f fps", double(driver::frame() - before) / std::chrono::duration<double>(now - counted).count());
+      const double elapsed = std::chrono::duration<double>(now - counted).count();
+      std::snprintf(text, sizeof text, "Smash 4 | %.1f game fps | %.1f presents/s", double(driver::frame() - before) / elapsed, double(pacing.queued - queued_before) / elapsed);
+      queued_before = pacing.queued;
       window.title(text);
       counted = now; before = driver::frame();
     }
@@ -116,8 +118,8 @@ int main(int argc, char** argv) {
   if (step != driver::Step::Done) std::fprintf(stderr, "stopped in frame %llu: %s\n%s", (unsigned long long)driver::frame(), step == driver::Step::Ended ? "the game ended" : "no thread can run", driver::threads().c_str());
 
   const double done = double(std::max<uint64_t>(driver::frame(), 1));
-  std::fprintf(stderr, "\n%llu frames in %.1f s, %.1f a second. %.2f ms of each went into drawing. %llu pictures in the window\n", (unsigned long long)driver::frame(), seconds, done / seconds,
-               std::chrono::duration<double, std::milli>(drawing).count() / done, (unsigned long long)card->presented());
+  std::fprintf(stderr, "\n%llu frames in %.1f s, %.1f a second. %.2f ms of each went into drawing. %llu of %llu presents accepted\n", (unsigned long long)driver::frame(), seconds, seconds > 0 ? double(driver::frame()) / seconds : 0.,
+               std::chrono::duration<double, std::milli>(drawing).count() / done, (unsigned long long)pacing.queued, (unsigned long long)pacing.attempts);
   if (!took.empty()) {
     std::vector<float> sorted = took;
     std::sort(sorted.begin(), sorted.end());
@@ -125,10 +127,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "TIME for a frame in ms: half under %.2f, 95%% under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu took longer than 16.68\n", at(.5), at(.95), at(.99), sorted.back(),
                  (size_t)std::count_if(took.begin(), took.end(), [](float t) { return t > 16.683f; }), took.size());
   }
+  auto& apart = pacing.apart;
   if (!apart.empty()) {
     std::sort(apart.begin(), apart.end());
     auto at = [&](double part) { return apart[size_t(part * double(apart.size() - 1))]; };
-    std::fprintf(stderr, "PACING between pictures in ms: 1%% under %.2f, half under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu came over half a frame late\n", at(.01), at(.5), at(.99), apart.back(),
+    std::fprintf(stderr, "PACING between accepted presents (host ms): 1%% under %.2f, half under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu came over half a frame late\n", at(.01), at(.5), at(.99), apart.back(),
                  (size_t)std::count_if(apart.begin(), apart.end(), [](float t) { return t > 1.5f * 16.683f; }), apart.size());
   }
   if (frames) watch.report(card.get(), nullptr);

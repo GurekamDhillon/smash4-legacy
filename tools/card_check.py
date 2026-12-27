@@ -61,27 +61,98 @@ def timed_inputs():
     return "\n".join(lines) + "\n"
 
 
-def judge(folder, timed, samples_only):
-    """Black screens where there must be none: while paused and while playing. Says what it found, returns whether it is good."""
-    path = folder / "screens.txt"
-    if not path.is_file():
-        print("no screens.txt: nothing is known about the screens")
+def judge(folder, timed, samples_only, count=None, requested=None):
+    """Require complete evidence for the scripted stretches, or explicitly requested sparse samples."""
+    count = count if count is not None else (12101 if timed else FRAMES)
+    try:
+        lines = (folder / "screens.txt").read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeError):
         return False
-    shown = {int(a): (int(b), int(c)) for a, b, c in (line.split() for line in path.read_text().splitlines()[1:])}
-    good = True
-    paused = [(3210, 3399), (3480, 3649)]                      # from + in GamePad-Pro.txt, with some frames for the pause to open
+    if len(lines) < 2 or lines[0] != "frame lit_per_1000 changed":
+        return False
+    shown = {}
+    previous = -1
+    for line in lines[1:]:
+        if not re.fullmatch(r"[0-9]{1,9} (?:-1|[0-9]{1,4}) [01]", line):
+            return False
+        frame, lit, changed = map(int, line.split())
+        if not previous < frame < count or lit > 1000:
+            return False
+        shown[frame] = lit, changed
+        previous = frame
+
+    wanted = set(requested if requested is not None else map(int, (MATCH_SAMPLES if timed else SHOWN).split(",")))
+    wanted = {f for f in wanted if 0 <= f < count}
+    if samples_only:
+        # A captured BMP alone can be an old screen after a missed swap.
+        if not wanted or not wanted.issubset(shown):
+            print("Missing requested screen observations")
+            return False
+    elif count <= (10499 if timed else 3520):
+        print("Script ended before all required gameplay and pause checks")
+        return False
+    paused = [(3210, 3399), (3480, 3649)]
     playing = [(2940, 3189), (3420, 3459)] + ([(3680, 10499)] if timed else [])
+    if not samples_only and any(not any(f in shown for f in range(at - 2, at + 1))
+                                for at in (3230, 3520)):
+        print("Missing paused observations")
+        return False
+    good, inspected = True, False
     for kind, stretches in (("PAUSED", paused), ("PLAYING", playing)):
-        for first, last in stretches:
-            seen = {f: shown[f] for f in range(first, last + 1) if f in shown}
-            if not seen:
+        for first, end in stretches:
+            last = min(end, count - 1)
+            targets = [f for f in wanted if first <= f <= last]
+            if samples_only and not targets:
                 continue
-            black = [f for f, (lit, _) in seen.items() if lit < 5]          # -1: a swap without a picture. 5 of 1000 is what the program calls black
-            gaps = 0 if samples_only else max(b - a for a, b in zip([first - 1, *seen], [*seen, min(last, max(shown)) + 1])) - 1
-            print(f"{kind} {first}-{last}: {len(seen)} screens, {len(black)} black{' at ' + str(black[:5]) if black else ''}, {sum(c for _, c in seen.values())} changed"
+            seen = [f for f in range(first, last + 1) if f in shown]
+            if not seen:
+                print(f"{kind} {first}-{last}: missing screen observations")
+                good = False
+                continue
+            inspected = True
+            black = [f for f in seen if shown[f][0] < 5]
+            gaps = 0 if samples_only else max(b - a for a, b in zip([first - 1, *seen], [*seen, last + 1])) - 1
+            # RunWatch counts its first screen as changed even when all later ones are frozen.
+            changes = sum(shown[f][1] for f in seen[1:])
+            motion = kind == "PLAYING" and (not samples_only or len(targets) > 1)
+            print(f"{kind} {first}-{last}: {len(seen)} screens, {len(black)} black{' at ' + str(black[:5]) if black else ''}, {changes} changed"
                   + (f", {gaps} frames in a row without a new one" if gaps > 2 else ""))
-            good = good and not black and gaps < 60
-    return good
+            good = good and not black and gaps < 60 and (not motion or changes > 0)
+    return good and inspected
+
+
+def frame_log(path, count):
+    """Read a complete, ordinary headless run, never the partial boot probe."""
+    lines = path.read_text(encoding="ascii").splitlines()
+    if len(lines) != count + 12 or lines[-1] != "complete":
+        raise ValueError("wrong trace length or incomplete run")
+    patterns = ["s4 frame log 1", "revision .+", "build .+", "platform .+", "start_memory [0-9A-F]{16}",
+                "script [0-9A-F]{16}", "start_time [0-9]{1,20}", "from 0", f"frames {count}",
+                "system_functions_missing 0", "frame pictures memory threads drawn heard"]
+    if not all(re.fullmatch(pattern, line) for pattern, line in zip(patterns, lines)):
+        raise ValueError("invalid trace header or missing services")
+    rows = lines[11:-1]
+    for i, line in enumerate(rows):
+        if not re.fullmatch(r"[0-9]{1,9} [0-9]{1,20}(?: [0-9A-F]{16}){4}", line) or not line.startswith(f"{i} "):
+            raise ValueError(f"invalid frame {i}")
+    return lines[3:10], rows
+
+
+def compare_runs(current, before, count):
+    try:
+        identity, rows = frame_log(current, count)
+        if before is not None:
+            previous, old = frame_log(before, count)
+            if identity != previous:
+                raise ValueError("starting conditions, script, platform or range differs")
+            for frame, (a, b) in enumerate(zip(rows, old)):
+                if a != b:
+                    raise ValueError(f"first difference at frame {frame}")
+            print(f"All {count} frames match the earlier run")
+    except (OSError, ValueError) as error:
+        print(f"Frame check failed: {error}")
+        return False
+    return True
 
 
 def text(path):
@@ -92,27 +163,64 @@ def text(path):
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 
 
+def configuration(folder):
+    """Read the toolchain and settings that determine the Release build."""
+    keys = {"CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "S4_GENERATED",
+            "S4_REVISION", "S4_SOURCE_SLOTS", "S4_BOOT_BUILD", "S4_CHECK_RETURNS",
+            "CMAKE_HOME_DIRECTORY", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE", "CMAKE_CACHEFILE_DIR"}
+    keys.update(f"CMAKE_{kind}_FLAGS{suffix}" for kind in ("C", "CXX", "EXE_LINKER") for suffix in ("", "_RELEASE"))
+    values = {}
+    try:
+        lines = (folder / "CMakeCache.txt").read_text(encoding="utf8").splitlines()
+    except (OSError, UnicodeError):
+        sys.exit("Missing or unreadable CMake cache. Use a fresh build directory.")
+    for line in lines:
+        found = re.fullmatch(r"([A-Za-z0-9_]+):[A-Z]+=(.*)", line)
+        if found and found[1] in keys:
+            if found[1] in values:
+                sys.exit(f"Duplicate CMake setting {found[1]}")
+            values[found[1]] = found[2]
+    if values.keys() != keys or any(not v for k, v in values.items() if "_FLAGS" not in k):
+        sys.exit("Incomplete CMake build identity")
+    if (values["CMAKE_BUILD_TYPE"] != "Release" or values["CMAKE_GENERATOR"] != "Ninja"
+            or Path(values.pop("CMAKE_HOME_DIRECTORY")).resolve() != ROOT
+            or Path(values.pop("CMAKE_CACHEFILE_DIR")).resolve() != folder.resolve()
+            or any(values[k] not in ("ON", "OFF") for k in ("S4_SOURCE_SLOTS", "S4_BOOT_BUILD", "S4_CHECK_RETURNS"))):
+        sys.exit("Unexpected CMake build location, configuration or generator")
+    return values
+
+
 def optimized(folder, fast):
-    """A second build of the same generated code, with optimization. Returns its folder."""
+    """Never mix one source build's image with another build's optimized objects."""
     new = fast / "build/game"
-    if (new / "build.ninja").is_file():
-        return new
-    kept = {}
-    for line in (folder / "CMakeCache.txt").read_text(encoding="utf8", errors="replace").splitlines():
-        found = re.match(r"([A-Za-z0-9_]+):[A-Z]+=(.*)$", line)
-        if found and found[1] in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "S4_GENERATED", "S4_REVISION", "S4_SOURCE_SLOTS"):
-            kept[found[1]] = found[2]
-    if not kept.get("S4_GENERATED"):
-        sys.exit("this build does not say where its generated code is")
-    new.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["cmake", "-S", str(ROOT), "-B", str(new), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DS4_BOOT_BUILD=OFF", "-DS4_CHECK_RETURNS=OFF",
-                    *(f"-D{k}={v}" for k, v in kept.items() if v)], check=True, stdout=subprocess.DEVNULL, creationflags=QUIET)
+    expected = configuration(folder)
+    generated = folder.parent / "gen" if folder.name == "out" else folder.parents[1] / "generated"
+    if (Path(expected["S4_GENERATED"]).resolve() != generated.resolve() or not (generated / "image.bin").is_file()
+            or new.resolve() == folder.resolve() or not new.resolve().is_relative_to(fast.parent.resolve())):
+        sys.exit("Unexpected generated directory or overlapping fast build")
+    expected.update(S4_BOOT_BUILD="OFF", S4_CHECK_RETURNS="OFF")
+
+    def verify():
+        if configuration(new) != expected or not (new / "build.ninja").is_file():
+            sys.exit("Incompatible fast build. Preserve it and choose a fresh fast directory.")
+
+    if new.exists() and any(new.iterdir()):
+        verify()
+    else:
+        new.mkdir(parents=True, exist_ok=True)
+        options = [f"-D{k}={v}" for k, v in expected.items() if k != "CMAKE_GENERATOR"]
+        subprocess.run(["cmake", "-S", str(ROOT), "-B", str(new), "-G", "Ninja", *options],
+                       check=True, stdout=subprocess.DEVNULL, creationflags=QUIET)
+        verify()
     return new
 
 
 def build(folder, out, jobs=2, target="headless"):
     """Links headless-card next to headless (or play-card next to play), with its own scheduler. Returns the program."""
-    subprocess.run(["cmake", str(folder)], check=True, stdout=subprocess.DEVNULL)
+    expected = configuration(folder)
+    subprocess.run(["cmake", str(folder)], check=True, stdout=subprocess.DEVNULL, creationflags=QUIET)
+    if configuration(folder) != expected:
+        sys.exit("CMake settings changed during configuration")
     source = (ROOT / "runtime/sched/scheduler.cpp").read_text(encoding="utf8")
     for near in ('"scheduler.h"', '"../platform/pages.h"'):
         if source.count(near) != 1:
@@ -138,7 +246,7 @@ def build(folder, out, jobs=2, target="headless"):
         ninja = re.sub(r"(?<![\w./-])" + re.escape(name) + r"(?![\w./-])", name.replace(target, target + "-card"), ninja)
     (folder / "card.ninja").write_text(ninja, encoding="utf8")
     with (out / "build-log.txt").open("wb") as log:
-        code = subprocess.run(["ninja", "-f", "card.ninja", f"-j{jobs}", target + "-card" + end], cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET).returncode
+        code = subprocess.run([expected["CMAKE_MAKE_PROGRAM"], "-f", "card.ninja", f"-j{jobs}", target + "-card" + end], cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET).returncode
     if code:
         sys.exit("the build failed. The end of its log:\n" + "\n".join(text(out / "build-log.txt").splitlines()[-15:]))
     return folder / (target + "-card" + end)
@@ -217,27 +325,17 @@ def main():
         if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT", "SCREENS", "PACE")):
             break
         print(line)
-    lines = (out / "frames.txt").read_text().splitlines() if (out / "frames.txt").is_file() else []
-    records = [line for line in lines if line[:1].isdigit()]
-    frames = {int(line.split()[0]): line for line in records if len(line.split()) == 6 and line.split()[0].isdigit()}
-    print(f"exit {code}, {len(frames)} of {args.frames} frames in {seconds:.0f} s: {len(frames) / max(seconds, 1e-3):.1f} a second, loading included")
-    good = (code == 0 and lines[-1:] == ["complete"] and len(records) == len(frames) == args.frames
-            and all(i == frame for i, frame in enumerate(frames)))
+    print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")
+    good = code == 0 and compare_runs(out / "frames.txt", args.before, args.frames)
     if not args.fixture:
         missing = [f for f in samples if not (out / "pictures" / f"{f}-tv.bmp").is_file()]
         if missing:
             print("Missing TV images:", missing)
             good = False
         if not args.script:
-            good = judge(out, args.timed_match, args.sample_only) and good
+            good = judge(out, args.timed_match, args.sample_only, args.frames, samples) and good
     if code:
         print("\n".join(console[-6:]))
-    if args.before:
-        old = {int(l.split()[0]): l for l in args.before.read_text().splitlines() if l[:1].isdigit() and len(l.split()) == 6}
-        shared = [f for f in frames if f in old]
-        first = next((f for f in shared if frames[f] != old[f]), None)
-        print(f"{len(shared)} frames in common with the earlier run, first difference: {first}")
-        good = good and first is None and bool(shared)
     print("PASS" if good else "NOT YET", "- inspect the images separately for visual correctness")
     return 0 if good else 1
 
