@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/presentation"))
 import roster  # noqa: E402
@@ -24,7 +25,18 @@ NAMES = {audit.FILES.get(name, f"new{n}"): name for n, name in enumerate(roster.
 NEW = next(code for code in NAMES if code.startswith("new"))
 
 
+def pictures(names, says):
+    """A portrait.zip with the same bytes each time."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name in names:
+            archive.writestr(zipfile.ZipInfo(name), says(name))
+    return out.getvalue()
+
+
 def body(code, slot, part):
+    if part == "portrait":
+        return pictures([f"{view}.bin" for view in roster.VIEWS], lambda name: f"made up {code} {slot} {name}")
     return f"made up {code} {slot} {part}".encode()
 
 
@@ -180,6 +192,41 @@ class Roster(unittest.TestCase):
                     self.expect(("duplicate", "Fx/c3/portrait", f"same file as {code}/{slot}/{part}"))
                 finally:
                     path.write_bytes(before)
+
+    def test_every_portrait_is_there_and_distinct(self):
+        path, before = self.path("Fx", "c3", "portrait"), body("Fx", "c3", "portrait")
+        views = [f"{view}.bin" for view in roster.VIEWS]
+
+        def says(name):
+            return f"made up Fx c3 {name}"
+
+        def put(data, *findings):
+            path.write_bytes(data)
+            self.manifest["fighters"]["Fx"]["outfits"]["c3"]["portrait"]["sha256"] = hashlib.sha256(data).hexdigest()
+            self.expect(*findings) if findings else self.assertEqual(self.found(), [])
+
+        at = "Fx/c3/portrait"
+        try:
+            for i, view in enumerate(roster.VIEWS):
+                put(pictures(views[:i] + views[i + 1:], says), ("portrait", at, "no " + view))
+                put(pictures(views, lambda name: "" if name == views[i] else says(name)), ("portrait", at, "empty picture"))
+                # One of the four from another outfit, or one of them used for two.
+                put(pictures(views, lambda name: f"made up Fc c0 {name}" if name == views[i] else says(name)),
+                    ("duplicate", f"{at}/{view}", f"same picture as Fc/c0/portrait/{view}"))
+            put(pictures(views, lambda name: says(views[0]) if name == views[2] else says(name)),
+                ("duplicate", f"{at}/chr_12", f"same picture as {at}/chr_00"))
+            for extra in ("notes.txt", "../chr_13.bin", "chr_13.png", "chr_130.bin"):
+                put(pictures([*views, extra], says), ("portrait", at, "unexpected or repeated picture"))
+            for broken in (b"one picture", before[:-9], before.replace(b"made up Fx c3 chr_12", b"MADE UP FX C3 CHR_12")):
+                put(broken, ("portrait", at, "not a zip of pictures"))
+            # The Koopalings and Villagers have more, and a name that is the same for every outfit.
+            put(pictures([*views, "chr_90.bin", "chrn_11.bin"], says))
+            other = self.path("Fx", "c4", "portrait")
+            self.replace(other, pictures([*views, "chrn_11.bin"], lambda n: says(n) if n.startswith("chrn") else "4" + says(n)))
+            self.manifest["fighters"]["Fx"]["outfits"]["c4"]["portrait"]["sha256"] = hashlib.sha256(other.read_bytes()).hexdigest()
+            self.assertEqual(self.found(), [])
+        finally:
+            path.write_bytes(before)
 
     def test_swapped_and_changed_files(self):
         a, b = self.path("Fx", "c3", "stock"), self.path("Fx", "c4", "stock")
