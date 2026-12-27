@@ -467,7 +467,9 @@ private:
     const unsigned mask = p.b >> 12 & 15, burst = p.b >> 17 & 15;
     if (type || (p.a & (1u << 22))) return fail("indexed stream output");
     if (source + burst >= 128) return fail("unsupported stream output");
-    for (unsigned i = 0; i <= burst; ++i) for (unsigned k = 0; k < step; ++k) if (mask >> k & 1) {
+    // The step separates burst entries. The component mask selects all
+    // four lanes independently, including XYZW when the step is one.
+    for (unsigned i = 0; i <= burst; ++i) for (unsigned k = 0; k < 4; ++k) if (mask >> k & 1) {
       const float v = reg(source + i)[k];
       if (absent(v)) return fail("stream output of an unset register");
       stream.push_back({uint8_t(p.cf() - 32), (base + i * step + k) * 4, std::bit_cast<uint32_t>(v)});
@@ -475,6 +477,9 @@ private:
     return true;
   }
   bool texture(Pair clause) {
+    // Vertex programs can issue indexed uniform fetches in a TEX clause.
+    // fetch_block checks each instruction before using it.
+    if (!stage_) return fetch_block(clause);
     if (!allow_sampling) return fail("sampling disabled in isolated fragment probe");
     if (stage_ != 1 || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {

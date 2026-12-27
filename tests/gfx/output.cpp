@@ -463,6 +463,26 @@ void streams() {
     call("GX2DrawEx", {1, 4, 0, 1});
     show(8); call("GX2DrawEx", {6, 4, 0, 1}); call("GX2DrawEx", {6, 4, 4, 1});
     s.expect(R, G, "drawn from streamed vertices, twice"); }
+  { Stage s; start(128);
+    // Two separate exports with step one and all four lanes enabled.
+    code(385, 1u << 15, 32u << 23 | 15u << 12 | 3);
+    code(386, 4 | 2u << 15, 32u << 23 | END | 15u << 12 | 3);
+    corners(-1, 1, GREEN); call("GX2DrawEx", {1, 4, 0, 1});
+    show(4); call("GX2DrawEx", {6, 4, 0, 1});
+    s.expect(G, G, "component mask writes xyzw independently of stream burst step"); }
+  { Stage s; start(128);
+    // Fetch a color using the vertex ID in a vertex-stage TEX clause.
+    constexpr uint32_t palette = PROG + 400 * 8;
+    for (unsigned i = 0; i < 4; ++i) set(palette + 16 * i, {0, ppc::swapped(0x3f800000u), 0, ppc::swapped(0x3f800000u)});
+    call("GX2SetVertexUniformBlock", {2, 64, palette});
+    set(WRITER + 0xD0, {48, PROG + 384 * 8, 0});
+    code(385, 4, 1u << 23);
+    code(386, 1u << 15 | 3u << 30, 32u << 23 | END | 1u << 17 | 15u << 12 | 7);
+    code(388, 2u << 5 | 0x82u << 8, 2 | XYZW << 9 | 1u << 21);
+    code(389, 0, 0);
+    corners(-1, 1, RED); call("GX2DrawEx", {1, 4, 0, 1});
+    show(4); call("GX2DrawEx", {6, 4, 0, 1});
+    s.expect(G, G, "vertex TEX clause reads palette rows into a stream"); }
   { Stage s; start(256); corners(-1, 0, RED); call("GX2DrawEx", {1, 4, 0, 1});
     for (uint32_t i = 0; i < 4 * 32; i += 4) wr32(OUT + i, ppc::swapped(os::rd32(VERTS + i)) ^ (i % 32 == 16 || i % 32 == 20 ? ppc::swapped(0x3F800000) : 0));
     show(4); call("GX2DrawEx", {6, 4, 0, 1});                        // the game wrote the same places itself, in green
@@ -471,6 +491,23 @@ void streams() {
   { Stage s; start(96); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer is full"); }
   { Stage s; start(256); call("GX2SetStreamOutContext", {0, STREAM_INFO + 4, 0}); call("GX2DrawEx", {1, 4, 0, 1}); s.refused("stream buffer or its position never set"); }
   { Stage s; start(256); call("GX2DrawEx", {6, 4, 0, 1}); s.refused("stream output of this primitive type"); }
+}
+void extended_inputs() {
+  if (!card) return;
+  // Pass the vertex color through parameter nine into pixel register nine.
+  Stage s;
+  set(VS + 0x0C, {3, 0x03020100, 0x07060504, 0xFFFF0908});
+  set(PS + 0x10, {10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+  code(2, 9 | 2u << 13 | 2u << 15, DONE | END | XYZW);
+  code(64, 9u << 15, DONE | END | XYZW);
+  s.full(GREEN);
+  s.expect(G, G, "ten pixel inputs use the tenth parameter");
+  set(PS + 0x10, {17});
+  s.full(RED);
+  s.refused("unsupported pixel input configuration");
+  set(VS + 0x0C, {1, 0xFFFFFF05});
+  code(2, 2u << 13 | 2u << 15, DONE | END | XYZW);
+  Stage::plain();
 }
 void chip_memory() {
   gfx::GpuMemory memory;
@@ -492,6 +529,21 @@ void chip_memory() {
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0);
 }
 void keep_going() {
+  auto signed_target = [] {
+    wr32(COLOR + 0x8C, os::rd32(COLOR + 0x8C) | 1u << 12);
+    call("GX2SetColorBuffer", {COLOR, 0});
+  };
+  { Stage strict; signed_target(); strict.full(GREEN); strict.refused("unsupported color target"); }
+  if (card) {
+    Stage preview;
+    preview.bridge.keep_going();
+    signed_target();
+    preview.full(RED);
+    preview.left(GREEN);
+    preview.expect(G, R, "preview preserves other draws within this frame");
+    preview.left(BLUE);
+    preview.expect(B, 0, "preview discards the previous signed target after swap");
+  }
   Stage s; s.bridge.keep_going();
   s.left(RED);
   call("GX2SetColorControl", {0x66, 0, 0, 1}); s.full(GREEN); s.full(GREEN);
@@ -512,6 +564,9 @@ void picture_files() {
   { driver::Pictures wrong; check(!wrong.open("cpu", "5,x", why) && !wrong.open("cpu", "-1", why) && !wrong.open("window", "", why), "wrong arguments are refused"); }
   driver::Pictures p;
   check(p.open(card ? "card" : "cpu", "7,9", why), "opened " + why);
+  check(!p.near_sample(4) && p.near_sample(5) && p.near_sample(7) &&
+        p.near_sample(8) && p.near_sample(9) && !p.near_sample(10),
+        "sampled rendering includes two preceding frames and stops after the last sample");
   listening = &p;
   const auto before = gfx::sink;
   gfx::sink = [](const uint32_t* w, size_t n) { listening->command(w, n); };
@@ -572,6 +627,7 @@ int main(int argc, char** argv) {
   call("GX2InitFetchShaderEx", {FETCH + 0x40, STREAM + 0x80, 2, ATTRS, 0, 0});
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
+           {"extended inputs", extended_inputs},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"several targets", several_targets},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;

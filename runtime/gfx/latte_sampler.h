@@ -29,7 +29,7 @@ public:
   unsigned width() const { return levels_[0].width; }
   unsigned height() const { return levels_[0].height; }
 
-  bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets, const GpuMemory* memory = nullptr) {
+  bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets, const GpuMemory* memory = nullptr, bool preview = false) {
     if (image >= s.textures.size() || sampler >= s.samplers.size() || !s.sampler_set[sampler]) return refuse("sampler never set");
     if (count_) return sampler_ == sampler || refuse("one texture with two samplers");
     const auto& t = s.textures[image];
@@ -39,7 +39,8 @@ public:
     const unsigned block = compressed ? 4 : 1, width = 1 + (t[0] >> 19), height = 1 + (t[1] & 8191), mode = t[0] >> 3 & 15;
     const unsigned pitch = (1 + (t[0] >> 8 & 2047)) * 8 / block;
     if ((t[0] & 7) != surface::D2 || (t[1] & 0x3FFE000)) return refuse("texture that is not plain 2D");
-    if (t[4] & 0xFF) return refuse("signed texture");
+    const bool approx = preview && (t[4] & 255) == 0x55 && (format_ == color::RGBA8 || format_ == color::RGB10A2);
+    if ((t[4] & 255) && !approx) return refuse("signed texture");
     if ((t[4] >> 8 & 3) != (color::is_float(format_) ? 2u : 0u)) return refuse("integer texture");
     if (t[4] >> 12 & 3) return refuse("texture byte order");
     if (t[5] >> 4) return refuse("texture array");

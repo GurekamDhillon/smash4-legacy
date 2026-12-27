@@ -35,7 +35,14 @@ struct Surface {
 // A graphics card that can do the drawing. Pixels exist here, on the card, or both. Each side says when its copy is the
 // newer one, and the other fetches it only when it needs it. Without a card the CPU draws.
 struct CardCopy { uint64_t id = 0; bool stale = true, newer = false; };       // stale: the card's copy is old. newer: ours is
-struct ColorSurface { Surface s; uint64_t used = 0; bool dirty = false; std::vector<uint64_t> pixels; CardCopy card; };
+struct ColorSurface {
+  Surface s;
+  uint64_t used = 0;
+  bool dirty = false;
+  std::vector<uint64_t> pixels;
+  CardCopy card;
+  uint64_t written_frame = 0;
+};
 struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0; uint64_t used = 0; bool dirty = false; latte::DepthTarget pixels; CardCopy card; };
 struct CardDraw {
   std::array<ColorSurface*, 8> color{};
@@ -44,6 +51,8 @@ struct CardDraw {
   const latte::Sampler::Targets* textures = nullptr;
   std::array<ColorSurface, 20>* surfaces = nullptr;
   const GpuMemory* memory = nullptr;
+  bool preview = false;
+  unsigned clear_mask = 0;
 };
 class Card {
 public:
@@ -92,6 +101,7 @@ public:
       case TO_SCREEN: return (count == 10 && queue(w)) || reject();
       case SWAP:
         if (count != 1) return reject();
+        ++frame_id_;
         front_ = std::move(pending_);
         pending_ = {};
         return true;
@@ -169,9 +179,15 @@ private:
       const auto& t = b.color[i];
       if (!t.address || !(b.channel_masks >> (4 * i) & 15) || (b.color_control & 16)) continue;
       const unsigned format = t.info >> 2 & 63, number = t.info >> 12 & 15, mode = t.info >> 8 & 15;
-      if (t.view || !color::bytes(format) || (t.info >> 16 & 15) || number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u))
+      // Only the diagnostic preview approximates signed normalized surfaces
+      // with unsigned storage. Preserve strict rejection for accuracy tests.
+      const bool approx = card && keep_going && number == 1 && (format == color::RGBA8 || format == color::RGB10A2);
+      if (t.view || !color::bytes(format) || (t.info >> 16 & 15) || (!approx && number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u)))
         return block("unsupported color target");
-      if (!(color[i] = target(from_registers(t.address, t.size, mode, format)))) return block("color target layout or memory");
+      // A new preview target will be cleared below. Its old storage may
+      // still refer to an unreadable depth surface from an earlier scene.
+      if (!(color[i] = target(from_registers(t.address, t.size, mode, format), !approx)))
+        return block("color target layout or memory");
       targets.color[i] = {&color[i]->pixels, color[i]->s.pitch, color[i]->s.rows, format, number == 6};
     }
     Depth* depth = nullptr;
@@ -201,10 +217,24 @@ private:
     targets.textures = &ranges;
     targets.memory = &memory_;
     if (card) {
-      CardDraw to{color, {}, depth, &ranges, &colors_, &memory_};
-      for (unsigned i = 0; i < 8; ++i) to.srgb[i] = targets.color[i].srgb;
+      CardDraw to{color, {}, depth, &ranges, &colors_, &memory_, keep_going};
+      // The unsigned preview cannot preserve negative contributions from
+      // this full-screen composite. Repeated blends would saturate to white.
+      const bool signed_source = (b.stages[1].textures[0][4] & 255) == 0x55;
+      const bool signed_target = ((b.color[0].info >> 12) & 15) == 1;
+      const bool over = (b.blend[0] & 0x1fff) == 0x501;
+      if (keep_going && signed_source && signed_target && over &&
+          packet.draw.shape == 6 && packet.draw.count == 3)
+        return block("signed full-screen composite");
+      for (unsigned i = 0; i < color.size(); ++i) {
+        to.srgb[i] = targets.color[i].srgb;
+        // In preview mode an unsupported background pass may leave an
+        // old scene behind. Only reset a signed attachment on first use.
+        if (keep_going && color[i] && ((b.color[i].info >> 12) & 15) == 1 &&
+            color[i]->written_frame != frame_id_) to.clear_mask |= 1u << i;
+      }
       if (!card->draw(packet, to)) return block(card->fault());
-      for (auto* c : color) if (c) { c->dirty = true; c->card.newer = true; c->card.stale = false; }
+      for (auto* c : color) if (c) { c->written_frame = frame_id_; c->dirty = true; c->card.newer = true; c->card.stale = false; }
       if (depth) { depth->dirty = true; depth->card.newer = true; depth->card.stale = false; }
       return true;
     }
@@ -222,6 +252,7 @@ private:
   struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
   static constexpr size_t colors = 20, depths = 8;
   std::array<Color, colors> colors_{};
+  uint64_t frame_id_ = 1;
   std::array<Depth, depths> depths_{};
   std::array<Stream, 4> streams_{};
   std::map<uint32_t, uint32_t> saved_;           // stream structure -> how far it had been filled
@@ -262,7 +293,10 @@ private:
     t.card.newer = false; t.card.stale = false;
     return true;
   }
-  template <typename T> void changed(T& t) { t.dirty = true; t.card.stale = true; t.card.newer = false; }
+  template <typename T> void changed(T& t) {
+    if constexpr (requires { t.written_frame; }) t.written_frame = frame_id_;
+    t.dirty = true; t.card.stale = true; t.card.newer = false;
+  }
   template <typename T> void let_go(T& t) { if (card && t.card.id) card->drop(t.card.id); t = {}; }
   // Puts a color surface back into memory in the console's layout.
   bool store(Color& c) {

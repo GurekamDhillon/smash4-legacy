@@ -85,13 +85,14 @@ int main(int argc, char** argv) {
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   os::Options options;
-  bool inspect_draws = false;
+  bool inspect_draws = false, sample_only = false;
   std::string draw_with, picture_frames;
   const std::vector<std::string> args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
     if (k == "--probe-update-only") { options.probe_update_only = true; --i; continue; }
     if (k == "--probe-draws") { inspect_draws = true; --i; continue; }
+    if (k == "--sample-only") { sample_only = true; --i; continue; }
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
     bool ok = v != nullptr;
     if (!ok) {}
@@ -113,6 +114,8 @@ int main(int argc, char** argv) {
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
   if (!picture_frames.empty() && draw_with.empty()) { std::fputs("--pictures needs --draw\n", stderr); return 2; }
+  if (sample_only && picture_frames.empty()) { std::fputs("--sample-only needs --pictures\n", stderr); return 2; }
+  if (sample_only) std::fputs("Diagnostic samples only. Intermediate graphics history is incomplete.\n", stderr);
   if (!draw_with.empty() && options.probe_update_only) { std::fputs("--draw does not go with the partial boot probe\n", stderr); return 2; }
   if (options.partial_archives && !options.probe_update_only) { std::fputs("--probe-base-files requires --probe-update-only\n", stderr); return 2; }
   if (inspect_draws && !options.probe_update_only) { std::fputs("--probe-draws requires --probe-update-only\n", stderr); return 2; }
@@ -147,7 +150,7 @@ int main(int argc, char** argv) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
-    if (pictures) gfx::sink = draw;
+    if (pictures && (!sample_only || pictures->near_sample(f))) gfx::sink = draw;
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
