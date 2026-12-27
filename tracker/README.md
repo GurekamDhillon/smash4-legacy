@@ -25,3 +25,19 @@ Only recorded evidence can change verification. A newer reviewed report can trav
 The DI visualization isolates turn caps, speed influence and base displacement. It is a teaching tool. Collision, movement feel, actual gameplay and two-host network verification remain separate release checks.
 
 Legacy and Relay use the same live-team estimator over a validated report. The public feed exposes scores, public check IDs and anonymous project activity. Private records stay server-side. Unreviewed activity can estimate a pending check at 10% for a specific local topic, 15% for a current PR file or 20% for a merged PR file. Repeated signals do not stack. A title alone cannot start a check. A reviewed milestone supersedes lower estimates. A task belongs to one scope regardless of who implemented it. The activity timeline identifies the actual public author separately.
+
+### Local work and first pushes
+
+Both views accept up to 20 fixed topics per snapshot. Specific tests for
+player responses, rematch timing, correction cost, early input and replay
+comparison use the same checkpoints before and after the first push.
+The optional Relay helper uses the tracked upstream first. For a new Smash
+branch it can compare to a known public main revision present locally and
+select files touched by the last 128 non-merge commits outside remote refs.
+It leaves the upstream count unknown. A missing or invalid base supplies no
+commit topics. Existing opt-in reporters need the current helper for this
+fallback. No reporter is required for public PR and merge activity.
+
+An activity update may leave the score unchanged. The same checkpoint can
+already have stronger evidence, or a gain can be smaller than a tenth of a
+point. Private labels never promote a checkpoint to verified.
