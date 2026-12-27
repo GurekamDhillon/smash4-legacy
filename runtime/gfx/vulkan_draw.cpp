@@ -569,6 +569,32 @@ public:
     return got == VK_SUCCESS || fail("the window is gone");
   }
   uint64_t presented() const override { return presented_; }
+  // A small copy of a kept screen, on its way back with this batch. Read when the card is done with it anyway.
+  bool watch(uint64_t id, uint64_t tag) override {
+    const auto it = screens_.find(id);
+    if (it == screens_.end()) return false;
+    if (!looks_.buffer && !make_buffer(looks_, look_bytes * batches_.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
+    if (!small_.image && !make_image(small_, look_width, look_height, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+    if (batches_[now_].watching && !flush()) return false;             // room for one in each batch
+    end_drawing();
+    barrier();
+    VkImageBlit b{};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = {int32_t(it->second.image.width), int32_t(it->second.image.height), 1};
+    b.dstOffsets[1] = {int32_t(look_width), int32_t(look_height), 1};
+    vkCmdBlitImage(command_, it->second.image.image, VK_IMAGE_LAYOUT_GENERAL, small_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
+    barrier();
+    VkBufferImageCopy c{};
+    c.bufferOffset = now_ * look_bytes; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {look_width, look_height, 1};
+    vkCmdCopyImageToBuffer(command_, small_.image, VK_IMAGE_LAYOUT_GENERAL, looks_.buffer, 1, &c);
+    batches_[now_].watching = true; batches_[now_].tag = tag;
+    return true;
+  }
+  std::vector<Look> watched(bool all) override {
+    if (all) flush(true);
+    return std::exchange(seen_, {});
+  }
+  uint64_t texture_bytes() const override { return texture_bytes_; }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
   void touched(uint32_t at, uint32_t bytes) override {
     for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
@@ -623,6 +649,7 @@ private:
     VkSemaphore arrived = VK_NULL_HANDLE;        // the window has a free picture
     uint64_t begin = 0;                          // its part of the large buffer
     bool busy = false;
+    bool watching = false; uint64_t tag = 0;     // it brings a small copy of a screen back
     std::vector<Image> retired;                  // pictures that go when the card is done with this batch
   };
   struct Shader { latte::Translation from; VkShaderModule module = VK_NULL_HANDLE; uint64_t id = 0; };
@@ -643,6 +670,10 @@ private:
   std::vector<VkSemaphore> shown_;               // for each of them: ready to be shown
   uint32_t out_width_ = 0, out_height_ = 0, wanted_width_ = 0, wanted_height_ = 0;
   uint64_t presented_ = 0;
+  static constexpr uint32_t look_width = 320, look_height = 180, look_bytes = look_width * look_height * 4;
+  Buffer looks_;                                 // small copies of screens, one for each batch
+  Image small_;
+  std::vector<Look> seen_;
   std::array<Batch, 3> batches_;
   unsigned now_ = 0;                             // the batch being written
   VkCommandBuffer command_ = VK_NULL_HANDLE;
@@ -697,6 +728,8 @@ private:
       for (auto& [id, i] : targets_) destroy(i);
       for (auto& [id, i] : textures_) destroy(i);
       for (auto& [id, s] : screens_) destroy(s.image);
+      destroy(small_);
+      vkDestroyBuffer(device_, looks_.buffer, nullptr); vkFreeMemory(device_, looks_.memory, nullptr);
       for (auto& b : batches_) for (auto& i : b.retired) destroy(i);
       for (auto& [id, s] : shaders_) vkDestroyShaderModule(device_, s.module, nullptr);
       for (auto& [id, p] : pipelines_) vkDestroyPipeline(device_, p, nullptr);
@@ -764,6 +797,13 @@ private:
     vkResetDescriptorPool(device_, b.descriptors, 0);
     for (auto& i : b.retired) destroy(i);
     b.retired.clear();
+    if (b.watching) {
+      std::vector<uint32_t> cells(look_width * look_height);
+      std::memcpy(cells.data(), looks_.data + size_t(&b - batches_.data()) * look_bytes, look_bytes);
+      for (auto& v : cells) v = ppc::swapped(v);
+      seen_.push_back(Look::of(b.tag, cells.data(), cells.size()));
+      b.watching = false;
+    }
     b.busy = false;
     return true;
   }

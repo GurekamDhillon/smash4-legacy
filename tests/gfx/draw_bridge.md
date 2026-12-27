@@ -188,6 +188,23 @@ sound. `--fast` compiles the game's code with optimization first. `--measure N`
 prints frame times without waiting for the clock. The Windows parts have not
 been compiled or run yet.
 
+## Paused frames and long runs
+
+The first match preview had two empty pictures, frames 3230 and 3520. Both are
+paused. `headless --draw` now looks at a small copy of every screen it shows,
+some frames later, so that nothing waits. `card_check.py` prints:
+
+- `PAUSED` and `PLAYING`: screens in those parts of the scripted match, and how
+  many were black. One black screen there means `NOT YET`.
+- `SCREENS`: every black stretch of the run, and the longest without a change.
+- `PACE`: speed, longest frame, draws left out and memory every 600 frames.
+
+`screens.txt` has a line for each screen. `play.py --measure N` prints the same
+and `PACING`, the time between two pictures in the window.
+
+`output.cpp` plays a made-up match of 2,400 frames with a pause of 800, a black
+transition and new textures. The real frames have not been checked this way yet.
+
 ## Windows match diagnostics
 
 From a Visual Studio x64 developer shell, with the existing private boot

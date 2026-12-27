@@ -130,12 +130,15 @@ int main(int argc, char** argv) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
-    if (pictures && (!sample_only || pictures->near_sample(f))) gfx::sink = draw;
+    const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
+    if (drawing) gfx::sink = draw;
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
-      if (s == driver::Step::Done) pictures->after(f);
+      if (!drawing) pictures->skipped();
+      else if (s == driver::Step::Done) pictures->after(f);
       if (s != driver::Step::Done || (f + 1) % 600 == 0 || f + 1 == frames) pictures->report();
+      if (s != driver::Step::Done || f + 1 == frames) pictures->finish();
     }
     if (options.probe_update_only) {
       gfx::sink = hash_commands;  // exclude the seven replayed frames from the counters

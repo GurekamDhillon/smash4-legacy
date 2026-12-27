@@ -55,6 +55,16 @@ struct CardDraw {
   const GpuMemory* memory = nullptr;
 };
 struct StreamTarget { uint32_t address = 0, stride = 0; bool ready = false; };   // ready: the game set a buffer with room for it
+// What a finished picture looked like, for finding black and frozen ones in a long run.
+struct Look {
+  uint64_t tag = 0; uint32_t lit = 0, cells = 0; uint64_t sum = 0;
+  bool dark() const { return uint64_t(lit) * 200 < cells; }          // less than half a hundredth of it is anything but black
+  static Look of(uint64_t tag, const uint32_t* rgba, size_t n) {     // 0xRRGGBBAA
+    Look l{tag, 0, (uint32_t)n, 0xCBF29CE484222325ull};
+    for (size_t i = 0; i < n; ++i) { l.lit += (rgba[i] & 0xF8F8F800) != 0; l.sum = (l.sum ^ rgba[i] >> 8) * 0x100000001B3ull; }
+    return l;
+  }
+};
 class Card {
 public:
   virtual ~Card() = default;
@@ -82,6 +92,10 @@ public:
   virtual bool resize(uint32_t, uint32_t) { return false; }
   virtual bool present(uint64_t) { return false; }
   virtual uint64_t presented() const { return 0; }
+  // Takes a look at a kept screen without waiting. `watched` hands over the looks that are ready, or all of them.
+  virtual bool watch(uint64_t, uint64_t) { return false; }
+  virtual std::vector<Look> watched(bool) { return {}; }
+  virtual uint64_t texture_bytes() const { return 0; }
   virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
   virtual void next_frame() {}
   virtual std::string report() const { return {}; }
@@ -127,6 +141,7 @@ public:
         for (auto& s : front_) forget(s);
         front_ = std::move(pending_);
         pending_ = {};
+        ++swaps_;
         if (card) card->next_frame();
         return true;
       case INVALIDATE:
@@ -170,6 +185,7 @@ public:
   }
   // The finished picture as the card has it, for Card::present. 0: there is none, or not on the card.
   uint64_t on_card(uint32_t target) const { return valid_ && (target == 1 || target == 4) ? front_[target == 4].card : 0; }
+  uint64_t swaps() const { return swaps_; }
   // How often pixels had to come back from the card, and for what. Each time the processor waits for the card.
   const std::map<std::string, uint64_t>& read_back() const { return read_back_; }
   uint64_t vertices_back() const { return memory_.settled(); }
@@ -196,6 +212,7 @@ public:
   uint64_t streamed() const { return streamed_; }
 
 private:
+  uint64_t swaps_ = 0;
   bool attempt(const DrawPacket& packet) {
     if (!valid_) return false;
     error_ = nullptr;

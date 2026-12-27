@@ -3,7 +3,7 @@
 //     play --image image.bin --game game.wua [--saves folder] [--frames N] [--fast-forward yes]
 //
 // --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
-// nothing is kept. --frames: stop after that many, for tests. --fast-forward: do not wait for the clock, to see how fast
+// nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
 // for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
@@ -15,6 +15,7 @@
 #include "../files/disk.h"
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
+#include "run_watch.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -77,8 +78,10 @@ int main(int argc, char** argv) {
   const auto start = play::Clock::now();
   auto next = start, counted = start;
   uint64_t before = 0, shown = 0;
-  std::vector<float> took;                                 // milliseconds for each frame, without the waiting
-  took.reserve(1 << 16);
+  std::vector<float> took, apart;                          // milliseconds for each frame without the waiting, and between two pictures in the window
+  took.reserve(1 << 16); apart.reserve(1 << 16);
+  play::Clock::time_point last_shown{};
+  driver::RunWatch watch;
   driver::Step step = driver::Step::Done;
   bool lost = false;
   while (!window.closing && (!frames || driver::frame() < frames)) {
@@ -87,9 +90,13 @@ int main(int argc, char** argv) {
     const auto began = play::Clock::now();
     step = driver::step(window.pads());
     if (step != driver::Step::Done) break;
+    if (frames) watch.after(driver::frame() - 1, *bridge, card.get());
     if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != shown) {
       shown = driver::pictures();
       if (!card->present(id)) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; }
+      const auto at = play::Clock::now();
+      if (last_shown != play::Clock::time_point{} && apart.size() < apart.capacity()) apart.push_back(std::chrono::duration<float, std::milli>(at - last_shown).count());
+      last_shown = at;
     }
     const auto now = play::Clock::now();
     if (took.size() < took.capacity()) took.push_back(std::chrono::duration<float, std::milli>(now - began).count());
@@ -118,6 +125,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "TIME for a frame in ms: half under %.2f, 95%% under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu took longer than 16.68\n", at(.5), at(.95), at(.99), sorted.back(),
                  (size_t)std::count_if(took.begin(), took.end(), [](float t) { return t > 16.683f; }), took.size());
   }
+  if (!apart.empty()) {
+    std::sort(apart.begin(), apart.end());
+    auto at = [&](double part) { return apart[size_t(part * double(apart.size() - 1))]; };
+    std::fprintf(stderr, "PACING between pictures in ms: 1%% under %.2f, half under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu came over half a frame late\n", at(.01), at(.5), at(.99), apart.back(),
+                 (size_t)std::count_if(apart.begin(), apart.end(), [](float t) { return t > 1.5f * 16.683f; }), apart.size());
+  }
+  if (frames) watch.report(card.get(), nullptr);
   std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
   for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
   bridge.reset(); speakers.reset();

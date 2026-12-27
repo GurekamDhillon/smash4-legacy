@@ -6,6 +6,9 @@ Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio
 plays GamePad-Pro.txt once and lists what was drawn, what was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
 earlier frames.txt with --before to check that.
 
+It also looks at a small copy of every screen shown: PAUSED and PLAYING say whether any was black in those parts of the
+match (frames 3230 and 3520 are paused ones), SCREENS lists every black stretch, PACE has speed and memory every 600 frames.
+
 --fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
 plan reckons with a bit over two hours of one core, shared between the ones it may use (--jobs). It runs at low priority,
 can be stopped and goes on where it was. The build given is only read. The game must play exactly as in the other one.
@@ -56,6 +59,29 @@ def timed_inputs():
         pad(frame, "a")
         pad(frame + 10, "none")
     return "\n".join(lines) + "\n"
+
+
+def judge(folder, timed, samples_only):
+    """Black screens where there must be none: while paused and while playing. Says what it found, returns whether it is good."""
+    path = folder / "screens.txt"
+    if not path.is_file():
+        print("no screens.txt: nothing is known about the screens")
+        return False
+    shown = {int(a): (int(b), int(c)) for a, b, c in (line.split() for line in path.read_text().splitlines()[1:])}
+    good = True
+    paused = [(3210, 3399), (3480, 3649)]                      # from + in GamePad-Pro.txt, with some frames for the pause to open
+    playing = [(2940, 3189), (3420, 3459)] + ([(3680, 10499)] if timed else [])
+    for kind, stretches in (("PAUSED", paused), ("PLAYING", playing)):
+        for first, last in stretches:
+            seen = {f: shown[f] for f in range(first, last + 1) if f in shown}
+            if not seen:
+                continue
+            black = [f for f, (lit, _) in seen.items() if lit < 5]          # -1: a swap without a picture. 5 of 1000 is what the program calls black
+            gaps = 0 if samples_only else max(b - a for a, b in zip([first - 1, *seen], [*seen, min(last, max(shown)) + 1])) - 1
+            print(f"{kind} {first}-{last}: {len(seen)} screens, {len(black)} black{' at ' + str(black[:5]) if black else ''}, {sum(c for _, c in seen.values())} changed"
+                  + (f", {gaps} frames in a row without a new one" if gaps > 2 else ""))
+            good = good and not black and gaps < 60
+    return good
 
 
 def text(path):
@@ -188,7 +214,7 @@ def main():
             print(line)
     last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
     for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT")):
+        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT", "SCREENS", "PACE")):
             break
         print(line)
     lines = (out / "frames.txt").read_text().splitlines() if (out / "frames.txt").is_file() else []
@@ -202,6 +228,8 @@ def main():
         if missing:
             print("Missing TV images:", missing)
             good = False
+        if not args.script:
+            good = judge(out, args.timed_match, args.sample_only) and good
     if code:
         print("\n".join(console[-6:]))
     if args.before:

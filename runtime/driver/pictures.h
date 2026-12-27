@@ -4,6 +4,7 @@
 #pragma once
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
+#include "run_watch.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -46,6 +47,7 @@ public:
     spent_ += std::chrono::steady_clock::now() - start;
   }
   void after(uint64_t frame) {
+    watch_.after(frame, *bridge_, card_.get());
     if (!wanted_.count(frame)) return;
     for (const uint32_t screen : {1u, 4u}) {
       const auto* image = bridge_->presented(screen);
@@ -56,6 +58,8 @@ public:
       if (image) { if (save(name, *image)) ++saved; else ++unwritten; }
     }
   }
+  void skipped() { watch_.skipped(); }
+  void finish() { watch_.report(card_.get(), "screens.txt"); }
   uint64_t drawn() const { return bridge_->rendered() - bridge_->draws_left_out(); }
   uint64_t left_out() const { return bridge_->draws_left_out(); }
   void report() const {
@@ -74,6 +78,7 @@ private:
   std::unique_ptr<gfx::Card> card_;              // goes after the bridge that uses it
   std::unique_ptr<gfx::DrawBridge> bridge_;
   std::set<uint64_t> wanted_;
+  RunWatch watch_;
   std::chrono::steady_clock::duration spent_{};
   static bool save(const std::string& name, const gfx::Scanout::Image& image) {
     FILE* f = std::fopen(name.c_str(), "wb");

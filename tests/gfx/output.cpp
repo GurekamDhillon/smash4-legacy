@@ -751,6 +751,46 @@ void in_a_window() {
   card = other;
 #endif
 }
+// A long match in small: play, a pause much longer than anything unused is kept, play again, a black transition, new pictures
+// for the next match. Every screen is looked at the way tools/card_check.py does on the real game.
+void a_long_match() {
+  Stage s;
+  constexpr uint32_t FROZEN = 0x19060000, PAPER = 0x19070000, LAST_FRAME = 2400;
+  const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+  std::map<uint64_t, gfx::Look> looks;
+  auto take = [&](bool all) { if (card) for (const auto& l : card->watched(all)) { check(!looks.count(l.tag), "one look at each screen"); looks[l.tag] = l; } };
+  for (uint32_t f = 0; f < LAST_FRAME; ++f) {
+    const bool paused = f >= 600 && f < 1400, black = f >= 2000 && f < 2030, moving = !paused && !black;
+    const Color hero = f % 2 ? RED : GREEN;
+    uint32_t shown = COLOR;
+    if (moving) {                                                    // into a surface of its own, with a texture that changes now and then
+      if (f % 50 == 0) { for (uint32_t i = 0; i < 64; ++i) wr32(PAPER + f / 50 * 0x1000 + i * 4, ppc::swapped(0xFFFF0000u + f)); call("GX2Invalidate", {0x42, PAPER + f / 50 * 0x1000, 256}); }
+      color_at(TEX, FROZEN); call("GX2SetColorBuffer", {TEX, 0}); Stage::plain(); s.full(BLUE); s.left(hero);
+      call("GX2SetColorBuffer", {COLOR, 0}); sampling(PAPER + f / 50 * 0x1000); textured_full(s);
+    }
+    if (!black) { call("GX2SetColorBuffer", {COLOR, 0}); sampling(FROZEN); textured_full(s); }   // the pause shows the last picture
+    else call("GX2ClearColor", {COLOR}, {0, 0, 0, 1});
+    if (paused && f % 100 >= 50) shown = SECOND, call("GX2CopySurface", {COLOR, 0, 0, SECOND, 0, 0});
+    call("GX2CopyColorBufferToScanBuffer", {shown, 1});
+    s.bridge.submit(swap, 1);
+    if (s.bridge.render_error()) { check(false, "frame " + std::to_string(f) + " of a long match: " + s.bridge.render_error()); return; }
+    if (card) { const uint64_t id = s.bridge.scan().on_card(1); check(id && card->watch(id, f), "a look at frame " + std::to_string(f)); }
+    else if (const auto* p = s.bridge.presented(1)) looks[f] = gfx::Look::of(f, p->rgba.data(), p->rgba.size());
+    take(false);
+    if (f == 599 || f == 650 || f == 1399 || f == 1401 || f == LAST_FRAME - 1) {
+      const auto* p = s.bridge.presented(1);
+      const uint32_t left = (paused ? 599 : f) % 2 ? R : G;
+      check(p && same(p->rgba[0], left) && same(p->rgba[7], B), "the picture of frame " + std::to_string(f));
+    }
+  }
+  take(true);
+  check(looks.size() == LAST_FRAME, "every screen was looked at: " + std::to_string(looks.size()));
+  unsigned wrong = 0, moved = 0;
+  for (const auto& [f, l] : looks) { wrong += l.dark() != (f >= 2000 && f < 2030); if (f > 600 && f < 1400) moved += l.sum != looks[600].sum; }
+  check(!wrong, "the black screens are the transition, and none of the pause: " + std::to_string(wrong) + " wrong");
+  check(!moved, "the picture stands still during the pause: " + std::to_string(moved) + " differ");
+  if (card) check(card->texture_bytes() <= 20 * 256, "pictures nobody uses leave the card: " + std::to_string(card->texture_bytes()) + " bytes left");
+}
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -787,7 +827,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"extended inputs", extended_inputs},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);
