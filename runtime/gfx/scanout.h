@@ -131,6 +131,10 @@ public:
   virtual bool watch(uint64_t, uint64_t) { return false; }
   virtual std::vector<Look> watched(bool) { return {}; }
   virtual uint64_t texture_bytes() const { return 0; }
+  // What the driver has compiled so far, for a file that saves the next start from compiling it again. It is made from the
+  // game's programs: keep it private. `use_compiled` before the first draw. False: it is damaged or from another card or driver.
+  virtual std::vector<uint8_t> compiled() { return {}; }
+  virtual bool use_compiled(const uint8_t* bytes, size_t count) { (void)bytes; (void)count; return false; }
   virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
   virtual void next_frame() {}
   virtual std::string report() const { return {}; }

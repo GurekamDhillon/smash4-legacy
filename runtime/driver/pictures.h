@@ -27,6 +27,17 @@ public:
       card_.reset(gfx::open_vulkan(why));
       if (!card_) { why = "NO GRAPHICS CARD: " + why; return false; }
       std::fprintf(stderr, "drawing on %s\n", card_->fault());
+      // S4_PIPELINES names a file that keeps what the driver compiled. Without it every run is a first one.
+      if (const char* file = std::getenv("S4_PIPELINES"); file && *file) {
+        compiled_ = file;
+        std::vector<uint8_t> bytes;
+        if (FILE* f = std::fopen(file, "rb")) {
+          uint8_t part[65536];
+          for (size_t n; (n = std::fread(part, 1, sizeof part, f));) bytes.insert(bytes.end(), part, part + n);
+          std::fclose(f);
+        }
+        std::fprintf(stderr, "COMPILED BEFORE: %s\n", bytes.empty() ? "nothing yet" : card_->use_compiled(bytes.data(), bytes.size()) ? "taken over" : "from another card or driver, not used");
+      }
     } else if (where != "cpu") { why = "--draw takes card, cpu or both"; return false; }
     for (size_t at = 0; at < frames.size();) {
       const size_t end = std::min(frames.find(',', at), frames.size());
@@ -86,6 +97,13 @@ public:
     if (bridge_->surfaces().clear_signed_scene || bridge_->surfaces().scene_clears)
       std::fprintf(stderr, "SCENE CLEARS %llu, diagnostic only\n", (unsigned long long)bridge_->surfaces().scene_clears);
     watch_.report(card_.get(), "screens.txt");
+    if (const auto bytes = compiled_.empty() || !card_ ? std::vector<uint8_t>{} : card_->compiled(); !bytes.empty()) {
+      FILE* f = std::fopen((compiled_ + ".new").c_str(), "wb");      // a stop in the middle must not leave half a file
+      const bool ok = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+      std::error_code no;
+      if (f && !std::fclose(f) && ok) std::filesystem::rename(compiled_ + ".new", compiled_, no);
+      if (!ok || no) std::fprintf(stderr, "what was compiled could not be kept\n");
+    }
     if (sides_) std::fprintf(stderr, "COMPARED %llu draws on the card and the CPU, %llu differences\n", (unsigned long long)sides_->compared, (unsigned long long)sides_->found);
   }
   uint64_t drawn() const { return bridge_->rendered() - bridge_->draws_left_out(); }
@@ -112,6 +130,7 @@ private:
   std::unique_ptr<gfx::DrawBridge> bridge_, other_;
   std::unique_ptr<SideBySide> sides_;            // goes before both
   std::set<uint64_t> wanted_;
+  std::string compiled_;                         // file name
   RunWatch watch_;
   std::chrono::steady_clock::duration spent_{}, written_{};
   static bool save(const std::string& name, const gfx::Scanout::Image& image) {

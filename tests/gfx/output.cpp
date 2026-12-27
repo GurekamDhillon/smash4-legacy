@@ -1763,6 +1763,26 @@ void picture_files() {
   fs::current_path(back); fs::remove_all(folder);
 }
 // The picture on its way to a window. Here nobody sees it, but the card goes through every step.
+// What the driver compiled goes into a file and comes back in another run.
+void compiled_programs() {
+  if (!card) return;
+  std::string why;
+  std::vector<uint8_t> kept;
+  gfx::Card* const other = card;
+  for (int run = 0; run < 6; ++run) {
+    std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
+    auto bytes = kept;
+    if (run == 2) bytes[bytes.size() / 2] ^= 1;                      // damaged, cut off, too short, or from another card
+    if (run == 3) bytes.resize(bytes.size() - 1);
+    if (run == 4) bytes.resize(9);
+    const bool taken = run && mine->use_compiled(bytes.data(), bytes.size());
+    check(taken == (run == 1 || run == 5), "compiled programs are taken over only when they are whole, " + std::to_string(run));
+    card = mine.get();
+    { Stage s; s.left(RED); s.expect(R, K, "drawn with programs from before, " + std::to_string(run)); check(!mine->use_compiled(kept.data(), kept.size()), "not after the first draw"); }
+    if (kept = mine->compiled(); true) check(kept.size() >= 56, "there is something to keep, " + std::to_string(kept.size()));
+    card = other;
+  }
+}
 void in_a_window() {
   if (!card) return;
   constexpr int LOST_PICTURE = -1000001004, FITS_BADLY = 1000001003, TOO_LATE = 2, LOST_WINDOW = -1000000000;   // VkResult
@@ -2071,7 +2091,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

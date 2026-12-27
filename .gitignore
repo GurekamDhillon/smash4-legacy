@@ -11,6 +11,7 @@
 *.dat
 *.nut
 *.nus3bank
+*.pipelines
 stats.json
 resultado-*.txt
 /generated/

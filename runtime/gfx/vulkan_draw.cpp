@@ -39,7 +39,7 @@ static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
   X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdFillBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
+  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreatePipelineCache) X(vkDestroyPipelineCache) X(vkGetPipelineCacheData) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdFillBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
   X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkGetQueryPoolResults) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) X(vkCmdSetDepthBias) \
@@ -152,6 +152,7 @@ public:
     if (for_window) { S4_VK_SHOW(X) }
 #undef X
     vkGetDeviceQueue(device_, family_, 0, &queue_);
+    if (const VkPipelineCacheCreateInfo empty{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO}; vkCreatePipelineCache(device_, &empty, nullptr, &compiled_)) compiled_ = VK_NULL_HANDLE;
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
     d24_ = usable(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
     // For tests: S4_D24=0 is a card without depth in 24 bits, as many are.
@@ -403,7 +404,7 @@ public:
       VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
       info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, s->module, "main", nullptr};
       info.layout = layout_;
-      if (vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline)) { pipeline = VK_NULL_HANDLE; return fail("the graphics driver refused a pipeline"); }
+      if (vkCreateComputePipelines(device_, compiled_, 1, &info, nullptr, &pipeline)) { pipeline = VK_NULL_HANDLE; return fail("the graphics driver refused a pipeline"); }
     }
     VkDescriptorSet set;
     if (!describe(nullptr, {}, set)) return false;
@@ -778,12 +779,52 @@ public:
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
     while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
   }
+  // Eight bytes of ours, how many come from the driver, their sum, and those. The driver's own start names the card.
+  static constexpr uint64_t compiled_mark = 0x31454E4950495034ull;     // 4PIPINE1
+  std::vector<uint8_t> compiled() override {
+    size_t n = 0;
+    if (!compiled_ || vkGetPipelineCacheData(device_, compiled_, &n, nullptr) || !n) return {};
+    std::vector<uint8_t> out(24 + n);
+    if (vkGetPipelineCacheData(device_, compiled_, &n, out.data() + 24)) return {};
+    if (n < sizeof(VkPipelineCacheHeaderVersionOne)) {               // llvmpipe has nothing to keep and cuts its own start short
+      VkPhysicalDeviceProperties now;
+      vkGetPhysicalDeviceProperties(physical_, &now);
+      VkPipelineCacheHeaderVersionOne start{sizeof start, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, now.vendorID, now.deviceID, {}};
+      std::memcpy(start.pipelineCacheUUID, now.pipelineCacheUUID, sizeof now.pipelineCacheUUID);
+      out.resize(24 + (n = sizeof start));
+      std::memcpy(out.data() + 24, &start, sizeof start);
+    }
+    out.resize(24 + n);
+    const uint64_t head[] = {compiled_mark, n, mix(11, out.data() + 24, n)};
+    std::memcpy(out.data(), head, sizeof head);
+    return out;
+  }
+  bool use_compiled(const uint8_t* bytes, size_t count) override {
+    uint64_t head[3];
+    VkPipelineCacheHeaderVersionOne from;
+    if (!pipelines_.empty() || count < sizeof head + sizeof from) return false;
+    std::memcpy(head, bytes, sizeof head);
+    std::memcpy(&from, bytes + sizeof head, sizeof from);
+    if (head[0] != compiled_mark || head[1] != count - sizeof head || head[2] != mix(11, bytes + sizeof head, count - sizeof head)) return false;
+    VkPhysicalDeviceProperties now;
+    vkGetPhysicalDeviceProperties(physical_, &now);
+    if (from.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || from.vendorID != now.vendorID || from.deviceID != now.deviceID || std::memcmp(from.pipelineCacheUUID, now.pipelineCacheUUID, sizeof now.pipelineCacheUUID)) return false;
+    VkPipelineCacheCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    info.initialDataSize = count - sizeof head; info.pInitialData = bytes + sizeof head;
+    VkPipelineCache with = VK_NULL_HANDLE;
+    if (vkCreatePipelineCache(device_, &info, nullptr, &with)) return false;
+    if (compiled_) vkDestroyPipelineCache(device_, compiled_, nullptr);
+    compiled_ = with;
+    return true;
+  }
   std::string report() const override {
-    char text[500];
+    char text[700];
     const double each = frame_ > 1 ? double(frame_ - 1) : 1;
-    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory (%.2f more were for nothing), %.2f out of it, %.2f ms for tiles, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures",
+    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory (%.2f more were for nothing), %.2f out of it, %.2f ms for tiles, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures\n"
+                  "COMPILED %zu pipelines in %.1f ms, %.1f ms at most for one, %llu of them known from before",
                   double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
-                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, count_.moving * 1e3 / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
+                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, count_.moving * 1e3 / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6,
+                  pipelines_.size(), count_.compiling * 1e3, count_.longest * 1e3, (unsigned long long)count_.known);
     return text;
   }
 
@@ -882,7 +923,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving, compiling, longest; uint64_t known; } count_{};
   bool fills_ = false;
   uint32_t fill_ = 0;
   bool tiles_ = false;                           // pictures can be rearranged on the card
@@ -907,6 +948,7 @@ private:
   std::map<uint64_t, Shader> shaders_;
   std::map<uint64_t, VkPipeline> pipelines_;
   std::map<uint64_t, VkSampler> samplers_;
+  VkPipelineCache compiled_ = VK_NULL_HANDLE;
   std::vector<uint32_t> indices_;
   std::vector<uint8_t> scratch_;
 
@@ -955,6 +997,8 @@ private:
       for (auto& b : batches_) vkDestroySemaphore(device_, b.arrived, nullptr);
       for (auto s : shown_) vkDestroySemaphore(device_, s, nullptr);
       if (chain_) vkDestroySwapchainKHR(device_, chain_, nullptr);
+      if (compiled_) vkDestroyPipelineCache(device_, compiled_, nullptr);
+      compiled_ = VK_NULL_HANDLE;
       vkDestroyDevice(device_, nullptr);
       device_ = VK_NULL_HANDLE;
     }
@@ -1347,7 +1391,7 @@ private:
       VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
       info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, VK_NULL_HANDLE, "main", nullptr};
       info.layout = tile_layout_;
-      const bool ok = !vkCreateShaderModule(device_, &m, nullptr, &info.stage.module) && !vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &program);
+      const bool ok = !vkCreateShaderModule(device_, &m, nullptr, &info.stage.module) && !vkCreateComputePipelines(device_, compiled_, 1, &info, nullptr, &program);
       vkDestroyShaderModule(device_, info.stage.module, nullptr);
       if (!ok) { program = VK_NULL_HANDLE; tiles_ = false; return fail("the graphics driver refused a program for tiles"); }
     }
@@ -2023,7 +2067,16 @@ private:
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering};
     info.stageCount = 2; info.pStages = stages; info.pVertexInputState = &input; info.pInputAssemblyState = &assembly; info.pViewportState = &view; info.pRasterizationState = &raster;
     info.pMultisampleState = &samples; info.pDepthStencilState = &tests; info.pColorBlendState = &merge; info.pDynamicState = &dynamics; info.layout = layout_;
-    if (vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &out)) { out = VK_NULL_HANDLE; fail("the graphics driver refused a pipeline"); }
+    // Whether it was in what use_compiled got, and how long it took: the usual reason for one slow frame
+    VkPipelineCreationFeedback told{}, each[2]{};
+    VkPipelineCreationFeedbackCreateInfo tell{VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO, &rendering, &told, 2, each};
+    info.pNext = &tell;
+    const auto start = std::chrono::steady_clock::now();
+    const VkResult made = vkCreateGraphicsPipelines(device_, compiled_, 1, &info, nullptr, &out);
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    count_.compiling += took; count_.longest = std::max(count_.longest, took);
+    count_.known += (told.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) && (told.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT);
+    if (made) { out = VK_NULL_HANDLE; fail("the graphics driver refused a pipeline"); }
     return out;
   }
   bool describe(const Shader* pixel, const std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots>& views, VkDescriptorSet& set) {

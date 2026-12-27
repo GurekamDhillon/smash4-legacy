@@ -27,6 +27,23 @@ gfx::sink = ...;                                                       // give e
   memory while the command is submitted. A list of commands kept for later is
   not a picture any more once the game went on.
 
+## Programs compiled before
+
+The first use of a program makes the driver compile it, and that frame is late. To keep
+what was compiled for the next start:
+
+```cpp
+card->use_compiled(bytes.data(), bytes.size());        // before the first draw. False: not from this card and driver
+std::vector<uint8_t> bytes = card->compiled();         // at the end, before the card goes
+```
+
+- The file is made from the game's programs. Keep it beside the saves or in
+  `private/`, never in the repository. `*.pipelines` is ignored by git.
+- Write it under another name and rename it, so that a crash leaves the old one.
+- `headless --draw card` does all this with `S4_PIPELINES=file`. The line
+  `COMPILED` says how long the driver took, how long for one at most, and how
+  many were known from before.
+
 ## Each frame
 
 ```cpp
