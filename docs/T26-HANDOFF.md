@@ -1,5 +1,7 @@
 # T26 | Smash 4 Legacy | 15 project points
 
+**Updated assignment.** Follow [the shared handoff](agents/START.md) and [T26's current queue](agents/T26.md). The old first PR below has been superseded by Peace's merged stage models. Keep this page for historical setup and reference only.
+
 Start a draft PR for deterministic stage selection today. You can finish the first PR with a full Git clone, Python 3.12 and a C++20 compiler. No game dump, 4XM package, GPU or Discord credentials are needed for that PR.
 
 ## 1. Get a clean checkout
