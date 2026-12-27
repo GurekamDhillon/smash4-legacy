@@ -2,7 +2,7 @@
 // synthetic, stays in memory and is never read by the public tracker.
 import assert from 'node:assert/strict'
 import course from './public/course.json' with { type: 'json' }
-import { fingerprint, score } from './public/rules.mjs'
+import { fingerprint, score, gloryRelease } from './public/rules.mjs'
 
 const criteria = course.stages.flatMap(stage => stage.checks)
 const ids = criteria.map(c => c.id)
@@ -31,7 +31,17 @@ const shootout={scope:'real-pc-match',revision,same_machine:true,target_met:true
     control,cache,paired:14,target_met:true,same_rules:i!==3,profile:i===3?'legacy':'vanilla',
     p95_work_reduction:22,work_interval:[5,30],p99_present_reduction:0,p95_button_reduction:0
   })))}
+const crossplay={revision,scope:'real-4glory',independent:true,version:'0.3.18',
+  matchedProfiles:['vanilla','legacy','4xm-1.8.2'],backends:['native','cemu-poyo'],
+  runtimes:2,roles:2,roomSizes:7,roomGames:56,rankedGames:8,unrankedGames:8,
+  directGames:24,games:96,rematches:48,correctedGames:96,matchedReplays:96,
+  profileRefusals:4,versionRefusals:4,desyncs:0}
+const release={product:'4Glory',latestVersion:'0.3.19',minOnlineVersion:'0.3.18',installerRequiresAlpha:true}
+assert.deepEqual(gloryRelease(release),{latest:'0.3.19',minimum:'0.3.18',alpha:true})
+for(const bad of [null,{}, {...release,product:'clone'}, {...release,minOnlineVersion:'0.3.20'},
+    {...release,latestVersion:'0.3.18<script>'},{...release,minOnlineVersion:18}])assert.equal(gloryRelease(bad),null)
 const metrics = {
+  'live-crossplay': {platformPairs:1,bothRoles:true,differences:0,crossplay},
   'candidate-review': {shootout},
   'generated-compile': { files: 1525, compiled: 1525, errors: 0, linked: true },
   'import-coverage': { requested: 841, resolved: 841, missing: 0 },
@@ -85,6 +95,14 @@ function wrong(id, changes) {
   invalid(id, { metrics: { ...results[id].metrics, ...changes } })
 }
 
+for(const key of Object.keys(crossplay)){
+  wrong('live-crossplay',{crossplay:{...crossplay,[key]:null}})
+}
+for(const patch of [{scope:'simulation'},{version:'0.3.17'},{revision:previous},{roles:1},{correctedGames:95},
+   {matchedProfiles:['vanilla']},{backends:['native','native']},{independent:false},{desyncs:1}]){
+  wrong('live-crossplay',{crossplay:{...crossplay,...patch}})
+}
+for(const patch of [{crossplay:null},{bothRoles:false},{platformPairs:0},{differences:1}])wrong('live-crossplay',patch)
 const start = run({})
 assert.equal(start.percent, 0)
 assert.equal(start.totals.pending, 282)
@@ -204,6 +222,7 @@ for (const id of Object.keys(draft)) {
   delete missing[id]
   assert.throws(() => run(missing), /Sign-off/, 'Signed with missing check ' + id)
   const stale = { ...results, [id]: { ...results[id], revision: previous } }
+  if(id==='live-crossplay')stale[id].metrics={...results[id].metrics,crossplay:{...crossplay,revision:previous}}
   if(id==='candidate-review')stale[id].metrics={shootout:{...shootout,revision:previous}}
   assert.throws(() => run(stale), /Sign-off/, 'Signed across revisions for ' + id)
 }

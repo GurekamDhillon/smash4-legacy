@@ -6,7 +6,7 @@ We are making Smash 4 feel like Melee, the way Legacy TE did it for Brawl, as a 
 
 ## Release comparison added 26 December 2026
 
-Hero requires a [same-PC comparison](PC-COMPARISON.md) against every applicable Smash 4 build. Include Smash4PC, Cemu and the available 4Glory and 4xM configurations. The original survey below is historical. Retest availability before release.
+Hero requires full [4Glory rollback compatibility](ONLINE-COMPATIBILITY.md) before release. Hero also requires a [same-PC comparison](PC-COMPARISON.md) against every applicable Smash 4 build. Include Smash4PC, Cemu and the available 4Glory and 4xM configurations. The original survey below is historical. Retest availability before release.
 
 ## How to use this file
 

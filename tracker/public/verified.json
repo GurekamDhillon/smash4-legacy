@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T05:52:15.799Z",
+  "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
+  "updated": "2026-12-27T06:10:54.727Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1776,6 +1776,11 @@
       "proof": "tests/test_no_game_files.py",
       "milestone": "fixture",
       "note": "The public history and ignore checks passed before the previous merge. The eventual distribution archive needs its own inspection and final history check."
+    },
+    "live-crossplay": {
+      "state": "blocked",
+      "at": "2026-12-27T06:10:54.727Z",
+      "note": "4Glory requires 0.3.18 online. The local v304 update matched our expected digest, but its whole-file CRC32 differed from their published value. Missing US base media, the supported protocol and authorized partners still block real native and Cemu-Poyo games."
     }
   },
   "events": [
@@ -2691,6 +2696,29 @@
       "name": "Seimy’s new renderer compared at frame 2,940",
       "note": "On the same partial title, Seimy’s PR #42 drew 476 of 574 calls near frame 2,940. The prior run drew 466. The renderer reported 10 assumptions and 98 omitted calls. Both displays produced images and all 60 compared states matched. This sample does not establish complete rendering, sustained speed or a playable rematch.",
       "source": "45ec3d862270a30d184814ca6495ca6202b91b3d"
+    },
+    {
+      "id": "live-crossplay",
+      "at": "2026-12-27T05:59:21.609Z",
+      "name": "4Glory rollback required for release",
+      "author": "Hero",
+      "note": "4Glory now requires 0.3.18 online. Its closed alpha requires an invite. We still need the supported protocol, complete US base content and approved partners on both runtimes. No cross-client match has passed."
+    },
+    {
+      "at": "2026-12-27T06:10:53.727Z",
+      "id": "live-rematch",
+      "author": "Hero",
+      "source": "07f7fc65afc920a8d15bd5ec807bea1d14805e18",
+      "name": "Both players can host the session test",
+      "note": "Legacy and Vanilla passed both listener roles with rematches. Eight simulated games covered 960 confirmed player frames and 301 rewinds without a difference. The driver now checks the player seat and rejects conflicting peer identities. No external client participated."
+    },
+    {
+      "at": "2026-12-27T06:10:54.727Z",
+      "id": "live-crossplay",
+      "author": "Hero",
+      "source": "0b09a09abb074a60df0bbee6a28df8171d99b0b9",
+      "name": "4Glory file check found a checksum difference",
+      "note": "4Glory requires 0.3.18 online. The local v304 update matched our expected digest, but its whole-file CRC32 differed from their published value. Missing US base media, the supported protocol and authorized partners still block real native and Cemu-Poyo games. The audit now requires 96 actual cross-client games and eight pre-game refusals. No cross-client games verified yet."
     }
   ]
 }
