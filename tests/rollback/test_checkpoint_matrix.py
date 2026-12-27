@@ -32,6 +32,22 @@ def exercise(schedule, early, frames=36, omit=None):
 
 
 class Schedules(unittest.TestCase):
+    def test_first_guess_not_replays(self):
+        stats = dict(predicted=15, first_predictions=8, first_early=4, early_used=10,
+                     prediction_matches=5, repeat_matches=4, rescued=2, introduced=1, both_missed=2)
+        peers.validate_predictions(stats,8,True)
+        for k in stats:
+            with self.assertRaises(cp.Failed):
+                peers.validate_predictions({**stats,k:-1},8,True)
+        for k,v in (("prediction_matches",4),("repeat_matches",3),("first_predictions",9),
+                    ("first_early",2),("early_used",3),("early_used",16),("predicted",7)):
+            with self.assertRaises(cp.Failed):
+                peers.validate_predictions({**stats,k:v},8,True)
+        with self.assertRaises(cp.Failed):
+            peers.validate_predictions(stats,8,False)
+        with self.assertRaises(cp.Failed):
+            peers.validate_predictions({**stats,"both_missed":6,"prediction_matches":1,"repeat_matches":0},8,True)
+
     def test_faults_must_arrive_in_both_directions(self):
         for source in (0,1):
             for fault in ("duplicate","reorder"):
@@ -113,6 +129,8 @@ class Schedules(unittest.TestCase):
             results = [dict(confirmed=36, ack=36, confirmed_rows=36, max_rows_in_tick=1,
                             max_ticks_without_row=8, last_row_tick=43, rewinds=2,
                             replayed=5-int(early), stalls=1, predicted=10, early_used=int(early),
+                            first_predictions=10, repeat_matches=7, first_early=int(early),
+                            prediction_matches=7, rescued=0, introduced=0, both_missed=3,
                             samples_exact=0, samples_judged=int(early),
                             commits_received=d["delivered_commits"], acks_received=d["delivered_acks"],
                             tv_blocks=200,gamepad_blocks=200)
@@ -122,6 +140,13 @@ class Schedules(unittest.TestCase):
         with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
             runs, comparisons = cp.matrix(paths, expected, None, None, [])
         self.assertEqual((len(runs),len(comparisons)), (12,6))
+        policy=[]
+        with patch.object(cp,"match",side_effect=fake) as call, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cp.matrix(paths,expected,None,None,[],policy=policy),(runs,comparisons))
+            self.assertEqual([args.kwargs["checkpoint"] for args in call.call_args_list],
+                             [[],[],["--coalesce-late-stick"]]*6)
+        self.assertEqual(len(policy),6)
+        self.assertTrue(all(d["coalesced_minus_immediate"]["replayed"]==0 for d in policy))
         self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
         report = dict(complete=True, task10_accepted=False, origin=3000, frames=36,
                       scope="partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay",
@@ -181,7 +206,7 @@ class Schedules(unittest.TestCase):
                 p.poll.return_value = p.wait.return_value = 0
                 second = wrong_row if slot == fault_slot else "101 2 e f g h"
                 p.stdout = io.StringIO("S 10\nA 0\nS 10\nH 100 1 a b c d\nH "+second+
-                                       "\nA 2\nS 10\nD 2 2 0 0 0 0 0 0 0 0 2 1 10 10\n")
+                                       "\nA 2\nS 10\nD 2 2 0 0 0 0 0 0 0 0 2 1 10 10 0 0 0 0 0 0 0\n")
                 return p
             sock = MagicMock()
             sock.__enter__.return_value = sock

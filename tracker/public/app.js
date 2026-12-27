@@ -73,6 +73,7 @@ function overview(){
   comparison()
   const {totals:t,checks}=board
   const {people,percent,assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
+  const retained=teamScore(board,{},latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
   const focus=['rollback-budget','vulkan-output','menu-navigation','legal-stages']
@@ -94,7 +95,9 @@ function overview(){
     const next=checks.find(c=>c.id===focus[i]&&c.state!=='pass')||checks.find(c=>c.state==='active')||checks.find(c=>c.state!=='pass')
     const tally=count('pass')+' / '+checks.length+' passed · '+count('active')+' active'+(count('blocked')?' · '+count('blocked')+' blocked':'')
     const scope='#tests?owner='+work.name
+    const base=retained.people[i].points, live=people[i].points-base
     el.insertAdjacentHTML('beforeend','<a class="crew-checks" href="'+scope+'" aria-label="'+work.name+' checks, '+tally+'">'+tally+icon('arrow')+'</a>'+
+      (live>0?'<span class="point-split">'+base.toFixed(1)+' retained · +'+live.toFixed(1)+' from activity</span>':'')+
       (next?'<div class="assignment"><em>Next</em> <a href="'+scope+'&amp;check='+next.id+'">'+escape(next.name)+'</a></div>':'')+'<span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
       (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
   }
@@ -105,7 +108,7 @@ function overview(){
   $('#meter').setAttribute('aria-label','Estimated progress')
   $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
   $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
-  $('#basis').textContent='How the team total works ↗'
+  $('#basis').textContent=percent>retained.percent?retained.percent.toFixed(1)+' retained + '+(percent-retained.percent).toFixed(1)+' activity points ↗':'How the team total works ↗'
   $('#age').textContent='Test report · '+date(board.updated,true)
   const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
   $('#summary').style.setProperty('--states',states.length)
@@ -218,6 +221,7 @@ function detail(c){
   ${r?'<p class="meta">'+date(r.at)+(r.review?' · '+escape(r.review):'')+'</p>':''}
   ${r?.milestone?'<p><strong>'+milestones[r.milestone].label+'</strong> · '+milestones[r.milestone].share+'% of this check’s estimated weight retained. With current activity, '+checkShare(c,signals[c.id])+'%. The pass criteria are still open.</p>':''}
   ${c.state==='pending'&&checkShare(c,signals[c.id])?'<p><strong>Activity detected</strong> · '+checkShare(c,signals[c.id])+'% estimated. The test still needs a reviewed result.</p>':''}
+  ${c.state==='active'&&checkShare(c,signals[c.id])>checkShare(c)?'<p>Activity raised this check from '+checkShare(c)+'% to '+checkShare(c,signals[c.id])+'% of its weight. That extra credit can expire. The reviewed result stays on the tracker.</p>':''}
   ${/^[a-f0-9]{40}$/.test(r?.revision)&&typeof r?.proof==='string'&&/^[a-zA-Z0-9_./-]+$/.test(r?.proof)&&!r.proof.includes('..')?link('blob/'+r.revision+'/'+r.proof,'Review source at '+r.revision.slice(0,7)):''}
   <button class="action" id="related">All ${escape(c.group.toLowerCase())} tests ${icon('right')}</button>`)
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}

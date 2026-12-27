@@ -146,7 +146,10 @@ int main(int argc, char** argv) {
                       << ' ' << s.replayed << ' ' << s.largest << ' ' << s.stalls << ' ' << s.early
                       << ' ' << s.speculative << ' ' << link.samples().judged() << ' ' << link.samples().exact()
                       << ' ' << x.commits_received << ' ' << x.acks_received
-                      << ' ' << blocks[0] << ' ' << blocks[1] << std::endl;
+                      << ' ' << blocks[0] << ' ' << blocks[1]
+                      << ' ' << s.first_predictions << ' ' << s.first_early
+                      << ' ' << s.prediction_matches << ' ' << s.repeat_matches
+                      << ' ' << s.rescued << ' ' << s.introduced << ' ' << s.both_missed << std::endl;
             return 0;
         }
         std::istringstream in(line);

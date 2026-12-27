@@ -154,23 +154,37 @@ def verify_pair(runs, frames):
             for k in keys}
 
 
-def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None):
+def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None, policy=None):
     runs, comparisons = [], []
     for delays in SCENARIOS:
         pair = []
-        for early in (False, True):
+        for arm in range(2 if policy is None else 3):
+            early = arm > 0
             schedule = Schedule(delays)
+            options = [*checkpoint, "--coalesce-late-stick"] if arm == 2 else checkpoint
             run = match(paths, expected, min(delays), early, False, bins=bins, image=image,
-                        checkpoint=checkpoint, scheduler=schedule, initial=initial)
+                        checkpoint=options, scheduler=schedule, initial=initial)
             schedule.validate(early, len(expected))
             run.pop("held_two_extra_ticks")  # specific to peers.py's original injector
             run.update(one_way_ms=delays, scheduled_ticks=schedule.ticks, faults=schedule.impaired,
                        directions=schedule.totals, control_schedule=schedule.control.hexdigest())
             pair.append(run)
-            print(f"Checked {delays} ms one way, early={early}, 2 x {len(expected)} rows", flush=True)
-        delta = verify_pair(pair, len(expected))
+            label = ("off", "immediate", "coalesced")[arm]
+            print(f"Checked {delays} ms one way, {label}, 2 x {len(expected)} rows", flush=True)
+        delta = verify_pair(pair[:2], len(expected))
+        if policy is not None:
+            other = verify_pair([pair[0], pair[2]], len(expected))
+            for peers in zip(*(arm["peers"] for arm in pair)):
+                for key in ("first_predictions", "repeat_matches"):
+                    if len({p[key] for p in peers}) != 1:
+                        raise Failed(f"prediction baseline changed between arms: {key}")
+                for key in ("first_early", "prediction_matches", "rescued", "introduced", "both_missed"):
+                    if peers[1][key] != peers[2][key]:
+                        raise Failed(f"late stick policy changed first guesses: {key}")
+            policy.append({"run": pair[2], "coalesced_minus_off": other,
+                           "coalesced_minus_immediate": {k: other[k] - delta[k] for k in delta}})
         comparisons.append({"one_way_ms": delays, "on_minus_off": delta})
-        runs.extend(pair)
+        runs.extend(pair[:2])
         if save:
             save(runs, comparisons)
     return runs, comparisons
@@ -304,7 +318,11 @@ def main():
                     help="paired OFF/ON on all four delays plus asymmetric jitter, burst loss and reordering")
     ap.add_argument("--record-progress", action="store_true",
                     help="host only, record a completed partial matrix in the local tracker for review")
+    ap.add_argument("--compare-stick", action="store_true",
+                    help="add a third arm for late left-stick coalescing on each matrix link")
     args = ap.parse_args()
+    if args.compare_stick and (not args.matrix or args.record_progress):
+        ap.error("--compare-stick needs --matrix and a private diagnostic report")
     if args.record_progress and not (args.matrix and args.partial_archives):
         ap.error("--record-progress requires --matrix and --partial-archives")
     if args.partial_archives and not args.game:
@@ -365,13 +383,16 @@ def main():
                   "task10_accepted": False, "reference": meta, "checkpoint": rows[0],
                   "origin": args.origin, "frames": args.frames}
         if args.matrix:
+            policy = [] if args.compare_stick else None
+            if policy is not None:
+                header["stick_comparison"] = policy
             def snapshot(checked, deltas):
                 # Immutable partial receipts never occupy the final report path.
                 path = args.report.with_suffix(f".pair-{len(deltas)}.partial.json")
                 with path.open("x", encoding="utf-8") as out:
                     json.dump(dict(header, complete=False, runs=checked, comparisons=deltas), out, indent=2)
             runs, comparisons = matrix(paths, expected, args.bins, args.image, checkpoint,
-                                       initial=initial, save=snapshot)
+                                       initial=initial, save=snapshot, policy=policy)
         if args.compare:
             cases.extend([(80, False, False), (80, True, True)])
         for ms, early, faults in cases:

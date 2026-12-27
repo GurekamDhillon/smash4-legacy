@@ -144,6 +144,20 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     await refresh(70)
     await page.waitForFunction(()=>window.rises===1&&!document.querySelector('#hero').classList.contains('gained'))
     assert.equal(await refresh(70),1,'same score')
+    const parts=await page.locator('#basis').innerText()
+    const [,kept,recent]=parts.match(/([\d.]+) retained \+ ([\d.]+) activity points/i)
+    const actual=Number(await page.locator('#meter').getAttribute('aria-valuenow'))
+    assert.equal(+(Number(kept)+Number(recent)).toFixed(1),actual)
+    const crew=await page.locator('#crew>div').evaluateAll(cards=>cards.map(c=>({
+      total:parseFloat(c.querySelector('strong').innerText),
+      split:c.querySelector('.point-split')?.innerText
+    })))
+    assert.ok(crew.some(c=>c.split))
+    for(const c of crew)if(c.split){
+      const [,base,bonus]=c.split.match(/([\d.]+) retained · \+([\d.]+) from activity/i)
+      assert.equal(+(Number(base)+Number(bonus)).toFixed(1),c.total)
+    }
+    assert.equal(Math.min(99.9,+crew.reduce((sum,c)=>sum+c.total,0).toFixed(1)),actual)
     assert.deepEqual(failures,[])
     await page.close()
     console.log('PASS local score animation and crew layout',w)

@@ -24,7 +24,23 @@ IMAGE = FIXTURE / "gen/image.bin"
 BINS = FIXTURE / "out"
 STATS = ("confirmed", "ack", "rewinds", "replayed", "deepest", "stalls", "early_used",
          "predicted", "samples_judged", "samples_exact", "commits_received", "acks_received",
-         "tv_blocks", "gamepad_blocks")
+         "tv_blocks", "gamepad_blocks", "first_predictions", "first_early", "prediction_matches",
+         "repeat_matches", "rescued", "introduced", "both_missed")
+
+
+def validate_predictions(s, frames, early):
+    # Only the first guess for each speculative frame counts. Replays can
+    # use a later hint, and are charged to early_used and predicted instead.
+    seen = s["first_predictions"]
+    changed = s["rescued"] + s["introduced"]
+    if (any(type(n) is not int or n < 0 for n in s.values()) or
+            not changed <= s["first_early"] <= min(s["early_used"], seen) or
+            changed + s["both_missed"] > seen or s["early_used"] > s["predicted"] or
+            seen > min(frames, s["predicted"]) or
+            s["prediction_matches"] + s["introduced"] + s["both_missed"] != seen or
+            s["repeat_matches"] + s["rescued"] + s["both_missed"] != seen or
+            (not early and s["first_early"])):
+        raise Failed("inconsistent first-prediction counts")
 
 
 def scripts(folder, frames, bins=BINS):
@@ -205,6 +221,7 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             if words[0] != "D" or len(words) != len(STATS) + 1 or p.wait(timeout=30) != 0:
                 raise Failed(f"peer {slot} did not complete")
             s = dict(zip(STATS, map(int, words[1:])))
+            validate_predictions(s, frames, early)
             if s["confirmed"] != frames or s["ack"] != frames or s["deepest"] > 7:
                 raise Failed("invalid confirmation count or excessive rewind")
             if s["tv_blocks"] != s["gamepad_blocks"] or not 5 * frames <= s["tv_blocks"] <= 6 * frames:
