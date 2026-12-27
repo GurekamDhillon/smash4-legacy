@@ -2,6 +2,16 @@
 
 ## Cost of a deep correction
 
+The diagnostic parser reports `load_plus_seven_ms` for the budget comparison.
+For each trial it adds the measured restore and seven simulation steps before
+ranking the samples. P50, P95 and P99 use nearest rank. The threshold counts
+every sample at or above 12,000,000 ns before formatting. Compare the same
+inputs, build settings and checkpoint sequence in both orders. Keep the
+inclusive `seven_ms` value too. A fast simulation can still miss a frame
+after repeated saves, hashes or display work. A trial log must retain the
+partial-title marker and must never be submitted for live acceptance when
+the installation is incomplete.
+
 The release clock in `rollback_trial` still measures one restore and seven
 steps. A real peer can also cross six older checkpoints, save six new ones
 and hash each corrected frame. Use `correction_cost` to time that driver

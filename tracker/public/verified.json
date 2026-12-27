@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T04:59:01.119Z",
+  "updated": "2026-12-27T05:27:35.564Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -540,11 +540,11 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-27T04:41:37.736Z",
-      "revision": "68c55b3f3d9ddecc32a3108616b30b070f85b64e",
-      "proof": "tests/rollback/correction_cost.cpp",
+      "at": "2026-12-27T05:27:35.564Z",
+      "revision": "7bbc544f8941e7ffa7f879295f3c23c31bbedd57",
+      "proof": "tests/rollback/correction_cost.py",
       "milestone": "partial",
-      "note": "Across the same partial-title route, the median seven-frame correction including captures and checks fell from 851.98 ms to 163.12 ms with Windows write tracking. All 96 corrected points matched in each mode. Even the fastest WATCH sample took 128.15 ms. Every sample missed 12 ms. Complete-match testing over 10,000 windows remains open."
+      "note": "Four interleaved tests on the partial title matched 384 corrected points. Median restore plus seven steps was 65.28 ms before the graphics change and 67.65 ms with it, excluding capture and hashing. The original path was restored. All 48 trials missed 12 ms. These reuse three checkpoints and do not count toward the 10,000 full-match windows."
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -825,11 +825,11 @@
     },
     "repeat-match": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "On the same partial title, 36 consecutive absolute frames on each of two independent guests matched a linear reference across six network schedules. Full game replay through a result remains open.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "partial"
+      "at": "2026-12-27T05:27:35.564Z",
+      "revision": "7b842f5d6d0640b56007ae789007d7036b6a80be",
+      "proof": "tools/card_check.py",
+      "milestone": "partial",
+      "note": "The extended script reached frame 12,100 with the partial installation and logged 9,161 states. All 220 frames shared with the earlier diagnostic matched. The script attempts to resume after pause and continue through results. It cannot establish a playable rematch or full-game determinism."
     },
     "rewind-match": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -976,12 +976,12 @@
       "proof": "tests/host/session_fake.py"
     },
     "match-input": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The host tests covered player assignment, changing input before commit, release and reconnect. They used simulated reports. Individual fighter reactions in a playable match remain unverified.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/menu_bridge.cpp"
+      "at": "2026-12-27T05:27:35.564Z",
+      "revision": "538d38343156ecd2618cc392b9000245c2b5851c",
+      "proof": "tests/rollback/pad_responses.cpp",
+      "milestone": "partial",
+      "note": "Independent stick and attack trials on the incomplete title gave distinct graphics and audio responses for P1 and P2. Neutral, P1, P2 and both ran twice from frame 3000. All 480 repeated rows and 16 restores matched. The correct fighter for each port still needs visual confirmation."
     },
     "live-rematch": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1016,12 +1016,12 @@
       "milestone": "partial"
     },
     "disconnect-recovery": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The session tests reject stalled or exited guests without reporting a win or rematch. Real in-match disconnects and a successful reconnect still need verification.",
       "state": "active",
+      "at": "2026-12-27T05:27:35.564Z",
+      "revision": "2b9821712bf140ad78ef2f50e329ade1d28b7a0d",
+      "proof": "tests/netplay/rematch_timing.cpp",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/direct_session.py"
+      "note": "A late ping reply from the previous match could overwrite current timing. Tests now cover resets, duplicates, delayed replies, clock wrap and newer acknowledgements. Live disconnect and rematch checks across two computers remain open."
     },
     "l-cancel-feedback": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -2507,6 +2507,46 @@
       "author": "Hero",
       "name": "First predictions counted separately from replay work",
       "note": "A longer synthetic trial matched 21,600 confirmed rows. Both early settings corrected 269 first guesses and introduced 10 errors versus repeating the last pad. Grouping eligible late hints saved 908 replayed frames. Physical input response and internet play remain open."
+    },
+    {
+      "id": "match-input",
+      "name": "Both controller streams changed the running title",
+      "note": "Independent stick and attack trials on the incomplete title gave distinct graphics and audio responses for P1 and P2. Neutral, P1, P2 and both ran twice from frame 3000. All 480 repeated rows and 16 restores matched. The correct fighter for each port still needs visual confirmation.",
+      "at": "2026-12-27T05:27:35.564Z",
+      "source": "538d38343156ecd2618cc392b9000245c2b5851c",
+      "author": "Hero"
+    },
+    {
+      "id": "disconnect-recovery",
+      "name": "Rematches ignore old timing replies",
+      "note": "A late ping reply from the previous match could overwrite current timing. Tests now cover resets, duplicates, delayed replies, clock wrap and newer acknowledgements. Live disconnect and rematch checks across two computers remain open.",
+      "at": "2026-12-27T05:27:35.564Z",
+      "source": "2b9821712bf140ad78ef2f50e329ade1d28b7a0d",
+      "author": "Hero"
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Kept the original graphics path after a slower trial",
+      "note": "Four interleaved tests on the partial title matched 384 corrected points. Median restore plus seven steps was 65.28 ms before the graphics change and 67.65 ms with it, excluding capture and hashing. The original path was restored. All 48 trials missed 12 ms. These reuse three checkpoints and do not count toward the 10,000 full-match windows.",
+      "at": "2026-12-27T05:27:35.564Z",
+      "source": "7bbc544f8941e7ffa7f879295f3c23c31bbedd57",
+      "author": "Hero"
+    },
+    {
+      "id": "repeat-match",
+      "name": "Extended recording reached frame 12,100",
+      "note": "The extended script reached frame 12,100 with the partial installation and logged 9,161 states. All 220 frames shared with the earlier diagnostic matched. The script attempts to resume after pause and continue through results. It cannot establish a playable rematch or full-game determinism.",
+      "at": "2026-12-27T05:27:35.564Z",
+      "source": "7b842f5d6d0640b56007ae789007d7036b6a80be",
+      "author": "Hero"
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Offscreen TV and GamePad samples exposed missing draws",
+      "note": "Both outputs produced images before and after the scripted pause. The first sparse sample window drew 466 of 574 calls. Missing uniforms, vertex data and unsupported texture operations still need review. Sparse diagnostics omit intermediate graphics history and cannot certify full rendering.",
+      "at": "2026-12-27T05:27:35.564Z",
+      "source": "f05a8df08ba12e4fb5ab2336d5b03809bbd349d9",
+      "author": "Hero"
     }
   ]
 }

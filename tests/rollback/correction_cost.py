@@ -10,6 +10,7 @@ import sys
 FIELDS = ("restore", "capture", "steps", "hash", "seven", "full", "loaded", "saved", "switches")
 PARTIAL = "diagnostic incomplete base title"
 ROW = re.compile(r"\d+ \d+(?: [0-9A-F]{16}){4}")
+LIMIT_NS = 12_000_000
 
 
 def require(ok, reason):
@@ -56,9 +57,11 @@ def analyze(lines, reference, first, windows, stride, repeats):
             f = frames[len(refs)]
             require(reference[11 + f - lo] == row, f"different straight frame {f}")
             refs.append(f)
-        elif re.fullmatch(r"cost(?: \d+){13}", line):
+        elif re.fullmatch(r"cost(?: [0-9]{1,20}){13}", line):
             f, port, trial, changed, *nums = map(int, line.split()[1:])
-            require(changed in (0,1) and nums[4] >= sum(nums[:4]) and nums[5] >= nums[4] > 0,
+            restore, capture, steps, hashing, seven, full = nums[:6]
+            require(changed in (0,1) and max(nums) < 2**64 and restore > 0 and steps > 0 and
+                    restore + capture + steps + hashing <= seven <= full,
                     "inconsistent correction metrics")
             responses += changed
             samples.append((f,trial,port))
@@ -78,8 +81,18 @@ def analyze(lines, reference, first, windows, stride, repeats):
                 and sum(t for _, t in buckets) <= totals[1], "inconsistent slice counters")
     summary = dict(revision=revision, mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
                    changed=responses, reference_frames=len(frames), corrected_points=len(samples)*8)
+    # Same nearest-rank rule as profile_replay.py. Pair fields before sorting:
+    # seven also includes six captures, seven hashes and timer overhead.
+    ordered = sorted(r + s for r, s in zip(values["restore"], values["steps"]))
+    n = len(ordered)
+    def quantile(p):
+        return ordered[(n*p + 99)//100 - 1] / 1_000_000
+    summary["load_plus_seven_ms"] = dict(
+        samples=n, min=ordered[0]/1_000_000, p50=quantile(50), p95=quantile(95),
+        p99=quantile(99), max=ordered[-1]/1_000_000,
+        at_or_over_12=sum(ns >= LIMIT_NS for ns in ordered))
     for key in ("seven", "full"):
-        summary[key + "_at_or_over_12_ms"] = sum(ns >= 12_000_000 for ns in values[key])
+        summary[key + "_at_or_over_12_ms"] = sum(ns >= LIMIT_NS for ns in values[key])
     for name, numbers in values.items():
         scale = 1_000_000 if name in FIELDS[:6] else 1
         summary[name + ("_ms" if scale > 1 else "")] = [round(x/scale,4) for x in (min(numbers),median(numbers),max(numbers))]
