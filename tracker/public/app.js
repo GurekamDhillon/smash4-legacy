@@ -37,7 +37,9 @@ function overview(){
   const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Connect P2 and saved options','Test seed restore across processes']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)
-    const action=work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
+    const newest=work.commit&&(!work.latest||Date.parse(work.commit.at)>Date.parse(work.latest.date))
+    const action=newest?link('commit/'+work.commit.sha,work.commit.title.slice(0,62)):
+      work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
     el.insertAdjacentHTML('beforeend','<div class="assignment"><em>Next</em> '+tasks[i]+'</div><span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
       (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
   }
@@ -77,18 +79,20 @@ function tests(){
 }
 const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
+  const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
+    note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')})):relayFeed
   const items=[
     ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
     ...pulls,
     ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
-    ...rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
-      note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')}))
+    ...relayItems
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const html=v=>{
     const el=v.url?'a':'div'
     return `<${el} class="entry" ${v.url?'href="'+v.url+'"':''} ${v.from==='github'?'target="_blank" rel="noopener"':''}><time>${date(v.at,true)}</time><span class="who ${v.from}">${icon(v.symbol)}</span><div><strong>${escape(v.name)}</strong><p>${escape(v.note)}</p></div>${v.url?icon(v.from==='test'?'arrow':'external'):''}</${el}>`
   }
   $('#latest').innerHTML=items.slice(0,5).map(html).join('')
+  $('#relay-latest').innerHTML=relayItems.slice(0,2).map(html).join('')
   $('#history').innerHTML=items.filter(v=>feed==='all'||v.from===feed).map(html).join('')||'<p class="empty">'+(feed==='relay'&&!access?'<button class="action" id="teamOpen">Connect a private Relay view ↗</button>':'No activity in this feed yet.')+'</p>'
   if($('#teamOpen'))$('#teamOpen').onclick=team
 }
@@ -243,7 +247,33 @@ function render(report) {
   activity()
   route(false)
 }
-let lastBuild,teamWork=workSummary([]),prsAvailable=false
+let lastBuild,teamWork=workSummary([]),prsAvailable=false,relayFeed=[]
+let lastCards=''
+function integration(data){
+  relayFeed=(data.relayActivity||[]).map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',
+    name:'Relay · local development',note:r.commits+' commit observations · '+r.updates+' work updates'}))
+  if(data.buildStatus){
+    const b=describeBuild(data.buildStatus)
+    if(b)relayFeed.unshift({at:new Date(b.at).toISOString(),from:'relay',symbol:'online',name:'Relay · optimized PC build',note:b.label+' · '+b.steps})
+  }
+  relayFeed.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const prs=data.pulls||[]
+  const received=[...prs].filter(p=>p.created).sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0]
+  const current=prs.filter(p=>!p.merged)
+  const merged=prs.filter(p=>p.merged&&p.mergedAt).sort((a,b)=>Date.parse(b.mergedAt)-Date.parse(a.mergedAt))[0]
+  const card=(kind,label,p,at,desc)=>'<a class="pr-event '+kind+'" target="_blank" rel="noopener" href="'+git+(p?'/pull/'+Number(p.id):'/pulls')+'">'+
+    '<small>'+icon(kind==='done'?'pass':kind==='review'?'active':'github')+label+'</small><strong>'+escape(p?'#'+p.id+' · '+contributor(p.user):desc)+'</strong>'+
+    '<span>'+escape(p?p.title:'View GitHub queue')+'</span><time>'+(at?date(at,true):'')+'</time></a>'
+  const taking=current.find(p=>p.head&&reviewed[p.id]===p.head)
+  const content=card('in','Received',received,received?.created,'Waiting for a PR')+
+    card('review',taking?'Integration tests':current.length?'Awaiting review':'Review queue',taking||current[0],(taking||current[0])?.date,'Queue clear')+
+    card('done','Merged',merged,merged?.mergedAt,'No merges recorded')+
+    '<div class="pr-queue">'+(data.prOnline?'':'Last known PRs · ')+current.length+' open '+
+      current.map(p=>'<a href="'+git+'/pull/'+Number(p.id)+'" target="_blank" rel="noopener" title="'+escape(p.title)+'">#'+Number(p.id)+'</a>').join('')+'</div>'
+  $('#team-live').hidden=!prs.length&&!relayFeed.length
+  if(lastCards!==content){$('#pr-board').innerHTML=content;lastCards=content}
+}
+const reviewed={"2":"e51e01d53565134fe72f6887b8b93e6d9f691a1e","3":"95c716faad63dd3ee9dc9a6a75689bb412e7fcfa","4":"3a79b2af4cfa9b16769cd98b0d8f1a7960b2f720","5":"3665027d5f94891ccda7b87d599ef1544dc2788d","6":"07390753474d4f7a1721205e03e03dada1e30804","7":"054ef6d0514a70917ad23be7591cdb74523a013f","8":"ef9d4f92f2cb46e6d1ea03893fcad2a88cce58ea","9":"c42375db5e364bbc6c212c95f73d43b348d4cc45","11":"0d5e0a8a07640e66e1e309daf273f8e50ae2adec"}
 function showBuild(record){
   const el=$('#build-status'), build=describeBuild(record)
   el.hidden=!build
@@ -275,7 +305,7 @@ async function sync() {
     }
     const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
     if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline)){
-      teamWork=workSummary(data.pulls)
+      teamWork=workSummary(data.pulls,data.commits)
       pulls=pullActivity(data.pulls)
       prsAvailable=true
     }
@@ -284,6 +314,7 @@ async function sync() {
     branchOnline=!!data.branchOnline
     signals=data.signals||{}
     lastBuild=data.buildStatus
+    integration(data)
     overview()
     activity()
     if(!data.report)throw Error('No report received')

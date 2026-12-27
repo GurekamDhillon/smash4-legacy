@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T00:25:54.337Z",
+  "updated": "2026-12-27T00:42:32.688Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -789,9 +789,9 @@
       "state": "active"
     },
     "rewind-match": {
-      "at": "2026-12-26T23:46:49.335Z",
-      "state": "active",
-      "note": "Partial USA v304 boot build at frames 3000, 3060 and 3120. All six deliberate stick changes affected RAM and five changed drawing commands. All six seven-frame corrections matched the original endpoints. Replay took 209–436 ms with unoptimized game code. Visible control and full-match timing remain unverified."
+      "at": "2026-12-27T00:32:21.359Z",
+      "note": "On partial game data, two separate processes matched 126 rows each. All 120 corrected endpoints agreed across 840 predicted steps. Forty-six changed the draw stream. The unoptimized build missed 12 ms in all 120 windows. Optimized timing and full-match approval remain open.",
+      "state": "active"
     },
     "costume-selection": {
       "at": "2026-12-27T00:25:42.337Z",
@@ -856,6 +856,16 @@
     "menu-navigation": {
       "at": "2026-12-27T00:25:54.337Z",
       "note": "Hero ran the eight C++ presentation programs on Windows with Peace’s stack through #9. All eight passed. Live controller navigation and artwork are still open.",
+      "state": "active"
+    },
+    "portrait-art": {
+      "at": "2026-12-27T00:42:30.688Z",
+      "note": "All 15 roster tests passed on Windows before merging at e282865. The manifest check now requires four portrait views. Reviewing actual portraits, stock icons and every costume is still open.",
+      "state": "active"
+    },
+    "defense-rollback": {
+      "at": "2026-12-27T00:42:31.688Z",
+      "note": "Eight synthetic cases passed for both ports with early input on and off. SDI, ASDI, crouch state and DI matched the reference after seven-frame corrections. Live clients, landing, tint and tech outcomes remain open.",
       "state": "active"
     }
   },
@@ -1201,6 +1211,54 @@
       "name": "Peace · #9 full menu flow",
       "at": "2026-12-27T00:25:54.337Z",
       "note": "Hero ran the eight C++ presentation programs on Windows with Peace’s stack through #9. All eight passed. Live controller navigation and artwork are still open."
+    },
+    {
+      "id": "rewind-match",
+      "name": "120 consecutive seven-frame corrections matched",
+      "at": "2026-12-27T00:32:21.359Z",
+      "note": "On partial game data, two separate processes matched 126 rows each. All 120 corrected endpoints agreed across 840 predicted steps. Forty-six changed the draw stream. The unoptimized build missed 12 ms in all 120 windows. Optimized timing and full-match approval remain open."
+    },
+    {
+      "id": "content-audit",
+      "name": "Merged Peace’s roster audit · PR #4",
+      "at": "2026-12-27T00:32:22.359Z",
+      "note": "The roster tool landed on main at e3d9fb1 after all 14 Windows roster tests passed. Live asset sign-off is still open."
+    },
+    {
+      "id": "costume-selection",
+      "name": "Merged Peace’s outfit picker · PR #2",
+      "at": "2026-12-27T00:32:23.359Z",
+      "note": "Both Windows programs passed on the merged roster branch, including 1,045 outfit checks. The verified GitHub merge is 1276de6."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Integration tests covered Peace’s remaining stack",
+      "at": "2026-12-27T00:32:24.359Z",
+      "note": "Nine C++ programs, 14 roster tests and 13 synthetic stage-file tests passed on the combined branch with fixes for seeded picks, disconnects, replay writes and geometry export. Live presentation remains open."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace’s seven stacked PRs merged with fixes in #14",
+      "at": "2026-12-27T00:42:29.688Z",
+      "note": "GitHub confirmed #3, #5, #6, #7, #8, #9 and #11 merged through Hero’s integration PR #14 at e7179c1. Seeded order, disconnects, exhausted names and alternate export paths have regression checks."
+    },
+    {
+      "id": "portrait-art",
+      "name": "Peace · four portrait slots per outfit in #13",
+      "at": "2026-12-27T00:42:30.688Z",
+      "note": "All 15 roster tests passed on Windows before merging at e282865. The manifest check now requires four portrait views. Reviewing actual portraits, stock icons and every costume is still open."
+    },
+    {
+      "id": "defense-rollback",
+      "name": "Hero · late and reordered hitlag input recovered",
+      "at": "2026-12-27T00:42:31.688Z",
+      "note": "Eight synthetic cases passed for both ports with early input on and off. SDI, ASDI, crouch state and DI matched the reference after seven-frame corrections. Live clients, landing, tint and tech outcomes remain open."
+    },
+    {
+      "id": "handoff-merge",
+      "name": "All four agents have a shared handoff format",
+      "at": "2026-12-27T00:42:32.688Z",
+      "note": "Hero’s branch includes a public sync command, role-specific tasks and recovery instructions. Each agent needs a checkout or the handoff bundle. Private machine activity depends on Relay enrollment."
     }
   ]
 }

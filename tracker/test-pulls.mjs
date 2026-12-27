@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {openPulls,pullActivity,workSummary} from './public/pulls.mjs'
+import {openPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
 const first={pr:true,id:15,date:'2026-12-26T21:22:30Z',draft:true,ref:'fork/menus',base:'main',
   title:'Add\noptions',user:'fork-author',body:'private',files:['private'],url:'javascript:alert(1)'}
 const later={...first,date:'2026-12-26T21:23:30Z',draft:false}
@@ -27,5 +27,11 @@ const merged={...peace,merged:true,closed:true}
 assert.equal(workSummary([peace,merged])[2].text,'0 open · 1 merged')
 assert.equal(workSummary([peace,{...first,id:16,title:'[T26] Seed'}])[3].text,'1 tagged · author unconfirmed')
 assert.equal(workSummary([{...first,user:'T26'}])[3].latest,undefined)
+assert.equal(workSummary([{...first,ref:'t26/modes'}])[3].latest.id,15)
+assert.equal(workSummary([],[{author:'Hero88go',merge:false},{author:'Hero88go',merge:true}])[0].text,'1 commit')
 assert.equal(pullActivity([merged])[0].name,'Merged PR #15 · Menus')
+const history=pullActivity([{...merged,created:'2026-12-25T12:30:00Z',mergedAt:'2026-12-26T12:30:00Z'}])
+assert.deepEqual(history.map(e=>e.at),['2026-12-26T12:30:00.000Z','2026-12-25T12:30:00.000Z'])
+assert.match(history[1].name,/Received PR/)
+assert.deepEqual(relaySummary([{type:'snapshot',at:10},{type:'change',at:60000,branch:'secret',who:2},{type:'commit',at:60015}]),[{at:60000,commits:1,updates:1}])
 console.log('PASS public fork activity, fixed links, deduplication, closure and field filtering')
