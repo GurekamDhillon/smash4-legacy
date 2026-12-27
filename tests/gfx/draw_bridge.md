@@ -93,7 +93,7 @@ invalidates the stream. Check `render_error()`, `first_unrendered()` and
 `stream_error()` before interpreting results.
 
 The CPU path supports fetch, arithmetic, position and parameter exports, point
-and bilinear sampling, pixel exports, triangle lists, strips, fans and quads. It uses GPU
+and bilinear sampling, pixel exports, points, lines and all polygons (`primitives.h`). It uses GPU
 byte order for [uniform blocks](https://github.com/aboood40091/rio#uniformblock)
 and obeys explicit attribute byte order. There are
 [18 hardware sampler slots](https://docs.amd.com/api/khub/documents/_8iTi6Mi8l0HpFCy7MHNEA/content#page=29)
@@ -121,7 +121,12 @@ Vertices past the end of their buffer are zero. The chip's register reference
 (R6xx 3D registers, `SQ_VTX_CONSTANT_WORD2.CLAMP_X`) says so. A color target that
 the pixel program has no color for keeps what it has (`CB_SHADER_MASK`). Polygon
 offset follows `PA_SU_POLY_OFFSET`: slopes in sixteenths, constants in steps of the
-depth format. The texture instructions follow the R600 instruction set.
+depth format. The texture instructions follow the R600 instruction set. Points and
+lines are as wide as `PA_SU_POINT_SIZE` and `PA_SU_LINE_CNTL` say. A line has one
+pixel in each column, or in each row when it is steep. Which pixel its last end gets
+may differ from card to card.
+
+Clears and copies take one mipmap and one slice at a time, wherever it lies.
 
 `GX2SetDefaultState` sets the values listed in
 [decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
@@ -134,12 +139,15 @@ comparison.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
 loops counted by a loop constant, subroutines, 3D and array textures, gathers of
-four texels, points, lines, dual-source blending and logic operations.
+four texels, rectangles by three corners (type 17), adjacency, points with another
+height than width or with a size from the vertex program, slices of surfaces with
+thick tiles, copies of compressed pictures, dual-source blending and logic operations.
 
-Two rules are not proven, so they only count where pictures may be wrong
-(`keep_going`, as in `headless --draw`). A vertex input that nothing is bound to is
-zero. Index `FFFF` of 16 bits starts a new strip while the number for that is still
-`FFFFFFFF`, if there is no vertex 65535. The report counts such draws as `TAKEN AS`.
+Some rules are not proven, so they only count where pictures may be wrong
+(`keep_going`, as in `headless --draw`). A vertex input or a vertex buffer that nothing
+is bound to is zero, and so is what a uniform block lacks. Index `FFFF` of 16 bits
+starts a new strip while the number for that is still `FFFFFFFF`, if there is no vertex
+65535. The report counts such draws as `TAKEN AS`.
 
 ## Drawing on the graphics card
 
@@ -164,9 +172,23 @@ pictures into it and out of it with compute shaders, so nothing comes back.
 `GpuMemory::own` notes which pieces of 256 bytes are newest there. Everything else
 is filled in just before the card reads it. A form that the shaders do not know goes
 through the processor as before: signed formats other than RGB10A2 on a card that
-cannot draw them, depth with 24 bits on a card without D24, textures in 16 bits a
-pixel. `BACK` names them. With `S4_TILES=0` in the environment all of it is left to the
-processor, for comparing the two ways with the same program.
+cannot draw them, textures in 16 bits a pixel. `BACK` names them. With `S4_TILES=0` in
+the environment all of it is left to the processor, for comparing the two ways with the
+same program. Depth with 24 bits becomes the nearest float on a card without D24, and
+the way back gives the same 24 bits (worked out in whole numbers, checked for all of
+them; `S4_D24=0` makes the tests take this way).
+
+A picture that the next draw covers as a whole is neither fetched nor laid out in
+memory. `Scanout::covers` decides that from the corners, the viewport, the scissor and
+the program, and says no when in doubt. What lies outside of the drawn part, the edge of
+the last tiles, stays in memory until somebody wants it (`Scanout::whole`). On the card
+a picture that has to leave waits (`Parked`) until something reads its memory.
+
+A target of 10, 10, 10 and 2 bits with signs is drawn in a wider format where the card
+has no such target. The pixel program then rounds to the steps of the real one: an alpha
+of 0.6 is 1 on the console. When a target is blended the rounding comes before the next
+draw that reads its alpha. Without this the alpha kept fractions that the console never
+has, and they added up from frame to frame.
 
 Work goes to the card in batches, at the end of each frame. Three can be under
 way at once. Streamed vertices are worked out by a compute shader and stay on
@@ -206,7 +228,9 @@ says nothing about the card. On the same Linux machine it went from 692 ms to
 under 5 ms with the changes above. Its second part is a chain of ten effects, six of
 them in 1920x1080, that share two places in memory. Keeping them on the card took it
 from 667 ms to about 1 ms, from 770 ms to 160 ms for the whole frame with llvmpipe,
-and to no pixels coming back. The real game has not been measured with this yet.
+and to no pixels coming back. Nine of its ten pictures are covered as a whole, so 1.15
+pictures a frame go into the card's memory instead of 3.2, and 0.27 come out instead
+of 2.9. The real game has not been measured with this yet.
 
 At the end of a run `headless` prints where the time went: `CARD` for each
 frame, `BACK` for pixels that had to be fetched and why, `BY HAND` for vertex
@@ -221,7 +245,9 @@ been compiled or run yet.
 
 `output.cpp` draws random pictures into memory that they share, in every layout, and
 the card has to agree with the processor about every bit. `S4_SEEDS=1000` tries 400
-other scenes. A card that draws signs in half floats loses one of the two codes for
+other scenes. `S4_FILL=0` to `255` puts that byte into all of the card's memory that
+nobody has written yet: a picture that depends on the number read something it should
+not have. It works in normal runs too. A card that draws signs in half floats loses one of the two codes for
 -1, so there the scenes avoid it. `S4_SIGNED=1` includes it.
 
 ## Accounts of a run
@@ -296,3 +322,7 @@ signed RGB10A2 targets in slot zero, even without the lighting blend.
 Both approaches can remove intentional history. The checker reports
 `SCENE CLEARS` and marks affected runs as diagnostic. Inspect the pictures
 separately. Strict rendering and CPU comparison retain the original contents.
+
+The rounding described above may be all that was wrong with the light. To find out, run
+the same match with `S4_SCENE_CLEARS=0` in the environment, which switches the
+provisional clears off. If the light stays right, they should go.
