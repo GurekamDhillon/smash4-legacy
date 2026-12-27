@@ -75,7 +75,8 @@ int main(int count, char** words) {
     info.fighter = name;
     const auto stage_names = read_names(content.folder / "stages.txt");
     info.stage = [&](const std::string& id) { return stage_names.contains(id) ? stage_names.at(id) : id; };
-    const auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
+    auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
+    if (menus.place() == Place::Fighters && !screen.empty()) screen.push_back(fighter_status(preview(menus)));
     if (screen.empty()) return std::fputs("Nothing to draw. A game runs, or the outfit list changed.\n", stderr), 1;
     for (const auto& s : screen)
         std::printf("%d\t%d\t%g\t%g\t%g\t%g\t%s\n", s.kind, s.port, s.x, s.y, s.w, s.h, s.id.c_str());
