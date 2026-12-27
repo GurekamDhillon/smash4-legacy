@@ -6,8 +6,14 @@ import {teamScore,checkShare} from './public/team-score.mjs'
 import {evaluate,compact,withLiveTeam} from './live-team.mjs'
 import {timelineCommits} from './branch-activity.mjs'
 import {publicPulls,activityHours,workSummary} from './public/pulls.mjs'
+import {read,pullsURL} from './upstream.mjs'
 
 const now=Date.parse('2026-12-27T00:00:00Z')
+const largePRList=async()=>Response.json(Array.from({length:36},(_,i)=>({number:i+1,body:'x'.repeat(17700)})))
+assert.equal((await read(pullsURL,largePRList)).at(-1).number,36)
+assert.equal(await read('https://raw.githubusercontent.com/test/report',largePRList),null)
+assert.equal(await read(pullsURL,async()=>Response.json('x'.repeat(2000000))),null)
+assert.equal(await read(pullsURL,async()=>new Response('',{status:503})),null)
 const board=score(course,report,await fingerprint(course))
 const baseline=compact(board,44)
 const zero={...baseline,checks:baseline.checks.map(([id,s,k])=>[id,s,k,'pending',null])}
