@@ -56,6 +56,21 @@ void title_and_main() {
         go(h, {PAD_DOWN});
     }
 }
+void practice_availability() {
+    for (bool competitive : {false, true}) {
+        Content content;
+        auto setup = Host::named();
+        setup.competitive = competitive;
+        Host h(content, setup);
+        go(h, {PAD_A});
+        const auto menu = now(h);
+        CHECK(says(menu, "Practice") == !competitive);
+        CHECK(bool(find(menu, Sprite::Layer, "main-menu/practice-button")) == !competitive);
+        go(h, {PAD_DOWN});
+        CHECK(h.menus.focus() == (competitive ? MainEntry::Options : MainEntry::Practice));
+        CHECK(fits(now(h)));
+    }
+}
 void option_pages() {
     Content content;
     auto setup = Host::named();
@@ -152,6 +167,20 @@ void stage_grid() {
     to_stages(any);
     CHECK(says(now(any), "Look: random"));
 }
+void hidden_stage() {
+    Content content;
+    content.list.back().offer = Offer::Hidden;
+    Host h(content);
+    to_stages(h);
+    CHECK(h.menus.stage_screen().choose("harbor"));
+    const auto hidden = now(h);
+    CHECK(says(hidden, "At harbor") && find(hidden, Sprite::Picture, "harbor-picture") && fits(hidden));
+    CHECK(find(hidden, Sprite::Picture, "arena-picture") && !find(hidden, Sprite::Layer, "stage-select/thumb-lit"));
+    CHECK(!find(hidden, Sprite::Layer, "stage-select/tab-random-selected"));
+    CHECK(h.menus.stage_screen().choose("arena"));
+    const auto visible = now(h);
+    CHECK(says(visible, "At arena") && find(visible, Sprite::Layer, "stage-select/thumb-lit"));
+}
 void after_a_game() {
     struct Case { Outcome outcome; const char* text; int winner; };
     for (const auto& c : {Case{Outcome::PlayerOne, "AAA wins", 0}, {Outcome::PlayerTwo, "Player 2 wins", 1}, {Outcome::Tie, "Tie", -1}, {Outcome::NoContest, "No contest", -1}}) {
@@ -204,6 +233,7 @@ void any_frame() {
 } // namespace
 
 int main() {
-    return run_cases("screen", {{"title and main menu", title_and_main}, {"options", option_pages}, {"replays", replay_rows},
-        {"stage select", stage_grid}, {"results", after_a_game}, {"any frame", any_frame}});
+    return run_cases("screen", {{"title and main menu", title_and_main}, {"practice availability", practice_availability},
+        {"options", option_pages}, {"replays", replay_rows}, {"stage select", stage_grid}, {"hidden stage", hidden_stage},
+        {"results", after_a_game}, {"any frame", any_frame}});
 }

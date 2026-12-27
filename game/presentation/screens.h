@@ -54,7 +54,7 @@ inline void title(Page& p) {
     p.layer("character-select/logo", 370, 240, 716, 288);
     p.text("Press A or Start", 478, 620, 500, 46);
 }
-inline void main_menu(Page& p, MainEntry lit) {
+inline void main_menu(Page& p, MainEntry lit, bool practice_available) {
     struct Button { MainEntry entry; const char *layer, *name, *about; Cell at; };
     static constexpr Button buttons[] = {
         {MainEntry::Versus, "main-menu/smash-button-plain", "", "Two players in the same room.", {124, 138.2f, 824.7f, 497.7f}},
@@ -65,6 +65,7 @@ inline void main_menu(Page& p, MainEntry lit) {
     p.out.pop_back();                                       // the hint line says what the lit entry is instead
     p.layer("main-menu/logo-small", 1181.9f, 622.2f, 265, 106.9f);
     for (const auto& b : buttons) {
+        if (b.entry == MainEntry::Practice && !practice_available) continue;
         const auto& c = b.at;
         p.layer(b.layer, c.x, c.y, c.w, c.h);
         if (*b.name) p.text(b.name, c.x + 30, c.y + 30, c.w - 60, 50);
@@ -140,9 +141,10 @@ inline void stage_select(Page& p, const Preview& v, const ScreenInfo& info) {
     }
     constexpr int columns = 10, shown = 40;
     const int count = int(info.stages.size());
-    int cursor = any ? count : 0;
+    // A hidden stage chosen by ID has a preview but no grid cell to highlight.
+    int cursor = any ? count : -1;
     for (int i = 0; i < count; ++i) if (info.stages[size_t(i)].stage == at.pick.stage) cursor = i;
-    const int page = std::min(cursor, std::max(0, count - 1)) / shown;
+    const int page = std::clamp(cursor, 0, std::max(0, count - 1)) / shown;
     p.layer("stage-select/grid-plate", 155.8f, 406.1f, 1142, 319.1f);
     for (int i = page * shown; i < std::min(count, (page + 1) * shown); ++i) {
         const float x = 170 + float(i % shown % columns) * 112, y = 419 + float(i % shown / columns) * 75;
@@ -187,7 +189,7 @@ inline std::vector<Sprite> other_screen(const Preview& v, const ScreenInfo& info
     screens::Page p;
     switch (v.place) {
     case Place::Title: screens::title(p); break;
-    case Place::Main: screens::main_menu(p, v.entry.value_or(MainEntry::Versus)); break;
+    case Place::Main: screens::main_menu(p, v.entry.value_or(MainEntry::Versus), v.practice_available); break;
     case Place::Options: screens::option_page(p, v); break;
     case Place::Replays: screens::replay_list(p, v); break;
     case Place::Stages: screens::stage_select(p, v, info); break;

@@ -186,6 +186,7 @@ public:
 
     Place place() const { return at; }
     MainEntry focus() const { return entry; }
+    bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
         return {{outfits.view(0), outfits.view(1)}, launched.stage};
