@@ -25,7 +25,8 @@ for (const Sprite& s : fighter_screen(menus.fighters(), list, name)) draw(s);   
 - **Settings** are one file per tag in `options/`, and the shared rules another. **Tag outfits** are in `tags/`. The file names
   are the bytes of the tag as digits, so any tag is a safe name on every system.
 - **Saving** stages a file in an exclusively created `.new` directory before replacing the existing file. A stale directory blocks saves to that file until cleared. Close all writers and inspect it before recovering.
-- **A damaged file** counts as none. **Storage that fails** keeps the game going, and `failed` says so.
+- **A damaged file** counts as none. **Storage that fails** keeps the game going, and `failed` says so. The outfits hold for the
+  session and wait. Every later save tries them again, and so does `retry()`. Options do the same with `save()`.
 - **Vanilla** makes no file and no folder.
 - **The outfit list** comes from [recolor.py](RECOLORS.md) with `--all` and `--out private/full/review`. Keep the list beside `review/`. Fighter and slot IDs allow ASCII letters, digits, underscores and dashes. Missing files are skipped. Reopen the screen if its selected outfit changes on disk and the sprite list comes back empty.
 - **Keep profiles private.** The names on disk are reversible. Pass a dedicated Legacy folder under `private/` or outside the checkout. Use single-line preview tags without tabs.
@@ -44,12 +45,16 @@ Each word is one frame with both players' buttons, and `.` is no press. The pict
 ## For Seimy
 
 These are proposals, all in `fighter_screen.h`. Three layers for player two do not exist yet: `panel-p2-empty`,
-`cell-selected-p2` and `token-p2`. The screen names them, and `screen.py` draws plain blue boxes and lists them. Text uses whatever font `--font` names, because the fonts in the repository are web fonts. There is no random cell, since
-the model has no random fighter, and no place for team glow yet.
+`cell-selected-p2` and `token-p2`. A player in a team also asks for `team-red`, `team-blue` or `team-green` on the panel, and
+with glow for `glow-red`, `glow-blue` or `glow-green` behind it. `missing_layers` lists what a screen asks for and does not get.
+Draw nothing in their place. Only `screen.py` marks them with plain boxes.
+
+Text uses whatever font `--font` names, because the fonts in the repository are web fonts. There is no random cell, since the
+model has no random fighter.
 
 ## Host hook needed
 
-- Call `menus.frame(pads)` and draw the sprites instead of the game's own screen.
+- Call `menus.frame(pads)` and draw from [the snapshot](PREVIEW.md) or the sprites instead of the game's own screen.
 - Stages and replays still need their own sources. This only has settings and outfits.
 
 ## Checks
@@ -58,6 +63,6 @@ the model has no random fighter, and no place for team glow yet.
 python tests/presentation/run.py
 ```
 
-`host.cpp` covers a restart, tags such as `a/b` and `con`, damaged, missing and oversized files, a folder that cannot be written,
+`host.cpp` covers a restart, a disk that comes back, tags such as `a/b` and `con`, damaged, missing and oversized files, a folder that cannot be written,
 Vanilla, a missing second controller, both players on one fighter, and the grid. Run on Linux x64. For Windows it was only
 compiled with MinGW.

@@ -71,6 +71,7 @@ class FileCatalog final : public Catalog {
     std::map<std::string, std::string> names;
 
     using Saved = std::map<std::string, std::string>;   // fighter, then outfit
+    std::map<std::string, Saved> waiting;               // by tag, what the disk did not take yet
     Saved tag_file(const std::string& tag) const {
         Saved all;
         std::istringstream in(files::read(folder / files::safe(tag)));
@@ -85,7 +86,7 @@ class FileCatalog final : public Catalog {
     }
 
 public:
-    bool failed = false;                                // the last save did not reach the disk
+    bool failed = false;                                // a save did not reach the disk. It is kept, see retry()
     FileCatalog(const files::fs::path& outfits, const files::fs::path& profile) : list(outfits), folder(profile / "tags") {}
 
     // Empty if the list is missing or damaged. A file that is not there gives an outfit that is passed over.
@@ -122,17 +123,26 @@ public:
         return at == names.end() ? fighter : at->second;
     }
     std::string saved(const std::string& tag, const std::string& fighter) override {
-        const auto all = tag_file(tag);
+        const auto all = waiting.contains(tag) && waiting[tag].contains(fighter) ? waiting[tag] : tag_file(tag);
         const auto at = all.find(fighter);
         return at == all.end() ? "" : at->second;
     }
     void save(const std::string& tag, const std::string& fighter, const std::string& outfit) override {
         if (!files::component(fighter) || !files::component(outfit)) { failed = true; return; }
-        auto all = tag_file(tag);
-        all[fighter] = outfit;
-        std::string text = "s4-tag-1\n";
-        for (const auto& [f, o] : all) text += f + "\t" + o + "\n";
-        failed = !files::write(folder / files::safe(tag), text);
+        waiting[tag][fighter] = outfit;
+        retry();
+    }
+    // Tries again what did not reach the disk. True if nothing is left. Every later save does the same, so a host
+    // only calls it when the storage is back, or before it ends. Until then the outfits hold for this session.
+    bool retry() {
+        for (auto at = waiting.begin(); at != waiting.end();) {
+            auto all = tag_file(at->first);
+            for (const auto& [f, o] : at->second) all[f] = o;
+            std::string text = "s4-tag-1\n";
+            for (const auto& [f, o] : all) text += f + "\t" + o + "\n";
+            at = files::write(folder / files::safe(at->first), text) ? waiting.erase(at) : std::next(at);
+        }
+        return !(failed = !waiting.empty());
     }
 };
 } // namespace presentation
