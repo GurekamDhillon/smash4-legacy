@@ -22,7 +22,8 @@ It takes only [the snapshot](PREVIEW.md). `Picture` is a stage's preview, and la
 - **Focus is never color alone.** A mark and words say where a player is, on every screen.
 - **Each player has an own side** on the options screen, with an own page and cursor. A star marks what is not the standard.
 - **What is off the screen can be reached.** Lists and the stage grid follow the cursor.
-- **A press that does nothing is explained,** such as a missing controller at the results.
+- **A press that does nothing is explained,** such as a missing controller at the results. On fighter select
+  `fighter_status(preview(menus))` says who still has to connect or press A, and when Start goes on.
 - **No text lies on another one**, and all of it is inside the screen, whatever is pressed. Long tags have to shrink to fit.
 
 ## See it

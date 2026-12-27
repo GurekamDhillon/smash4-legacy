@@ -184,6 +184,24 @@ inline void results(Page& p, const Preview& v, const ScreenInfo& info) {
 }
 } // namespace screens
 
+// On fighter select, below the logo: what is missing before Start does something, and from whom. Draw it after fighter_screen.
+inline Sprite fighter_status(const Preview& v) {
+    Sprite s{Sprite::Text, "", 428, 716, 600, 38, -1};
+    if (v.place != Place::Fighters) return s;
+    std::vector<int> absent, choosing;
+    for (int i = 0; i < PORTS; ++i) {
+        if (v.players[i].state == PlayerPanel::Absent) absent.push_back(i);
+        if (v.players[i].state == PlayerPanel::Choosing) choosing.push_back(i);
+    }
+    const auto player = [](int i) { return "Player " + std::to_string(i + 1); };
+    if (v.can_continue) s.id = "Press Start to choose a stage";
+    else if (absent.size() == PORTS) s.id = v.practice ? "Connect a controller" : "Connect two controllers";
+    else if (!absent.empty() && !v.practice) s.id = player(absent[0]) + ": connect a controller";
+    else if (choosing.size() == PORTS) s.id = "Both players: press A when ready";
+    else if (!choosing.empty()) s.id = player(choosing[0]) + ": press A when ready";
+    return s;
+}
+
 // Empty for what is not drawn from here: a closed session, fighter select, which has fighter_screen, and a game.
 inline std::vector<Sprite> other_screen(const Preview& v, const ScreenInfo& info) {
     screens::Page p;

@@ -186,6 +186,9 @@ public:
 
     Place place() const { return at; }
     MainEntry focus() const { return entry; }
+    // On fighter select: whether it is for practice, and whether Start goes on to the stages.
+    bool practice() const { return at == Place::Fighters && practicing; }
+    bool can_continue() const { return at == Place::Fighters && ready(); }
     bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;

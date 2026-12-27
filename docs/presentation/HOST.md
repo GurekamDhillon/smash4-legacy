@@ -20,6 +20,7 @@ Menus menus;
 menus.open({fighters, stages, options, replays}, setup);
 
 for (const Sprite& s : fighter_screen(menus.fighters(), list, name)) draw(s);   // list = fighters.fighters(), once
+if (menus.place() == Place::Fighters) draw(fighter_status(preview(menus)));      // who is not ready yet, from screens.h
 ```
 
 - **Settings** are one file per tag in `options/`, and the shared rules another. **Tag outfits** are in `tags/`. The file names
