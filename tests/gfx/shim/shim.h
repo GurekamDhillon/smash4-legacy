@@ -15,6 +15,8 @@
 #include <vector>
 using uint8 = uint8_t; using uint16 = uint16_t; using uint32 = uint32_t; using uint64 = uint64_t; using sint8 = int8_t; using sint16 = int16_t; using sint32 = int32_t; using sint64 = int64_t; using MPTR = uint32;
 #define MPTR_NULL 0
+#define BOOST_OS_LINUX 1
+#define DWORD uint32
 #define _LITTLE_ENDIAN_ 1
 inline uint16 _swapEndianU16(uint16 v) { return __builtin_bswap16(v); }
 inline uint32 _swapEndianU32(uint32 v) { return __builtin_bswap32(v); }

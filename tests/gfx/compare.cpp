@@ -1,5 +1,6 @@
 // Random surfaces, textures and state through our GX2 functions and through Cemu's: every byte they fill in
 // and every register value they send must be the same.   compare <rounds>     SPDX-License-Identifier: GPL-3.0-or-later
+#include "../../runtime/gfx/aperture.h"
 #include "../../runtime/gfx/commands.h"
 #include "../../runtime/gfx/surface.h"
 #include "../../runtime/os/os.h"
@@ -37,6 +38,7 @@ static void surface_at(uint32_t at, bool any_aa) {
   for (int i = 0; i < 29; ++i) os::wr32(at + i * 4, v[i]);
   if (v[1] * v[2] > 200000) os::wr32(at + 12, dim == 3 ? 6 : 1 + below(6));   // more than the console's memory overflows in Cemu
 }
+static uint64_t placed, unplaced; static bool tiles[16];
 struct State { int which; const char* init; const char* set_reg; const char* set; int args, floats, bytes; };
 int main(int argc, char** argv) {
   const uint32_t rounds = argc > 1 ? (uint32_t)atoi(argv[1]) : 100000;
@@ -67,6 +69,22 @@ int main(int argc, char** argv) {
       (unsigned long long)m[0], (unsigned long long)m[1], (unsigned long long)m[2], (unsigned long long)m[3], (unsigned long long)m[4], (unsigned long long)m[5], (unsigned long long)m[6],
       (unsigned long long)r[0], (unsigned long long)r[1], (unsigned long long)r[2], (unsigned long long)r[3], (unsigned long long)r[4], (unsigned long long)r[5], (unsigned long long)r[6]);
     check("surface level", !memcmp(m, r, sizeof m), t);
+    // where its pixels lie. With 2 or 4 bytes also in the order of depth buffers
+    if (!s[6 - 1] && s[4] != 0x81 && l.mode < 16) {
+      const uint32_t bytes = l.bits / 8;
+      const gfx::aperture::Slice at{l.pitch, l.height, bytes, l.mode, below(std::max(1u, l.depth)), below(8), (bytes == 2 || bytes == 4) && below(2), 0};
+      if (at.valid(false)) {
+        ++placed; tiles[at.mode] = true;
+        const gfx::aperture::Addressing where(at);
+        const uint64_t before = at.layer / at.thickness() * at.size() * at.thickness();
+        for (uint32_t i = 0; i < 40; ++i) {
+          const uint32_t x = i < 2 ? i * (at.pitch - 1) : below(at.pitch), y = i < 2 ? i * (at.rows - 1) : below(at.rows);
+          const uint32_t a = (uint32_t)before + where.offset(x, y), b = ref_texel({at.mode, l.bits, at.pitch, at.rows, l.depth, at.layer, x, y, at.swizzle, at.depth != 0});
+          snprintf(t, sizeof t, "mode %u, %u bits, %ux%u, slice %u of %u, swizzle %u, depth %u, at %u %u: ours %X, theirs %X", at.mode, l.bits, at.pitch, at.rows, at.layer, l.depth, at.swizzle, at.depth, x, y, a, b);
+          check(at.depth ? "place of a depth value" : "place of a pixel", a == b, t);
+        }
+      } else ++unplaced;
+    }
     // a whole surface, then the texture made of it
     surface_at(OURS, true); if (below(20) == 0) os::wr32(OURS + 48, 32); if (below(40) == 0) os::wr32(OURS + 20, 0x81);
     const std::string in = words(OURS, 14);
@@ -78,8 +96,8 @@ int main(int argc, char** argv) {
     both(0x9C);
     for (uint32_t w = 0; w < 6; ++w) { static const char* const n[] = {"GX2GetSurfaceFormatBits", "GX2SurfaceIsCompressed", "GX2GetSurfaceMipPitch", "GX2GetSurfaceMipSliceSize", "GX2GetSurfaceSwizzleOffset", "GX2GetSurfaceSwizzle"};
       const uint32_t f = os::rd32(OURS + 20), a = w < 2 ? f : below(6); check(n[w], call(n[w], w < 2 ? std::vector<uint32_t>{a} : std::vector<uint32_t>{OURS, a}) == ref_number((int)w, host(THEIRS), a)); }
-    { const uint32_t unit = below(18); call("GX2InitTextureRegs", {OURS}); ref_call(1, host(THEIRS), nullptr, nullptr); check("GX2InitTextureRegs", same(0x9C), words(OURS, 39) + "\n  theirs" + words(THEIRS, 39)); both(0x9C);
-      sent.clear(); call("GX2SetPixelTexture", {OURS, unit}); ref_start(); ref_call(27, host(THEIRS), &unit, nullptr); auto q = ref_values(); std::vector<uint32_t> o(sent.begin() + 1, sent.end()); o[2] >>= 8; o[3] >>= 8; check("GX2SetPixelTexture", o == q && sent[0] == (1u << 16 | unit)); }
+    { const uint32_t unit = below(18), stage = below(2); call("GX2InitTextureRegs", {OURS}); ref_call(1, host(THEIRS), nullptr, nullptr); check("GX2InitTextureRegs", same(0x9C), words(OURS, 39) + "\n  theirs" + words(THEIRS, 39)); both(0x9C);
+      sent.clear(); const char* const name = stage ? "GX2SetPixelTexture" : "GX2SetVertexTexture"; call(name, {OURS, unit}); ref_start(); ref_call(stage ? 27 : 31, host(THEIRS), &unit, nullptr); auto q = ref_values(); std::vector<uint32_t> o(sent.begin() + 1, sent.end()); o[2] >>= 8; o[3] >>= 8; check(name, o == q && sent[0] == (stage << 16 | unit)); }
     // color and depth buffers
     for (int kind = 0; kind < 2; ++kind) {
       do surface_at(OURS, true); while (os::rd32(OURS + 48) == 16);
@@ -98,7 +116,14 @@ int main(int argc, char** argv) {
       uint32_t e[4] = {below(8), below(8), below(8)}; call("GX2InitSamplerClamping", {OURS, e[0], e[1], e[2]}); ref_call(8, host(THEIRS), e, nullptr); check("GX2InitSamplerClamping", same(12));
       uint32_t g[4] = {below(4)}; call("GX2InitSamplerBorderType", {OURS, g[0]}); ref_call(9, host(THEIRS), g, nullptr); check("GX2InitSamplerBorderType", same(12));
       const float f[8] = {(float)below(4000) / 200 - 2, (float)below(4000) / 200, (float)below(20000) / 200 - 50}; call("GX2InitSamplerLOD", {OURS}, f); ref_call(7, host(THEIRS), nullptr, f); check("GX2InitSamplerLOD", same(12), words(OURS, 3) + " theirs" + words(THEIRS, 3) + " " + std::to_string(f[0]) + " " + std::to_string(f[1]) + " " + std::to_string(f[2]));
-      const uint32_t n = below(18); sent.clear(); ref_start(); call("GX2SetPixelSampler", {OURS, n}); ref_call(28, host(THEIRS), &n, nullptr); sent_same("GX2SetPixelSampler", 1); }
+      const uint32_t n = below(18); sent.clear(); ref_start(); call("GX2SetPixelSampler", {OURS, n}); ref_call(28, host(THEIRS), &n, nullptr); sent_same("GX2SetPixelSampler", 1);
+      sent.clear(); ref_start(); call("GX2SetVertexSampler", {OURS, n}); ref_call(32, host(THEIRS), &n, nullptr); sent_same("GX2SetVertexSampler", 1);
+      static const char* const borders[] = {"GX2SetVertexSamplerBorderColor", "GX2SetPixelSamplerBorderColor", "GX2SetGeometrySamplerBorderColor"};
+      const float color[8] = {(float)below(256) / 255, (float)below(256) / 255, (float)below(1000) / 10, -(float)below(1000) / 10};
+      for (int i = 0; i < 3; ++i) { sent.clear(); ref_start(); call(borders[i], {n}, color); ref_call(35 + i, host(THEIRS), &n, color); sent_same(borders[i], 1); } }
+    { const uint32_t a[2] = {below(3) ? below(256) : rnd(), below(2)}; surface_at(OURS, true); os::wr32(OURS + 0x34, rnd()); both(0x74);
+      call("GX2SetSurfaceSwizzle", {OURS, a[0]}); ref_call(33, host(THEIRS), a, nullptr); check("GX2SetSurfaceSwizzle", same(0x74));
+      const uint32_t on[2] = {below(2), below(2)}; sent.clear(); ref_start(); call("GX2SetRasterizerClipControl", {on[0], on[1]}); ref_call(34, host(THEIRS), on, nullptr); sent_same("GX2SetRasterizerClipControl"); }
     for (const State& st : states) {
       uint32_t a[13]; float f[8]; std::vector<uint32_t> v;
       for (auto& x : a) x = below(2) ? below(2) : below(8);
@@ -115,6 +140,8 @@ int main(int argc, char** argv) {
       if (st.set) { sent.clear(); v.erase(v.begin()); call(st.set, v, f); sent_same(st.set); }
     }
   }
+  std::string modes; for (int i = 0; i < 16; ++i) if (tiles[i]) modes += " " + std::to_string(i);
+  printf("pixels of %llu slices looked up, in tile modes%s. %llu slices that we refuse\n", (unsigned long long)placed, modes.c_str(), (unsigned long long)unplaced);
   for (auto& [n, k] : where) if (bad.contains(n)) printf("  %s: %llu of %llu different\n", n.c_str(), (unsigned long long)bad[n], (unsigned long long)k);
   printf("%zu functions, %llu comparisons, %llu different\n%s\n", where.size(), (unsigned long long)done, (unsigned long long)wrong, wrong ? "FAILED" : "PASS: identical to Cemu's results");
   return wrong != 0;

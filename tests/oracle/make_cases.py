@@ -1,6 +1,7 @@
-"""Writes an RPX with one instruction per function: every instruction we translate, random registers.
+"""Writes an RPX with one instruction per function: every instruction we translate, random registers. Then small functions
+around every kind of branch, and random programs made of integer instructions, comparisons, branches and loops.
 
-    python make_cases.py <out.rpx> <cases.inc>     SPDX-License-Identifier: GPL-3.0-or-later
+    python make_cases.py <out.rpx> <cases.inc> <programs.inc>     SPDX-License-Identifier: GPL-3.0-or-later
 """
 import pathlib, random, struct, sys
 HERE = pathlib.Path(__file__).resolve().parent
@@ -100,18 +101,86 @@ def encodings():
             yield name, 4 << 26 | r() << 21 | a << 16 | b << 11 | rnd.randrange(16) << 7 | xo << 1
 
 
+# ---- branches ----
+BLR = 0x4E800020
+STEP = lambda n: 14 << 26 | 31 << 21 | 31 << 16 | n                     # addi r31, r31, n: shows which way it went
+def bc(bo, bi, to, lk=0): return 16 << 26 | bo << 21 | bi << 16 | to & 0xFFFC | lk
+def to_reg(xo, bo, bi, lk=0): return 19 << 26 | bo << 21 | bi << 16 | xo << 1 | lk
+def move(xo, r, n): return 31 << 26 | r << 21 | n << 16 | xo << 1      # mfspr 339, mtspr 467; LR is 8 and CTR 9
+def address(r, at): return [15 << 26 | r << 21 | at >> 16, 24 << 26 | r << 21 | r << 16 | at & 0xFFFF]
+KEEP, SHOW, BACK = move(339, 5, 8), move(339, 6, 8), move(467, 5, 8)    # LR to r5, then to r6 to be seen, and back
+
+
+def branches(start):
+    """name, words. The first one is what the others call. All 32 kinds of condition, also those with the hint for the processor."""
+    helper, at = start, start
+    def out(name, words):
+        nonlocal at
+        at += 4 * len(words)
+        return name, words
+    yield out("helper", [STEP(256), BLR])
+    for _ in range(4):
+        yield out("b", [18 << 26 | 12, STEP(1), BLR, STEP(16), BLR])
+        yield out("bl", [KEEP, 18 << 26 | (helper - at - 4) & 0x3FFFFFC | 1, SHOW, BACK, BLR])
+    for bo in range(32):
+        for bi in rnd.sample(range(32), 8):
+            yield out("bc", [bc(bo, bi, 12), STEP(1), BLR, STEP(16), BLR])
+            yield out("bcl", [KEEP, bc(bo, bi, helper - at - 4, 1), SHOW, BACK, BLR])
+            yield out("bclr", [to_reg(16, bo, bi), STEP(1), BLR])
+            yield out("bclrl", [KEEP] + address(7, helper) + [move(467, 7, 8), to_reg(16, bo, bi, 1), SHOW, BACK, BLR])
+            if bo & 4:                                                  # with CTR as the target it cannot count as well
+                yield out("bcctr", address(7, helper) + [move(467, 7, 9), to_reg(528, bo, bi), STEP(1), BLR])
+                yield out("bcctrl", [KEEP] + address(7, helper) + [move(467, 7, 9), to_reg(528, bo, bi, 1), SHOW, BACK, BLR])
+            if not bo & 4 and bo & 2 == 0:                              # back, while CTR is not zero
+                yield out("bc back", [14 << 26 | 7 << 21 | rnd.randrange(1, 40), move(467, 7, 9), STEP(1), bc(bo, bi, -4), BLR])
+
+
+def program():
+    """Random integer instructions and comparisons, branches forward over some of them, and loops that count down."""
+    r = lambda: rnd.randrange(3, 30)
+    three = [n for n in gekko.OP31_ARITH] + [n for n, name in gekko.OP31.items() if name in ("and", "or", "xor", "nand", "nor", "andc", "orc", "eqv", "slw", "srw", "sraw")]
+    def plain():
+        k = rnd.randrange(8)
+        if k < 3: return x(31, r(), r(), r(), rnd.choice(three), rnd.randrange(2))
+        if k < 5: return x(31, rnd.randrange(8) << 2, r(), r(), rnd.choice((0, 32)))
+        if k == 5: return rnd.choice((10, 11)) << 26 | rnd.randrange(8) << 23 | r() << 16 | rnd.randrange(65536)
+        if k == 6: return rnd.choice((12, 13, 14, 7, 8)) << 26 | r() << 21 | r() << 16 | rnd.randrange(65536)
+        return x(19, rnd.randrange(32), rnd.randrange(32), rnd.randrange(32), rnd.choice((33, 129, 193, 225, 257, 289, 417, 449)))
+    def block(n, loops):
+        words = []
+        while len(words) < n:
+            k = rnd.randrange(6)
+            if k == 0:                                                  # do not count CTR down inside a loop: it might never end
+                inner = [plain() for _ in range(rnd.randrange(1, 6))]
+                words += [bc(rnd.choice((4, 12) if loops else (0, 2, 4, 8, 10, 12, 16, 18)), rnd.randrange(32), 4 * len(inner) + 4)] + inner
+            elif k == 1 and not loops:
+                inner = block(rnd.randrange(2, 8), True)
+                words += [14 << 26 | 30 << 21 | rnd.randrange(1, 12), move(467, 30, 9)] + inner + [bc(16, 0, -4 * len(inner))]
+            else: words.append(plain())
+        return words
+    return block(rnd.randrange(8, 40), False) + [BLR]
+
+
 cases = list(encodings())
 for name, w in cases:
     i = gekko.decode(0, w)
     assert i is not None and i.op == name, (name, hex(w), i)
-words = [v for _, w in cases for v in (w, 0x4E800020)]
+words = [v for _, w in cases for v in (w, BLR)]
+programs, at = [], BASE + 4 * len(words)
+for name, w in list(branches(at)) + [("program", program()) for _ in range(400)]:
+    programs.append((name, at, w))
+    at += 4 * len(w)
+words += [v for _, _, w in programs for v in w]
 b = Builder()
 text = b.section(".text", 1, 6, BASE, struct.pack(">%dI" % len(words), *words))
 for n in range(len(cases)):
     b.symbol("", BASE + n * 8, 8, 0x12, text)
+for _, at, w in programs:
+    b.symbol("", at, 4 * len(w), 0x12, text)
 b.write(sys.argv[1], BASE)
 pathlib.Path(sys.argv[2]).write_text("".join('{"%s", 0x%08Xu, 0x%08Xu},\n' % (n, w, BASE + k * 8) for k, (n, w) in enumerate(cases)))
-names = {n for n, _ in cases}
+pathlib.Path(sys.argv[3]).write_text("".join('{"%s", 0x%08Xu, {%s}},\n' % (n, at, ", ".join("0x%08Xu" % v for v in w)) for n, at, w in programs))
+names = {n for n, _ in cases} | {"bclr", "bcctr"}
 everything = set(gekko.D_FORM.values()) | set(gekko.PSQ_D.values()) | {"rlwimi", "rlwinm", "rlwnm"}
 for t in (gekko.OP19, gekko.OP31, gekko.OP31_ARITH, gekko.OP59, gekko.OP63_5, gekko.OP63_10, gekko.OP4_5, gekko.OP4_6, gekko.OP4_10):
     everything |= set(t.values())
