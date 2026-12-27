@@ -675,7 +675,8 @@ void missing_vertices() {
     const auto* p = s.screen();
     bool ok = p;
     for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], i % 8 < 2 || i % 8 > 5 ? R : K);
-    check(ok, "index FFFF of 16 bits starts a new strip"); }
+    check(ok, "index FFFF of 16 bits starts a new strip");
+    check(s.bridge.last() && s.bridge.last()->draw.short_restart && s.bridge.last()->draw.max_vertex == 7, "and is no vertex"); }
   { Stage s; call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS}); wr32(VS + 0x48, 9);       // the color comes from an input nobody binds
     s.full(RED); s.refused("unbound vertex semantic"); }
   { Stage s; s.bridge.keep_going(); s.full(RED); call("GX2SetTargetChannelMasks", {7, 0, 0, 0, 0, 0, 0, 0}); s.left(GREEN);
@@ -906,9 +907,10 @@ void shared_memory() {
   check(complete(0x1000, 0x1000) && fetched == 1 && sent == std::vector<std::pair<uint32_t, uint32_t>>{{0x1000, 0x100}} && there[0x1010] == 2 && there[0x1000] == 7 && there[0x1020] == 50, "a line that the game wrote is the game's, for the card too");
   check(memory.stamp(at, 0x3000) != second && memory.owns(at + 0x1100, 0x100), "the rest stays there");
   // Without saying so it is noticed too, a little later
-  wr32(at + 0x1800, 0x03030303);
+  check(complete(0x2000, 0x800), "a page nobody has touched yet");
+  wr32(at + 0x2400, 0x03030303);
   bool seen = false;
-  for (int i = 0; i < 16; ++i) { memory.guest.next_frame(); check(complete(0x1000, 0x1000), "complete"); seen |= there[0x1800] == 3; }
+  for (int i = 0; i < 16; ++i) { memory.guest.next_frame(); check(complete(0x2000, 0x800), "complete"); seen |= there[0x2400] == 3; }
   check(seen, "what the game wrote in silence is found within sixteen frames");
   // Memory nobody asked about for a while is read as a whole
   wr32(at + 0x8004, 0x04040404);
@@ -921,8 +923,8 @@ void shared_memory() {
   check(memory.own(at + 0x4000, 0x1000), "another picture");
   const uint8_t some[4] = {1, 2, 3, 4};
   check(memory.write(at + 0x4080, some, 4) && byte(0x407F) == 60 && byte(0x4080) == 1 && byte(0x4084) == 60 && memory.owns(at + 0x4100, 0x100), "a few bytes written into it");
-  check(memory.lose(at + 0x4200, 0x100) && byte(0x4200) == -1 && byte(0x4300) == 60, "a piece of it lost");
-  check(memory.own(at + 0x4200, 0x100) && byte(0x4200) == 60, "and drawn again");
+  check(!memory.holes(at + 0x4000, 0x1000) && memory.lose(at + 0x4200, 0x100) && memory.holes(at + 0x4000, 0x1000) && byte(0x4200) == -1 && byte(0x4300) == 60, "a piece of it lost");
+  check(memory.own(at + 0x4200, 0x100) && !memory.holes(at + 0x4000, 0x1000) && byte(0x4200) == 60, "and drawn again");
   memory.fetch_copy = [](void*, uint32_t, uint32_t, uint8_t*) { return false; };
   check(memory.own(at + 0x6000, 0x100) && byte(0x6000) == -1, "nothing is made up when the card does not answer");
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0);
@@ -1092,6 +1094,25 @@ void memory_as_textures() {
     check(p && (*p)[0] == K && (*p)[7] == K, "and below it nothing" + name);
   }
   const char* tiles = std::getenv("S4_TILES");
+  // The texture knows how the tiles of a depth buffer are turned around, and it stays so
+  { Stage s; depth_buffer(0x11, 0x5A); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.left(RED, .25f); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    for (const uint32_t height : {SIDE, SIDE * 16}) {
+      sampling(ZIMAGE | 3u << 8, 0x11, 4, height, 4);
+      const float v = float(SIDE) / float(height), corners[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, v, 0, 1}, {1, 1, 0, 1, 1, 0, 0, 1}, {1, -1, 0, 1, 1, v, 0, 1}};
+      for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(corners[i][k]));
+      call("GX2DrawEx", {6, 4, 0, 1});
+      s.expect(0x400000FF, R, "a depth buffer with its tiles turned around, height " + std::to_string(height), SECOND); } }
+  // More depth buffers than fit: the first goes to memory, stencil and all, and comes back
+  for (const uint32_t format : {0x11u, 0x81Cu}) {
+    Stage s; depth_buffer(format, 5); call("GX2SetStencilMask", {0xFF, 0xFF, 9, 0xFF, 0xFF, 9});
+    call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0}); s.left(RED, .25f);
+    for (uint32_t i = 0; i < 10; ++i) { surface_at(DEPTH, format, 4, 0x19060000 + i * 0x4000, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 1, 3}, {.125}); }
+    surface_at(DEPTH, format, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+    call("GX2SetDepthStencilControl", {1, 0, 1, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0}); s.full(GREEN, .2f);
+    s.expect(G, K, "a stencil that was put aside, format " + std::to_string(format));
+    call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5}); s.full(BLUE, .5f);
+    s.expect(G, B, "and the depth with it, format " + std::to_string(format)); }
   if (card && !(tiles && *tiles == '0')) { const auto text = card->report(); check(text.find(" 0.00 out of it") == std::string::npos, "the card did this itself: " + text); }
   for (uint32_t i = 0; i < 0x20000; i += 4) wr32(0x19060000 + i, 0);
 }

@@ -15,15 +15,19 @@ namespace gfx::retile {
 enum Kind : unsigned {
   TO,                                           // rows to tiles, as they are
   TO_DEPTH_STENCIL,                             // 24 bits of depth from the rows, 8 of stencil from bytes at `other`
+  TO_FLOAT_STENCIL,                             // the same for depth in 32 bits: the stencil is the word after it
   TO_FROM_SNORM, TO_FROM_HALF,                  // rows of four 16-bit numbers with signs to signed 10, 10, 10 and 2 bits
   FROM,                                         // tiles to rows, as they are
   FROM_DEPTH_FLOAT,                             // a depth buffer only takes 0 to 1
   FROM_DEPTH_STENCIL_AS_FLOAT,                  // the 24 bits of depth as a number from 0 to 1
   FROM_STENCIL,                                 // the upper 8 bits of four words as the bytes of one
+  FROM_FIRST_FLOAT, FROM_SECOND_STENCIL,        // the two halves of TO_FLOAT_STENCIL
   FROM_TO_SNORM, FROM_TO_HALF,                  // the way back of TO_FROM_SNORM and TO_FROM_HALF
   KINDS
 };
 inline constexpr bool to_tiles(Kind k) { return k < FROM; }
+// Words of tiles that one turn of the program looks at
+inline constexpr uint32_t step(Kind k) { return k == FROM_STENCIL ? 4 : k == FROM_FIRST_FLOAT ? 2 : k == FROM_SECOND_STENCIL ? 8 : 1; }
 struct Push { uint32_t rows_at, place, table, pattern, width, height, across, wide, tall, other; };   // wide, tall: as shifts
 
 // The lists for one layout.
@@ -154,7 +158,7 @@ private:
     const Id place = make(61, three, {where});
     Id x = make(81, u32, {place, 0});
     const Id y = make(81, u32, {place, 1}), width = given(4);
-    if (kind == FROM_STENCIL) x = shl(x, u(2));
+    if (step(kind) > 1) x = mul(x, u(step(kind)));
     const Id in = make(167, bool_(), {make(176, bool_(), {x, width}), make(176, bool_(), {y, given(5)})});
     put(body_, 247, {done, 0}); put(body_, 250, {in, yes, done}); put(body_, 248, {yes});
     const Id n = add(mul(y, width), x), row = add(given(0), n), pair = add(given(0), shl(n, u(1)));
@@ -164,6 +168,9 @@ private:
       else if (kind == TO_DEPTH_STENCIL) {
         const Id mark = both(shr(load(ROWS, add(given(9), shr(n, u(2)))), shl(both(n, u(3)), u(3))), u(255));
         v = either(both(load(ROWS, row), u(0xFFFFFF)), shl(mark, u(24)));
+      } else if (kind == TO_FLOAT_STENCIL) {
+        const Id pixel = shr(n, u(1)), mark = both(shr(load(ROWS, add(given(9), shr(n, u(3)))), shl(both(pixel, u(3)), u(3))), u(255));
+        v = make(169, uint_(), {make(170, bool_(), {both(n, u(1)), u(0)}), load(ROWS, add(given(0), pixel)), mark});
       } else {
         const Id low = load(ROWS, pair), high = load(ROWS, add(pair, u(1)));
         Id c[4];
@@ -179,12 +186,16 @@ private:
       Id v = u(0);
       for (unsigned k = 0; k < 4; ++k) { const Id s = shr(load(TILES, tile_place(add(x, u(k)), y)), u(24)); v = k ? either(v, shl(s, u(8 * k))) : s; }
       store(ROWS, add(given(9), shr(n, u(2))), v);
+    } else if (kind == FROM_SECOND_STENCIL) {
+      Id v = u(0);
+      for (unsigned k = 0; k < 4; ++k) { const Id s = both(load(TILES, tile_place(add(x, u(2 * k + 1)), y)), u(255)); v = k ? either(v, shl(s, u(8 * k))) : s; }
+      store(ROWS, add(given(9), shr(n, u(3))), v);
     } else {
       const Id v = load(TILES, tile_place(x, y));
       if (kind == FROM) store(ROWS, row, v);
-      else if (kind == FROM_DEPTH_FLOAT) {
+      else if (kind == FROM_DEPTH_FLOAT || kind == FROM_FIRST_FLOAT) {
         const Id odd = make(172, bool_(), {v, u(0x7F800000)}), over = make(172, bool_(), {v, u(0x3F800000)});       // a sign or no number; above 1
-        store(ROWS, row, make(169, u32, {odd, u(0), make(169, u32, {over, u(0x3F800000), v})}));
+        store(ROWS, kind == FROM_FIRST_FLOAT ? add(given(0), shr(n, u(1))) : row, make(169, u32, {odd, u(0), make(169, u32, {over, u(0x3F800000), v})}));
       } else if (kind == FROM_DEPTH_STENCIL_AS_FLOAT) store(ROWS, row, make(124, u32, {make(136, float_(), {make(112, float_(), {both(v, u(0xFFFFFF))}), f(16777215.f)})}));
       else {
         const uint32_t at[] = {0, 10, 20, 30};

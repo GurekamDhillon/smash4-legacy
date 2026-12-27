@@ -454,11 +454,11 @@ public:
     if (!i || !tiles_ || !tiled(kind)) return false;
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
     Area* a = area(d.address, d.bytes);
-    const uint32_t n = d.pixels.width * d.pixels.height, marks = kind == 3 ? n * 4 : 0;
+    const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
     out_of(*i, VK_IMAGE_ASPECT_DEPTH_BIT, 0);
     if (marks) out_of(*i, VK_IMAGE_ASPECT_STENCIL_BIT, marks);
-    if (!arrange(marks ? retile::TO_DEPTH_STENCIL : retile::TO, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
+    if (!arrange(kind == 7 ? retile::TO_FLOAT_STENCIL : marks ? retile::TO_DEPTH_STENCIL : retile::TO, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
     ++count_.laid;
     return true;
   }
@@ -1179,7 +1179,7 @@ private:
   static constexpr VkBufferUsageFlags any_use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
   bool rows(uint64_t bytes) { return big_enough(rows_, bytes, any_use, false); }
   // Depth buffers whose pixels are the same words on the card and in the chip's memory
-  bool tiled(unsigned kind) const { return kind == 1 || (kind == 3 && d24_) || kind == 6; }
+  bool tiled(unsigned kind) const { return kind == 1 || (kind == 3 && d24_) || kind == 6 || kind == 7; }
   // The stretch that has all of these bytes. Nothing uses a stretch across the end of another: they are put together.
   Area* area(uint32_t at, uint32_t bytes) {
     for (auto& a : areas_) if (at >= a.start && uint64_t(at) + bytes <= a.start + a.buffer.size) return &a;
@@ -1263,7 +1263,7 @@ private:
     vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_COMPUTE, program);
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_COMPUTE, tile_layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, tile_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
-    vkCmdDispatch(command_, ((kind == retile::FROM_STENCIL ? o.width / 4 : o.width) + 7) / 8, (height + 7) / 8, 1);
+    vkCmdDispatch(command_, (o.width / retile::step(kind) + 7) / 8, (height + 7) / 8, 1);
     return true;
   }
   // The rows into one level of a picture. row: pixels from one row to the next
@@ -1305,10 +1305,10 @@ private:
     Area* a = there(d.address, d.bytes);
     const unsigned kind = d.pixels.kind;
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
-    const uint32_t n = d.pixels.width * d.pixels.height, marks = kind == 3 ? n * 4 : 0;
+    const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
-    if (!arrange(kind == 6 ? retile::FROM_DEPTH_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
-    if (marks && !arrange(retile::FROM_STENCIL, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
+    if (!arrange(kind == 7 ? retile::FROM_FIRST_FLOAT : kind == 6 ? retile::FROM_DEPTH_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
+    if (marks && !arrange(kind == 7 ? retile::FROM_SECOND_STENCIL : retile::FROM_STENCIL, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
     rows_into(i, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, i.width, i.height);
     if (marks) rows_into(i, VK_IMAGE_ASPECT_STENCIL_BIT, marks, 0, i.width, i.height);
     ++count_.taken;
@@ -1518,6 +1518,7 @@ private:
     const char* not_here = nullptr;
     if (wider) {
       if (s.format_ == color::D24S8 && !s.packed_) kind = retile::FROM_DEPTH_STENCIL_AS_FLOAT;
+      else if (s.format_ == color::D32FS8) { kind = retile::FROM_FIRST_FLOAT; each = 4; }
       else if (s.format_ == color::RGB10A2 && s.sign_) { kind = wide_ == VK_FORMAT_R16G16B16A16_SNORM ? retile::FROM_TO_SNORM : retile::FROM_TO_HALF; each = 8; }
       else not_here = other_form(s.format_);
     } else if (format == VK_FORMAT_D32_SFLOAT) kind = retile::FROM_DEPTH_FLOAT;
