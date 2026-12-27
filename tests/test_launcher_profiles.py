@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(1, str(Path(__file__).resolve().parent))
 from launcher import client
 from launcher.client import Profile, Unavailable, address
+from test_outfit_mount import staging
 
 
 class LauncherTests(unittest.TestCase):
@@ -89,9 +91,66 @@ class LauncherTests(unittest.TestCase):
                 self.assertTrue(cwd.is_relative_to(p.directory))
                 self.assertNotIn("--probe-update-only",args)
                 self.assertNotIn("--mod",args)
+                self.assertNotIn("--legacy-outfits", args)
                 (cwd/"frames.txt").write_text("fixture")
             with patch.object(client, "run", fake):
                 self.assertIn("No graphics",p.boot(title,self.store))
+
+    def test_outfits_are_one_private_boot_only(self):
+        title = self.store / "game.wua"
+        title.touch()
+        for path in (self.store / "build/game" / ("headless" + client.EXT), self.store / "generated/image.bin"):
+            path.parent.mkdir(parents=True)
+            path.touch()
+        root = self.store / "staging"
+        with patch.object(client, "run") as run:
+            with self.assertRaisesRegex(Unavailable, "offline Legacy"):
+                self.stock.boot(title, self.store, outfits=root)
+            with self.assertRaisesRegex(Unavailable, "staging"):
+                self.legacy.boot(title, self.store, outfits=root)
+            run.assert_not_called()
+        staging(root)
+        folders = []
+        header = ["diagnostic Legacy outfit overlay", "s4 frame log 1", "revision abc", "build fixture",
+                  "platform test", "start_memory 0", "script 0", "start_time 0", "from 0", "frames 60",
+                  "system_functions_missing 0", "frame pictures memory threads drawn heard"]
+        trace = header + [f"{f} 1" + " 0123456789ABCDEF" * 4 for f in range(60)] + ["complete"]
+
+        def fake(args, cwd, **kw):
+            self.assertEqual(args[args.index("--profile") + 1], "legacy")
+            pack = args[args.index("--legacy-outfits") + 1]
+            self.assertTrue(pack.is_relative_to(self.legacy.directory.resolve()))
+            self.assertEqual(pack.read_bytes()[:8], b"S4OUTF1\n")
+            folders.append(pack.parent)
+            self.assertEqual(args[args.index("--saves") + 1], pack.parent / "saves")
+            if lines is None:
+                raise Unavailable("process failed")
+            (cwd / "frames.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
+
+        with patch.object(client, "run", fake):
+            for lines in (None, trace[1:], trace[:-1], trace[:-2] + [trace[-3], trace[-1]]):
+                with self.assertRaises(Unavailable):
+                    self.legacy.boot(title, self.store, outfits=root)
+                self.assertFalse(folders[-1].exists())
+            lines = trace
+            answer = self.legacy.boot(title, self.store, outfits=root)
+        self.assertIn("1 fighter", answer)
+        self.assertIn("4 tables", answer)
+        self.assertFalse(folders[-1].exists())
+        self.assertEqual(self.legacy.settings(), {})
+        self.assertFalse(self.stock.directory.exists())
+
+    def test_outfit_cli_scope(self):
+        for args in ([], ["--rollback-check"], ["--connect", "127.0.0.1:51234"], ["--session", "127.0.0.1:51234"],
+                     ["--boot-check", "title", "--profile", "vanilla"]):
+            with patch.object(sys, "argv", ["launcher", "--legacy-outfits", "staging", *args]), \
+                    patch.object(sys, "stderr"), self.assertRaises(SystemExit) as err:
+                client.main()
+            self.assertEqual(err.exception.code, 2)
+        with patch.object(sys, "argv", ["launcher", "--boot-check", "title", "--legacy-outfits", "staging"]), \
+                patch.object(Profile, "boot") as boot, patch("builtins.print"):
+            client.main()
+            boot.assert_called_once_with(Path("title"), outfits=Path("staging"))
 
     def test_mixed_report_rejected(self):
         def fake(args, **kw):

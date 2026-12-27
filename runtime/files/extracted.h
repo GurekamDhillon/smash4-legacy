@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <string_view>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -39,7 +40,7 @@ static std::string key(std::string s) {
 }
 
 // Read just the title id. Never interpret XML directives, load a DTD or use the directory's display name.
-static uint64_t title_id(const fs::path& root) {
+static uint64_t title_id(const fs::path& root, bool require_v304 = false) {
   const auto xml = root / "code" / "app.xml";
   if (!plain(root / "code", true) || !plain(xml, false)) return 0;
   std::error_code e;
@@ -47,6 +48,13 @@ static uint64_t title_id(const fs::path& root) {
   if (e || !size || size > 65536) return 0;
   std::string s((size_t)size, '\0');
   if (!std::ifstream(xml, std::ios::binary).read(s.data(), (std::streamsize)size)) return 0;
+  if (require_v304) {
+    auto version = s.find("<title_version");
+    if (version == s.npos || s.find_first_of(" \t\r\n>", version + 14) != version + 14 ||
+        s.find("<title_version", version + 14) != s.npos) return 0;
+    version = s.find('>', version);
+    if (version == s.npos || !std::string_view(s).substr(version).starts_with(">0130</title_version>")) return 0;
+  }
   auto tag = s.find("<title_id");
   if (tag == s.npos || s.find_first_of(" \t\r\n>", tag + 9) != tag + 9 || s.find("<title_id", tag + 9) != s.npos) return 0;
   auto first = s.find('>', tag);
@@ -58,7 +66,7 @@ static uint64_t title_id(const fs::path& root) {
 }
 
 static bool mount(const fs::path& input, bool probe, const char* archives, uint64_t& title, std::vector<Node>& nodes,
-                  Paths& files, std::string& problem) {
+                  Paths& files, std::string& problem, bool outfits = false) {
   auto fail = [&](const char* why) { problem = why; return false; };
   std::error_code e;
   const auto root = fs::absolute(input, e);
@@ -85,6 +93,8 @@ static bool mount(const fs::path& input, bool probe, const char* archives, uint6
   if (!base_id && !update_id) return fail("no base game or update found with a valid code/app.xml");
   if (archives && !probe) return fail("partial archives are for update diagnostics only");
   if (!base_id && !probe) return fail("the dump has the update but no base game");
+  if (outfits && (!base_id || update_id != 0x0005000e10144f00ull || title_id(update,true) != update_id))
+    return fail("Legacy outfits require the US base game and update v304");
   if (base_id && probe) return fail("use a normal run with a complete dump");
   if (base_id && update_id && (uint32_t)base_id != (uint32_t)update_id)
     return fail("the extracted update is for another game");
