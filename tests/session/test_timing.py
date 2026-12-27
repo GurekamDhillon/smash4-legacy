@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import unittest
 
-from pair import FIELDS, Failed, validate_timing
+from pair import FIELDS, MASKS, Failed, compare_runs, summary, validate_predictions, validate_timing
 
 
 class TimingTest(unittest.TestCase):
@@ -36,6 +36,76 @@ class TimingTest(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(Failed):
                 validate_timing(dict(self.report, **changes))
+
+
+class PredictionTest(unittest.TestCase):
+    def setUp(self):
+        self.peer = dict.fromkeys(FIELDS, 0)
+        # 2 both right, 3 rescued, 1 introduced, 4 both wrong.
+        self.peer.update(count=20, speculative=14, replayed=5, early=8, samples=7,
+                         first_predictions=10, first_early=6, prediction_matches=5,
+                         repeat_matches=3, rescued=3, introduced=1, both_missed=4,
+                         rewinds=3, max_depth=2)
+        self.off = dict(self.peer, early=0, samples=0, first_early=0, prediction_matches=3,
+                        rescued=0, introduced=0, both_missed=7)
+
+    def test_aggregate(self):
+        validate_predictions(self.peer, "play")
+        validate_predictions(self.off, "noearly")
+        other = dict(self.peer, speculative=1, first_predictions=1, first_early=0, early=0,
+                     rewinds=0, replayed=0, max_depth=0,
+                     prediction_matches=1, repeat_matches=1, rescued=0, introduced=0, both_missed=0)
+        validate_predictions(other, "play")
+        result = summary([self.peer, other])
+        self.assertEqual(result["first_predictions"], 11)
+        self.assertEqual(result["net_rescued"], 2)
+        self.assertEqual(result["prediction_match_rate"], 6 / 11)
+        self.assertEqual(result["repeat_match_rate"], 4 / 11)
+        self.assertEqual(result["max_depth"], 2)
+        idle = dict.fromkeys(FIELDS, 0)
+        idle.update(count=20, samples=3)
+        validate_predictions(idle, "play")
+        self.assertIsNone(summary([idle])["prediction_match_rate"])
+        self.assertIsNone(summary([idle])["repeat_match_rate"])
+        with self.assertRaises(Failed):
+            summary([])
+
+    def test_impossible(self):
+        for changes in (dict(samples=0), dict(first_predictions=11), dict(prediction_matches=6),
+                        dict(repeat_matches=2), dict(early=5), dict(first_early=3), dict(early=11),
+                        dict(rescued=True), dict(introduced=-1), dict(both_missed=5), dict(count=9),
+                        dict(speculative=9), dict(speculative=16)):
+            with self.subTest(changes=changes), self.assertRaises(Failed):
+                validate_predictions(dict(self.peer, **changes), "play")
+        with self.assertRaises(Failed):
+            validate_predictions(self.peer, "noearly")
+        with self.assertRaises(Failed):
+            validate_predictions({}, "play")
+
+    def test_compare(self):
+        runs = []
+        for ms, mask in MASKS.items():
+            for game in ([1, 2] if ms == 80 else [1]):
+                for mode, peer in (("play", self.peer), ("noearly", self.off)):
+                    peers = [dict(peer, manual_mask=mask) for _ in range(2)]
+                    runs.append(dict(test=mode, one_way_ms=ms, game=game, manual_mask=mask, profile="legacy",
+                                     script_sha256=["a", "b"], actions_sha256="actions", peers=peers,
+                                     summary=summary(peers)))
+        result = compare_runs(runs)
+        self.assertEqual(len(result), 5)
+        self.assertEqual(result[3]["game"], 2)
+        self.assertEqual(result[3]["on"]["net_rescued"], 4)
+        self.assertEqual(result[3]["off"]["net_rescued"], 0)
+        for bad in (runs[:-1], runs[:-2], runs + [runs[0]]):
+            with self.assertRaises(Failed):
+                compare_runs(bad)
+        for key in ("profile", "manual_mask", "script_sha256", "actions_sha256"):
+            with self.subTest(key=key), self.assertRaises(Failed):
+                compare_runs([dict(runs[0], **{key: "changed"})] + runs[1:])
+        with self.assertRaises(Failed):
+            compare_runs([dict(runs[0], peers=[dict(self.peer, audio_blocks=1), self.peer])] + runs[1:])
+        with self.assertRaises(Failed):
+            compare_runs([dict(runs[0], peers=[self.peer])] + runs[1:])
 
 
 if __name__ == "__main__":

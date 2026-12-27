@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Link with the same s4_net target as checksum_order. Virtual time and
+// in-memory links only, including the real handshake and rematch exchange.
+#include "../../net/rollback_session.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+
+namespace {
+using namespace mu_net;
+#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); std::exit(1); } } while (0)
+
+struct Wire final : Link {
+    struct Message { uint8_t channel; std::vector<uint8_t> bytes; };
+    std::deque<Message> queue;
+    Wire* opposite = nullptr;
+    bool connected() const override { return true; }
+    bool send(uint8_t channel, const uint8_t* data, size_t size, bool) override {
+        opposite->queue.push_back({channel, {data, data + size}});
+        return true;
+    }
+    void poll(uint64_t, const Receiver& consume) override {
+        while (!queue.empty()) {
+            const auto& msg = queue.front();
+            consume(msg.channel, msg.bytes.data(), msg.bytes.size());
+            queue.pop_front();
+        }
+    }
+};
+
+struct Pair {
+    static constexpr uint64_t limit = 100000;
+    uint64_t now = 1000;
+    Wire wires[2];
+    RollbackSession sessions[2];
+    uint8_t neutral[kPadWireSize]{};
+    InputTransport snapshot;
+
+    Pair() {
+        SessionDescriptor d;
+        d.build_id = std::string(kPadSchema) + "native-timeout";
+        d.players[0].present = d.players[1].present = true;
+        d.content_hash[0] = d.match_id[0] = 1;
+        SessionOptions opts;
+        opts.pump_thread = opts.time_sync = false;
+        opts.max_games = 2;
+        opts.early_inputs = true;
+        opts.input_limit_us = limit;
+        SessionCallbacks callbacks;
+        callbacks.now_us = [&] { return now; };
+        for (int i : {0,1}) {
+            wires[i].opposite = &wires[1-i];
+            Bytes32 seed{};
+            CHECK(random_bytes(seed.data(), seed.size()));
+            auto id = identity_from_seed(seed);
+            sessions[i].set_identity(id);
+            id.wipe();
+            sessions[i].configure(callbacks,opts);
+            CHECK(sessions[i].start(d,i,wires[i]));
+        }
+        pump();
+        for (auto& s : sessions) CHECK(s.state() == SessionState::Ready);
+    }
+    void pump() {
+        for (int i = 0; i < 12; ++i) for (auto& s : sessions) s.tick();
+    }
+    bool exchange(int slot, int frame, bool heartbeat = false) {
+        return sessions[slot].driver_exchange(frame,heartbeat ? nullptr : neutral,0,0,snapshot);
+    }
+    bool finish(int slot, uint32_t check = 123) {
+        return sessions[slot].driver_exchange(1,nullptr,1,check,snapshot);
+    }
+    void start_drain() {
+        CHECK(exchange(1,1));
+        CHECK(exchange(0,1));
+        CHECK(finish(0));
+        CHECK(snapshot.remote_latest() == 1 && !snapshot.peer_ack() && !snapshot.remote_checksum_frame());
+    }
+    void start_wait(int end) {
+        CHECK(exchange(1,1));
+        for (int f = 1; f <= end; ++f) {
+            CHECK(exchange(0,f));
+            sessions[1].tick(); // ACK each pad but withhold new commits.
+        }
+        CHECK(exchange(0,end,true));
+        CHECK(snapshot.remote_latest() == 1 && snapshot.peer_ack() == end);
+        CHECK(snapshot.stats().acks_received == unsigned(end));
+    }
+    void noise(int frame) {
+        CHECK(sessions[1].send_early_pad(frame+1,neutral));
+        CHECK(exchange(1,frame,true)); // duplicate commit
+    }
+    void expired(int end) {
+        CHECK(!exchange(0,end,true));
+        CHECK(sessions[0].state() == SessionState::Failed);
+        CHECK(sessions[0].counters().peer_gone);
+        CHECK(sessions[0].failure_text().find("committed inputs") != std::string::npos);
+    }
+    void rematch(int frames) {
+        for (int f = 2; f <= frames; ++f) CHECK(exchange(1,f));
+        // Drain by polling, without another driver exchange clearing the old timer.
+        pump();
+        CHECK(sessions[0].counters().remote_frame == frames);
+        std::array<uint8_t,kGameEndPayloadSize> payload{};
+        payload[4] = uint8_t(frames);
+        payload[8] = 1;
+        payload[13] = 0xff;
+        payload[14] = 1;
+        for (auto& s : sessions) s.on_game_end(payload.data(),payload.size());
+        pump();
+        for (auto& s : sessions) {
+            CHECK(s.next_game() == NextGame::Agreed && s.begin_next_game());
+            CHECK(s.game_index() == 2 && !s.counters().waits && !s.counters().peer_gone);
+        }
+    }
+};
+} // namespace
+
+int main() {
+    constexpr int blocked = kRollbackHorizon + 2; // remote frame 1, local frame 9
+    {
+        Pair p;
+        CHECK(p.exchange(1,1));
+        // Long host pauses alone cannot time out a still-playable prefix.
+        for (int f = 1; f <= blocked; ++f) {
+            p.now += 2 * Pair::limit;
+            CHECK(p.exchange(0,f));
+            CHECK(p.sessions[0].counters().waits == unsigned(f == blocked));
+        }
+        CHECK(!p.snapshot.peer_ack());
+        p.now += Pair::limit;
+        p.sessions[1].tick(); // all nine acknowledgements arrive at the deadline
+        CHECK(p.exchange(0,blocked,true) && p.snapshot.peer_ack() == blocked);
+        CHECK(p.snapshot.stats().acks_received == unsigned(blocked));
+        ++p.now;
+        p.expired(blocked);
+    }
+    for (int end : {2,blocked}) {
+        Pair p;
+        p.start_wait(end);
+        p.now += Pair::limit;
+        p.noise(1);
+        CHECK(p.exchange(0,end,true)); // exactly at the deadline
+        CHECK(p.snapshot.stats().samples_received && p.snapshot.remote_latest() == 1);
+        ++p.now;
+        p.noise(1);
+        p.expired(end);
+    }
+    {
+        Pair p;
+        p.start_wait(blocked);
+        p.now += Pair::limit - 1;
+        CHECK(p.exchange(1,2));
+        CHECK(p.exchange(0,blocked,true) && p.snapshot.remote_latest() == 2);
+        p.now += Pair::limit;
+        CHECK(p.exchange(0,blocked,true)); // progress bought a fresh interval
+        ++p.now;
+        p.expired(blocked);
+    }
+    {
+        Pair p;
+        p.start_wait(blocked);
+        p.now += Pair::limit - 1;
+        p.rematch(blocked);
+        p.now += 2 * Pair::limit;
+        p.start_wait(blocked);
+        p.now += Pair::limit + 1;
+        p.expired(blocked);
+    }
+    for (bool ack : {false,true}) {
+        Pair p;
+        p.start_drain();
+        p.now += Pair::limit;
+        if (ack) p.noise(1); // ACK with stale checksum cannot buy extra time.
+        CHECK(p.finish(0) && p.snapshot.peer_ack() == int(ack));
+        CHECK(!p.snapshot.remote_checksum_frame());
+        ++p.now;
+        CHECK(!p.finish(0));
+        CHECK(p.sessions[0].state() == SessionState::Failed && p.sessions[0].counters().peer_gone);
+        CHECK(p.sessions[0].failure_text().find("final input ACK and checksum") != std::string::npos);
+    }
+    {
+        Pair p;
+        p.start_drain();
+        p.now += Pair::limit;
+        CHECK(p.finish(1) && p.finish(0));
+        CHECK(p.snapshot.peer_ack() == 1 && p.snapshot.remote_checksum_frame() == 1);
+        p.now += Pair::limit + 1;
+        CHECK(p.finish(0)); // A completed drain is stable.
+    }
+    {
+        Pair p;
+        p.start_drain();
+        p.now += Pair::limit + 1;
+        CHECK(!p.finish(1,456)); // Divergence is still sent to the other side.
+        CHECK(!p.finish(0));
+        CHECK(p.sessions[0].counters().desync && !p.sessions[0].counters().peer_gone);
+    }
+    {
+        Pair p;
+        p.start_drain();
+        p.rematch(1);
+        p.now += Pair::limit + 1;
+        p.start_drain();
+        CHECK(p.finish(1) && p.finish(0));
+    }
+    std::puts("PASS native input timeout, ACK/sample/duplicate traffic, renewed progress, final ACK/checksum drain, desync and rematch");
+}

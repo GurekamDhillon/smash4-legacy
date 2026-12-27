@@ -103,7 +103,7 @@ struct Trial {
     }
     uint8_t manual_mask() const {
         if (mode == "lcancel_mismatch") return uint8_t(1u << slot);
-        if (mode == "noearly" || network.delay_us == 120000) return 2;
+        if (network.delay_us == 120000) return 2;
         if (network.delay_us == 80000) return 1;
         return network.delay_us == 40000 ? 3 : 0;
     }
@@ -254,6 +254,13 @@ struct Trial {
         const auto start = Clock::now();
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
+        uint64_t serial = 0;
+        auto report = [&](const os::Pad& sample) {
+            using host::subframe::Result;
+            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+            auto r = match.report({uint32_t(game), match.local()+1, ++serial, uint64_t(us)}, sample);
+            need(r == Result::Sent || r == Result::Quiet, "early sample");
+        };
         TickTimes times;
         gameplay::ButtonBuffer linear;
         gameplay::LCancel linear_landing;
@@ -328,10 +335,12 @@ struct Trial {
                 auto sample = script.at(match.local()).player[slot];
                 if (match.local() % 53 == 0) sample.left_x = sample.left_x > 0 ? -0.9f : 0.9f;
                 if (match.local() % 12 == 4) sample.buttons ^= os::PAD_ZR;
-                need(match.provisional(sample), "early sample");
+                report(sample);
             }
             std::this_thread::sleep_until(deadline - 4ms);
             session.tick();
+            if (match.local() < frames && match.can_sample() && mode != "noearly")
+                report(script.at(match.local()).player[slot]);
         }
         const uint64_t elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
         need(mode != "desync", "injected divergence missed");
@@ -357,13 +366,25 @@ struct Trial {
              !result.desync && !result.disconnected && c.checksums_compared && !c.checksum_mismatches &&
              !c.messages_malformed && !c.packets_rejected && !c.transport.conflicts && !c.transport.gaps &&
              (mode == "noearly" ? !c.transport.samples_received : c.transport.samples_received > 0), "session counters");
-        std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %d %llu %llu %llu %llu %llu %d %d %llu %s %s\n",
+        const auto mask = session.descriptor().manual_l_cancel;
+        need(mask == (legacy ? manual_mask() : 0), "landing settings changed");
+        need(r.first_predictions <= count && r.first_predictions <= r.speculative &&
+             r.first_early <= r.first_predictions && r.first_early <= r.early &&
+             r.rescued + r.introduced <= r.first_early &&
+             r.prediction_matches >= r.rescued && r.repeat_matches >= r.introduced &&
+             r.prediction_matches + r.introduced + r.both_missed == r.first_predictions &&
+             r.repeat_matches + r.rescued + r.both_missed == r.first_predictions &&
+             (mode != "noearly" || !r.early), "inconsistent confirmed predictions");
+        std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %d %llu %llu %llu %llu %llu %d %d %llu "
+                    "%d %d %d %d %d %d %d %d %d %s %s\n",
                     game, count, r.rewinds, r.replayed,
                     r.largest, r.stalls, r.early, (unsigned long long)c.checksums_compared,
                     (unsigned long long)c.transport.samples_received, c.ping_us, sound[0],
                     ticks, (unsigned long long)elapsed_us, (unsigned long long)times.advance_us,
                     (unsigned long long)times.rewind_us, (unsigned long long)times.stalled_us, (unsigned long long)times.max_advance,
                     times.late_ticks, times.late_stalls, (unsigned long long)times.max_late,
+                    int(mask), r.speculative, r.first_predictions, r.first_early, r.prediction_matches,
+                    r.repeat_matches, r.rescued, r.introduced, r.both_missed,
                     to_hex(result.transcript_digest.data(), 32).c_str(), to_hex(result.match_id.data(), 16).c_str());
         std::fflush(stdout);
         if (game < games) need(session.begin_next_game(), "rematch");

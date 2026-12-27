@@ -5,6 +5,7 @@
 #include "driver_peer.h"
 #include "rollback_session.h"
 #include "../host/confirmed_audio.h"
+#include "../host/input_events.h"
 #include "../game/controls.h"
 #include <optional>
 
@@ -29,6 +30,9 @@ struct Completed {
 class DriverMatch {
     mu_net::RollbackSession& session;
     DriverPeer peer;
+    host::subframe::Stream subframes;
+    std::optional<host::subframe::InputEvents> device;
+    uint32_t game = 0;
     host::ConfirmedAudio audio;
     mu_net::InputTransport inputs;
     std::array<Completed, horizon + 2> frames{};
@@ -49,6 +53,7 @@ public:
     bool start() {
         if (ready || session.state() != mu_net::SessionState::Ready || driver::frame()) return false;
         const auto& d = session.descriptor();
+        game = session.game_index();
         if (!mu_net::validate(d, nullptr) || d.input_delay != 0 || !audio.install()) return false;
         if (d.profile == mu_net::GameplayProfile::Vanilla) {
             controls.reset();
@@ -78,11 +83,41 @@ public:
     // Limit sampled input lead as well as speculative gameplay. A slow or
     // suspended peer cannot accumulate an unbounded queue of stale local pads.
     bool can_sample() const { return ready && submitted - confirmed() < horizon + 1; }
-    bool provisional(const os::Pad& pad) {
-        Bytes bytes;
-        if (!can_sample() || !session.peer_takes_early_pads() || !host::pad_wire::pack(pad, bytes)) return false;
-        session.send_early_pad(submitted + 1, bytes.data());
+    // Bind before the first tick. Reports can be forwarded by the adapter
+    // thread during a replay, without accessing the simulation or its counters.
+    bool bind_device(unsigned port) {
+        if (!ready || submitted || device || port >= 4) return false;
+        device.emplace(game, port);
         return true;
+    }
+private:
+    auto sender() {
+        return [this](int target, const Bytes& value) {
+            return session.send_early_pad(target, value.data());
+        };
+    }
+public:
+    host::subframe::Result device_event(unsigned port, uint64_t serial, uint64_t us, const os::Pad& pad) {
+        return device ? device->arrived(port, serial, us, pad, sender()) : host::subframe::Result::Unavailable;
+    }
+    host::subframe::Result adapter_event(uint64_t serial, uint64_t us, const uint8_t* data, size_t count,
+                                        const host::AdapterCalibration& cal) {
+        return device ? device->adapter(serial, us, data, count, cal, sender()) : host::subframe::Result::Unavailable;
+    }
+    bool latch(os::Pad& pad) {
+        return device && can_sample() && device->latch(submitted + 1, pad);
+    }
+    bool latch_read(os::Pad& pad, unsigned port, uint64_t serial, uint64_t us) {
+        return device && can_sample() && device->latch_read(submitted + 1, pad, port, serial, us);
+    }
+    // The device producer stamps the game and target at capture. Drain its
+    // events on this match's owner thread, between advance calls.
+    host::subframe::Result report(host::subframe::Report r, const os::Pad& pad) {
+        using host::subframe::Result;
+        Bytes bytes;
+        if (device || !can_sample()) return Result::Unavailable;
+        if (!host::pad_wire::pack(pad, bytes)) return Result::Invalid;
+        return subframes.observe(r, bytes, sender());
     }
     template<class Observe, class Play>
     bool advance(const os::Pad* pad, Observe observe, Play play) {
@@ -100,10 +135,15 @@ public:
     bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag) {
         Bytes bytes;
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
+        if (device && pad && !device->matches(bytes)) return false;
         if (!session.driver_exchange(submitted + int(pad != nullptr), pad ? bytes.data() : nullptr,
                                      confirmed(), last_check, inputs)) return ready = false;
         advertised = confirmed();
-        if (pad) ++submitted;
+        if (pad) {
+            ++submitted;
+            if (device ? !device->committed(submitted, bytes, can_sample(), sender())
+                       : !subframes.committed(game, submitted, bytes)) return ready = false;
+        }
         uint32_t applied = 0;
         auto begin = [&](int n, const driver::Pads& pads) {
             if (!ready || !audio.begin(n)) { ready = false; return; }
@@ -128,6 +168,7 @@ public:
             observe(frame);
         };
         if (!peer.tick(inputs, begin, record, publish)) ready = false;
+        if (device && can_sample()) device->resume(sender());
         return ready;
     }
 };

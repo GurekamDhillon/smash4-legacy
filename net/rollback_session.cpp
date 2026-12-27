@@ -207,6 +207,8 @@ struct RollbackSession::Impl {
     int wait_frames = 0;
     uint64_t wait_started_us = 0;
     int32_t wait_latest = 0;
+    bool waiting_confirmation = false;
+    uint64_t confirmation_started_us = 0;
     bool shedding = false, advancing = false;
     int frames_to_shed = 0, frames_to_advance = 0;
     bool gap_logged = false, risk_logged = false;
@@ -729,6 +731,48 @@ struct RollbackSession::Impl {
     return false;
   }
 
+  // Native peers have no B0 skip reply. They stop at the rollback horizon
+  // and keep exchanging heartbeats, including when draining the last few
+  // frames of a short game. Only a contiguous authoritative pad advances
+  // this wait. ACKs, ping replies, predictions and duplicate COMMITs do not.
+  bool native_input_timeout(int32_t frame, bool heartbeat, uint64_t now_us) {
+    const int32_t latest = transport.remote_latest();
+    if (latest >= frame || (!heartbeat && frame - latest <= kRollbackHorizon)) {
+      run.wait_frames = 0;
+      return false;
+    }
+    if (!run.wait_frames || latest != run.wait_latest) {
+      ++counters.waits;
+      run.wait_frames = 1;
+      run.wait_started_us = now_us;
+      run.wait_latest = latest;
+    }
+    ++counters.stalls;
+    if (now_us - run.wait_started_us <= opt.input_limit_us) return false;
+    run.peer_gone = true;
+    fail("Timed out waiting for the other player's committed inputs");
+    return true;
+  }
+
+  // Once the local driver has confirmed every submitted pad, its final
+  // heartbeat needs the peer's ACK and matching checksum together. Bound
+  // the entire drain, even if the peer keeps sending stale COMMITs.
+  bool native_confirmation_timeout(int32_t frame, bool draining, uint32_t check, uint64_t now_us) {
+    if (!draining || (transport.remote_latest() == frame && transport.peer_ack() == frame &&
+                      transport.remote_checksum_frame() == frame && transport.remote_checksum() == check)) {
+      run.waiting_confirmation = false;
+      return false;
+    }
+    if (!run.waiting_confirmation) {
+      run.waiting_confirmation = true;
+      run.confirmation_started_us = now_us;
+    }
+    if (now_us - run.confirmation_started_us <= opt.input_limit_us) return false;
+    run.peer_gone = true;
+    fail("Timed out waiting for the other player's final input ACK and checksum");
+    return true;
+  }
+
   bool should_advance(int32_t frame) {
     if (!opt.time_sync) return false;
     if (frame % kSyncInterval == 0) {
@@ -880,12 +924,15 @@ struct RollbackSession::Impl {
   }
 
   // An early input of the local player, to a peer that takes them (revision 2), while a game runs.
-  void send_sample(int32_t target, const uint8_t* pad) {
-    if (state != SessionState::Playing || !opt.early_inputs || !series.peer_info || series.peer_minor < 2) return;
+  bool send_sample(int32_t target, const uint8_t* pad) {
+    if (state != SessionState::Playing || !opt.early_inputs || !series.peer_info ||
+        series.peer_minor < 2 || !pad || target != transport.local_latest() + 1) return false;
     transport.build_sample(target, pad, message);
     // A provisional pad loses its entire head start if it sits in the
     // ENet queue until the next committed input flushes it.
-    if (!message.empty() && send_plain(kChannelInput, message, false)) link->flush();
+    if (message.empty() || !send_plain(kChannelInput, message, false)) return false;
+    link->flush();
+    return true;
   }
 
   void inputs(int32_t frame, int32_t finalized, uint32_t checksum, uint8_t delay, const uint8_t* pad, std::vector<uint8_t>& reply,
@@ -1058,6 +1105,7 @@ bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t
       frame - confirmed > kMaxCommitHistory || frame >= kGameFrameSpan ||
       (!pad && !local) || (pad && !host::pad_wire::valid(pad))) return false;
   if (!s.run.match_begun) s.begin_match(0, now);
+  if (s.native_input_timeout(frame, !pad, now)) return false;
   if (confirmed && !s.checksums.record(confirmed, check)) return false;
   s.run.floor = confirmed;
   t.set_floor(confirmed);
@@ -1067,6 +1115,7 @@ bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t
   s.advance_transcript();
   s.compare_checksums();
   if (t.stats().conflicts || t.stats().gaps || !s.run.transcript_ok) return false;
+  if (!s.counters.desync && s.native_confirmation_timeout(frame, !pad && confirmed == frame, check, now)) return false;
   t.build_commit(now, s.message);
   if (s.message.empty() || !s.send_plain(kChannelInput, s.message, false)) return false;
   s.link->flush();
@@ -1170,9 +1219,9 @@ void RollbackSession::append_early_pads(std::vector<uint8_t>& reply) {
   try { impl_->early_block(latest, reply); } catch (...) {}
 }
 
-void RollbackSession::send_early_pad(int32_t target, const uint8_t pad[kPadWireSize]) {
+bool RollbackSession::send_early_pad(int32_t target, const uint8_t pad[kPadWireSize]) {
   std::lock_guard<std::mutex> lock(impl_->mu);
-  try { impl_->send_sample(target, pad); } catch (...) {}
+  try { return impl_->send_sample(target, pad); } catch (...) { return false; }
 }
 
 bool RollbackSession::peer_takes_early_pads() const {
