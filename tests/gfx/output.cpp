@@ -801,9 +801,14 @@ void missing_buffers() {
   // Something else is wrong too: that decides
   { Stage s; s.bridge.keep_going(); block(16); wr32(PS + 0xA8, 0); s.full(GREEN); check(s.bridge.left_out().count(gfx::explain(DrawIssue::PixelShader)) == 1, "a missing program still counts"); }
   set(PS + 0xB0, {0, 0});
-  // Rows by an index from the vertex: two of them lie past the end
+  // Rows by an index from the vertex: two of them lie past the end. The pixel's own block, all ones, comes after that one.
   for (const bool full : {true, false}) {
     Stage s; s.bridge.keep_going();
+    constexpr uint32_t ONES = PROG + 440 * 8;
+    set(PS + 0xA4, {48, PROG + 64 * 8, 0}); code(64, 2 | 3u << 22 | 1u << 30, 8u << 26 | 3u << 18); code(65, 0, DONE | END | XYZW);
+    for (uint32_t k = 0; k < 4; ++k) code(66 + k, k << 10 | (129u | k << 10) << 13 | (k == 3) * LAST, WRITE | 1u << 7 | k << 29);
+    for (uint32_t i = 0; i < 16; ++i) wr32(ONES + 4 * i, ppc::swapped(0x3F800000));
+    call("GX2SetPixelUniformBlock", {3, 64, ONES});
     for (unsigned i = 0; i < 4; ++i) set(BLOCK + 16 * i, {0, ppc::swapped(0x3F800000u), 0, ppc::swapped(0x3F800000u)});
     call("GX2SetVertexUniformBlock", {2, full ? 64u : 32u, BLOCK});
     constexpr uint32_t OWN = BASE + 0x1000;
@@ -814,7 +819,33 @@ void missing_buffers() {
     code(390, 2u << 5 | 0x82u << 8, 2 | XYZW << 9 | 1u << 21); code(391, 0, 0);
     call("GX2SetVertexShader", {OWN}); s.full(RED);
     const auto* p = s.screen();
-    check(p && same((*p)[0], full ? G : 0x00EF00EF) && same((*p)[7], full ? G : 0x00100010), full ? "rows of a uniform block by an index" : "a row past the end of its block is zero"); }
+    check(p && same((*p)[0], full ? G : 0x00EF00EF) && same((*p)[7], full ? G : 0x00100010) && same((*p)[63], full ? G : 0x00100010), full ? "rows of a uniform block by an index" : "a row past the end of its block is zero"); }
+}
+// Depth that the game wrote itself, of which a draw only changes the stencil. Every bit of the depth has to survive the
+// way to the card and back, also on a card without a format of 24 bits (S4_D24=0).
+void depth_from_memory() {
+  constexpr uint32_t PLACE = 0x1A000000, WORDS = 32 * 16;
+  const uint32_t some[] = {0, 1, 2, 3, 0x7FFFFF, 0x800000, 0x800001, 0xFFFFFF, 0xFFFFFE, 0x400000, 0x3FFFFF, 0x555555, 0x2AAAAB, 0x10001, 0xFFFF, 0xABCDEF};
+  Stage s;
+  surface_at(DEPTH, 0x11, 4, PLACE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+  std::vector<uint32_t> old(WORDS);
+  for (uint32_t i = 0; i < WORDS; ++i) wr32(PLACE + 4 * i, ppc::swapped(old[i] = (i < 256 ? some[i % 16] ^ (i >= 128 ? i * 0x10204u & 0xFFFFFF : 0) : i * 0x9E3779B1u >> 8) | (i & 255) << 24));
+  call("GX2SetStencilMask", {255, 255, 0x5A, 255, 255, 0x5A});
+  call("GX2SetDepthStencilControlReg", {0}); call("GX2SetDepthStencilControl", {0, 0, 7, 1, 0, 7, 2, 2, 2, 7, 2, 2, 2});   // always, and write the reference
+  s.full(RED); s.expect(R, R, "a draw that writes stencil into a depth buffer from memory");
+  surface_at(TEX, 0x1A, 1, PLACE, 1); set(TEX + 4, {64, 8}); call("GX2CalcSurfaceSizeAndAlignment", {TEX});                    // the same bytes as rows
+  std::vector<uint64_t> now;
+  check(s.bridge.inspect(TEX, now) && now.size() >= WORDS, "the depth buffer in memory");
+  now.resize(WORDS);
+  const gfx::aperture::Addressing layout({32, 16, 4, 4, 0, 0, 1, 0});
+  unsigned wrong = 0, marked = 0;
+  for (uint32_t y = 0; y < 16; ++y) for (uint32_t x = 0; x < 32; ++x) {
+    const uint32_t at = layout.offset(x, y) / 4, got = uint32_t(now[at]);
+    const bool in = x < SIDE && y < SIDE;
+    wrong += (got & 0xFFFFFF) != (old[at] & 0xFFFFFF) || got >> 24 != (in ? 0x5A : old[at] >> 24); marked += in && got >> 24 == 0x5A;
+  }
+  check(!wrong && marked == SIDE * SIDE, "24 bits of depth stay as they were, " + std::to_string(wrong) + " wrong");
+  for (uint32_t i = 0; i < WORDS; ++i) wr32(PLACE + 4 * i, 0);
 }
 // A pixel program that gives its own depth: red, whatever the triangle says.
 void own_depth() {
@@ -1778,7 +1809,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
