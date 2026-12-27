@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-27T08:21:48.897Z",
+  "updated": "2026-12-27T20:50:56.069Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -473,9 +473,14 @@
       "note": "The add-on title ID matches the USA region. Inventory and runtime loading of all packs are still open."
     },
     "global-rules": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "Seven shared values have been converted. Complete source-offset verification is still pending."
+      "state": "pass",
+      "kind": "reference",
+      "at": "2026-12-27T20:50:56.068Z",
+      "revision": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
+      "proof": "tools/local_checks.py",
+      "review": "Checked against test output",
+      "environment": "local",
+      "note": "Verified all seven converted shared rules against the NTSC 1.02 disc. Independently reread the four bytes at each of seven distinct recorded offsets. Private record retained."
     },
     "toolchain": {
       "state": "pass",
@@ -551,11 +556,11 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-27T08:21:48.897Z",
-      "revision": "844b0b2af3c13c7c6764f09d2eb8cb7ea606afca",
-      "proof": "tests/rollback/TIMING-48.md",
+      "at": "2026-12-27T20:50:56.069Z",
+      "revision": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
+      "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial",
-      "note": "Both players changed state at six starts. All 240 outputs matched the reference, which passed 17 restores. Median restore plus seven steps was 70.84 ms early and 121.09 ms later. Simulation alone missed 12 ms in all 30 trials. The partial installation still excludes real-match credit."
+      "note": "On the partial title, 384/384 confirmed outputs agreed over four two-process UDP runs. At 80 ms one way, immediate hints replayed 164 frames, grouped stick updates 135 and hints off 137. At 120 ms, seven replays plus a forward frame took 139.30 and 148.80 ms at median. All 141 correction ticks missed 12 ms. Scripted input and delay on one PC."
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -2871,6 +2876,22 @@
       "source": "844b0b2af3c13c7c6764f09d2eb8cb7ea606afca",
       "name": "Timed both players through tick 10,777",
       "note": "Both players changed state at six starts. All 240 outputs matched the reference, which passed 17 restores. Median restore plus seven steps was 70.84 ms early and 121.09 ms later. Simulation alone missed 12 ms in all 30 trials. The partial installation still excludes real-match credit."
+    },
+    {
+      "at": "2026-12-27T20:50:56.068Z",
+      "id": "global-rules",
+      "author": "Hero",
+      "source": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
+      "name": "Verified all seven shared rules at their disc offsets",
+      "note": "Verified all seven converted shared rules against the NTSC 1.02 disc. Independently reread the four bytes at each of seven distinct recorded offsets. Private record retained."
+    },
+    {
+      "at": "2026-12-27T20:50:56.069Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
+      "name": "Timed 141 corrections across four peer runs",
+      "note": "On the partial title, 384/384 confirmed outputs agreed over four two-process UDP runs. At 80 ms one way, immediate hints replayed 164 frames, grouped stick updates 135 and hints off 137. At 120 ms, seven replays plus a forward frame took 139.30 and 148.80 ms at median. All 141 correction ticks missed 12 ms. Scripted input and delay on one PC."
     }
   ]
 }
