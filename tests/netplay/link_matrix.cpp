@@ -251,6 +251,125 @@ void compare(int rtt, bool faults) {
     CHECK(!off.empty() && off == on && off == filtered); // every COMMIT and ACK, including duplicates
 }
 
+// Virtual microseconds order the events. Each host sees only its own clock:
+// independent epochs and oscillator rates, including a 32-bit wire stamp wrap.
+// No pacing controller here. A stable asymmetric route biases RTT/2 as an
+// estimate of the inbound delay even when both hosts run at the correct rate.
+Schedule asymmetric(int outbound, int inbound, int skew, int mask) {
+    const int delay[] = {outbound, inbound};
+    const int cadence[] = {period - skew, period + skew};
+    const uint64_t epoch[] = {(1ULL << 32) - 2000000, 73000000};
+    auto local = [&](int slot, uint64_t us) { return epoch[slot] + us * period / cadence[slot]; };
+    auto on = [&](int slot) { return (mask & (1 << slot)) != 0; };
+    Side sides[] = {Side(0), Side(1)};
+    host::subframe::Stream streams[2];
+    for (auto& side : sides) side.link.set_accept_samples(on(side.slot));
+    Schedule control;
+    std::multimap<uint64_t,Event> wire;
+    auto send = [&](int from, uint64_t t, const Packet& packet) {
+        CHECK(!packet.empty());
+        if (packet.front() != mu_net::kMsgSample)
+            control.push_back({t, from, 0, false, packet});
+        wire.emplace(t + delay[from], Event{from, 0, packet});
+    };
+    auto deliver = [&](uint64_t t) {
+        while (!wire.empty() && wire.begin()->first <= t) {
+            auto event = wire.extract(wire.begin());
+            const int to = 1 - event.mapped().from;
+            const auto& bytes = event.mapped().bytes;
+            Packet reply;
+            CHECK(sides[to].link.on_message(bytes.data(), bytes.size(), local(to, event.key()), reply));
+            if (!reply.empty()) send(to, event.key(), reply);
+        }
+    };
+
+    // One sensor event 14 ms before each tick. When a side stalls, it must
+    // neither overwrite the pending commitment nor sample a future frame.
+    uint64_t due[] = {uint64_t(cadence[0]), uint64_t(cadence[1])};
+    bool survey[] = {true, true};
+    int stalls[2]{}, quiet[2]{};
+    for (int events = 0; events < 12 * frames; ++events) {
+        auto next = [&](int i) { return due[i] - (survey[i] ? 14000 : 0); };
+        const int i = next(0) <= next(1) ? 0 : 1;
+        const uint64_t t = next(i), now = local(i, t);
+        deliver(t);
+        auto& side = sides[i];
+        const int n = side.guest.head + 1;
+        const bool fresh = n <= frames && n > side.link.local_latest();
+        if (survey[i]) {
+            survey[i] = false;
+            if (!on(i) || !fresh || n == 1) continue;
+            auto transmit = [&](int target, const Bytes& pad) {
+                CHECK(target == n);
+                Packet message;
+                side.link.build_sample(target, pad.data(), message);
+                send(i, t, message);
+                return true;
+            };
+            const auto result = streams[i].observe({1, n, uint64_t(n), now}, input(n,i), transmit);
+            CHECK(result == host::subframe::Result::Sent || result == host::subframe::Result::Quiet);
+            quiet[i] += result == host::subframe::Result::Quiet;
+            continue;
+        }
+        survey[i] = true;
+        due[i] += cadence[i];
+        if (fresh) {
+            side.commit(n);
+            CHECK(streams[i].committed(1, n, input(n,i)));
+        }
+        Packet commit;
+        side.link.build_commit(now, commit);
+        send(i, t, commit);
+        const int head = side.guest.head;
+        CHECK(side.tick());
+        stalls[i] += head < frames && head == side.guest.head;
+        if (sides[0].guest.published == frames && sides[1].guest.published == frames) break;
+    }
+    deliver(UINT64_MAX);
+    CHECK(due[0] > 2000000);
+    int early = 0;
+    for (auto& side : sides) {
+        const int i = side.slot;
+        CHECK(side.tick() && side.guest.published == frames && side.guest.state == expected(frames));
+        const auto& stats = side.link.stats();
+        const auto& counts = side.peer.counts();
+        CHECK(!stats.gaps && !stats.conflicts && !stats.malformed && !stats.too_far_ahead);
+        CHECK(side.link.peer_ack() == frames && counts.stalls == stalls[i]);
+        CHECK(side.link.time_samples() == mu_net::kTimeSyncSamples && side.link.has_ping());
+        const int rtt = int(int64_t(inbound + outbound) * period / cadence[i]);
+        CHECK(std::abs(int(side.link.ping_us()) - rtt) <= 1);
+        CHECK(stats.samples_sent + quiet[i] == (on(i) ? unsigned(frames-1) : 0u));
+        CHECK((stats.samples_sent > 0) == on(i));
+        const uint64_t incoming = sides[1-i].link.stats().samples_sent;
+        CHECK(stats.samples_received == (on(i) ? incoming : 0));
+        CHECK(stats.samples_ignored == (on(i) ? 0 : incoming));
+        if (mask != 3) CHECK(!counts.early && !counts.first_early && !counts.rescued && !counts.introduced);
+        early += counts.early;
+        if (!skew && !stalls[0] && !stalls[1])
+            CHECK(side.link.time_offset_us() == delay[1-i] - rtt/2);
+        if (skew && inbound == outbound) {
+            // With no path bias or stalls the frame offset must follow the
+            // cadence difference over the last 30 arrivals, not the epoch.
+            CHECK(!stalls[i]);
+            const auto offset = side.link.time_offset_us();
+            const int drift = cadence[1-i] - cadence[i];
+            CHECK(std::abs(offset - drift * frames) <= std::abs(drift) * (mu_net::kTimeSyncSamples + 1));
+        }
+    }
+    CHECK((early != 0) == (mask == 3));
+    if (std::max(inbound,outbound) >= 120000) CHECK(stalls[0] + stalls[1] > 0);
+    std::printf("asymmetric_us=%d/%d cadence_us=%d/%d mask=%d offset_us=%d/%d stalls=%d/%d early=%d confirmed=%d\n",
+                outbound, inbound, cadence[0], cadence[1], mask, sides[0].link.time_offset_us(),
+                sides[1].link.time_offset_us(), stalls[0], stalls[1], early, 2 * frames);
+    return control;
+}
+
+void compare_asymmetric(int a, int b, int skew) {
+    const auto baseline = asymmetric(a,b,skew,0);
+    CHECK(!baseline.empty());
+    for (int mask : {1,2,3}) CHECK(asymmetric(a,b,skew,mask) == baseline);
+}
+
 void blackout(int slot, bool early) {
     Side side(slot);
     side.link.set_accept_samples(early);
@@ -338,6 +457,80 @@ void outcomes(bool match, bool repeat) {
     CHECK(c.replayed == 1 + int(match));
 }
 
+void toggle_samples(int slot) {
+    Side side(slot);
+    auto& rx = side.link;
+    mu_net::InputTransport tx;
+    const int remote = 1-slot;
+    Packet reply;
+    uint64_t now = 0;
+    auto receive = [&](const Packet& packet) {
+        CHECK(rx.on_message(packet.data(), packet.size(), ++now, reply));
+    };
+    auto sample = [&](int n, bool wrong = false) {
+        Packet packet;
+        tx.build_sample(n, input(n,remote,wrong).data(), packet);
+        return packet;
+    };
+    auto commit = [&](int n) {
+        Packet packet;
+        CHECK(tx.commit(n, input(n,remote).data()));
+        tx.build_commit(++now, packet);
+        receive(packet);
+    };
+    rx.set_accept_samples(true);
+    side.commit(1);
+    commit(1);
+    CHECK(side.tick() && side.guest.published == 1);
+    side.commit(2);
+    const auto prior = sample(2);
+    receive(prior);
+    CHECK(side.tick() && side.guest.state == expected(2) && side.guest.published == 1);
+    const auto later = sample(3);
+    receive(later);
+    rx.set_accept_samples(false);
+    CHECK(!rx.accept_samples() && rx.samples().entries().empty());
+    CHECK(side.tick() && side.peer.counts().rewinds == 1 && side.guest.state != expected(2));
+    Bytes pad;
+    CHECK(rx.remote_latest() == 1 && rx.remote_pad(1,pad.data()) && pad == input(1,remote));
+    CHECK(rx.local_latest() == 2 && rx.local_pad(2,pad.data()) && pad == input(2,slot));
+    const auto disabled = sample(2,true);
+    receive(disabled);
+    rx.set_accept_samples(true);
+    receive(later);
+    receive(prior);
+    receive(disabled);
+    CHECK(rx.samples().entries().empty() && rx.stats().samples_ignored == 4);
+    const auto down = sample(2,true), up = sample(2);
+    receive(up);
+    rx.set_accept_samples(true); // idempotent
+    receive(down);
+    CHECK(side.tick() && side.guest.state == expected(2) && side.guest.published == 1);
+    commit(2);
+    CHECK(side.tick() && side.guest.published == 2 && rx.samples().judged() == 1);
+    CHECK(rx.remote_pad(2,pad.data()) && pad == input(2,remote));
+    commit(3);
+    side.commit(3);
+    CHECK(side.tick() && side.guest.published == 3 && rx.samples().judged() == 1);
+    // A legacy sender cannot distinguish a fresh report from a delayed copy
+    // for the same target. Resume legacy predictions on the next target.
+    auto legacy = sample(4);
+    std::fill(legacy.begin()+15,legacy.end(),0);
+    receive(legacy);
+    CHECK(rx.samples().best(4,3));
+    rx.set_accept_samples(false);
+    rx.set_accept_samples(true);
+    receive(legacy);
+    CHECK(!rx.samples().best(4,3) && rx.samples().judged() == 1);
+    commit(4);
+    side.commit(4);
+    CHECK(side.tick() && side.guest.published == 4 && rx.samples().judged() == 1);
+    legacy = sample(5);
+    std::fill(legacy.begin()+15,legacy.end(),0);
+    receive(legacy);
+    CHECK(rx.samples().best(5,4));
+}
+
 void history_exhausted() {
     Side side(0);
     mu_net::InputTransport tx;
@@ -363,6 +556,15 @@ int main() {
         for (bool repeat : {false,true}) outcomes(early,repeat);
     }
     history_exhausted();
+    for (int slot : {0,1}) toggle_samples(slot);
+    std::puts("PASS both mid-game early-input toggles and delayed duplicates");
+    compare_asymmetric(40000,80000,0);
+    compare_asymmetric(80000,40000,0);
+    compare_asymmetric(40000,40000,6);
+    compare_asymmetric(40000,40000,-6);
+    compare_asymmetric(40000,120000,6);
+    compare_asymmetric(120000,40000,-6);
+    std::puts("PASS 24 asymmetric and clock-skew schedules across four early-input configurations");
     held_inputs = true;
     for (int rtt : {40,120,180,300}) compare(rtt,true);
     std::puts("PASS 14 three-arm schedules, 4 delayed corrections, 4 prediction outcomes and commit history exhaustion");

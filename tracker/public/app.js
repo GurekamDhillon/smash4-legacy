@@ -1,7 +1,7 @@
 import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
-import {teamScore} from './team-score.mjs'
-import {score,labels,kinds,fingerprint,git} from './rules.mjs'
+import {teamScore,checkShare} from './team-score.mjs'
+import {milestones,score,labels,kinds,fingerprint,git} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
 import {defense} from './defense.js'
@@ -52,7 +52,7 @@ function overview(){
   const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
-  const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Connect P2 and saved options','Test seed restore across processes']
+  const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Verify menu layers in game','Test seed restore across processes']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)
     const history=hourly.get(work.name), volume=history.reduce((n,v)=>n+v,0)
@@ -105,12 +105,12 @@ function tests(){
 }
 const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
-  const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
+  const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),hero:r.who===0,from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
     note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')})):relayFeed
   const items=[
-    ...board.events.map(v=>({...v,from:'test',symbol:'badge',url:'#tests?check='+v.id})),
+    ...board.events.map(v=>({...v,hero:v.author==='Hero',from:'test',symbol:'badge',url:'#tests?check='+v.id})),
     ...pulls,
-    ...commits.map(c=>({at:c.at,from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
+    ...commits.map(c=>({at:c.at,hero:contributor(c.author)==='Hero',from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
     ...relayItems
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const top=items[0], strip=$('#live-strip')
@@ -134,7 +134,7 @@ function activity(){
   }
   $('#latest').innerHTML=items.slice(0,5).map(html).join('')
   $('#relay-latest').innerHTML=relayItems.slice(0,2).map(html).join('')
-  $('#history').innerHTML=items.filter(v=>feed==='all'||v.from===feed).map(html).join('')||'<p class="empty">'+(feed==='relay'&&!access?'<button class="action" id="teamOpen">Connect a private Relay view ↗</button>':'No activity in this feed yet.')+'</p>'
+  $('#history').innerHTML=items.filter(v=>feed==='all'||v.from===feed||(feed==='hero'&&v.hero)).map(html).join('')||'<p class="empty">'+(feed==='hero'?'No Hero activity in this snapshot.':feed==='relay'&&!access?'<button class="action" id="teamOpen">Connect a private Relay view ↗</button>':'No activity in this feed yet.')+'</p>'
   if($('#teamOpen'))$('#teamOpen').onclick=team
 }
 function team(){
@@ -184,12 +184,13 @@ function detail(c){
   <h3>Pass criteria</h3><p>${escape(c.test)}</p>
   <h3>${c.state==='pass'?'Verification':'Latest result'}</h3><p>${escape(r?.note||'No qualifying evidence has been recorded for this check.')}</p>
   ${r?'<p class="meta">'+date(r.at)+(r.review?' · '+escape(r.review):'')+'</p>':''}
-  ${c.state==='pass'?link('blob/'+r.revision+'/'+r.proof,'Review source at '+r.revision.slice(0,7)):''}
+  ${r?.milestone?'<p><strong>'+milestones[r.milestone].label+'</strong> · '+milestones[r.milestone].share+'% of this check’s estimated weight retained. With current activity, '+checkShare(c,signals[c.id])+'%. The pass criteria are still open.</p>':''}
+  ${c.state==='pass'||r?.milestone?link('blob/'+r.revision+'/'+r.proof,'Review source at '+r.revision.slice(0,7)):''}
   <button class="action" id="related">All ${escape(c.group.toLowerCase())} tests ${icon('right')}</button>`)
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Other than passes, only active checks earn credit.</p><p><strong>Active checks start at 25% of their share.</strong> The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Other than passes, only active checks earn credit.</p><p><strong>Active checks start at 25% of their share.</strong> Reviewed work keeps its share when feeds go quiet. Implementation earns 40%, isolated tests 50%, integrated simulation 60% and partial title tests 70%. Open the check for the source revision. Only the higher of this stage and the activity estimate counts.</p><p>The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Starting from the same 25%, each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return
@@ -199,6 +200,13 @@ function route(resetScroll=true){
   for(const p of pages)$('#'+p).hidden=p!==page
   for(const a of $$('nav a')) if(a.hash==='#'+page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')
   const c=find(args.get('check'))
+  if(page==='activity'){
+    const buttons=Array.from($$('#feeds button'))
+    const requested=args.get('feed')
+    feed=buttons.some(b=>b.dataset.view===requested)?requested:'all'
+    for(const b of buttons)b.setAttribute('aria-pressed',b.dataset.view===feed?'true':'false')
+    activity()
+  }
   if(page==='tests'){
     for(const [key,el] of Object.entries(filters))el.value=args.get(key)||''
     if(!filters.stage.value)filters.stage.value=c?.stage||''
@@ -242,6 +250,7 @@ function init(){
   $('#feeds').onclick=e=>{
     if(!e.target.dataset.view||!board)return
     feed=e.target.dataset.view
+    history.replaceState(null,'',feed==='all'?'#activity':'#activity?feed='+feed)
     for(const button of $$('#feeds button'))button.setAttribute('aria-pressed',button===e.target?'true':'false')
     activity()
   }

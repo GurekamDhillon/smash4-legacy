@@ -101,6 +101,14 @@ void InputTransport::build_ping(uint64_t now_us, std::vector<uint8_t>& out) cons
   w.u32((uint32_t)now_us);
 }
 
+void InputTransport::set_accept_samples(bool on) {
+  if (!on && !samples_.entries().empty()) {
+    retired_target_ = std::max(retired_target_, samples_.entries().back().target);
+    samples_.drop_through(retired_target_);  // preserve the spent revisions, last real pad and trust
+  }
+  accept_samples_ = on;
+}
+
 void InputTransport::build_sample(int32_t target, const uint8_t pad[kPadWireSize], std::vector<uint8_t>& out) {
   out.clear();
   if (target < 1 || target >= kGameFrameSpan || !host::pad_wire::valid(pad)) return;
@@ -282,11 +290,27 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       r.bytes(pad, kPadWireSize);
       const uint32_t revision = r.u32();   // 0 from a build before it: the reserved bytes
       if (!r.ok) break;
-      if (version != kSampleVersion || !accept_samples_) { ++stats_.samples_ignored; return true; }
+      if (version != kSampleVersion) { ++stats_.samples_ignored; return true; }
+      if (!accept_samples_) {
+        // Remember only the ordering boundary. A duplicate after re-enable
+        // must not revive an input that arrived while the player opted out.
+        if (wire > base_ && wire - base_ < kGameFrameSpan && wire - base_ > remote_latest_ &&
+            wire - base_ <= floor_ + kMaxRemoteLead && host::pad_wire::valid(pad)) {
+          retired_target_ = std::max(retired_target_, wire - base_);
+          if (revision && (!retired_revision_ || int32_t(revision - retired_revision_) > 0))
+            retired_revision_ = revision;
+        }
+        ++stats_.samples_ignored;
+        return true;
+      }
       if (wire <= base_ || wire - base_ >= kGameFrameSpan) { ++stats_.other_game; return true; }
       const int32_t frame = wire - base_;
       if (frame <= remote_latest_ || frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
       if (!host::pad_wire::valid(pad)) break;
+      if (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_) {
+        ++stats_.samples_ignored;
+        return true;
+      }
       if (!samples_.add(frame, pad, revision)) { ++stats_.samples_ignored; return true; }   // it changed places with a newer one on the way
       ++stats_.samples_received;
       return true;

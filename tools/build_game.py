@@ -228,6 +228,8 @@ def main():
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
     ap.add_argument("--source-slots", action="store_true", help="check and enable the native numeric slot pilot")
+    ap.add_argument("--page-digests", choices=("full","verify","cached"), default="full",
+                    help="scan all used memory (default), compare both paths, or reuse unchanged page hashes")
     ap.add_argument("--regenerate", action="store_true", help="ignore the private generation receipt and regenerate C++")
     ap.add_argument("--script", type=pathlib.Path, help="what the players press; without it, nothing")
     ap.add_argument("--frames", type=int, default=3600)
@@ -310,6 +312,7 @@ def main():
         game = build / "game"
         if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
+                "-DS4_PAGE_DIGEST_MODE=" + args.page_digests.upper(), "-DS4_PROFILE_SLICES=OFF",
                 "-DS4_SOURCE_SLOTS=" + ("ON" if args.source_slots else "OFF"),
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))

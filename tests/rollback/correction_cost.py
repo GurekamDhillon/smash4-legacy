@@ -1,0 +1,103 @@
+"""Summarize correction_cost diagnostic logs against a straight headless reference."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import itertools
+from pathlib import Path
+import re
+from statistics import median
+import sys
+
+FIELDS = ("restore", "capture", "steps", "hash", "seven", "full", "loaded", "saved", "switches")
+PARTIAL = "diagnostic incomplete base title"
+ROW = re.compile(r"\d+ \d+(?: [0-9A-F]{16}){4}")
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def analyze(lines, reference, first, windows, stride, repeats):
+    require(windows > 0 and repeats > 0 and first >= 0 and stride >= 8 and
+            windows * repeats <= 10000, "invalid diagnostic range")
+    starts = range(first, first + windows * stride, stride)
+    frames = [f + i for f in starts for i in range(8)]
+    expected = list(itertools.product(starts, range(1, repeats + 1), (1, 2)))
+    partial = bool(reference and reference[0] == PARTIAL)
+    if partial:
+        reference = reference[1:]
+    require(len(reference) >= 13 and reference[0] == "s4 frame log 1" and
+            reference[10] == "frame pictures memory threads drawn heard" and reference[-1] == "complete",
+            "incomplete reference")
+    require(re.fullmatch(r"restores \d+ different 0", reference[-2]), "reference restore failure")
+    start = re.fullmatch(r"from (\d+)", reference[7])
+    end = re.fullmatch(r"frames (\d+)", reference[8])
+    require(start and end and reference[9] == "system_functions_missing 0", "invalid reference settings")
+    lo, hi = int(start[1]), int(end[1])
+    require(hi - lo == len(reference)-13 and lo <= frames[0] and frames[-1] < hi, "reference range")
+    for n, row in enumerate(reference[11:-2], lo):
+        require(ROW.fullmatch(row) and row.startswith(f"{n} "), f"invalid reference frame {n}")
+    require(bool(lines and lines[0] == PARTIAL) == partial, "diagnostic title mismatch")
+    if partial:
+        lines = lines[1:]
+    require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED) slices=([01]) ns",
+                         lines[0])
+    require(match, "unknown diagnostic header")
+    revision, mode, slices = match.groups()
+    samples, refs, responses = [], [], 0
+    values = {key: [] for key in FIELDS}
+    totals = None
+    buckets = []
+    for line in lines[1:-1]:
+        if line.startswith("reference "):
+            row = line[10:]
+            require(len(refs) < len(frames), "extra reference")
+            f = frames[len(refs)]
+            require(reference[11 + f - lo] == row, f"different straight frame {f}")
+            refs.append(f)
+        elif re.fullmatch(r"cost(?: \d+){13}", line):
+            f, port, trial, changed, *nums = map(int, line.split()[1:])
+            require(changed in (0,1) and nums[4] >= sum(nums[:4]) and nums[5] >= nums[4] > 0,
+                    "inconsistent correction metrics")
+            responses += changed
+            samples.append((f,trial,port))
+            for name, value in zip(FIELDS, nums):
+                values[name].append(value)
+        elif re.fullmatch(r"slices \d+ \d+", line) and slices == "1" and totals is None:
+            totals = [int(x) for x in line.split()[1:]]
+        elif re.fullmatch(r"bucket \d+ [0-9A-F]{8} [0-9A-F]{8} \d+ \d+", line) and totals:
+            buckets.append(tuple(map(int, line.split()[-2:])))
+        else:
+            raise ValueError("unexpected diagnostic row")
+    require(samples == expected and refs == frames, "missing or unordered correction measurements")
+    require((slices == "1") == bool(totals), "missing slice counters")
+    if totals:
+        require(totals[0] == sum(values["switches"]) and 0 < totals[1] <= sum(values["steps"])
+                and 0 < len(buckets) <= 40 and sum(n for n, _ in buckets) <= totals[0]
+                and sum(t for _, t in buckets) <= totals[1], "inconsistent slice counters")
+    summary = dict(revision=revision, mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
+                   changed=responses, reference_frames=len(frames), corrected_points=len(samples)*8)
+    for name, numbers in values.items():
+        scale = 1_000_000 if name in FIELDS[:6] else 1
+        summary[name + ("_ms" if scale > 1 else "")] = [round(x/scale,4) for x in (min(numbers),median(numbers),max(numbers))]
+    if totals:
+        summary["slice_wall_percent"] = round(100*totals[1]/sum(values["steps"]),2)
+        summary["top_slice_percent"] = [round(100*t/totals[1],2) for _,t in buckets[:5]]
+    return summary
+
+
+if __name__ == "__main__":
+    import json
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("log", "reference"):
+        parser.add_argument(key, type=Path)
+    for key in ("first", "windows", "stride", "repeats"):
+        parser.add_argument(key, type=int)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(analyze(args.log.read_text().splitlines(), args.reference.read_text().splitlines(),
+                                 args.first, args.windows, args.stride, args.repeats)))
+    except (ValueError, OSError) as exc:
+        print(str(exc),file=sys.stderr)
+        sys.exit(1)

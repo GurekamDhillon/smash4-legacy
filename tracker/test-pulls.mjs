@@ -45,3 +45,5 @@ assert.deepEqual(history.map(e=>e.at),['2026-12-26T12:30:00.000Z','2026-12-25T12
 assert.match(history[1].name,/Received PR/)
 assert.deepEqual(relaySummary([{type:'snapshot',at:10},{type:'change',at:60000,branch:'secret',who:2},{type:'commit',at:60015}]),[{at:60000,commits:1,updates:1}])
 console.log('PASS public fork activity, fixed links, deduplication, closure and field filtering')
+
+assert.ok(pullActivity([{pr:true,id:25,date:'2026-12-25T00:00:00Z',user:'Hero88go',title:'Session test',ref:'topic'}]).some(e=>e.hero))

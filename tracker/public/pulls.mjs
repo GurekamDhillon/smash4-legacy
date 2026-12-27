@@ -84,6 +84,7 @@ export function workSummary(items,commits=[]){
 export function pullActivity(items){
   return publicPulls(items).flatMap(p=>{
     const latest={
+    ...(contributor(p.user)==='Hero'?{hero:true}:{}),
     at:p.merged&&p.mergedAt||p.date,from:'github',symbol:'github',url:git+'/pull/'+p.id,
     name:(p.merged?'Merged PR #':p.draft?'Draft PR #':'Open PR #')+p.id+' · '+p.title,
     note:contributor(p.user)+' · '+p.ref+(p.base?' → '+p.base:'')

@@ -8,6 +8,13 @@ const reviewedDigest = '052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e
 let reviewedText
 const localReferences = new Set(['disc-stats','global-rules','parameter-table'])
 const sha = x => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x)
+// These stages describe partial evidence only. They never satisfy qualifies().
+export const milestones = Object.freeze({
+  code: {share:40,label:'Implementation'},
+  fixture: {share:50,label:'Isolated tests'},
+  integration: {share:60,label:'Integrated simulation'},
+  partial: {share:70,label:'Partial title test'}
+})
 const str = (s,n=1) => typeof s === 'string' && s.trim().length >= n && s.length <= 1000
 const validDate = s => str(s) && /^\d{4}-\d\d-\d\dT/.test(s) && Number.isFinite(Date.parse(s)) && Date.parse(s)<=Date.now()+300000
 const path = x => str(x) && !x.includes('..') && x.split('/').every(part=>
@@ -64,6 +71,9 @@ export function score(course,report,expected) {
       const r=report.results[c.id]
       if(r && (!Object.hasOwn(labels,r.state) || !str(r.note) || !validDate(r.at) || Date.parse(r.at)>Date.parse(report.updated)))throw Error('Invalid result '+c.id)
       if(r?.state==='pass'&&!qualifies(c,r))throw Error('Incomplete evidence for '+c.id)
+      if(r?.milestone!==undefined && (r.state!=='active'||typeof r.milestone!=='string'||
+        !Object.hasOwn(milestones,r.milestone)||!sha(r.revision)||!path(r.proof)||!str(r.note,24)))
+        throw Error('Invalid progress evidence for '+c.id)
       const result={...c,stage:s.id,group:s.name,state:r?.state||'pending',evidence:r}
       checks.push(result)
       return result
