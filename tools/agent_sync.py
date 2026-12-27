@@ -3,6 +3,8 @@
 python tools/agent_sync.py --role hero
 python tools/agent_sync.py --role t26 --from-file snapshot.json --format json
 
+Without --role, check S4_ROLE, git config smash.role, branch prefix and fork origin.
+Use --off or --on for this clone. S4_SYNC=off blocks network regardless of local settings.
 This helper never runs commands or prints arbitrary text from a snapshot.
 Titles, labels and refs are hints for classification only. Open the public
 links to review the actual diff before assuming ownership or integration.
@@ -12,13 +14,16 @@ import argparse
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import urllib.request
 
 URL = "https://smash4-legacy.pages.dev/api/progress"
 REPO = "https://github.com/seiiimy/smash4-legacy"
+PULLS = "https://api.github.com/repos/seiiimy/smash4-legacy/pulls?state=all&sort=updated&per_page=50"
 LIMIT = 4_000_000
 ROLES = {
     "hero": ("Gameplay, rollback, networking, host devices and release",
@@ -54,20 +59,101 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def load(path):
-    if path:
-        source = path.open("rb")
-    else:
-        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-        source = client.open(URL, timeout=15)
+def git(*args):
+    try:
+        result = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=3, check=True)
+        return result.stdout.decode("utf-8", "replace").strip().lower()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def detect_role(explicit):
+    selected = explicit or os.getenv("S4_ROLE") or git("config", "--get", "smash.role")
+    if selected:
+        return (selected.strip().lower(), "explicit") if selected.strip().lower() in ROLES else ("shared", "invalid role")
+    branch = git("symbolic-ref", "--quiet", "--short", "HEAD")
+    for role in ROLES:
+        if branch.startswith((role + "/", "[" + role + "]")):
+            return role, "tentative branch" if role == "t26" else "branch"
+    origin = git("config", "--get", "remote.origin.url")
+    match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w-]+)/smash4-legacy(?:\.git)?/?", origin)
+    if match and match[1] in AUTHORS and match[1] != "seiiimy":  # Anyone may clone the upstream repo.
+        return AUTHORS[match[1]], "fork origin"
+    return "shared", "unassigned"
+
+
+def set_sync(setting):
+    try:
+        subprocess.run(["git", "config", "--local", "smash.sync", setting], check=True, timeout=3,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        print("Cannot update local smash.sync. Run inside a writable repository.", file=sys.stderr)
+        return 1
+    print("Local smash.sync is " + setting + ".")
+    if setting == "on" and os.getenv("S4_SYNC", "").strip().lower() == "off":
+        print("S4_SYNC=off still disables network sync.")
+    return 0
+
+
+def read_json(source):
     with source:
         data = source.read(LIMIT + 1)
     if len(data) > LIMIT:
         raise ValueError()
-    doc = json.loads(data)
+    return json.loads(data)
+
+
+def snapshot(doc):
     if not isinstance(doc, dict) or not all(isinstance(doc.get(k), list) for k in ("pulls", "commits")):
         raise ValueError()
     return doc
+
+
+def github_pulls(items, cached):
+    if not isinstance(items, list):
+        raise ValueError()
+    areas = {(p["id"], p["head"]): p.get("areas") for p in cached
+             if isinstance(p, dict) and type(p.get("id")) is int and revision(p.get("head"))}
+    pulls = []
+    for p in items:
+        if not isinstance(p, dict) or type(p.get("number")) is not int or not stamp(p.get("updated_at")):
+            raise ValueError()
+        head = p["head"] if isinstance(p.get("head"), dict) else {}
+        user = p["user"] if isinstance(p.get("user"), dict) else {}
+        sha = head.get("sha") if revision(head.get("sha")) else None
+        pulls.append(dict(pr=True, id=p["number"], date=p["updated_at"], created=p.get("created_at"),
+                          mergedAt=p.get("merged_at"), merged=bool(stamp(p.get("merged_at"))),
+                          closed=p.get("state") == "closed", draft=p.get("draft"), user=user.get("login"),
+                          title=p.get("title"), ref=head.get("ref"), head=sha, labels=p.get("labels"),
+                          areas=areas.get((p["number"], sha))))
+    return pulls
+
+
+ERRORS = (ValueError, OSError, RecursionError, HTTPException)
+
+
+def load(path):
+    if path:
+        return snapshot(read_json(path.open("rb")))
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    client.addheaders = [("User-Agent", "Smash4Legacy-TeamSync/1.0 (+https://github.com/seiiimy/smash4-legacy)"),
+                         ("Accept", "application/json")]
+    try:
+        doc = snapshot(read_json(client.open(URL, timeout=15)))
+    except ERRORS:
+        doc = None
+    if doc is not None and doc.get("prOnline") is not False:
+        return doc
+    try:
+        cached = doc["pulls"] if doc else []
+        fresh = github_pulls(read_json(client.open(PULLS, timeout=10)), cached)
+    except ERRORS:
+        if doc is None:
+            raise
+        return doc
+    # summarize selects the most recent row per PR, including closed tombstones.
+    return {**(doc or {"commits": []}), "pulls": fresh + cached, "githubFallback": True}
 
 
 def stamp(value):
@@ -90,6 +176,9 @@ def rows(data, key):
 
 
 def topics(row):
+    areas = row.get("areas")
+    if isinstance(areas, list) and (matched := [name for name in TOPICS if name in areas]):
+        return matched
     labels = row.get("labels")
     hints = [row.get("title"), row.get("ref")]
     if isinstance(labels, list):
@@ -112,8 +201,14 @@ def revision(value):
 
 
 def summarize(data, role):
-    assignment, action, dependency = ROLES[role]
-    path = "docs/agents/" + role.upper() + ".md"
+    if role == "shared":
+        assignment = "Shared overview. No individual role selected."
+        action = "Confirm ownership before editing. Use --role hero, seimy, peace or t26."
+        dependency = " | ".join(f"{key}: {value[0]}" for key, value in ROLES.items())
+        path = "docs/agents/START.md"
+    else:
+        assignment, action, dependency = ROLES[role]
+        path = "docs/agents/" + role.upper() + ".md"
     active, merged, overlaps = [], [], []
     seen = set()
     for p in sorted(rows(data, "pulls"), key=lambda x: stamp(x.get("date")) or "", reverse=True):
@@ -136,7 +231,7 @@ def summarize(data, role):
         active.append(item)
         for area in areas:
             target = TOPICS[area][0]
-            if target != name.split()[0] and role in (target, name.split()[0]):
+            if target != name.split()[0] and role in ("shared", target, name.split()[0]):
                 overlaps.append(f"PR #{number} touches {area}. Coordinate with {target} and {name}.")
     merged.sort(key=lambda x: x["merged"] or "", reverse=True)
     branches = {"main": [], "hero/full-build": []}
@@ -158,12 +253,12 @@ def summarize(data, role):
     return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency,
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
                 active=active, merged=merged, overlaps=overlaps, commits=branches,
-                relayActivity=activity, handoff=TEMPLATE.replace("ROLE", role.upper()))
+                relayActivity=activity, handoff=TEMPLATE if role == "shared" else TEMPLATE.replace("ROLE", role.upper()))
 
 
 def markdown(result):
     r = result["relayActivity"]
-    lines = [f"# Smash 4 Legacy | {result['role'].upper()}", result["assignment"], result["guide"],
+    lines = [f"# Smash 4 Legacy | {result['role'].upper()} ({result.get('selection', 'explicit')})", result["assignment"], result["guide"],
              result["next_action"], result["dependencies"],
              "Public snapshot only. Check the linked diffs before editing. Topic matches are provisional.",
              "Unavailable or unknown at snapshot time: " +
@@ -192,16 +287,31 @@ def markdown(result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", choices=ROLES, required=True)
+    settings = parser.add_mutually_exclusive_group()
+    settings.add_argument("--off", action="store_const", dest="setting", const="off", help="Disable sync in this clone and exit")
+    settings.add_argument("--on", action="store_const", dest="setting", const="on", help="Enable sync in this clone and exit")
+    parser.add_argument("--role", choices=ROLES)
     parser.add_argument("--from-file", type=Path)
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     args = parser.parse_args(argv)
+    if args.setting:
+        return set_sync(args.setting)
+    if not args.from_file and (os.getenv("S4_SYNC", "").strip().lower() == "off" or
+                               git("config", "--local", "--get", "smash.sync") == "off"):
+        message = "Network sync disabled. Check S4_SYNC and local smash.sync or use --from-file."
+        print(json.dumps({"disabled": True, "message": message}) if args.format == "json" else message)
+        return 0
     try:
-        result = summarize(load(args.from_file), args.role)
+        role, selection = detect_role(args.role)
+        data = load(args.from_file)
+        result = summarize(data, role)
+        result["selection"] = selection
         result["source"] = "offline" if args.from_file else URL
+        if not args.from_file and data.get("githubFallback") is True:
+            result["source"] += " (tracker PRs unavailable, latest 50 GitHub updates via " + PULLS + ")"
         print(json.dumps(result, indent=2) if args.format == "json" else
               markdown(result) + "\nSource: " + result["source"])
-    except (ValueError, OSError, RecursionError, HTTPException):
+    except ERRORS:
         print("Tracker unavailable or invalid. Supply a public progress snapshot with --from-file.", file=sys.stderr)
         return 1
     return 0

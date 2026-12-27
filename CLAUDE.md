@@ -1,5 +1,7 @@
 # For Claude
 
+Follow [team coordination](AGENTS.md) for the shared port. If asked to stop, stop immediately. During active work run `python tools/agent_sync.py` at session start and before crossing team boundaries or handing off. Use the current role guide and later decisions in docs/VISION.md. The original plan's single-agent sequence below is historical. Preserve Seimy's directives on her assignments.
+
 Read `docs/PLAN.md` first, then `docs/PROGRESS-2026-12-24.md`. The task list in the plan is the order of work.
 
 - Do only the task Seimy asks for. Show the proof before starting the next one.

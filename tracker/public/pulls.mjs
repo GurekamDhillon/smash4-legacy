@@ -6,6 +6,16 @@ const clean=(value,max)=>typeof value==='string'
   ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,max)
   : ''
 
+const areas={
+  host:/^runtime\/driver\/(?:play|arguments|headless)|^tools\/play\.py|^launcher\//,
+  graphics:/^runtime\/gfx\/|^tests\/gfx\//,
+  menus:/^(?:game|tests|tools)\/presentation\//,
+  modes:/^(?:game|tests|tools)\/modes\//,
+  rollback:/^net\/|^tests\/(?:session|rollback)\/|^runtime\/state\//,
+  tracker:/^tracker\//,
+  gameplay:/^game\/(?!presentation\/|modes\/)/
+}
+
 export function publicPulls(items){
   const byId=new Map()
   for(const p of Array.isArray(items)?items:[]){
@@ -17,6 +27,10 @@ export function publicPulls(items){
     const title=clean(p.title,180),user=clean(p.user,64),ref=clean(p.ref,100),base=clean(p.base,100)
     if((!closed||p.merged===true)&&(!title||!user||!ref))continue
     const dates={}
+    const touched=Object.entries(areas).filter(([area,pattern])=>
+      (Array.isArray(p.files)&&p.files.some(f=>typeof f==='string'&&pattern.test(f)))||
+      (Array.isArray(p.areas)&&p.areas.includes(area))).map(([area])=>area)
+    if(touched.length)dates.areas=touched
     for(const key of ['created','mergedAt'])if(typeof p[key]==='string'&&Number.isFinite(Date.parse(p[key])))dates[key]=new Date(p[key]).toISOString()
     if(/^[a-f0-9]{40}$/.test(p.head))dates.head=p.head
     byId.set(p.id,{closed,time:Date.parse(p.date),item:{

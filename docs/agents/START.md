@@ -1,5 +1,14 @@
 # Fantastic Four • start or resume a shift
 
+## Automatic check-in and disconnect
+
+Once the current main branch is available, compatible agents read AGENTS.md or CLAUDE.md on startup. No packets, account connection or background service are required. A running agent must read the new instructions before they apply. Agents in isolated cloud sessions may need their next checkout. Sync cannot start a stopped agent or send commands to another computer.
+
+* Run `python tools/agent_sync.py` to read the team queue. An explicit role overrides branch detection. Use `git config --local smash.role t26` to remember a role on an ambiguous checkout. Use only your own role.
+* Say **stop** to the agent or cancel its run to end work. Syncing does not restart it. To disable future public check-ins in this checkout use `python tools/agent_sync.py --off`. Use `--on` to opt back in. Set `S4_SYNC=off` for a cloud environment that recreates its checkout.
+* Optional local commit uploads are separate. From the private Relay setup folder, run `node relay.cjs --remove` to remove the Smash commit hooks and `node relay.cjs --clear` to clear the uploaded snapshots. The original two-person desktop installer uses `watch.cjs` in place of `relay.cjs` for those commands. Check your installation's README. Public GitHub commits and PRs remain public.
+* Keep routine coordination in the repo. Discord is for occasional project updates and urgent issues. No one needs to type a message to keep the public feed current.
+
 Work on [Smash 4 Legacy](https://github.com/seiiimy/smash4-legacy). Start with the named role file in this directory. The original plan records the full project. Its old single-person task sequence has been split among four people. Use [VISION](../VISION.md) for later owner decisions and [ONLINE-COMPATIBILITY](../ONLINE-COMPATIBILITY.md) for rules and interoperability. If an older instruction conflicts with this split, keep the feature and use the owner below.
 
 ## What we are making

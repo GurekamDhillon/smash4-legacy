@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T00:42:32.688Z",
+  "updated": "2026-12-27T00:54:00.278Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1259,6 +1259,24 @@
       "name": "All four agents have a shared handoff format",
       "at": "2026-12-27T00:42:32.688Z",
       "note": "Hero’s branch includes a public sync command, role-specific tasks and recovery instructions. Each agent needs a checkout or the handoff bundle. Private machine activity depends on Relay enrollment."
+    },
+    {
+      "id": "rematch-fixture",
+      "name": "Legacy and Vanilla cleared the same peer checks",
+      "at": "2026-12-27T00:53:58.278Z",
+      "note": "Both profiles passed the 300-frame two-process simulations at 0, 40, 80 and 120 ms, including an 80 ms rematch and a run with early input disabled. Three CTest checks passed on the integrated branch. Independent PCs remain open."
+    },
+    {
+      "id": "vulkan-output",
+      "name": "Seimy’s graphics work merged with Hero’s fixes",
+      "at": "2026-12-27T00:53:59.278Z",
+      "note": "PR #15 brought in #12 at 7dd91d3. The Windows diagnostic player and headless runner both linked against a synthetic fixture. Twelve screen-validator tests and isolated pad and presentation-counter checks passed. GPU output and real player timing remain unverified."
+    },
+    {
+      "id": "handoff-merge",
+      "name": "Agents read the team queue from the repo",
+      "at": "2026-12-27T00:54:00.278Z",
+      "note": "The sync command detected Hero and read all four public sources in a live check. Eleven offline cases cover role detection, stale feeds, ownership warnings and a checkout-level off switch. Public events refresh without a new handoff."
     }
   ]
 }
