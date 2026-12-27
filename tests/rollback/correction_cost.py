@@ -52,6 +52,7 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     require(revision == reference_revision or allow_cross_revision,
             "diagnostic and reference revisions differ (use --allow-cross-revision for a comparison)")
     samples, refs, responses = [], [], 0
+    corrections = []
     values = {key: [] for key in FIELDS}
     totals = None
     buckets = []
@@ -69,6 +70,8 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
                     restore + capture + steps + hashing <= seven < full,
                     "inconsistent correction metrics")
             responses += changed
+            if changed:
+                corrections.append((restore + steps, f, port, trial, restore, steps, capture, hashing, seven, full))
             samples.append((f,trial,port))
             for name, value in zip(FIELDS, nums):
                 values[name].append(value)
@@ -102,6 +105,23 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
         samples=n, min=ordered[0]/1_000_000, p50=quantile(50), p95=quantile(95),
         p99=quantile(99), max=ordered[-1]/1_000_000,
         at_or_over_12=sum(ns >= LIMIT_NS for ns in ordered))
+    # Keep the individual stage costs of the same trial together. An inert
+    # prediction or a fast port must not disguise slow responsive corrections.
+    summary["responsive_by_port"] = {}
+    for port in (1, 2):
+        rows = sorted(row for row in corrections if row[2] == port)
+        if not rows:
+            continue
+        def sample(row):
+            total, frame, _, trial, restore, steps, capture, hashing, seven, full = row
+            return dict(frame=frame, trial=trial, load_plus_seven_ns=total,
+                        restore_ns=restore, steps_ns=steps, capture_ns=capture,
+                        hash_ns=hashing, seven_ns=seven, full_ns=full)
+        summary["responsive_by_port"][str(port)] = dict(
+            samples=len(rows), distinct_starts=len({row[1] for row in rows}),
+            at_or_over_12=sum(row[0] >= LIMIT_NS for row in rows),
+            steps_alone_at_or_over_12=sum(row[5] >= LIMIT_NS for row in rows),
+            p50=sample(rows[(len(rows)-1)//2]), worst=sample(rows[-1]))
     for key in ("seven", "full"):
         summary[key + "_at_or_over_12_ms"] = sum(ns >= LIMIT_NS for ns in values[key])
     for name, numbers in values.items():

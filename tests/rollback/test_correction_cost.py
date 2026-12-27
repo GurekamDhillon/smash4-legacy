@@ -70,6 +70,25 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(s["full_ms"], [20,50,80])
         self.assertEqual(s["seven_at_or_over_12_ms"],2)
         self.assertEqual(s["full_at_or_over_12_ms"],2)
+        ports = s["responsive_by_port"]
+        self.assertEqual(ports["1"]["at_or_over_12"], 0)
+        self.assertEqual(ports["2"]["at_or_over_12"], 1)
+        self.assertEqual(ports["2"]["steps_alone_at_or_over_12"], 0)
+        self.assertEqual(ports["1"]["p50"]["hash_ns"], 7000000)
+        self.assertEqual(ports["2"]["worst"]["full_ns"], 20000000)
+
+    def test_responsive_trials_keep_paired_stage_costs(self):
+        self.log[1] = self.log[1].replace("slices=1","slices=0")
+        self.log[10:-1] = [
+            f"cost 3000 {port} {trial} {int(port == 1)} 100 100 {steps} {trial} 15000000 16000000 26 20 7"
+            for trial, steps in enumerate([12000000, 2000000, 13000000], 1)
+            for port in (1, 2)]
+        by_port = cost.analyze(self.log, self.trace, 3000, 1, 8, 3)["responsive_by_port"]
+        self.assertEqual(list(by_port), ["1"])
+        p = by_port["1"]
+        self.assertEqual((p["samples"], p["distinct_starts"], p["steps_alone_at_or_over_12"]), (3, 1, 2))
+        self.assertEqual((p["p50"]["trial"], p["p50"]["hash_ns"]), (1, 1))
+        self.assertEqual((p["worst"]["trial"], p["worst"]["hash_ns"]), (3, 3))
 
     def test_nearest_rank_on_paired_samples(self):
         self.log[1] = self.log[1].replace("slices=1","slices=0")
@@ -113,6 +132,7 @@ class CorrectionTests(unittest.TestCase):
             self.log[i] = self.log[i].replace(" 1 1 100", " 1 0 100")
         s = self.read()
         self.assertEqual((s["inert"],s["compared_points"],s["corrected_points"]), (2,16,0))
+        self.assertEqual(s["responsive_by_port"], {})
 
     def test_rejects_inconsistent_counts_and_bad_scope(self):
         for seq,i,line in [(self.log,11,self.log[10]),(self.log,-3,"slices 15 200"),(self.log,-3,"slices 14 205"),

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-27T07:37:39.067Z",
+  "updated": "2026-12-27T08:21:48.897Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -551,11 +551,11 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-27T05:27:35.564Z",
-      "revision": "7bbc544f8941e7ffa7f879295f3c23c31bbedd57",
-      "proof": "tests/rollback/correction_cost.py",
+      "at": "2026-12-27T08:21:48.897Z",
+      "revision": "844b0b2af3c13c7c6764f09d2eb8cb7ea606afca",
+      "proof": "tests/rollback/TIMING-48.md",
       "milestone": "partial",
-      "note": "Four interleaved tests on the partial title matched 384 corrected points. Median restore plus seven steps was 65.28 ms before the graphics change and 67.65 ms with it, excluding capture and hashing. The original path was restored. All 48 trials missed 12 ms. These reuse three checkpoints and do not count toward the 10,000 full-match windows."
+      "note": "Both players changed state at six starts. All 240 outputs matched the reference, which passed 17 restores. Median restore plus seven steps was 70.84 ms early and 121.09 ms later. Simulation alone missed 12 ms in all 30 trials. The partial installation still excludes real-match credit."
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -2863,6 +2863,14 @@
       "note": "With identical synthetic schedules, filtered hints replayed 40,421 frames versus 41,112 before the change. All 16,800 confirmations in that group agreed. The short 80 ms early-on trial still required 69 more replayed frames than off. Real-match latency remains open.",
       "source": "4ffa290cde261b85827728f08bff846c1db2f7fd",
       "author": "Hero"
+    },
+    {
+      "at": "2026-12-27T08:21:48.897Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "844b0b2af3c13c7c6764f09d2eb8cb7ea606afca",
+      "name": "Timed both players through tick 10,777",
+      "note": "Both players changed state at six starts. All 240 outputs matched the reference, which passed 17 restores. Median restore plus seven steps was 70.84 ms early and 121.09 ms later. Simulation alone missed 12 ms in all 30 trials. The partial installation still excludes real-match credit."
     }
   ]
 }

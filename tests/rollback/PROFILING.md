@@ -25,6 +25,16 @@ the real-match budget.
 
 ## Cost of a deep correction
 
+Use `responsive_by_port` to see which player and checkpoint to reproduce.
+Only trials where the wrong input changed memory or drawing enter these
+groups. A missing port has no responsive samples. Each group reports the
+number of distinct starts separately from the number of repeated trials.
+The median (nearest rank) and worst rows are ranked by restore plus seven
+steps. Each row keeps that trial's original stage times in nanoseconds.
+If `steps_alone_at_or_over_12` equals the sample count, faster restores
+alone cannot bring any of those corrections under budget. The overall
+summary still includes inert trials and the real-match gate is unchanged.
+
 The diagnostic parser reports `load_plus_seven_ms` for the budget comparison.
 For each trial it adds the measured restore and seven simulation steps before
 ranking the samples. P50, P95 and P99 use nearest rank. The threshold counts
