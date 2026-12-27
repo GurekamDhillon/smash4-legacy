@@ -23,6 +23,15 @@ inline unsigned bytes(unsigned f) {
 }
 // Formats we only read as textures.
 inline bool only_read(unsigned f) { return f == RG4 || f == RGB565 || f == RGB5A1 || f == RGBA4 || f == D24S8 || f == D32FS8 || f == RGBA32F; }
+// How many channels a format has, the compressed ones included. The others read as 0, and alpha as 1.
+inline unsigned parts(unsigned f) {
+  switch (f) {
+    case R8: case R16: case R16F: case R32F: case D24S8: case D32FS8: case 0x34: return 1;
+    case RG4: case RG8: case RG16: case RG16F: case RG32F: case 0x35: return 2;
+    case RGB565: case R11G11B10F: return 3;
+    default: return 4;
+  }
+}
 // Formats that can hold numbers from -1 to 1 instead of 0 to 1.
 inline bool can_sign(unsigned f) { return f == R8 || f == RG8 || f == RGBA8 || f == RGB10A2 || f == R16 || f == RG16 || f == RGBA16; }
 inline bool is_float(unsigned f) { return f == R16F || f == R32F || f == RG16F || f == R11G11B10F || f == RG32F || f == RGBA16F || f == RGBA32F; }

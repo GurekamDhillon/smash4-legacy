@@ -830,13 +830,20 @@ private:
     if (!t[2]) return;
     const uint32_t format = t[1] >> 26;
     const uint32_t pitch = (1 + (t[0] >> 8 & 2047)) * 8, mode = t[0] >> 3 & 15, last = t[5] & 15;
-    const bool cube = latte::Sampler::is_cube(t), plain = !last && !cube, macro = surface::macro_tiled(mode);
+    const uint32_t dim = t[0] & 7, slices = dim == surface::CUBE ? 6 : 1 + (t[1] >> 13 & 0x1FFF);
+    const bool plain = !last && dim == surface::D2, macro = surface::macro_tiled(mode);
+    if (dim > surface::D2_ARRAY) return;                             // the sampler refuses it
     // Exactly what the sampler will read: a neighbour in memory must not be dragged along
-    const surface::Shape shape{cube ? surface::CUBE : surface::D2, 1 + (t[0] >> 19), 1 + (t[1] & 8191), cube ? 6u : 1u, format, 0, mode, (t[0] & 128) != 0, false};
+    const surface::Shape shape{dim, 1 + (t[0] >> 19), latte::Sampler::is_line(t) ? 1 : 1 + (t[1] & 8191), slices, format, 0, mode, (t[0] & 128) != 0, false};
     const auto top = surface::level(shape, 0);
+    uint64_t from = 0, size = top.size;
+    if (latte::Sampler::kind_of(t) == latte::Sampler::STACK && top.depth) {
+      const uint32_t thick = aperture::Slice{top.pitch, top.height, 4, top.mode, 0, 0, 0, 0}.thickness(), first = (t[5] >> 4 & 0x1FFF) & ~(thick - 1), end = ((t[5] >> 17 & 0x1FFF) + thick) & ~(thick - 1);
+      if (first < end && end <= top.depth) { from = top.size / top.depth * first; size = top.size / top.depth * (end - first); }
+    }
     const auto all = last && last < 14 ? surface::layout(shape, last + 1, 0, macro ? t[3] & 0x700 : 0) : surface::Layout{};
-    for (const auto& [at, size] : {std::pair<uint32_t, uint64_t>{macro ? t[2] & ~2047u : t[2], top.size}, {last ? t[3] & (macro ? ~2047u : ~0u) : 0u, all.mip_size}}) {
-      const uint32_t bytes = (uint32_t)std::min<uint64_t>(size, 1u << 28);
+    for (const auto& [at, much] : {std::pair<uint32_t, uint64_t>{(macro ? t[2] & ~2047u : t[2]) + (uint32_t)from, size}, {last ? t[3] & (macro ? ~2047u : ~0u) : 0u, all.mip_size}}) {
+      const uint32_t bytes = (uint32_t)std::min<uint64_t>(much, 1u << 28);
       if (!at || !bytes) continue;
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }
       for (const auto& d : depths_) carried_ += d.other && d.address && touches(at, bytes, d.address, d.bytes);
