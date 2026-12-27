@@ -1428,13 +1428,13 @@ void slices() {
   };
   constexpr uint32_t ALL = 15, FLAT = 11;                              // whether the third coordinate goes from 0 to 1 too
   const Whole kinds[] = {{surface::D3, 16, 8, 4, 1, 0, 0, 0}, {surface::D3, 16, 8, 3, 2, 0, 0, 0}, {surface::D3, 16, 8, 4, 3, 0, 0, 0}, {surface::D3, 64, 16, 5, 7, 5, 0, 0}, {surface::D3, 64, 9, 3, 4, 2, 0, 0}, {surface::D3, 64, 12, 2, 13, 3, 0, 0},
-                         {surface::D2_ARRAY, 16, 5, 3, 1, 0, 0, 0}, {surface::D2_ARRAY, 16, 7, 3, 2, 0, 0, 0}, {surface::D2_ARRAY, 64, 7, 5, 4, 3, 0, 0}, {surface::D2_ARRAY, 64, 6, 3, 8, 6, 0, 0}, {surface::D2_ARRAY, 32, 9, 2, 7, 1, 0, 0}, {surface::D2_ARRAY, 16, 6, 2, 3, 0, 0, 0},
+                         {surface::D2_ARRAY, 16, 5, 3, 1, 0, 0, 0}, {surface::D2_ARRAY, 16, 7, 3, 2, 0, 0, 0}, {surface::D2_ARRAY, 64, 7, 5, 4, 3, 0, 0}, {surface::D2_ARRAY, 64, 6, 3, 8, 6, 0, 0}, {surface::D2_ARRAY, 32, 9, 2, 7, 1, 0, 0}, {surface::D2_ARRAY, 16, 6, 2, 3, 0, 0, 0}, {surface::D2_ARRAY, 16, 2, 3, 3, 0, 0, 0},
                          {surface::D1, 16, 1, 1, 1, 0, 0, 0}, {surface::D1_ARRAY, 16, 3, 1, 1, 0, 0, 0}};
   for (size_t k = 0; k < std::size(kinds); ++k) {
     Whole w = kinds[k];
     w.image = PLACE; w.mipmaps = w.mips > 1 ? MIPS : 0;
     const bool volume = w.dim == surface::D3, line = w.dim == surface::D1 || w.dim == surface::D1_ARRAY, stack = w.dim == surface::D2_ARRAY || w.dim == surface::D1_ARRAY;
-    const uint32_t first = stack && w.depth > 3 ? 2 : 0;
+    const uint32_t first = !stack ? 0 : w.depth > 3 ? 2 : w.depth == 2;     // two: thick tiles only in the first level
     { Stage s; bind(w, w.mips, 0, w.depth); fill(w); }
     for (uint32_t m = 0; m < w.mips; ++m) for (uint32_t z = first; z < slices_of(w, m); z += 1 + z / 2) {
       Stage s; bind(w, w.mips, first, volume ? 1 : w.depth - first);
@@ -1442,7 +1442,7 @@ void slices() {
       const uint32_t side = std::max(w.side >> m, 1u);
       each(s, "slice " + std::to_string(z) + " of level " + std::to_string(m) + ", texture " + std::to_string(k), [&](uint32_t x, uint32_t y) { return texel((2 * x + 1) * side / 16, line ? 0 : (2 * y + 1) * side / 16, z, m); });
     }
-    if (stack) for (const float far : {-4.f, 99.f}) {                 // a number that is not there: the nearest one
+    if (stack && w.depth != 2) for (const float far : {-4.f, 99.f}) {                 // a number that is not there: the nearest one
       Stage s; bind(w, w.mips, first, w.depth - first - 1 + (w.depth == 1)); look(LEVEL, FLAT, far, 0);
       const uint32_t z = far < 0 ? first : w.depth - 2;
       each(s, "slice " + std::to_string(far) + " of texture " + std::to_string(k), [&](uint32_t x, uint32_t y) { return texel((2 * x + 1) * w.side / 16, line ? 0 : (2 * y + 1) * w.side / 16, z, 0); }); }
