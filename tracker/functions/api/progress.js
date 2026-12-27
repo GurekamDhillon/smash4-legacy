@@ -1,8 +1,9 @@
 import {publicPulls,relaySummary} from '../../public/pulls.mjs'
+import {score,fingerprint} from '../../public/rules.mjs'
+import {compact,evaluate} from '../../live-team.mjs'
 import {readBuild} from '../../public/build-status.mjs'
 // Fixed upstreams. No local record, member identity or unpublished branch leaves this endpoint.
 import {snapshots} from './team.js'
-import {estimate,pullEvidence} from '../../signals.mjs'
 import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 const repo='seiiimy/smash4-legacy'
@@ -35,10 +36,14 @@ export async function onRequestGet({env}){
     sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
   }))
   const commits=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
-  const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
-  const signals={}
-  const units=estimate(course,report,commits,rows||[],Date.now(),signals,pullEvidence(pulls,items))
-  return Response.json({buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
+  const digest=await fingerprint(course)
+  let board,report
+  for(const candidate of [snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))){
+    try{board=score(course,candidate,digest);report=candidate;break}catch{}
+  }
+  if(!board)return Response.json({error:'No valid test report'},{status:503})
+  const totals=evaluate(compact(board,report.seimyOriginalPercent),commits,items,rows,Date.now(),pulls)
+  return Response.json({buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,...totals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
   })
 }

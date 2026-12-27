@@ -1,10 +1,5 @@
-import {localRows,members} from '../../signals.mjs'
-export async function snapshots(env){
-  if(!env.STATUS)return null
-  const read=prefix=>Promise.all(members.map(i=>env.STATUS.get(prefix+i,'json')))
-  const [people,activity]=await Promise.all([read('user'),read('activity:')])
-  return localRows(people,activity,Date.now())
-}
+import {readActivity as snapshots} from '../../live-team.mjs'
+export {snapshots}
 export async function onRequestGet({env,request}){
   const reply=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'private,no-store','Vary':'Authorization','X-Content-Type-Options':'nosniff'}})
   const input=request.headers.get('Authorization')||''
