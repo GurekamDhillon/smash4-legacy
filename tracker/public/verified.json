@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T04:49:48.514Z",
+  "updated": "2026-12-27T04:59:01.119Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2491,6 +2491,22 @@
       "author": "Hero",
       "name": "Early inputs compared across six partial-title links",
       "note": "All 864 confirmed rows matched across 12 partial-title runs. With early inputs the peers replayed 78 more frames in total. Both settings saw 8 stalls. Replay differences at 0, 40, 80 and 120 ms one way were 0, 5, 20, 33. At 40/120 and 120/40 ms with jitter, loss, duplicates and reordering they were 12 and 8. One-PC UDP relay with scripted samples. Two-PC timing and full matches remain open."
+    },
+    {
+      "id": "live-subframe",
+      "at": "2026-12-27T04:59:01.119Z",
+      "source": "76dd3a19dc970bebe1c2024ae1f6277e9cd92f47",
+      "author": "Hero",
+      "name": "Fewer replays with late stick corrections grouped",
+      "note": "The optimized partial-title route matched all 1,296 confirmed rows. Grouping eligible late stick hints reduced replayed frames from 567 to 481. With early input off the count was 489. All three settings stalled eight times. The 120 ms link still needed three more replay frames than off. The experimental setting remains optional."
+    },
+    {
+      "id": "live-subframe",
+      "at": "2026-12-27T04:59:01.119Z",
+      "source": "dde23d7eace8f4cac3c1dd43791375c04cb92c72",
+      "author": "Hero",
+      "name": "First predictions counted separately from replay work",
+      "note": "A longer synthetic trial matched 21,600 confirmed rows. Both early settings corrected 269 first guesses and introduced 10 errors versus repeating the last pad. Grouping eligible late hints saved 908 replayed frames. Physical input response and internet play remain open."
     }
   ]
 }

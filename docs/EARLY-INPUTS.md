@@ -33,6 +33,36 @@ Run `tests/netplay/axis_coverage.cpp` on a locally supplied four-axis pair strea
 * A second 12,000-frame localhost comparison under CPU contention rescued 118 and 183 first guesses in Legacy and Vanilla and introduced seven and six errors respectively. Stalled ticks rose from 747 to 1,151 and from 490 to 2,042 even as replay work fell. Treat these runs as correctness and scheduling observations. They cannot establish a speedup.
 * The optimized partial-title rerun at `7a71bca` matched 220 frame rows across 31 restores for swaps, memory, threads, drawn output and sound. The 30 timed corrections changed RAM in every case and drawing in 25. Median restore took 1.056 ms, median seven steps 101.279 ms and median total 102.189 ms. All missed the 12 ms target, including the fastest at 74.179 ms. Profile game step cost before drawing performance conclusions from the hash change.
 
+## Late stick comparison
+
+Each line below combines the six links in [the comparison procedure](../tests/rollback/PAIR.md).
+Both players send independent scripted inputs. Each arm reuses the same authoritative packet
+bytes and impairment schedule. Only eligible late left-stick hints can wait for a correction.
+Button edges and authoritative changes stay immediate. Each run used a Python UDP relay on one PC.
+
+| Workload | Early setting | Rewinds | Replayed frames | Stalls |
+| --- | --- | ---: | ---: | ---: |
+| Partial title | Off | 105 | 489 | 8 |
+| Partial title | Immediate | 148 | 567 | 8 |
+| Partial title | Group late hints | 132 | 481 | 8 |
+| Synthetic | Off | 1,750 | 8,260 | 8 |
+| Synthetic | Immediate | 2,051 | 8,809 | 8 |
+| Synthetic | Group late hints | 1,905 | 7,901 | 8 |
+
+At 76dd3a1 the optimized partial-title run used 36 ticks per link after the same
+3,000-frame prefix. It matched all 1,296 peer rows across 3,461 relayed datagrams.
+The third arm used fresh peers with the existing experimental flag and a newly
+checked linear reference. Against off, its replay counts changed by 0, -7, -2,
++3, -2 and 0 at 0, 40, 80, 120, 40/120 and 120/40 ms respectively.
+Fewer replayed frames still came with more rewinds than off.
+
+At dde23d7 the synthetic comparison used 600 ticks per link and matched all
+21,600 peer rows. Each early setting made 519 correct first guesses out of
+6,000, versus 260 for repeating the last pad. Early hints rescued 269 and
+introduced 10 mistakes. These fast-changing scripts include deliberate
+contradictions. Neither these counts nor the shorter partial route establish
+human response time. Keep the immediate default while testing real inputs.
+
 ## Remaining acceptance
 
 Compare three arms on the same timestamped capture and impairment trace. Use ordinary prediction, timestamped selection with hints off, then selection with hints on. Split early-only correction from final correction. Try coalescing insignificant speculative changes with the next useful update. Never defer an authoritative mismatch. Check ordering across rematches, one-sided opt-out, skew, disconnection, duplicate frames, physical adapter generations, and traffic under noisy sticks. The original 250 optional packets per second was an experimental ceiling to evaluate. Measure packet costs and never throttle commits.
