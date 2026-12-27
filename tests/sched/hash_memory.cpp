@@ -24,11 +24,13 @@ namespace {
 constexpr uint32_t page = 1u << ppc::PAGE_SHIFT, pages = 4096;
 constexpr uint32_t tail = ppc::PAGE_COUNT-1;
 void check(bool ok) { if (!ok) { std::fputs("hash_memory check failed\n",stderr); std::exit(1); } }
+int allocation, fail_at;
 }
 
 // Reserve the guest layout but touch only the first 16 MiB and final locked cache page.
 namespace platform {
 void* map_pages(size_t bytes) {
+  if (++allocation == fail_at) return nullptr;
 #ifdef _WIN32
   auto* p = static_cast<uint8_t*>(VirtualAlloc(nullptr,bytes,MEM_RESERVE,PAGE_READWRITE));
   check(p && VirtualAlloc(p,pages*page,MEM_COMMIT,PAGE_READWRITE));
@@ -156,6 +158,34 @@ void differential() {
 }
 // Compare against the pre-rewind snapshots as well as the current memory.
 // A cache and an undo chain that agree on the wrong state must still fail.
+void distinct_restore() {
+  constexpr uint32_t last_word=ppc::LC_BASE+2*ppc::LC_STEP+ppc::LC_SIZE-4;
+  check(state::init());
+  ppc::Context c{};
+  state::keep(8);
+  state::save(70);
+  for (unsigned i=1;i<=7;++i) {
+    ppc::st32(c,ppc::g_memory,page,i);
+    ppc::st32(c,ppc::g_memory,(i+1)*page,100+i);
+    ppc::st32(c,ppc::g_memory,last_word,1000+i);
+    state::save(70+i);
+  }
+  // A later save and the unsaved head overlap the same two hot pages.
+  // Only the head touched page 10. All ten original pages must be recovered.
+  ppc::st32(c,ppc::g_memory,page,91);
+  ppc::st32(c,ppc::g_memory,last_word,92);
+  ppc::st32(c,ppc::g_memory,10*page,93);
+  check(state::load(70) && state::stats.pages_loaded==10);
+  check(!state::load(71) && !state::load(77));
+  check(reference(130)==0 && state::hash_memory()==0);
+  for (uint8_t dirty : ppc::g_dirty) check(!dirty);
+  check(state::load(70) && !state::stats.pages_loaded);
+  ppc::st32(c,ppc::g_memory,page,42);
+  state::save(71);
+  check(state::load(70) && state::stats.pages_loaded==1);
+  check(reference(130)==0 && state::hash_memory()==0);
+  std::puts("PASS single copy per restored page, including a dirty tail and unsaved head");
+}
 void rollback_chain() {
   ppc::Context c{};
   for (unsigned game=1;game<=2;++game) {
@@ -227,7 +257,14 @@ void bench() {
 int main(int argc,char** argv) {
   if (argc==2 && !std::strcmp(argv[1],"--missed-write")) return missed_write(false);
   if (argc==2 && !std::strcmp(argv[1],"--missed-zero-write")) return missed_write(true);
+  fail_at=1;
+  check(!state::init() && !ppc::g_memory);
+  fail_at=3;
+  check(!state::init() && !ppc::g_memory);
+  fail_at=0;
+  check(state::init() && allocation==4);
   differential();
+  distinct_restore();
   rollback_chain();
   if (argc==1) return 0;
 #if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
