@@ -29,6 +29,23 @@ const find=id=>board.checks.find(c=>c.id===id)
 const shareURL=(id,vars)=>'#'+id+(vars&&vars.size?'?'+vars:'')
 const link=(path,text)=>'<a class="action" href="'+git+'/'+path+'" target="_blank" rel="noopener">'+escape(text)+' '+icon('external')+'</a>'
 
+// Only compare completed live refreshes. Painting the cached report first,
+// reopening the team dialog or switching views should never trigger a gain.
+let previousEstimate
+function scoreChange(){
+  const current=Number($('#meter').getAttribute('aria-valuenow'))
+  const gain=current-previousEstimate
+  previousEstimate=current
+  if(!(gain>0)||document.hidden||document.documentElement.classList.contains('paused')||
+     matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const hero=$('#hero')
+  if(!hero.getClientRects().length)return
+  $('#runner').dataset.gain='+'+gain.toFixed(1)
+  hero.classList.add('gained')
+}
+for(const event of ['animationend','animationcancel'])$('#major').addEventListener(event,e=>{
+  if(e.animationName==='score-rise')$('#hero').classList.remove('gained')
+})
 function overview(){
   const {totals:t,checks}=board
   const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
@@ -148,7 +165,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Active checks earn 25%, plus 15% for related GitHub work this week and 10% per active Relay member today up to 30% from Relay. Other states earn zero. Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. We use the higher of the reported contribution and her weighted checklist, counting overlapping work once. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Other than passes, only active checks earn credit.</p><p><strong>Active checks start at 25% of their share.</strong> The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. Results refresh each minute while visible. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 function route(resetScroll=true){
   if(!board)return
@@ -315,11 +332,11 @@ async function sync() {
     signals=data.signals||{}
     lastBuild=data.buildStatus
     integration(data)
-    overview()
-    activity()
     if(!data.report)throw Error('No report received')
     if(Date.parse(data.report.updated)<Date.parse(latest.updated))throw Error('Older report received')
     if(JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report)
+    else { overview();activity() }
+    scoreChange()
     connected=!!(branchOnline||relay||data.feedOnline)
     notice.hidden=true
     b.title='Last checked '+new Date().toLocaleTimeString()+' · Refresh'

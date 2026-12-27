@@ -2,7 +2,7 @@ import {publicPulls,relaySummary} from '../../public/pulls.mjs'
 import {readBuild} from '../../public/build-status.mjs'
 // Fixed upstreams. No local record, member identity or unpublished branch leaves this endpoint.
 import {snapshots} from './team.js'
-import {estimate} from '../../signals.mjs'
+import {estimate,pullEvidence} from '../../signals.mjs'
 import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 const repo='seiiimy/smash4-legacy'
@@ -29,14 +29,15 @@ export async function onRequestGet({env}){
     pr:true,id:p.number,date:p.updated_at,created:p.created_at,mergedAt:p.merged_at,merged:!!p.merged_at,
     title:p.title,user:p.user?.login,head:p.head?.sha,ref:p.head?.ref,base:p.base?.ref,draft:p.draft,closed:p.state==='closed'
   })):[]
-  const pulls=publicPulls([...(relay?.data?.items||[]),...prs])
+  const items=Array.isArray(relay?.data?.items)?relay.data.items:[]
+  const pulls=publicPulls([...prs,...items])
   const fromRelay=(relay?.data?.commits||[]).filter(c=>/^[a-f0-9]{40}$/.test(c.id)).map(c=>({
     sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
   }))
   const commits=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const report=[snapshot,hero.result,main.result].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0]
   const signals={}
-  const units=estimate(course,report,commits,rows||[],Date.now(),signals)
+  const units=estimate(course,report,commits,rows||[],Date.now(),signals,pullEvidence(pulls,items))
   return Response.json({buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,units,signals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
     headers:{'Cache-Control':'public, max-age=45, s-maxage=60','X-Content-Type-Options':'nosniff'}
   })

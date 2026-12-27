@@ -20,7 +20,7 @@ const env={
     keys.push(key)
     if(key==='user2'||key==='user3')return {time:now,
       data:[other,{p:1,branch:'local-menu',changed:1,topics:['Menus & HUD'],secret:'omit'}],
-      history:[other,{at:now-1,p:1,commit:now-1,topics:['Menus & HUD'],message:'omit'}]}
+      history:[other,{at:now-1,p:1,commit:now-1,topics:['Fighter select'],message:'omit'}]}
     if(key==='activity:2'||key==='activity:3')return [other,{p:1,at:now,topics:['Menus & HUD']},{p:1,at:now-86400000,topics:['expired']}]
     return null
   }}
@@ -46,7 +46,9 @@ for(const token of credentials){
   for(const i of [2,3])assert.deepEqual(rows.filter(r=>r.who===i).map(r=>r.type).sort(),['activity','commit','snapshot'])
   assert.doesNotMatch(JSON.stringify(rows),/other-project|unrelated|expired|omit/)
   const signals={}
-  estimate({stages:[{id:'style',checks:[{id:'menu'}]}]},{results:{menu:{state:'active'}}},[],rows,now,signals)
-  assert.deepEqual(signals,{menu:45})
+  const checks=[{id:'fighter-select'},{id:'te-training'}]
+  const results=Object.fromEntries(checks.map(c=>[c.id,{state:'active'}]))
+  estimate({stages:[{id:'style',checks}]},{results},[],rows,now,signals)
+  assert.deepEqual(signals,{'fighter-select':45,'te-training':25})
 }
 console.log('PASS all four private view slots, pre-push commit, project isolation and expiry')

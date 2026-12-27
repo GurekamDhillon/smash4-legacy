@@ -5,6 +5,8 @@ const fs=require('node:fs'), path=require('node:path')
 const root=path.join(__dirname,'public')
 const out=path.join(__dirname,'../private/site-tests')
 const live=process.argv.includes('--live')
+const scoreOnly=process.argv.includes('--score-only')
+assert.ok(!scoreOnly||!live,'Score fixtures are local only')
 const origin=live?'https://smash4-legacy.pages.dev':'https://local.invalid'
 const report=JSON.parse(fs.readFileSync(path.join(root,'verified.json')))
 const plan=JSON.parse(fs.readFileSync(path.join(root,'course.json')))
@@ -27,15 +29,16 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     }
    })
    page.setDefaultTimeout(18000)
-   let broken=false,failures=[]
+   let broken=false,failures=[],signals={}
    page.on('pageerror',err=>failures.push(String(err)))
    if(!live)await page.route('**/*',async route=>{
     const url=new URL(route.request().url())
     if(url.origin!==origin){
+     if(scoreOnly)return route.abort()
      if(['https://www.smashbros.com','https://raw.githubusercontent.com'].includes(url.origin))return route.continue()
      return route.abort()
     }
-    if(url.pathname==='/api/progress')return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,commits:[],branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:Date.now()}}})
+    if(url.pathname==='/api/progress')return route.fulfill({json:{report:broken?{...report,course:'invalid'}:report,signals,commits:[],branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:Date.now()}}})
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
     const file=path.resolve(root,rel)
     if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.fulfill({status:404})
@@ -44,10 +47,10 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    const fit=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+w)
    await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:40000})
    await page.waitForFunction(()=>!document.querySelector('#sync').disabled)
-   await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.querySelectorAll('.keyart img')].map(i=>i.decode()))})
+   await page.evaluate(async scoreOnly=>{await document.fonts.ready;if(!scoreOnly)await Promise.all([...document.querySelectorAll('.keyart img')].map(i=>i.decode()))},scoreOnly)
    console.log(w,await page.locator('#sync').innerText(),await page.locator('#score').innerText(),failures)
    const shot=async name=>page.screenshot({path:path.join(out,(live?'live-':'local-')+w+'-'+name+'.png'),animations:'disabled'})
-   await shot('home')
+   if(!scoreOnly)await shot('home')
    if(!live)assert.match(await page.locator('#build-status').innerText(),/516 \/ 1,564 steps/)
    assert.equal(await page.locator('#crew b').count(),4)
    assert.match(await page.locator('#crew').innerText(),/44% reported/)
@@ -55,6 +58,46 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    const shown=Number(await page.locator('#meter').getAttribute('aria-valuenow'))
    assert.equal(shown,Number(points.reduce((n,v)=>n+parseFloat(v),0).toFixed(1)))
    console.log('Team score',points,shown)
+   const crewFit=async()=>{
+    const overlaps=await page.locator('#crew>div').evaluateAll(cards=>cards.flatMap(card=>{
+      const name=card.querySelector('b'),points=card.querySelector('strong')
+      const a=name.getBoundingClientRect(),b=points.getBoundingClientRect(),c=card.getBoundingClientRect()
+      const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top
+      return overlap||name.scrollWidth>name.clientWidth+1||points.scrollWidth>points.clientWidth+1||
+        a.left<c.left-1||b.right>c.right+1?[name.textContent]:[]
+    }))
+    assert.deepEqual(overlaps,[],'Name or score overlaps at '+w+'px: '+overlaps.join(', '))
+   }
+   await crewFit()
+   if(scoreOnly){
+    await fit()
+    await page.locator('#basis').click()
+    assert.match(await page.locator('#body').innerText(),/open or draft/i)
+    await page.locator('dialog .close').click()
+    await page.evaluate(()=>{
+      window.rises=0
+      document.querySelector('#major').addEventListener('animationstart',e=>{if(e.animationName==='score-rise')window.rises++})
+    })
+    const refresh=async level=>{
+      signals=Object.fromEntries(Object.keys(report.results).map(id=>[id,level]))
+      await page.locator('#sync').click()
+      await page.waitForFunction(()=>!document.querySelector('#sync').disabled)
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+      await crewFit()
+      return page.evaluate(()=>window.rises)
+    }
+    assert.equal(await refresh(70),0,'reduced motion')
+    assert.ok(Number(await page.locator('#meter').getAttribute('aria-valuenow'))>shown)
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    assert.equal(await refresh(25),0,'decrease')
+    await refresh(70)
+    await page.waitForFunction(()=>window.rises===1&&!document.querySelector('#hero').classList.contains('gained'))
+    assert.equal(await refresh(70),1,'same score')
+    assert.deepEqual(failures,[])
+    await page.close()
+    console.log('PASS local score animation and crew layout',w)
+    continue
+   }
    assert.equal(await page.locator('#map a').count(),10)
    assert.equal(await page.locator('#summary .pass strong').textContent(),String(expected))
    assert.equal(await page.locator('#notice').isVisible(),false)

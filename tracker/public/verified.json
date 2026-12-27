@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T00:54:00.278Z",
+  "updated": "2026-12-27T01:22:55.563Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -539,8 +539,8 @@
       "state": "blocked"
     },
     "rollback-budget": {
-      "at": "2026-12-26T23:42:51.427Z",
-      "note": "After the page scan change the first trial had zero misses. The larger-stack retest had three windows at or above 12 ms, with a 12.98 ms maximum. Both had zero differences. Real-match timing is open.",
+      "at": "2026-12-27T01:22:53.563Z",
+      "note": "Optimized partial-title diagnostic matched 120 of 120 endpoints. Median 99.258 ms, p95 258.065 ms, worst 497.137 ms. Every correction exceeded 12 ms. The full title is still required.",
       "state": "active"
     },
     "input-buffer": {
@@ -866,6 +866,11 @@
     "defense-rollback": {
       "at": "2026-12-27T00:42:31.688Z",
       "note": "Eight synthetic cases passed for both ports with early input on and off. SDI, ASDI, crouch state and DI matched the reference after seven-frame corrections. Live clients, landing, tint and tech outcomes remain open.",
+      "state": "active"
+    },
+    "live-subframe": {
+      "at": "2026-12-27T01:22:55.563Z",
+      "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open.",
       "state": "active"
     }
   },
@@ -1277,6 +1282,30 @@
       "name": "Agents read the team queue from the repo",
       "at": "2026-12-27T00:54:00.278Z",
       "note": "The sync command detected Hero and read all four public sources in a live check. Eleven offline cases cover role detection, stale feeds, ownership warnings and a checkout-level off switch. Public events refresh without a new handoff."
+    },
+    {
+      "id": "menu-navigation",
+      "name": "Peace’s two menu branches integrated",
+      "at": "2026-12-27T01:22:52.563Z",
+      "note": "PR #20 merged #17 and #18 with protected file writes and second-player menu tests. All ten C++ programs and 45 Python checks passed. Missing P2 artwork and the playable menu remain open."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Seven-frame replay measured on build 065a505",
+      "at": "2026-12-27T01:22:53.563Z",
+      "note": "Optimized partial-title diagnostic matched 120 of 120 endpoints. Median 99.258 ms, p95 258.065 ms, worst 497.137 ms. Every correction exceeded 12 ms. The full title is still required."
+    },
+    {
+      "id": "early-input-fixture",
+      "name": "50,400 virtual peer confirmations matched",
+      "at": "2026-12-27T01:22:54.563Z",
+      "note": "At 120 ms RTT with packet faults and held inputs, filtering reduced replayed frames from 874 to 758. Rewinds rose from 212 to 215. At 300 ms the link still stalled. These are virtual peers."
+    },
+    {
+      "id": "live-subframe",
+      "name": "Tested input events across both profiles",
+      "at": "2026-12-27T01:22:55.563Z",
+      "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open."
     }
   ]
 }
