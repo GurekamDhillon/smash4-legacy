@@ -712,6 +712,50 @@ void missing_vertices() {
     check(taken.size() == 1 && taken.begin()->second == 2, "and that is written down"); }
   wr32(VS + 0x48, 1);
 }
+// Uniform blocks and vertex buffers that the programs name and the game did not bind, or not in full. Without all
+// their bytes a draw is refused. With pictures that may be wrong what they lack is zero, never what lies behind them.
+void missing_buffers() {
+  constexpr uint32_t WRITE = 1u << 4, LAST = 1u << 31, BLOCK = PROG + 400 * 8, NEW = FETCH + 0x80, ELEMENTS = BASE + 0x1600;
+  auto block = [&](uint32_t bytes) {
+    for (uint32_t i = 0; i < 8; ++i) wr32(BLOCK + 4 * i, ppc::swapped(0x3F800000));
+    set(PS + 0xA4, {48, PROG + 64 * 8, 0}); set(PS + 0xB0, {1, TABLE + 16}); set(TABLE + 16, {0, 3, 32});
+    code(64, 2 | 3u << 22 | 1u << 30, 8u << 26 | 3u << 18); code(65, 0, DONE | END | XYZW);
+    for (uint32_t k = 0; k < 4; ++k) code(66 + k, (k == 1 || k == 2 ? 129u : 128u) | k << 10 | (k == 3) * LAST, WRITE | 25u << 7 | k << 29);
+    call("GX2SetPixelUniformBlock", {3, bytes, bytes ? BLOCK : 0});
+  };
+  const char* note = "a uniform block that is missing or too short goes on with zeros";
+  for (const auto& [bytes, tint] : {std::pair{32u, 0xFFFFFFFFu}, std::pair{16u, R}, std::pair{20u, R}, std::pair{0u, 0u}}) {
+    { Stage s; block(bytes); s.full(GREEN);
+      if (bytes == 32) s.expect(tint, tint, "a whole uniform block"); else s.refused(gfx::explain(DrawIssue::UniformBlock)); }
+    Stage s; s.bridge.keep_going(); block(bytes); s.full(GREEN); s.expect(tint, tint, "a uniform block with " + std::to_string(bytes) + " of 32 bytes");
+    check(s.bridge.scan().assumed().count(note) == (bytes != 32), "which is written down"); }
+  set(PS + 0xB0, {0, 0});
+  for (const bool there : {true, false}) {                           // positions from one buffer, colors from another
+    Stage s; s.bridge.keep_going();
+    set(ELEMENTS, {3, 0, 0, 0x813, 0, 0, 0x00010203, 3, 1, 1, 16, 0x813, 0, 0, 0x00010203, 3});
+    call("GX2InitFetchShaderEx", {NEW, ELEMENTS + 0x80, 2, ELEMENTS, 0, 0}); call("GX2SetFetchShader", {NEW});
+    call("GX2SetAttribBuffer", {1, there ? 128u : 0u, 32, there ? VERTS : 0}); s.full(RED);
+    s.expect(there ? R : 0, there ? R : 0, there ? "two vertex buffers" : "a vertex buffer that is not there");
+    check(s.bridge.scan().assumed().count("a vertex buffer that nothing is bound to is zero") == !there && !s.bridge.scan().assumed().count("vertices past the end of their buffer are zero"), "is written down"); }
+  { Stage s; call("GX2SetFetchShader", {NEW}); call("GX2SetAttribBuffer", {1, 0, 32, 0}); s.full(RED); s.refused(gfx::explain(DrawIssue::AttributeBuffer)); }
+  // Something else is wrong too: that decides
+  { Stage s; s.bridge.keep_going(); block(16); wr32(PS + 0xA8, 0); s.full(GREEN); check(s.bridge.left_out().count(gfx::explain(DrawIssue::PixelShader)) == 1, "a missing program still counts"); }
+  set(PS + 0xB0, {0, 0});
+  // Rows by an index from the vertex: two of them lie past the end
+  for (const bool full : {true, false}) {
+    Stage s; s.bridge.keep_going();
+    for (unsigned i = 0; i < 4; ++i) set(BLOCK + 16 * i, {0, ppc::swapped(0x3F800000u), 0, ppc::swapped(0x3F800000u)});
+    call("GX2SetVertexUniformBlock", {2, full ? 64u : 32u, BLOCK});
+    constexpr uint32_t OWN = BASE + 0x1000;
+    for (uint32_t i = 0; i < 0x134; i += 4) wr32(OWN + i, os::rd32(VS + i));
+    set(OWN + 0xD0, {64, PROG + 384 * 8, 0});
+    code(384, 0, 19u << 23); code(385, 6, 1u << 23);
+    code(386, 1u << 15 | 60 | 1u << 13, 39u << 23 | XYZW); code(387, 2u << 15 | 0 | 2u << 13, DONE | END | XYZW);
+    code(390, 2u << 5 | 0x82u << 8, 2 | XYZW << 9 | 1u << 21); code(391, 0, 0);
+    call("GX2SetVertexShader", {OWN}); s.full(RED);
+    const auto* p = s.screen();
+    check(p && same((*p)[0], full ? G : 0x00EF00EF) && same((*p)[7], full ? G : 0x00100010), full ? "rows of a uniform block by an index" : "a row past the end of its block is zero"); }
+}
 // A pixel program that gives its own depth: red, whatever the triangle says.
 void own_depth() {
   auto program = [](uint32_t control) {
@@ -1665,7 +1709,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"pieces", pieces},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"missing buffers", missing_buffers}, {"pieces", pieces},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();

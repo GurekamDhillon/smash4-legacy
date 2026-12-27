@@ -29,7 +29,8 @@ struct PixelInputs {                            // how the two shaders are joine
 struct Translation {
   std::vector<uint32_t> code;
   const char* fault = nullptr;
-  std::array<uint32_t, 16> block_words{};       // how much of each uniform block it reads for certain
+  // How much of each uniform block it reads for certain. Two words come before the block: zero, and how many it has.
+  std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
   std::bitset<18> textures, compared, cubes;
@@ -129,6 +130,7 @@ private:
   Id as_float(Id v) { return make(124, float_(), {v}); }
   Id as_word(Id v) { return make(124, uint_(), {v}); }
   Id add(Id a, Id b) { return make(128, uint_(), {a, b}); }
+  Id sub(Id a, Id b) { return make(130, uint_(), {a, b}); }
   Id choose(Id type, Id when, Id a, Id b) { return make(169, type, {when, a, b}); }
   Id exact(unsigned op, Id a, Id b) { const Id r = make(op, float_(), {a, b}); decorate(r, {42}); return r; }   // never fused with another
   Id memory_ = 0, base_ = 0;
@@ -187,7 +189,11 @@ private:
     out_.blocks.set(block);
     if (indexed) out_.indexed.set(block);
     out_.block_words[block] = std::max(out_.block_words[block], certain);
-    return word_at(add(add(start_of((stage_ ? PIXEL_BLOCKS : VERTEX_BLOCKS) + block), make(196, uint_(), {row, u(2)})), u(part)));
+    const Id start = start_of((stage_ ? PIXEL_BLOCKS : VERTEX_BLOCKS) + block), at = add(make(196, uint_(), {row, u(2)}), u(part));
+    if (!indexed) return word_at(add(start, at));
+    // Before the block: a zero, which is what a place outside of it reads, and its size
+    const Id inside = make(176, bool_(), {at, word_at(sub(start, u(1)))});
+    return word_at(choose(uint_(), inside, add(start, at), sub(start, u(2))));
   }
   std::array<Id, 5> previous_{};
   Id operand(Pair clause, Pair op, uint32_t input, bool absolute, unsigned words, unsigned end) {

@@ -2022,13 +2022,15 @@ private:
     return true;
   }
   // How much of a uniform block a shader can reach
-  static uint32_t block_bytes(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return s.indexed[i] ? std::min(b.bytes, 65536u) : std::min(b.bytes, s.block_words[i] * 4); }
+  // What it needs and what is there
+  static uint32_t block_bytes(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return std::max(s.indexed[i] ? std::min(b.bytes & ~3u, 65536u) : 0u, s.block_words[i] * 4); }
+  static uint32_t block_there(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return std::min(b.bytes & ~3u, block_bytes(b, s, i)); }
   size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel) const {
     size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 2 * 4096 + 256;
     for (unsigned i = 0; i < 16; ++i) {
       if (vertex.from.buffers[i]) n += reach(packet, i) + 16;
-      if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 16;
-      if (pixel && pixel->from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i], pixel->from, i) + 16;
+      if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 32;
+      if (pixel && pixel->from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i], pixel->from, i) + 32;
     }
     return n;
   }
@@ -2085,7 +2087,7 @@ private:
       }
       for (const Shader* s : {&vertex, pixel}) if (s && s->from.blocks[i]) {
         const auto& b = packet.bindings.stages[s == pixel].blocks[i];
-        if (!memory.settle(b.address, block_bytes(b, s->from, i))) return fail("streamed vertices did not come back");
+        if (!memory.settle(b.address, block_there(b, s->from, i))) return fail("streamed vertices did not come back");
       }
     }
     return true;
@@ -2121,10 +2123,15 @@ private:
       const auto& s = (stage ? *pixel : vertex).from;
       const auto& from = b.stages[stage];
       for (unsigned i = 0; i < 16; ++i) if (s.blocks[i]) {
-        const uint32_t bytes = block_bytes(from.blocks[i], s, i);
-        const auto* p = bytes >= s.block_words[i] * 4 ? memory.read(from.blocks[i].address, bytes, scratch_) : nullptr;
-        if (!p) return fail("uniform block missing or too short");
-        table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i] = place(p, bytes) / 4;
+        const uint32_t bytes = block_bytes(from.blocks[i], s, i), there = block_there(from.blocks[i], s, i);
+        const auto* p = there ? memory.read(from.blocks[i].address, there, scratch_) : nullptr;
+        if ((there && !p) || (there < bytes && !assume_)) return fail("uniform block missing or too short");
+        const uint32_t before[] = {0, bytes / 4};
+        place(before, sizeof before, 16);
+        table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i] = (uint32_t)used_ / 4;
+        if (there) std::memcpy(ring_.data + used_, p, there);
+        std::memset(ring_.data + used_ + there, 0, bytes - there);
+        used_ += bytes;
       }
       if (s.registers.any()) {
         if (!s.registers.all() && (s.registers & ~from.register_set).any()) return fail("uniform register never set");

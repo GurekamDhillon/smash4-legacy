@@ -281,7 +281,7 @@ public:
   bool follow(const DrawPacket& packet) {
     if (!valid_) return false;
     error_ = nullptr;
-    return packet.runs() ? stream(packet) : block(explain(packet.draw.issue));
+    return packet.runs(keep_going) ? stream(packet) : block(explain(packet.obstacle(keep_going)));
   }
   // How often a picture from frames that were taken back was used before the game drew it again. When it grows, the frame
   // may differ from a run without going back: go back once more, one frame further, and draw all of them.
@@ -327,7 +327,9 @@ public:
     if (ok && !error_) {
       if (packet.draw.unbound) ++assumed_["a vertex input that nothing is bound to is zero"];
       if (packet.draw.short_restart) ++assumed_["index FFFF starts a new strip"];
-      if (packet.draw.issue == DrawIssue::AttributeRange) ++assumed_["vertices past the end of their buffer are zero"];
+      if (packet.draw.lacks_block) ++assumed_["a uniform block that is missing or too short goes on with zeros"];
+      if (packet.draw.lacks_buffer) ++assumed_["a vertex buffer that nothing is bound to is zero"];
+      else if (packet.draw.past_end) ++assumed_["vertices past the end of their buffer are zero"];
     }
     return ok;
   }
@@ -349,7 +351,7 @@ private:
     if (!valid_) return false;
     error_ = nullptr;
     meet();
-    if (!packet.runs()) return block(explain(packet.draw.issue));
+    if (!packet.runs(keep_going)) return block(explain(packet.obstacle(keep_going)));
     const auto& b = packet.bindings;
     if (b.stream_out) {
       if (!stream(packet)) return false;

@@ -74,10 +74,10 @@ public:
     targets_ = targets;
     if (targets.textures) pixel_.render_targets = *targets.textures;
     vertex_.memory = pixel_.memory = targets.memory;
-    vertex_.assume = targets.assume;
+    vertex_.assume = pixel_.assume = targets.assume;
     const auto& b = packet_.bindings;
     const auto& draw = packet_.draw;
-    if (!packet_.runs()) return fail(explain(draw.issue));
+    if (!packet_.runs(targets.assume)) return fail(explain(packet_.obstacle(targets.assume)));
     // Draw only where every attached target has pixels.
     width_ = height_ = 0;
     auto limit = [&](unsigned w, unsigned h) { width_ = width_ ? std::min(width_, w) : w; height_ = height_ ? std::min(height_, h) : h; };

@@ -56,7 +56,8 @@ public:
   const char* fault = nullptr;
   Sampler::Targets render_targets{};
   const GpuMemory* memory = nullptr;            // what the chip wrote, for vertices and textures
-  bool assume = false;                          // inputs that nothing is bound to read as zero. What the chip has there is not known
+  // Inputs that nothing is bound to and what lies outside of a uniform block read as zero. What the chip has there is not known.
+  bool assume = false;
   // Pixel shader results. Bit i of exported: color i was written.
   std::array<Vec, 8> colors;
   unsigned exported = 0;
@@ -168,7 +169,7 @@ private:
   // writes, below, already hold numeric values from the command sink.
   float block_word(unsigned block, int64_t word) {
     const auto& buf = resources_.blocks[block];
-    if (word < 0 || uint64_t(word) * 4 + 4 > buf.bytes || uint64_t(word) * 4 > UINT32_MAX - buf.address) return missing;
+    if (word < 0 || uint64_t(word) * 4 + 4 > buf.bytes || uint64_t(word) * 4 > UINT32_MAX - buf.address) return assume ? 0 : missing;
     const auto* bytes = chip_bytes(memory, buf.address + uint32_t(word) * 4, 4, scratch_);
     return bytes ? std::bit_cast<float>(ppc::swapped(guest(bytes))) : missing;
   }
