@@ -18,6 +18,19 @@ receipts and updates the active subframe estimate and timeline in the
 local tracker. Repeated evidence for the same revision is a no-op. Keep
 raw reports private. Review and test the tracker diff before pushing.
 
+For the private three-arm experiment, use `--matrix --compare-stick`
+without `--record-progress`. Each schedule uses three fresh pairs with
+early input off, immediate, then coalesced for eligible late stick hints.
+The third arm must match the authoritative datagrams and both initial
+prediction baselines. Its costs relative to the other two arms appear
+under `stick_comparison`. This mode does not change the shipping policy.
+
+First predictions are counted once per speculative frame. A rescue means
+the first guess was correct where holding the last confirmed pad would
+miss. An introduced error is the reverse. Repeated use of a hint during
+replay adds work without counting as another first guess. Check both
+accuracy and replay cost before changing the policy.
+
 Each pair repeats one script and impairment schedule with early reports off,
 then on. In `one_way_ms`, element zero describes packets from P1 to P2 and
 element one describes packets from P2 to P1. The corresponding `scheduled_ticks`
