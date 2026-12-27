@@ -170,7 +170,22 @@ void save(uint64_t frame) {
   while ((int)saves.size() > limit) { spare.push_back(std::move(saves.front())); saves.pop_front(); }
 }
 
-bool load(uint64_t frame) {
+// Inverse of ppc::region. Adjacent backing pages can straddle a guest
+// address gap, particularly between the three CPU locked caches.
+static uint32_t guest_address(uint32_t at) {
+  static_assert((ppc::RAM_SIZE | ppc::MEM1_SIZE | ppc::BUCKET_SIZE | ppc::LC_SIZE) % PAGE == 0);
+  if (at < ppc::RAM_SIZE) return at;
+  at -= ppc::RAM_SIZE;
+  if (at < ppc::MEM1_SIZE) return ppc::MEM1_BASE + at;
+  at -= ppc::MEM1_SIZE;
+  if (at < ppc::BUCKET_SIZE) return ppc::BUCKET_BASE + at;
+  at -= ppc::BUCKET_SIZE;
+  return ppc::LC_BASE + (at / ppc::LC_SIZE) * ppc::LC_STEP + at % ppc::LC_SIZE;
+}
+
+bool load(uint64_t frame) { return load(frame, nullptr, nullptr); }
+
+bool load(uint64_t frame, RestoredRange emit, void* userdata) {
   size_t first = 0;
   while (first < saves.size() && saves[first].frame != frame) ++first;
   if (first == saves.size()) return false;
@@ -191,12 +206,28 @@ bool load(uint64_t frame) {
       ppc::g_dirty[p] = restored;
     }
   }
-  each_dirty([&](uint32_t p) {
+  const auto copy_page = [&](uint32_t p) {
     const size_t at = (size_t)p * PAGE;
     std::memcpy(ppc::g_memory + at, shadow + at, PAGE);
     used[p] = Unhashed;
     ++stats.pages_loaded;
-  });
+  };
+  if (!emit) {
+    each_dirty(copy_page);
+  } else {
+    uint32_t start = 0, bytes = 0;
+    each_dirty([&](uint32_t p) {
+      copy_page(p);
+      const uint32_t at = guest_address(p * PAGE);
+      if (bytes && start + bytes != at) {
+        emit(userdata, start, bytes);
+        bytes = 0;
+      }
+      if (!bytes) start = at;
+      bytes += PAGE;
+    });
+    if (bytes) emit(userdata, start, bytes);
+  }
   while (saves.size() > first+1) {
     spare.push_back(std::move(saves.back()));
     saves.pop_back();

@@ -54,10 +54,13 @@ void capture() {
   while (captures.size() > MOST_CAPTURES) captures.pop_front();
 }
 bool restore(uint64_t frame) {
+  return restore(frame, nullptr, nullptr);
+}
+bool restore(uint64_t frame, RestoredRange emit, void* userdata) {
   if (!started) return false;
   bool found = false;
   for (const Capture& k : captures) found |= k.frame == frame;
-  if (!found || !state::load(frame)) return false;
+  if (!found || !state::load(frame, emit, userdata)) return false;
   while (captures.back().frame != frame) captures.pop_back();
   number = frame; drawn = captures.back().drawn; heard = captures.back().heard;
   return true;
