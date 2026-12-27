@@ -66,6 +66,9 @@ target_include_directories(landing_feedback PRIVATE "${root}/runtime/ppc")
 target_compile_options(landing_feedback PRIVATE -ffp-contract=off -fno-strict-aliasing)
 target_link_libraries(landing_feedback PRIVATE s4_net)
 add_test(NAME landing_feedback COMMAND landing_feedback)
+add_executable(graphics_restore graphics_restore.cpp)
+target_include_directories(graphics_restore PRIVATE "${root}/runtime/ppc")
+add_test(NAME graphics_restore COMMAND graphics_restore)
 set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
 add_custom_command(OUTPUT "${fiber}"
     COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"
