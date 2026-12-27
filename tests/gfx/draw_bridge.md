@@ -112,6 +112,17 @@ Those bytes live in `gpu_memory.h`, never in guest memory. What the game writes
 over them counts again, one cache line of 32 bytes at a time. Vertices streamed
 out by a shader (how the game bends its characters) go the same way.
 
+Whether the game wrote somewhere is decided by a sum for each page of 4 KiB
+(`GuestPages`). A sum holds until the game says that it changed something there. In
+case it does not say so, a sixteenth of the page is checked in every frame. A page
+that nobody asked about for more than two frames is read as a whole again.
+
+Vertices past the end of their buffer are zero. The chip's register reference
+(R6xx 3D registers, `SQ_VTX_CONSTANT_WORD2.CLAMP_X`) says so. A color target that
+the pixel program has no color for keeps what it has (`CB_SHADER_MASK`). Polygon
+offset follows `PA_SU_POLY_OFFSET`: slopes in sixteenths, constants in steps of the
+depth format. The texture instructions follow the R600 instruction set.
+
 `GX2SetDefaultState` sets the values listed in
 [decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
 After a context change, state the game does not set again is unknown and the
@@ -122,8 +133,13 @@ uniform block by index. Textures can have mipmaps, sRGB colors and depth
 comparison.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
-loops counted by a loop constant, subroutines, 3D and array textures, texel
-loads and gathers, polygon offset, dual-source blending and logic operations.
+loops counted by a loop constant, subroutines, 3D and array textures, gathers of
+four texels, points, lines, dual-source blending and logic operations.
+
+Two rules are not proven, so they only count where pictures may be wrong
+(`keep_going`, as in `headless --draw`). A vertex input that nothing is bound to is
+zero. Index `FFFF` of 16 bits starts a new strip while the number for that is still
+`FFFFFFFF`, if there is no vertex 65535. The report counts such draws as `TAKEN AS`.
 
 ## Drawing on the graphics card
 
@@ -141,6 +157,15 @@ Colors from -1 to 1 (signed RGBA8, RGB10A2 and the others) keep their sign. A
 card that cannot draw one of them gets a wider picture that stands in (tests:
 `S4_SIGNED=0` and `1` choose the way). Cube
 textures work, and so does drawing on one of their sides.
+
+Games draw into the console's fast memory again and again, each time in another
+form. The card has a copy of those parts of memory, and `retile_spirv.h` moves
+pictures into it and out of it with compute shaders, so nothing comes back.
+`GpuMemory::own` notes which pieces of 256 bytes are newest there. Everything else
+is filled in just before the card reads it. A form that the shaders do not know goes
+through the processor as before: signed formats other than RGB10A2 on a card that
+cannot draw them, depth with 24 bits on a card without D24, textures in 16 bits a
+pixel. `BACK` names them. `S4_TILES=0` leaves all of it to the processor (tests only).
 
 Work goes to the card in batches, at the end of each frame. Three can be under
 way at once. Streamed vertices are worked out by a compute shader and stay on
@@ -177,16 +202,26 @@ name instead of ending the picture.
 
 `tests/gfx/speed.cpp` times our side of a made-up frame the size of a match. It
 says nothing about the card. On the same Linux machine it went from 692 ms to
-under 5 ms with the changes above.
+under 5 ms with the changes above. Its second part is a chain of ten effects, six of
+them in 1920x1080, that share two places in memory. Keeping them on the card took it
+from 667 ms to about 1 ms, from 770 ms to 160 ms for the whole frame with llvmpipe,
+and to no pixels coming back. The real game has not been measured with this yet.
 
 At the end of a run `headless` prints where the time went: `CARD` for each
 frame, `BACK` for pixels that had to be fetched and why, `BY HAND` for vertex
-streams the card could not do.
+streams the card could not do, `TAKEN AS` for draws that needed an unproven rule.
+`LEFT OUT` describes the first draw of each kind in numbers: its corners, indices,
+buffers and strides. That is part of a private log, not for a public report.
 
 `tools/play.py` plays the game in a window with controllers, keyboard and
 sound. `--fast` compiles the game's code with optimization first. `--measure N`
 prints frame times without waiting for the clock. The Windows parts have not
 been compiled or run yet.
+
+`output.cpp` draws random pictures into memory that they share, in every layout, and
+the card has to agree with the processor about every bit. `S4_SEEDS=1000` tries 400
+other scenes. A card that draws signs in half floats loses one of the two codes for
+-1, so there the scenes avoid it. `S4_SIGNED=1` includes it.
 
 ## Accounts of a run
 
