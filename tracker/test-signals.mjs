@@ -80,3 +80,33 @@ compare({'fighter-select':40,'te-outfits':40},[],[{...commit,title:'Put settings
 compare({'rollback-budget':40},[],[{...commit,title:'Separate restore and resimulation timings with repeatable input probes'}])
 compare({'auto-l-cancel':40,'manual-l-cancel':40},[],[{...commit,title:'Default to automatic landings and synchronize opt-in manual L-cancel feedback per player'}])
 console.log('PASS scoped subframe, timing, combat and presentation checkpoint attribution')
+
+// The T26 match checks start pending. Only a live, named topic or a
+// current implementation file may start their estimated share.
+const gates=['legal-stages','platform-regression']
+function gateSignals(items=[],topics=[],commits=[],state='pending'){
+  const plan={stages:[{checks:gates.map(id=>({id,kind:'match'}))}]}
+  const results=Object.fromEntries(gates.map(id=>[id,{state}]))
+  const signals={}
+  const local=[{who:3,type:'snapshot',changed:1,at:now,topics}]
+  estimate(plan,{results},commits,local,now,signals,pullEvidence(publicPulls(items),items))
+  return signals
+}
+const namedGates=['Legal stages','Platform regression']
+const targeted={...open,files:['tests/modes/legal_stages.cpp','tests/release/test_platform_regression.py']}
+const general={...open,title:'Legal stages and platform regression',files:[
+  'tests/modes/run.py','tests/modes/stage_restore.cpp','tests/release/audit.py',
+  'tools/presentation/stages.py','game/presentation/stages.h','docs/modes/legal_stages.md',
+  'private/tests/modes/legal_stages.cpp','tests/modes/platform_regression.py.old'
+]}
+assert.deepEqual(gateSignals([general],['Platform','Regression','Stage geometry','Stage select','Levels','Testing']),{})
+assert.deepEqual(gateSignals([],[...namedGates]),{'legal-stages':10,'platform-regression':10})
+assert.deepEqual(gateSignals([],[],[{...commit,title:general.title}]),{})
+assert.deepEqual(gateSignals([{...general,files:undefined}]),{})
+assert.deepEqual(gateSignals([targeted],namedGates),{'legal-stages':15,'platform-regression':15})
+assert.deepEqual(gateSignals([{...targeted,merged:true}]),{'legal-stages':20,'platform-regression':20})
+assert.deepEqual(gateSignals([{...targeted,implemented:[targeted.files[0]]}]),{'legal-stages':15})
+assert.deepEqual(gateSignals([{...targeted,implemented:[]}]),{})
+assert.deepEqual(gateSignals([{...targeted,closed:true}]),{})
+for(const state of ['blocked','failed','pass'])assert.deepEqual(gateSignals([targeted],namedGates,[],state),{})
+console.log('PASS T26 targeted test files and topics, no credit for generic work or titles on pending matches')

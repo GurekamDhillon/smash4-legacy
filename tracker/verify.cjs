@@ -105,6 +105,22 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    }
    await crewFit()
    if(scoreOnly){
+    const links=await page.locator('#crew .crew-checks').allTextContents()
+    assert.equal(links.length,4)
+    assert.equal(links.reduce((sum,s)=>sum+Number(s.match(/\/ (\d+) passed/)[1]),0),total)
+    for(const name of ['Hero','Seimy','Peace','T26']){
+      await page.locator('#crew .crew-checks[href$="='+name+'"]').click()
+      await page.waitForFunction(name=>document.querySelector('#found').textContent.startsWith(name+' · '),name)
+      await fit()
+      const rows=page.locator('#rows [data-id]')
+      assert.ok(await rows.count()>0)
+      await rows.first().click()
+      await page.locator('dialog .close').click()
+      assert.ok(new URL(page.url()).hash.includes('owner='+name))
+      await page.evaluate(()=>{location.hash='overview'})
+      await page.locator('#crew').waitFor()
+    }
+
     await fit()
     await page.locator('#basis').click()
     assert.match(await page.locator('#body').innerText(),/open or draft/i)
