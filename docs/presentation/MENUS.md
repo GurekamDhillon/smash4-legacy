@@ -46,8 +46,8 @@ The v9 layers are not approved yet, so nothing is tied to them. This is how they
 | Fighters | `character-select` | `focus` lights `cell-selected-p1`, `preview.portrait` goes into `panel-p1-empty`, `plugged` false shows `slot-none-p2` |
 | Stages | `stage-select` | `preview` goes into `preview-frame-empty-name`, or `preview-frame-random` without a stage |
 
-Fighter select is laid out for two players in [fighter_screen.h](../../game/presentation/fighter_screen.h). Player two borrows the
-gray CPU panel, cell and token until there are own ones. Team glow has no place yet. The title, results, options and replay screens have no layers yet.
+Fighter select is laid out for two players in [fighter_screen.h](../../game/presentation/fighter_screen.h). Player two's
+`panel-p2-empty`, `cell-selected-p2` and `token-p2` are still to be drawn. Team glow has no place yet. The title, results, options and replay screens have no layers yet.
 
 ## Checks
 

@@ -177,21 +177,22 @@ void both_players_on_screen() {
     CHECK(find(s, Sprite::Text, "Fox", 0) && find(s, Sprite::Text, "Falco", 1));
     CHECK(find(s, Sprite::Text, "2 / 10", 0) && find(s, Sprite::Text, "1 / 10", 1));
     CHECK(find(s, Sprite::Text, "PLAYER 1", 0) && find(s, Sprite::Text, "TAG", 1) && !find(s, Sprite::Text, "READY", 1));
-    const auto* cursor = find(s, Sprite::Layer, "cell-frame-cpu", 1);
+    const auto* cursor = find(s, Sprite::Layer, "cell-selected-p2", 1);
     CHECK(cursor && cursor->x == fighter_cell(1, 3).x - 7);
     // Both on one fighter: two portraits, two tokens that do not cover each other.
     run.tap(0, PAD_LEFT);
     run.tap(0, PAD_A);
     s = run.screen();
-    const auto *a = find(s, Sprite::Layer, "token-p1", 0), *b = find(s, Sprite::Layer, "token-cpu", 1);
+    const auto *a = find(s, Sprite::Layer, "token-p1", 0), *b = find(s, Sprite::Layer, "token-p2", 1);
     CHECK(a && b && a->x + a->w <= b->x && find(s, Sprite::Text, "READY", 1));
     CHECK(find(s, Sprite::Portrait, portrait("Fx", "c01"), 0) && find(s, Sprite::Portrait, portrait("Fx", "c00"), 1));
     // Without a second controller its panel says so, and nothing of it stays behind.
     run.held.player[1].kind = PadKind::None;
     run.menus.frame(run.held);
     s = run.screen();
-    CHECK(find(s, Sprite::Layer, "slot-none-p2", 1) && !find(s, Sprite::Layer, "cell-frame-cpu", 1));
+    CHECK(find(s, Sprite::Layer, "slot-none-p2", 1) && !find(s, Sprite::Layer, "cell-selected-p2", 1));
     for (const auto& x : s) CHECK(x.port != 1 || x.id == "slot-none-p2");
+    for (const auto& x : s) CHECK(x.id.find("cpu") == std::string::npos);
 }
 
 void grid() {

@@ -42,8 +42,8 @@ Each word is one frame with both players' buttons, and `.` is no press. The pict
 
 ## For Seimy
 
-These are proposals, all in `fighter_screen.h`. Player two wears the gray CPU panel, cell frame and token until there are own
-ones. Text uses whatever font `--font` names, because the fonts in the repository are web fonts. There is no random cell, since
+These are proposals, all in `fighter_screen.h`. Three layers for player two do not exist yet: `panel-p2-empty`,
+`cell-selected-p2` and `token-p2`. The screen names them, and `screen.py` draws plain blue boxes and lists them. Text uses whatever font `--font` names, because the fonts in the repository are web fonts. There is no random cell, since
 the model has no random fighter, and no place for team glow yet.
 
 ## Host hook needed

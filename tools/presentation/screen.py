@@ -53,6 +53,7 @@ def draw(args):
     scale = args.width / 1456
     page = Image.new("RGBA", (args.width, round(819 * scale)))
     pen = ImageDraw.Draw(page)
+    missing = set()
     for kind, port, x, y, w, h, name in sprites(args):
         box = [round(v * scale) for v in (x, y, w, h)]
         if kind == TEXT:
@@ -62,6 +63,11 @@ def draw(args):
                 size -= 1
                 font = font.font_variant(size=size)
             pen.text((box[0] + box[2] / 2, box[1] + box[3] / 2), name, "white", font, "mm", stroke_width=max(1, size // 12), stroke_fill="black")
+            continue
+        if kind == LAYER and name not in LAYERS:        # not drawn yet: a plain box in its place, and its name in the output
+            missing.add(name)
+            pen.rounded_rectangle((box[0], box[1], box[0] + box[2], box[1] + box[3]), box[3] // 8, (24, 60, 130), (120, 170, 255), 3)
+            pen.text((box[0] + 6, box[1] + 4), f"P{port + 1}", "white", ImageFont.load_default(max(10, box[3] // 9)))
             continue
         if kind == LAYER:
             image = Image.open(ROOT / "mod/menus" / LAYERS[name]["file"]).convert("RGBA").resize(box[2:], Image.Resampling.LANCZOS)
@@ -74,6 +80,8 @@ def draw(args):
         page.alpha_composite(image, (max(0, box[0]), max(0, box[1])), (max(0, -box[0]), max(0, -box[1])))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     page.convert("RGB").save(args.out)
+    if missing:
+        print("Layers that do not exist yet: " + ", ".join(sorted(missing)))
 
 
 def main(argv=None):

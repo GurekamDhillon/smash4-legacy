@@ -5,6 +5,7 @@
 #include <functional>
 
 namespace presentation {
+// Layers named -p2 other than slot-none-p2 are not drawn yet. A CPU's never stand in for a player's.
 // In drawing order, in the 1456 by 819 units of mod/menus/layers/layout.json.
 struct Sprite {
     enum Kind { Layer, Portrait, Stock, Text } kind;
@@ -56,14 +57,13 @@ inline std::vector<Sprite> fighter_screen(const OutfitSelect& select, const std:
         if (at < 0) continue;
         const auto c = fighter_cell(at, count);
         if (i == 0) add(Sprite::Layer, "cell-selected-p1", c.x - 44.5f, c.y - 36.5f, 211, 141.6f, i);
-        else add(Sprite::Layer, "cell-frame-cpu", c.x - 7, c.y - 5, 136.5f, 78.5f, i);
-        if (i == 0) for (const auto& o : fighters[at].outfits) if (o.complete()) {
+        else add(Sprite::Layer, "cell-selected-p2", c.x - 7, c.y - 5, 136.5f, 78.5f, i);
+        for (const auto& o : fighters[at].outfits) if (o.complete()) {
             add(Sprite::Stock, o.stock, c.x + 24, c.y - 3, 74, 74, i);
             break;
         }
         const float x = i == 0 ? c.x + 2 : c.x + 78, y = c.y + 46;
-        add(Sprite::Layer, i == 0 ? "token-p1" : "token-cpu", x, y, 41, 42.1f, i);
-        if (i) add(Sprite::Text, "P2", x + 2, y + 2, 34, 34, i);
+        add(Sprite::Layer, i == 0 ? "token-p1" : "token-p2", x, y, 41, 42.1f, i);
     }
     for (int i = 0; i < PORTS; ++i) {
         const auto& v = views[i];
@@ -73,9 +73,8 @@ inline std::vector<Sprite> fighter_screen(const OutfitSelect& select, const std:
             else add(Sprite::Text, "P1 NONE", x + 18, 717, 208, 48, i);
             continue;
         }
-        add(Sprite::Layer, i == 0 ? "panel-p1-empty" : "panel-cpu-empty", x - 5, 504.5f, 256.5f, 261.6f, i);
+        add(Sprite::Layer, i == 0 ? "panel-p1-empty" : "panel-p2-empty", x - 5, 504.5f, 256.5f, 261.6f, i);
         add(Sprite::Portrait, v.preview.portrait, x + 14, 514, 214, 190, i);
-        if (i) add(Sprite::Text, "P2", x + 12, 507, 58, 34, i);
         add(Sprite::Stock, v.preview.stock, x + 196, 516, 42, 42, i);
         add(Sprite::Text, name(v.focus), x + 12, 682, 220, 34, i);
         const auto& outfits = fighters[size_t(std::max(0, find_id(fighters, v.focus)))].outfits;
