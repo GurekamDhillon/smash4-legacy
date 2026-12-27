@@ -34,7 +34,7 @@ inline std::string difference(const Geometry& legal, const Geometry& other) {
 inline std::string missing(const Geometry& g) {
     for (const auto& [part, fields] : geometry_parts) if ((g.*fields).empty()) return std::string("no ") + part;
     if (g.spawns.size() < 2 * PORTS) return "no spawn for every port";
-    if (g.blast.size() != 4) return "not four blast boundaries";
+    if (g.blast.size() % 4) return "not four blast boundaries";     // for each form of a stage that transforms
     return {};
 }
 

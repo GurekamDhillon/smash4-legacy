@@ -3,7 +3,8 @@
 The stage to play and its look, picked with one cursor that both controllers move. An alternate whose geometry is not
 identical to the legal stage is never offered. Legacy only.
 
-**Simulation only.** It passes with made-up stages and scripted pads. No real stage has been read or compared.
+**Simulation only.** It passes with made-up stages and scripted pads. [Real stages](DUMP.md) have been exported and opened
+in it, but not drawn or played.
 
 The code is in [stages.h](../../game/presentation/stages.h) and the tests are in
 [stages.cpp](../../tests/presentation/stages.cpp). It uses the same pad reader as [fighter select](OUTFITS.md).
@@ -54,17 +55,17 @@ likely as another, however many looks it has. A random stage comes with its lega
 
 ## Identical geometry
 
-`Geometry` has five parts: collision, ledges, spawns, camera and blast. Each is a list of named values with their 32 bits,
-because the format of the real stages is not mapped yet. The exporter writes every value the game reads, in file order.
-**A value it leaves out is a value nobody compares.**
+`Geometry` has five parts: collision, ledges, spawns, camera and blast. Each is a list of named values with their 32 bits.
+[The exporter](DUMP.md) writes them from the player's own dump, and `read_geometry` reads them back. **A value it leaves out is
+a value nobody compares.**
 
 `difference(legal, other)` compares every name, value, count and position, without tolerance, and names the first one that
 differs. `open` leaves out an alternate with any difference or without a preview, and a stage whose own export lacks a part,
-a spawn for each port or one of the four blast boundaries. `refused()` says which and why, such as
-`arena/alt1: blast left`.
+a spawn for each port or a blast boundary. A stage that transforms has four boundaries for each form. `refused()` says which
+and why, such as `arena/alt1: blast left`.
 
-The [release audit](../../tests/release/README.md) has files for collision, camera and blast. If ledges and spawns are written
-at the end of the collision file, it covers them too.
+The [release audit](../../tests/release/README.md) has files for collision, camera and blast. The exporter writes ledges and
+spawns at the end of the collision file, so it covers them too.
 
 ## Host hook needed
 
@@ -86,10 +87,10 @@ have to send the picked IDs.
 python tests/presentation/run.py
 ```
 
-The 11 stage cases change each of the 28 made-up values in six ways, one at a time, and require the alternate to be left out
+The 12 stage cases change each of the 28 made-up values in six ways, one at a time, and require the alternate to be left out
 and named. They also cover the settings, hidden and disabled entries, 4,000 random picks on two machines with the same seed,
 the way back to fighter select, and Vanilla, which never reads the catalog. Run on Linux x64. For Windows it has only been
 cross-compiled with MinGW, not run.
 
-Still open, in the game: exports of real stages, previews, spawns, ledge grabs, camera limits and knockouts on all four sides
+Still open, in the game: previews, spawns, ledge grabs, camera limits and knockouts on all four sides
 for each variant next to its legal stage, and the way back to fighter select.
