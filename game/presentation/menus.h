@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The way through all menus, from the title to a game and back. See docs/presentation/MENUS.md.
+#pragma once
+#include "friendlies.h"
+#include "options.h"
+#include "outfits.h"
+#include "replays.h"
+
+namespace presentation {
+enum class Place { Closed, Title, Main, Options, Replays, Fighters, Stages, Play, Results };
+enum class MainEntry { Versus, Practice, Options, Replays };    // of the main menu
+constexpr int ENTRIES = 4;
+enum class Go { Stay, Moved, Game, Practice, Replay };      // the last three: the host starts what game() says
+
+struct Sources {
+    Catalog& fighters;
+    StageCatalog& stages;
+    OptionStore& options;
+    ReplayStore& replays;
+};
+struct SessionSetup {
+    std::string build;
+    std::array<std::string, PORTS> names;                   // tags, empty for a guest
+    Alternates alternates = Alternates::On;
+    FriendlySettings friendlies;
+    uint32_t seed = 0;
+    bool competitive = false, autosave = true;
+    Profile profile = Profile::Legacy;
+};
+struct Matchup {
+    std::array<View, PORTS> players;
+    StagePick stage;
+};
+
+class Menus {
+    StageCatalog* stage_source = nullptr;                   // null unless a Legacy session is open
+    SessionSetup setup;
+    MenuPads pads;
+    OutfitSelect outfits;
+    StageSelect stages;
+    Friendlies friendlies;
+    OptionsMenu settings;
+    Replays recordings;
+    Place at = Place::Closed;
+    MainEntry entry = MainEntry::Versus;
+    bool stages_open = false, replaying = false, practicing = false;
+    StagePick stage;
+
+    Go to(Place place) {
+        at = place;
+        return Go::Moved;
+    }
+    bool offered(MainEntry e) const { return e != MainEntry::Practice || !setup.competitive; }
+    // A versus game needs both players. In practice everyone who holds a controller is enough.
+    bool ready() const {
+        int plugged = 0, confirmed = 0;
+        for (int i = 0; i < PORTS; ++i) {
+            const auto v = outfits.view(i);
+            plugged += v.plugged;
+            confirmed += v.plugged && v.confirmed;
+        }
+        return confirmed && confirmed == plugged && (practicing || plugged == PORTS);
+    }
+    Go play() {
+        at = Place::Play;
+        return practicing ? Go::Practice : Go::Game;
+    }
+    Go follow(Next next) {
+        switch (next) {
+        case Next::None: return Go::Stay;
+        case Next::Results: return to(Place::Results);
+        case Next::Select: return to(Place::Fighters);
+        case Next::Game: stage = friendlies.stage(); return play();
+        }
+        return Go::Stay;
+    }
+    Go title(uint32_t pressed) { return pressed == MENU_CONFIRM || pressed == MENU_RANDOM ? to(Place::Main) : Go::Stay; }
+    Go main_menu(uint32_t pressed) {
+        switch (pressed) {
+        case MENU_UP:
+        case MENU_DOWN:
+            do entry = MainEntry((int(entry) + (pressed == MENU_UP ? ENTRIES - 1 : 1)) % ENTRIES); while (!offered(entry));
+            return Go::Moved;
+        case MENU_CANCEL: return to(Place::Title);
+        case MENU_CONFIRM: break;
+        default: return Go::Stay;
+        }
+        if (entry == MainEntry::Options) return to(Place::Options);
+        if (entry == MainEntry::Replays) {
+            recordings.refresh();
+            return to(Place::Replays);
+        }
+        practicing = entry == MainEntry::Practice;
+        return to(Place::Fighters);
+    }
+    Go fighter_select(const MenuInput& input, uint32_t pressed) {
+        const auto events = outfits.tick(input);
+        for (auto e : events) if (e == Event::Back) return to(Place::Main);
+        if (pressed == MENU_RANDOM && ready()) {
+            // Opened once, so the cursor stays where it was. Without a stage to offer nobody leaves.
+            if (!stages_open) stages_open = stages.open(*stage_source, setup.alternates, setup.seed);
+            if (stages_open) return to(Place::Stages);
+        }
+        return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
+    }
+    Go stage_select(const MenuInput& input) {
+        const auto event = stages.tick(input);
+        if (event == Event::Back) return to(Place::Fighters);
+        if (event != Event::Confirm) return event == Event::None ? Go::Stay : Go::Moved;
+        stage = stages.pick();
+        friendlies.open(stages.offered(), stage, setup.friendlies, setup.seed, setup.competitive);
+        return play();
+    }
+
+public:
+    // Everything starts over. In Vanilla nothing is read and every call below does nothing.
+    bool open(const Sources& from, const SessionSetup& session) {
+        Menus next;
+        next.setup = session;
+        if (!next.outfits.open(from.fighters, session.profile) || !next.settings.open(from.options, session.names, session.profile) ||
+            !next.recordings.open(from.replays, session.build, session.autosave, session.profile)) return false;
+        if (session.profile == Profile::Legacy) {
+            for (int i = 0; i < PORTS; ++i) next.outfits.set_tag(i, session.names[i]);
+            next.stage_source = &from.stages;
+            next.at = Place::Title;
+        }
+        *this = std::move(next);
+        return true;
+    }
+    // Every menu frame, with committed pads. Not during a game.
+    Go frame(const driver::Pads& raw) {
+        if (at == Place::Closed || at == Place::Play) return Go::Stay;
+        const auto input = pads.read(raw);
+        uint32_t pressed = 0;                               // both controllers together, for the shared screens
+        for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) pressed |= input.pressed[i];
+        switch (at) {
+        case Place::Title: return title(pressed);
+        case Place::Main: return main_menu(pressed);
+        case Place::Fighters: return fighter_select(input, pressed);
+        case Place::Stages: return stage_select(input);
+        case Place::Results: return follow(friendlies.tick(input));
+        case Place::Options: {
+            const auto events = settings.tick(input);
+            for (auto e : events) if (e == Event::Back) return to(Place::Main);
+            return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
+        }
+        case Place::Replays:
+            switch (recordings.tick(input)) {
+            case Event::Back: return to(Place::Main);
+            case Event::Preview: return Go::Moved;
+            case Event::Confirm: replaying = true; at = Place::Play; return Go::Replay;
+            default: return Go::Stay;
+            }
+        default: return Go::Stay;
+        }
+    }
+    // Once, when what Go started is over. A recording is saved for a versus game only.
+    Go ended(Outcome outcome, const driver::Pads& raw, Recording recording = {}) {
+        if (at != Place::Play) return Go::Stay;
+        pads = {};
+        const auto input = pads.read(raw);                  // what is still held from the game is not a press
+        if (std::exchange(replaying, false)) return to(Place::Replays);
+        if (practicing) return to(Place::Fighters);
+        recordings.finished(std::move(recording));
+        return follow(friendlies.finished(outcome, input));
+    }
+
+    Place place() const { return at; }
+    MainEntry focus() const { return entry; }
+    Matchup game() const { return {{outfits.view(0), outfits.view(1)}, stage}; }
+    // The screens themselves, for drawing and for the calls that are theirs alone.
+    OutfitSelect& fighters() { return outfits; }
+    StageSelect& stage_screen() { return stages; }
+    OptionsMenu& options() { return settings; }
+    Replays& replays() { return recordings; }
+    const Friendlies& after_game() const { return friendlies; }
+};
+} // namespace presentation
