@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T03:46:16.146Z",
+  "updated": "2026-12-27T04:14:46.100Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -619,11 +619,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-27T02:56:50.944Z",
-      "note": "Seimy reported 1,941 shader comparisons matched and 59 excluded. Her earlier headless run reduced near-white pixels at frame 3,050 from 93.85% to 0.52%. Unsupported draws and real-time windowed rendering remain open. On 396cd26, all 36 preview evidence tests and 24 privacy checks passed. These tests check the reports. They do not verify rendered match performance.",
-      "milestone": "fixture",
-      "revision": "396cd26da2de37c57c681fea9d84fa7908cfd835",
-      "proof": "tests/driver/test_card_check.py"
+      "at": "2026-12-27T04:14:46.100Z",
+      "revision": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
+      "proof": "runtime/gfx/vulkan_draw.cpp",
+      "milestone": "partial",
+      "note": "In PR #36 Seimy reports a headless match through results on 0a6f0d2, before the tracker merge. All 3,650 shared simulation records matched. Of 24 captures, 22 matched exactly. Frame 3,520 differed on both outputs. Hero checked the merged surface code and evidence validators separately. Visible output, pause recovery and complete draw coverage still need testing."
     },
     "main-menu": {
       "state": "active",
@@ -1675,6 +1675,19 @@
       "proof": "game/shield.h",
       "revision": "a7165e6ce5ee4c34ace4649b879328b4ea4bd5fd",
       "milestone": "fixture"
+    },
+    "graphics-fixture": {
+      "state": "active",
+      "at": "2026-12-27T04:14:46.100Z",
+      "revision": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
+      "proof": "tests/gfx/aperture.cpp",
+      "milestone": "fixture",
+      "note": "Hero ran 2,225,420 GX2 checks across 112 address layouts on the merged tree. This includes comparing the new tiled 32-bit path with the scalar reference. A full comparison with Cemu remains open."
+    },
+    "sixty-fps": {
+      "state": "active",
+      "at": "2026-12-27T04:14:46.100Z",
+      "note": "Seimy estimated 2.81 and 3.08 fps in two headless diagnostic runs using capture timestamps over frames 2,940–3,160. These are single runs. The live window still needs full-match frame times and missed deadlines."
     }
   },
   "events": [
@@ -2438,6 +2451,14 @@
       "author": "Hero",
       "source": "b72a9750828839310280ea020593d51c827a85cc",
       "at": "2026-12-27T03:46:16.146Z"
+    },
+    {
+      "id": "graphics-fixture",
+      "name": "Seimy optimized tiled surfaces in PR #36",
+      "note": "Hero reproduced all 2,225,420 GX2 checks across 112 layouts, 36 graphics evidence tests and 24 privacy checks on the merge. The title run was headless. Two captures differed at frame 3,520 and sustained 60 fps remains open.",
+      "author": "Seimy",
+      "source": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
+      "at": "2026-12-27T04:14:46.100Z"
     }
   ]
 }

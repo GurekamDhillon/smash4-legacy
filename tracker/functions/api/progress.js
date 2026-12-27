@@ -7,14 +7,7 @@ import {readBuild} from '../../public/build-status.mjs'
 import {snapshots} from './team.js'
 import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
-const repo='seiiimy/smash4-legacy'
-async function read(url) {
-  const r=await fetch(url,{headers:{'User-Agent':'legacy-course','Accept':'application/json'},cf:{cacheEverything:true,cacheTtl:url.startsWith('https://relay-duo.pages.dev/')?15:60},signal:AbortSignal.timeout(8000)})
-  if(!r.ok)return null
-  const text=await r.text()
-  if(text.length>(url.startsWith('https://relay-duo.pages.dev/')?2000000:500000))return null
-  return JSON.parse(text)
-}
+import {read,pullsURL,repo} from '../../upstream.mjs'
 async function branch(name){
   const raw=await read('https://api.github.com/repos/'+repo+'/commits?per_page=60&sha='+encodeURIComponent(name)).catch(()=>null)
   const commits=Array.isArray(raw)?raw.filter(c=>/^[a-f0-9]{40}$/.test(c?.sha)).map(c=>({
@@ -26,7 +19,7 @@ async function branch(name){
 export async function onRequestGet({env}){
   const [hero,main,relay,rows,buildStatus,livePulls]=await Promise.all([branch('hero/full-build'),branch('main'),
     read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null),readBuild(env.STATUS),
-    read('https://api.github.com/repos/'+repo+'/pulls?state=all&sort=updated&per_page=50').catch(()=>null)])
+    read(pullsURL).catch(()=>null)])
   const prs=Array.isArray(livePulls)?livePulls.map(p=>({
     pr:true,id:p.number,date:p.updated_at,created:p.created_at,mergedAt:p.merged_at,merged:!!p.merged_at,
     title:p.title,user:p.user?.login,head:p.head?.sha,ref:p.head?.ref,base:p.base?.ref,draft:p.draft,closed:p.state==='closed'
