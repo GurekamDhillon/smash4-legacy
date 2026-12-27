@@ -226,6 +226,19 @@ void incomplete_exports() {
     }
 }
 
+void several_forms() {
+    // A real stage that transforms has a blast zone for each form. One boundary short is still refused.
+    Screen s;
+    for (auto* g : {&s.catalog.list[0].geometry, &s.catalog.list[0].alternates[0].geometry})
+        for (const char* side : {"left", "right", "top", "bottom"}) g->blast.push_back(value(side, 300));
+    CHECK(s.select.open(s.catalog, Alternates::On, 1));
+    CHECK(s.select.choose("arena", "alt1") && s.select.refused() == std::vector<std::string>{"arena/secret: blast left", "arena/alt2: blast left"});
+    s.catalog.list[0].alternates[0].geometry.blast[7].bits ^= 1;
+    CHECK(s.select.open(s.catalog, Alternates::On, 1) && !s.select.choose("arena", "alt1"));
+    s.catalog.list[0].geometry.blast.pop_back();
+    CHECK(s.select.open(s.catalog, Alternates::On, 1) && !s.select.choose("arena"));
+}
+
 void return_navigation() {
     // Fighter select and stage select share one pad reader, as in the real menus.
     synthetic::Catalog content;
@@ -378,6 +391,7 @@ int main() {
         {"previews", previews}, {"alternates on, random and off", enabled_random_and_off},
         {"hidden and disabled", hidden_and_disabled}, {"seeded random", seeded_random},
         {"one changed value", one_changed_value}, {"incomplete exports", incomplete_exports},
+        {"stage with several forms", several_forms},
         {"return navigation", return_navigation}, {"both controllers", both_controllers},
         {"invalid input", invalid_input}, {"random play", random_play}, {"Vanilla bypass", vanilla_bypass}});
 }
