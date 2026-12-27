@@ -145,7 +145,7 @@ public:
     no_signed_ = signed_ones && *signed_ones == '0'; all_signed_ = signed_ones && *signed_ones == '1';
     if (families[family_].timestampValidBits) {
       VkQueryPoolCreateInfo clock{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-      clock.queryType = VK_QUERY_TYPE_TIMESTAMP; clock.queryCount = uint32_t(2 * batches_.size());
+      clock.queryType = VK_QUERY_TYPE_TIMESTAMP; clock.queryCount = uint32_t(times_each * batches_.size());
       if (vkCreateQueryPool(device_, &clock, nullptr, &clock_)) clock_ = VK_NULL_HANDLE;
       clock_mask_ = families[family_].timestampValidBits >= 64 ? ~0ull : (1ull << families[family_].timestampValidBits) - 1;
     }
@@ -755,9 +755,9 @@ public:
   std::string report() const override {
     char text[500];
     const double each = frame_ > 1 ? double(frame_ - 1) : 1;
-    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory (%.2f more were for nothing), %.2f out of it, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures",
+    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory (%.2f more were for nothing), %.2f out of it, %.2f ms for tiles, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures",
                   double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
-                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
+                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, count_.moving * 1e3 / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
     return text;
   }
 
@@ -798,6 +798,7 @@ private:
     uint64_t begin = 0;                          // its part of the large buffer
     bool busy = false;
     uint64_t frame = 0;                          // the one it was begun in
+    uint32_t moves = 0;                          // so many times pictures were rearranged
     unsigned watching = 0;                       // so many small copies of screens come back with it
     std::array<uint64_t, looks_each> tags{};
     std::vector<Image> retired;                  // pictures that go when the card is done with this batch
@@ -827,7 +828,8 @@ private:
   uint32_t out_width_ = 0, out_height_ = 0, wanted_width_ = 0, wanted_height_ = 0;
   PresentLog log_;
   VkResult pretend_acquire_ = VK_SUCCESS, pretend_present_ = VK_SUCCESS;
-  VkQueryPool clock_ = VK_NULL_HANDLE;           // when the card began and ended each batch
+  static constexpr uint32_t times_each = 2 + 2 * 64;
+  VkQueryPool clock_ = VK_NULL_HANDLE;           // when the card began and ended each batch, and each time it rearranged a picture
   uint64_t clock_mask_ = 0, card_end_ = 0, card_frame_ = 0;
   double card_frame_ms_ = 0;
   std::vector<float> card_times_;
@@ -851,7 +853,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving; } count_{};
   bool tiles_ = false;                           // pictures can be rearranged on the card
   VkDescriptorSetLayout tile_sets_ = VK_NULL_HANDLE;
   VkPipelineLayout tile_layout_ = VK_NULL_HANDLE;
@@ -961,7 +963,8 @@ private:
     VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(command_, &info)) return false;
-    if (clock_) { vkCmdResetQueryPool(command_, clock_, now_ * 2, 2); vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, clock_, now_ * 2); }
+    batches_[now_].moves = 0;
+    if (clock_) { vkCmdResetQueryPool(command_, clock_, now_ * times_each, times_each); vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, clock_, now_ * times_each); }
     return true;
   }
   // Everything written before is finished and visible to everything after. Pictures always stay in the general layout.
@@ -988,7 +991,11 @@ private:
     for (auto& i : b.emptied) destroy(i);
     b.retired.clear(); b.emptied.clear();
     uint64_t at[2];
-    if (clock_ && !vkGetQueryPoolResults(device_, clock_, uint32_t(&b - batches_.data()) * 2, 2, sizeof at, at, 8, VK_QUERY_RESULT_64_BIT)) {
+    const uint32_t first_time = uint32_t(&b - batches_.data()) * times_each;
+    for (uint32_t k = 0; clock_ && k < b.moves; ++k)
+      if (uint64_t t[2]; !vkGetQueryPoolResults(device_, clock_, first_time + 2 + 2 * k, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT))
+        if (const uint64_t took = (t[1] & clock_mask_) - (t[0] & clock_mask_); took < 1ull << 40) count_.moving += double(took) * limits_.timestampPeriod / 1e9;
+    if (clock_ && !vkGetQueryPoolResults(device_, clock_, first_time, 2, sizeof at, at, 8, VK_QUERY_RESULT_64_BIT)) {
       if (b.frame != card_frame_) { if (card_frame_ && card_times_.size() < 1 << 20) card_times_.push_back((float)card_frame_ms_); card_frame_ = b.frame; card_frame_ms_ = 0; }
       at[0] &= clock_mask_; at[1] &= clock_mask_;
       const uint64_t from = std::max(at[0], card_end_);                // it may begin one before the last is done
@@ -1014,7 +1021,7 @@ private:
     const VkPipelineStageFlags at = VK_PIPELINE_STAGE_TRANSFER_BIT;
     if (after) { info.waitSemaphoreCount = 1; info.pWaitSemaphores = &after; info.pWaitDstStageMask = &at; }
     if (then) { info.signalSemaphoreCount = 1; info.pSignalSemaphores = &then; }
-    if (clock_) vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, clock_, now_ * 2 + 1);
+    if (clock_) vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, clock_, now_ * times_each + 1);
     if (vkEndCommandBuffer(command_) || vkQueueSubmit(queue_, 1, &info, batches_[now_].fence)) return fail("the graphics card stopped answering");
     count_.data += used_ - batches_[now_].begin; ++count_.batches;
     batches_[now_].busy = true;
@@ -1123,6 +1130,14 @@ private:
     info.flags = (other || sign ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0) | (layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0);
     info.imageType = VK_IMAGE_TYPE_2D; info.format = format; info.extent = {width, height, 1}; info.mipLevels = levels; info.arrayLayers = layers;
     info.samples = VK_SAMPLE_COUNT_1_BIT; info.tiling = VK_IMAGE_TILING_OPTIMAL; info.usage = usage; info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    // Which other formats it is seen in. Without this list many cards keep the picture uncompressed.
+    VkFormat seen[3]{format};
+    uint32_t kinds = 1;
+    if (other) seen[kinds++] = other;
+    if (sign) seen[kinds++] = signed_of(format);
+    VkImageFormatListCreateInfo list{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    list.viewFormatCount = kinds; list.pViewFormats = seen;
+    if (kinds > 1) info.pNext = &list;
     if (vkCreateImage(device_, &info, nullptr, &i.image)) return fail("the graphics card is out of memory");
     ++count_.made; i.version = ++versions_;
     VkMemoryRequirements r;
@@ -1286,10 +1301,14 @@ private:
     const retile::Push push{0, place_at / 4, it->second.table, it->second.pattern, o.width, height, o.across, o.wide, o.tall, other / 4};
     end_drawing();
     barrier();
+    auto& batch = batches_[now_];
+    const uint32_t time = clock_ && batch.moves < 64 ? now_ * times_each + 2 + 2 * batch.moves++ : 0;
+    if (time) vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, clock_, time);
     vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_COMPUTE, program);
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_COMPUTE, tile_layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, tile_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
     vkCmdDispatch(command_, (o.width / retile::step(kind) + 7) / 8, (height + 7) / 8, 1);
+    if (time) vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, clock_, time + 1);
     return true;
   }
   // The rows into one level of a picture. row: pixels from one row to the next
