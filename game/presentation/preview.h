@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Everything a renderer needs for one menu frame, as a value. See docs/presentation/PREVIEW.md.
+#pragma once
+#include "menus.h"
+
+namespace presentation {
+// One player's panel. While the controller is missing only port, tag, team and glow are filled in, so nothing of
+// an earlier pick can be shown. The outfit is one thing: its portrait and stock are drawn together or not at all.
+struct PlayerPanel {
+    enum State { Absent, Choosing, Ready } state = Absent;
+    int port = 0;
+    std::string fighter;                            // the ID under this player's cursor
+    Outfit outfit;
+    std::string tag;                                // empty for a guest
+    Team team = Team::None;
+    bool glow = false;
+    bool operator==(const PlayerPanel&) const = default;
+};
+// The cursor on stage select. What gets played is in Match, and only once it is decided.
+struct StagePanel {
+    enum State {
+        Closed,                                     // another screen
+        Look,                                       // stage, look and picture
+        AnyLook,                                    // a stage whose look is drawn on confirming, with its legal picture
+        AnyStage                                    // the random entry. All three are empty
+    } state = Closed;
+    StagePick pick;
+    bool operator==(const StagePanel&) const = default;
+};
+// What a game was started with. It stays the same until the results are left.
+struct Match {
+    std::array<PlayerPanel, PORTS> players;         // Absent for whoever is not in a solo practice
+    StagePick stage;
+    bool operator==(const Match&) const = default;
+};
+struct ReplayRow {
+    std::string id;
+    Playable state = Playable::Missing;
+    uint32_t frames = 0;
+    bool operator==(const ReplayRow&) const = default;
+};
+struct Preview {
+    Place place = Place::Closed;
+    Go playing = Go::Stay;                          // Game, Practice or Replay in Place::Play
+    std::optional<MainEntry> entry;                 // on the main menu
+    std::array<PlayerPanel, PORTS> players;         // on every screen but the closed one
+    StagePanel stage;
+    std::optional<Match> match;                     // during a game or practice, and at the results
+    std::optional<Score> score;                     // at the results
+    std::array<OptionView, PORTS> options;          // each player's cursor on the options screen
+    std::vector<ReplayRow> replays;                 // on the replay screen
+    int replay = 0;                                 // the row under the cursor
+    bool operator==(const Preview&) const = default;
+};
+
+inline PlayerPanel player_panel(int port, const View& v) {
+    PlayerPanel p;
+    p.port = port;
+    p.tag = v.tag;
+    p.team = v.team;
+    p.glow = v.glow;
+    if (!v.plugged) return p;
+    p.state = v.confirmed ? PlayerPanel::Ready : PlayerPanel::Choosing;
+    p.fighter = v.focus;
+    p.outfit = v.preview;
+    return p;
+}
+
+// Reading changes nothing: no save, no catalog call, no random number. Any number of times in a frame, or never.
+inline Preview preview(const Menus& menus) {
+    Preview out;
+    out.place = menus.place();
+    if (out.place == Place::Closed) return out;
+    const auto game = menus.game();
+    for (int i = 0; i < PORTS; ++i) out.players[i] = player_panel(i, game.players[i]);
+    out.playing = menus.playing();
+    switch (out.place) {
+    case Place::Main: out.entry = menus.focus(); break;
+    case Place::Stages:
+        out.stage.pick = menus.stage_screen().view();
+        out.stage.state = out.stage.pick.stage.empty() ? StagePanel::AnyStage :
+                          out.stage.pick.variant.empty() ? StagePanel::AnyLook : StagePanel::Look;
+        break;
+    case Place::Options: for (int i = 0; i < PORTS; ++i) out.options[i] = menus.options().view(i); break;
+    case Place::Replays:
+        for (const auto& e : menus.replays().list()) out.replays.push_back({e.id, e.state, e.frames});
+        out.replay = menus.replays().focus();
+        break;
+    case Place::Results: out.score = menus.after_game().score(); break;
+    default: break;
+    }
+    if (out.place == Place::Results || (out.place == Place::Play && out.playing != Go::Replay))
+        out.match = Match{out.players, game.stage};
+    return out;
+}
+} // namespace presentation

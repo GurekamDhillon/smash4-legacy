@@ -184,5 +184,14 @@ public:
     OptionsMenu& options() { return settings; }
     Replays& replays() { return recordings; }
     const Friendlies& after_game() const { return friendlies; }
+    // The same, only to look at. preview.h needs nothing else.
+    const OutfitSelect& fighters() const { return outfits; }
+    const StageSelect& stage_screen() const { return stages; }
+    const OptionsMenu& options() const { return settings; }
+    const Replays& replays() const { return recordings; }
+    // What the host is running in Place::Play, as the Go that started it. Stay otherwise.
+    Go playing() const {
+        return at != Place::Play ? Go::Stay : replaying ? Go::Replay : practicing ? Go::Practice : Go::Game;
+    }
 };
 } // namespace presentation

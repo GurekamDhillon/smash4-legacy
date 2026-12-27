@@ -5,7 +5,8 @@
 #include <functional>
 
 namespace presentation {
-// Layers named -p2 other than slot-none-p2 are not drawn yet. A CPU's never stand in for a player's.
+// Not drawn yet: every -p2 layer but slot-none-p2, and glow- and team- with red, blue and green. A CPU's layers never
+// stand in for a player's.
 // In drawing order, in the 1456 by 819 units of mod/menus/layers/layout.json.
 struct Sprite {
     enum Kind { Layer, Portrait, Stock, Text } kind;
@@ -13,6 +14,15 @@ struct Sprite {
     float x = 0, y = 0, w = 0, h = 0;               // text is centered in it
     int port = -1;                                  // whose it is, for its color
 };
+// The layers this screen asks for that do not exist, each once. Draw nothing in their place, and never another one's.
+inline std::vector<std::string> missing_layers(const std::vector<Sprite>& sprites, const std::vector<std::string>& existing) {
+    std::vector<std::string> out;
+    for (const auto& s : sprites)
+        if (s.kind == Sprite::Layer && std::find(existing.begin(), existing.end(), s.id) == existing.end()) out.push_back(s.id);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
 struct Cell { float x, y, w, h; };
 
 // The grid of the v9 design, with its last row centered. It was drawn for 56 fighters, and 58 fit too.
@@ -73,9 +83,12 @@ inline std::vector<Sprite> fighter_screen(const OutfitSelect& select, const std:
             else add(Sprite::Text, "P1 NONE", x + 18, 717, 208, 48, i);
             continue;
         }
+        const std::string color = v.team == Team::Red ? "red" : v.team == Team::Blue ? "blue" : "green";
+        if (v.glow) add(Sprite::Layer, "glow-" + color, x - 17, 492.5f, 280.5f, 285.6f, i);     // behind the panel
         add(Sprite::Layer, i == 0 ? "panel-p1-empty" : "panel-p2-empty", x - 5, 504.5f, 256.5f, 261.6f, i);
         add(Sprite::Portrait, v.preview.portrait, x + 14, 514, 214, 190, i);
         add(Sprite::Stock, v.preview.stock, x + 196, 516, 42, 42, i);
+        if (v.team != Team::None) add(Sprite::Layer, "team-" + color, x + 14, 548, 28, 28, i);
         add(Sprite::Text, name(v.focus), x + 12, 682, 220, 34, i);
         // A refreshed catalog may no longer match the selection made at open.
         const int fighter = find_id(fighters, v.focus);
