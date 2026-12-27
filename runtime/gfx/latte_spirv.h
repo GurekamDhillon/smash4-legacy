@@ -41,6 +41,7 @@ struct Translation {
 
 class Translator {
 public:
+  bool assume = false;                           // see Shader::assume
   explicit Translator(const DrawPacket& packet, unsigned stage)
       : packet_(packet), stage_(stage), program_(packet.draw.shaders[stage].program) {}
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
@@ -96,6 +97,11 @@ private:
   Id make(unsigned op, Id type, std::initializer_list<uint32_t> w) {
     const Id id = next_++;
     body_.push_back(uint32_t(w.size() + 3) << 16 | op); body_.push_back(type); body_.push_back(id); body_.insert(body_.end(), w);
+    return id;
+  }
+  Id make_from(unsigned op, Id type, const Words& w) {
+    const Id id = next_++;
+    body_.push_back(uint32_t(w.size() + 3) << 16 | op); body_.push_back(type); body_.push_back(id); body_.insert(body_.end(), w.begin(), w.end());
     return id;
   }
   Id math_ = 0;
@@ -507,6 +513,7 @@ private:
         if (src) return fail("ambiguous vertex semantic");
         src = &in;
       }
+      if (!src && assume) { for (unsigned k = 0; k < 4; ++k) store(reg(semantic + 1, k), u(0)); continue; }
       if (!src || src->slot >= DrawPacket::slots) return fail("unbound vertex semantic");
       const auto format = VertexFormat::of(src->format);
       if (!format.supports(src->endian)) return fail("unsupported vertex input format or byte order");
@@ -579,47 +586,101 @@ private:
     }
   }
   std::array<Id, 18> images_{};
+  std::bitset<18> sampled_;                      // some instruction needs the sampler, not only texels or the size
+  bool asks_size_ = false;
+  std::array<std::array<Id, 4>, 2> slopes_{};    // variables: what the program gave, across and down
   bool texture(Pair clause) {
     // Vertex programs can issue indexed uniform fetches in a TEX clause.
     // fetch_block checks each instruction before using it.
     if (!stage_) return fetch_block(clause);
     if (!stage_ || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {
-      const auto op = program_.read(clause.a + i);
-      const auto last = program_.read(clause.a + i + 1).a;
-      const unsigned opcode = op.a & 31, image = op.a >> 8 & 255, sampler = last >> 15 & 31, how = opcode & 3;
-      const bool compared = opcode >= 24 && opcode <= 27;
-      if ((opcode < 16 || opcode > 19) && !compared) return fail("unsupported texture instruction");
-      if ((op.a & 0x1800020) || (op.b & 0xFE00080) || (op.b >> 28 & 3) != 3 || (last & 32767)) return fail("unsupported texture instruction");
-      if (image >= images_.size() || sampler >= images_.size()) return fail("texture number");
-      if (out_.textures[image] && (out_.samplers[image] != sampler || out_.compared[image] != compared)) return fail("one texture with two samplers");
-      const bool cube = Sampler::is_cube(packet_.bindings.stages[1].textures[image]);
-      const Id type = declare(27, {declare(25, {float_(), cube ? 3u : 1u, compared, 0, 0, 1, 0})});     // sampled
+      const TextureOp op(program_.read(clause.a + i), program_.read(clause.a + i + 1).a);
+      if (op.fault) return fail(op.fault);
+      auto word = [&](unsigned k) { const unsigned part = op.part(k); return part < 4 ? read(op.from, part) : u(part == 5 ? 0x3F800000 : 0); };
+      auto source = [&](unsigned k) { return as_float(word(k)); };
+      std::array<Id, 4> v{u(0), u(0), u(0), u(0)};
+      auto spread = [&](Id r) { for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(81, float_(), {r, k})); };
+      if (op.opcode == TextureOp::SET_ACROSS || op.opcode == TextureOp::SET_DOWN) {
+        for (unsigned k = 0; k < 4; ++k) store(slope(op.opcode == TextureOp::SET_DOWN, k), word(k));
+        continue;
+      }
+      if (op.opcode == TextureOp::SLOPES_ACROSS || op.opcode == TextureOp::SLOPES_DOWN) {
+        for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(op.opcode == TextureOp::SLOPES_ACROSS ? 207 : 208, float_(), {source(k)}));
+        assign(op.to, op.order, v);
+        continue;
+      }
+      const unsigned image = op.image;
+      if (image >= images_.size() || op.sampler >= images_.size()) return fail("texture number");
+      const bool cube = Sampler::is_cube(packet_.bindings.stages[1].textures[image]), plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE;
+      if (plain && cube) return fail("texels or size of a cube");
+      const bool compared = plain ? out_.compared[image] : op.compared;
+      if (sampled_[image] ? !plain && (out_.samplers[image] != op.sampler || out_.compared[image] != compared) : out_.textures[image] && compared) return fail("one texture with two samplers");
+      const Id picture = declare(25, {float_(), cube ? 3u : 1u, compared, 0, 0, 1, 0}), type = declare(27, {picture});     // sampled
       if (!images_[image]) {
         images_[image] = global(0, type);
         decorate(images_[image], {34, 0}); decorate(images_[image], {33, image + 1});
-        out_.textures.set(image); out_.samplers[image] = uint8_t(sampler); out_.compared[image] = compared; out_.cubes[image] = cube;
+        out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared; out_.cubes[image] = cube;
       }
-      auto source = [&](unsigned at) {
-        const unsigned channel = last >> at & 7;
-        return channel < 4 ? as_float(read(op.a >> 16 & 127, channel)) : f(channel == 5 ? 1.f : 0.f);
-      };
-      const Id place = cube ? direction(source(20), source(23), source(26)) : make(80, vector_(2), {source(20), source(23)}), from = load(type, images_[image]);
-      const bool given = how == 1 || how == 3;
-      const Id level = how == 1 ? source(29) : f(0);
-      std::array<Id, 4> v;
-      if (compared) {
-        const Id r = given ? make(90, float_(), {from, place, source(29), 2, level}) : make(89, float_(), {from, place, source(29)});
-        v = {as_word(r), u(0), u(0), u(0x3F800000)};
-      } else {
-        const Id r = given ? make(88, vector_(4), {from, place, 2, level}) : make(87, vector_(4), {from, place});
-        for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(81, float_(), {r, k}));
+      if (!plain) { sampled_.set(image); out_.samplers[image] = uint8_t(op.sampler); }
+      const Id from = load(type, images_[image]), pair = declare(23, {uint_(), 2});
+      if (op.opcode == TextureOp::LOAD) {
+        if (compared) return fail("texels of a texture for depth comparison");
+        spread(make(95, vector_(4), {make(100, picture, {from}), make(80, pair, {word(0), word(1)}), 2, word(3)}));
+        assign(op.to, op.order, v);
+        continue;
       }
-      assign(op.b & 127, op.b >> 9, v);
+      if (op.opcode == TextureOp::SIZE) {
+        asks_size_ = true;
+        const Id size = make(103, pair, {make(100, picture, {from}), word(0)});
+        v = {make(81, uint_(), {size, 0}), make(81, uint_(), {size, 1}), u(1), make(106, uint_(), {make(100, picture, {from})})};
+        assign(op.to, op.order, v);
+        continue;
+      }
+      if (cube && (op.in_texels || op.moved[0] || op.moved[1] || op.how == TextureOp::SLOPES)) return fail("cube texture with an offset or slopes");
+      if ((op.moved[0] | op.moved[1]) & 1) return fail("texture offset by half a texel");
+      if (compared && op.how == TextureOp::ADDED) return fail("depth comparison with a level offset");
+      Id place = cube ? direction(source(0), source(1), source(2)) : make(80, vector_(2), {source(0), source(1)}), size = 0;
+      if (op.in_texels) {
+        asks_size_ = true;
+        size = make(112, vector_(2), {make(103, pair, {make(100, picture, {from}), u(0)})});
+        place = make(136, vector_(2), {place, size});
+      }
+      // Image operands, in the order of their bits: added to the level, the level, slopes, offset
+      uint32_t which = 0;
+      Words more;
+      const bool screen = op.how == TextureOp::SCREEN || op.how == TextureOp::ADDED;
+      if (screen && (op.added != 0 || op.how == TextureOp::ADDED)) {
+        which |= 1;
+        more.push_back(op.how == TextureOp::ADDED ? make(129, float_(), {source(3), f(op.added)}) : f(op.added));
+      }
+      if (op.how == TextureOp::LEVEL) { which |= 2; more.push_back(op.added != 0 ? make(129, float_(), {source(3), f(op.added)}) : source(3)); }
+      if (op.how == TextureOp::FIRST) { which |= 2; more.push_back(f(op.added)); }
+      if (op.how == TextureOp::SLOPES) {
+        if (op.added != 0) return fail("texture slopes with a level offset");
+        which |= 4;
+        for (unsigned down = 0; down < 2; ++down) {
+          Id s = make(80, vector_(2), {as_float(load(uint_(), slope(down, 0))), as_float(load(uint_(), slope(down, 1)))});
+          if (size) s = make(136, vector_(2), {s, size});
+          more.push_back(s);
+        }
+      }
+      if (op.moved[0] || op.moved[1]) {
+        const Id whole = declare(21, {32, 1}), two = declare(23, {whole, 2}), at = next_++, x = literal(whole, uint32_t(op.moved[0] / 2)), y = literal(whole, uint32_t(op.moved[1] / 2));
+        put(types_, 44, {two, at, x, y});
+        which |= 8; more.push_back(at);
+      }
+      Words all{from, place};
+      if (compared) all.push_back(source(3));
+      if (which) { all.push_back(which); all.insert(all.end(), more.begin(), more.end()); }
+      const Id r = make_from((compared ? 89 : 87) + !screen, compared ? float_() : vector_(4), all);
+      if (compared) v = {as_word(r), u(0), u(0), u(0x3F800000)}; else spread(r);
+      assign(op.to, op.order, v);
     }
     return true;
   }
-  Id position_ = 0;
+  Id slope(unsigned down, unsigned k) { auto& s = slopes_[down][k]; if (!s) s = local(uint_(), u(0)); return s; }
+  Id position_ = 0, own_depth_ = 0;
   std::array<Id, 16> parameters_{};
   std::array<Id, 8> colors_{};
   bool export_value(Pair p) {
@@ -629,9 +690,20 @@ private:
       Id to = 0;
       if (!stage_ && type == 1 && base + i == 60) to = position_;
       if (!stage_ && type == 2 && base + i < parameters_.size()) to = parameters_[base + i];
+      if (!stage_ && type == 1 && base + i > 60 && base + i < 64) { if (const char* why = more_positions(packet_)) return fail(why); continue; }
+      if (stage_ && !type && base + i == 61) {
+        const char* why = nullptr;
+        const unsigned channel = p.b & 7;
+        if (sets_depth(packet_, why) && channel < 7) {
+          if (!own_depth_) own_depth_ = local(float_(), f(0));
+          store(own_depth_, channel < 4 ? as_float(read(source + i, channel)) : f(channel == 5 ? 1.f : 0.f));
+        }
+        if (why) return fail(why);
+        continue;
+      }
       if (stage_ && !type && base + i < 8) {
         auto& c = colors_[base + i];
-        if (!c) c = local(vector_(4), zero4());
+        if (!c) { const Id t = vector_(4), z = f(0), one = f(1), start = next_++; put(types_, 44, {t, start, z, z, z, one}); c = local(t, start); }
         out_.exported |= 1u << (base + i);
         to = c;
       }
@@ -799,10 +871,9 @@ private:
       if (!out_.streams) { fail("stream output without a stream shader"); return std::move(out_); }
       go(stream_end_); open(stream_end_);
     } else if (stage_) {
-      if ((out_.exported & wanted_) != wanted_) { fail("missing pixel export"); return std::move(out_); }
       Id drop = load(bool_(), killed_);
       if (alpha_ < 8) {
-        if (!(out_.exported & 1)) { fail("missing pixel export"); return std::move(out_); }
+        if (!(out_.exported & 1)) { fail("alpha test without a color"); return std::move(out_); }
         const Id a = make(81, float_(), {load(vector_(4), colors_[0]), 3}), r = as_float(start_of(ALPHA_REFERENCE));
         static constexpr unsigned ops[] = {0, 184, 180, 188, 186, 183, 190, 0};
         const Id passes = alpha_ == 0 ? truth(false) : alpha_ == 7 ? truth(true) : make(ops[alpha_], bool_(), {a, r});
@@ -811,10 +882,15 @@ private:
       const Id gone = label(), stay = label();
       put(body_, 247, {stay, 0}); put(body_, 250, {drop, gone, stay});
       open(gone); put(body_, 252, {}); open(stay);
-      for (unsigned i = 0; i < 8; ++i) if (wanted_ >> i & 1) {
+      for (unsigned i = 0; i < 8; ++i) if (wanted_ & out_.exported & 1u << i) {
         const Id to = global(3, vector_(4));
         decorate(to, {30, i});
         store(to, load(vector_(4), colors_[i]));
+      }
+      if (own_depth_) {
+        const Id to = global(3, float_());
+        decorate(to, {11, 22});
+        store(to, load(float_(), own_depth_));
       }
     } else {
       const Id to = global(3, vector_(4));
@@ -840,11 +916,13 @@ private:
     Words& code = out_.code;
     code = {0x07230203, 0x00010300, 0, 0, 0};
     put(code, 17, {1});
+    if (asks_size_) put(code, 17, {50});
     put(code, 11, {math_, 0x4C534C47, 0x6474732E, 0x3035342E, 0});    // "GLSL.std.450"
     put(code, 14, {0, 1});
     code.push_back(uint32_t(interface_.size() + 5) << 16 | 15); code.insert(code.end(), {streaming_ ? 5u : stage_ ? 4u : 0u, main, 0x6E69616D, 0});
     code.insert(code.end(), interface_.begin(), interface_.end());
     if (stage_) put(code, 16, {main, 7});
+    if (own_depth_) put(code, 16, {main, 12});
     if (streaming_) put(code, 16, {main, 17, STREAM_GROUP, 1, 1});
     code.insert(code.end(), marks_.begin(), marks_.end());
     code.insert(code.end(), types_.begin(), types_.end());

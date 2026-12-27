@@ -190,6 +190,22 @@ class Screens(Folder):
             self.file("screens.txt", screens(12101, tv=black(a, b)))
             self.assertEqual(evidence.judge(evidence.read_screens(self.at), parts)[0], good)
 
+    def test_the_rematch_comes_after_the_same_match(self):
+        first, both = card_check.timed_inputs().splitlines(), card_check.timed_inputs(True).splitlines()
+        self.assertEqual(both[:len(first)], first)
+        frames = [int(line.split()[0]) for line in both[1:]]
+        self.assertEqual(frames, sorted(frames))
+        added = [line.split() for line in both[len(first):]]
+        self.assertGreater(int(added[0][0]), 12100)
+        self.assertIn(["12900", "1", "gamepad", "plus"] + ["0"] * 6, added)
+        held = {}
+        for line in added:
+            held[line[1]] = line[3:]
+        self.assertEqual({tuple(v) for v in held.values()}, {("none",) + ("0",) * 6})
+        samples = [int(f) for f in card_check.REMATCH_SAMPLES.split(",")]
+        self.assertEqual(samples, sorted(samples))
+        self.assertEqual(evidence.stretches("\n".join(both), 2940, 10499), evidence.stretches("\n".join(first), 2940, 10499))
+
     def test_other_files(self):
         self.assertIsNone(evidence.read_screens(self.at))
         self.file("screens.txt", "frame lit_per_1000 changed\n1 2 3\n")

@@ -31,6 +31,18 @@ public:
   unsigned width() const { return levels_[0].width; }
   unsigned height() const { return levels_[0].height; }
   bool cube() const { return faces_ == 6; }
+  std::array<float, 2> shift{};                  // texels of whichever level is read, added to where it is read
+  // One texel by its number, as the game sees it.
+  bool load(uint32_t x, uint32_t y, uint32_t index, Pixel& out) const {
+    if (index >= count_ || x >= levels_[index].width || y >= levels_[index].height) return false;
+    const auto& l = levels_[index];
+    face_ = 0;
+    return texel(l, aperture::Addressing(l.slice), int(x), int(y), out, nullptr);
+  }
+  std::array<uint32_t, 4> size(uint32_t index) const {
+    index = std::min(index, count_ - 1);
+    return {levels_[index].width, levels_[index].height, 1, count_};
+  }
   static bool is_cube(const std::array<uint32_t, 7>& t) { return (t[0] & 7) == surface::CUBE; }
 
   bool prepare(const DrawPacket::Stage& s, unsigned image, unsigned sampler, const Targets& targets, const GpuMemory* memory = nullptr) {
@@ -42,7 +54,7 @@ public:
     const bool compressed = surface::compressed(format_), deep = t[0] & 128;
     const unsigned block = compressed ? 4 : 1, width = 1 + (t[0] >> 19), height = 1 + (t[1] & 8191), mode = t[0] >> 3 & 15;
     const unsigned pitch = (1 + (t[0] >> 8 & 2047)) * 8 / block;
-    if (((t[0] & 7) != surface::D2 && !is_cube(t)) || (t[1] & 0x3FFE000)) return refuse("texture that is not plain 2D or a cube");
+    if (((t[0] & 7) != surface::D2 && !is_cube(t)) || (t[1] & 0x3FFE000)) return refuse(kind_of(t[0] & 7));
     faces_ = is_cube(t) ? 6 : 1;
     const unsigned kind = t[4] >> 8 & 3, signs = t[4] & 255;
     if (kind != (color::is_float(format_) || format_ == color::D32FS8 ? 2u : 0u) && !(kind == 2 && format_ == color::D24S8)) return refuse("integer texture");
@@ -160,6 +172,11 @@ private:
   float lowest_ = 0, highest_ = 0, bias_ = 0;
   bool srgb_ = false, sign_ = false, packed_ = false;
   bool refuse(const char* why) { fault = why; return false; }
+  static const char* kind_of(uint32_t dim) {
+    static constexpr const char* names[] = {"a texture with one dimension", "a flat texture with several slices", "a texture with three dimensions", "a cube with several cubes",
+                                            "a texture with one dimension and slices", "a flat texture with slices", "a texture with several samples", "a texture with several samples and slices"};
+    return names[dim & 7];
+  }
   // Names the format, so a report says what to write next. The text outlives every sampler.
   static const char* unsupported_format(unsigned format) {
     static const auto names = [] {
@@ -183,7 +200,7 @@ private:
   bool level(unsigned index, bool linear, float u, float v, Pixel& result, const float* reference) const {
     const auto& l = levels_[index];
     const aperture::Addressing layout(l.slice);
-    const float x = u * float(l.width) - (linear ? .5f : 0.f), y = v * float(l.height) - (linear ? .5f : 0.f);
+    const float x = u * float(l.width) - (linear ? .5f : 0.f) + shift[0], y = v * float(l.height) - (linear ? .5f : 0.f) + shift[1];
     const int ix = int(std::floor(x)), iy = int(std::floor(y));
     if (cube()) return around(l, linear, x, y, ix, iy, result, reference);
     if (!texel(l, layout, ix, iy, result, reference)) return false;

@@ -46,6 +46,71 @@ struct Program {
   bool contains(Pair p) const { return p.clause() <= size() && p.units() <= size() - p.clause(); }
 };
 
+// One instruction of a texture clause. Fields as in the R600 instruction set, TEX_DWORD0 to 2.
+struct TextureOp {
+  enum { LOAD = 3, SIZE = 4, SLOPES_ACROSS = 7, SLOPES_DOWN = 8, SET_ACROSS = 11, SET_DOWN = 12, SAMPLE = 16 };
+  // How a sample gets its level: from its size on the screen, the level itself, that size with something added, the
+  // first level, or slopes that SET_ACROSS and SET_DOWN gave.
+  enum How { SCREEN, LEVEL, ADDED, FIRST, SLOPES };
+  unsigned opcode, image, sampler, from, to;
+  uint32_t order, select;                        // which parts go where, and where the coordinates come from
+  bool compared = false, in_texels = false;      // in_texels: coordinates from 0 to the size instead of 0 to 1
+  How how = SCREEN;
+  float added = 0;                               // to the level
+  std::array<int, 2> moved{};                    // half texels
+  const char* fault = nullptr;
+  TextureOp(Pair op, uint32_t last)
+      : opcode(op.a & 31), image(op.a >> 8 & 255), sampler(last >> 15 & 31), from(op.a >> 16 & 127), to(op.b & 127), order(op.b >> 9), select(last) {
+    const bool known = opcode == LOAD || opcode == SIZE || opcode == SLOPES_ACROSS || opcode == SLOPES_DOWN || opcode == SET_ACROSS || opcode == SET_DOWN;
+    if (!known && (opcode < 16 || opcode > 27 || (opcode > 20 && opcode < 24))) { fault = name(opcode); return; }
+    if ((op.a & 0x1800000) || (op.b & 128)) { fault = "texture instruction with an address register"; return; }
+    if (op.a & 32) { fault = "texture instruction that returns fractions"; return; }
+    if (known) return;
+    compared = opcode >= 24;
+    how = opcode == 20 ? SLOPES : How(opcode & 3);
+    added = float(int32_t(op.b << 4) >> 25) / 16;
+    for (unsigned k = 0; k < 2; ++k) moved[k] = int32_t(last << (27 - 5 * k)) >> 27;
+    const uint32_t kind = op.b >> 28 & 3;
+    if (kind != 0 && kind != 3) { fault = "texture coordinates of two kinds"; return; }
+    in_texels = !kind;
+    if (last >> 10 & 31) fault = "texture offset between slices";
+  }
+  uint32_t part(unsigned k) const { return select >> (20 + 3 * k) & 7; }
+
+private:
+  // The text outlives every shader.
+  static const char* name(unsigned opcode) {
+    using Text = std::array<char, 36>;
+    static const auto names = [] {
+      std::array<Text, 32> t{};
+      for (unsigned i = 0; i < 32; ++i) std::snprintf(t[i].data(), t[i].size(), "unsupported texture instruction %u", i);
+      return t;
+    }();
+    return names[opcode & 31].data();
+  }
+};
+
+// Exports besides a position, parameters and colors.
+// The second to fourth position of a vertex: PA_CL_VS_OUT_CNTL says what the chip does with them. Without distances to cut
+// by, a layer or another viewport it is only the size of a point. Null: nothing for triangles.
+inline const char* more_positions(const DrawPacket& packet) {
+  const auto* d = ppc::span(packet.bindings.stages[0].descriptor, 0x134, false);
+  uint32_t control;
+  if (!d) return "unmapped vertex shader descriptor";
+  std::memcpy(&control, d + 0x38, 4);
+  control = ppc::swapped(control);
+  return control & 0xFFFF ? "clip or cull distances" : control & 0x1E0000 ? "a vertex that chooses its layer, viewport or edges" : nullptr;
+}
+// DB_SHADER_CONTROL: a pixel's own depth, in the red of export 61. fault: it changes more than that.
+inline bool sets_depth(const DrawPacket& packet, const char*& fault) {
+  const auto* d = ppc::span(packet.bindings.stages[1].descriptor, 0xE8, false);
+  uint32_t control = 0;
+  if (d) std::memcpy(&control, d + 0x9C, 4);
+  control = ppc::swapped(control);
+  fault = control & 0x102 ? "a pixel that sets its stencil or coverage" : nullptr;
+  return control & 1;
+}
+
 // A linear census, not an execution trace. Branches are counted, never followed.
 struct Opcodes {
   std::bitset<128> cf;

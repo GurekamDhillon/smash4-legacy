@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
 
 namespace gfx::latte {
 using Vec = std::array<float, 4>;
@@ -55,14 +56,17 @@ public:
   const char* fault = nullptr;
   Sampler::Targets render_targets{};
   const GpuMemory* memory = nullptr;            // what the chip wrote, for vertices and textures
+  bool assume = false;                          // inputs that nothing is bound to read as zero. What the chip has there is not known
   // Pixel shader results. Bit i of exported: color i was written.
   std::array<Vec, 8> colors;
   unsigned exported = 0;
+  std::optional<float> own_depth;               // instead of the triangle's
   std::vector<StreamWord> stream;
   // Texture coordinates in the order they were used, and the same from the pixels beside and above or below this one.
   // They give the size of a texel on the screen. Without neighbours the first level is used.
-  struct Coordinates { std::array<std::array<float, 2>, 32> at; unsigned count = 0; } coordinates;
+  struct Coordinates { std::array<std::array<float, 2>, 32> at; unsigned count = 0; std::array<Vec, 16> asked; unsigned asks = 0; } coordinates;
   const Coordinates *beside = nullptr, *below = nullptr;
+  float across = 1, down = 1;                   // -1: the pixel beside is to the left, or the other one above
   bool wants_neighbours = false, approximate = false;
   bool allow_sampling = true;
   uint32_t instruction = 0;
@@ -84,14 +88,11 @@ public:
   bool pixel(const std::array<Vec, 16>& inputs, Vec& color, unsigned wanted = 1) {
     if (stage_ != 1) return fail("wrong pixel shader stage");
     Output out;
-    live_.reset(); fault = nullptr; killed = false; address_set_ = 0; exported = 0; coordinates.count = 0;
+    live_.reset(); fault = nullptr; killed = false; address_set_ = 0; exported = 0; own_depth.reset(); coordinates.count = coordinates.asks = 0; slopes_ = {};
     for (unsigned i = 0; i < inputs.size(); ++i) reg(i) = inputs[i];
     if (!run(out)) return false;
     if (killed) return true;
-    for (unsigned i = 0; i < 8; ++i) if (wanted >> i & 1) {
-      if (!(exported >> i & 1)) return fail("missing pixel export");
-      for (float v : colors[i]) if (!std::isfinite(v)) return fail("missing pixel export");
-    }
+    for (unsigned i = 0; i < 8; ++i) if (wanted & exported & 1u << i) for (float v : colors[i]) if (!std::isfinite(v)) return fail("pixel color that is no number");
     if (wanted & 1) color = colors[0];
     return true;
   }
@@ -117,6 +118,7 @@ private:
   std::array<int, 4> address_{};                 // set by MOVA, for relative operands
   unsigned address_set_ = 0;
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
+  std::array<Vec, 2> slopes_{};                  // given by the program, across and down
   std::vector<uint8_t> scratch_;
   Vec& reg(unsigned i) {
     if (!live_[i]) { live_.set(i); regs_[i] = unbound; }
@@ -141,13 +143,14 @@ private:
           src = &in;
         }
       }
+      if (!src && assume) { reg(semantic + 1) = {0, 0, 0, 0}; continue; }
       if (!src || src->slot >= DrawPacket::slots) return fail("unbound vertex semantic");
       const auto& buf = packet_.bindings.buffers[src->slot];
       const uint32_t element = src->divisor ? instance_ / src->divisor : id_;
       const uint64_t offset = uint64_t(element) * buf.stride + src->offset;
-      if (offset + src->bytes > buf.bytes || offset + buf.address > UINT32_MAX)
-        return fail("attribute outside vertex buffer");
-      const auto* ptr = chip_bytes(memory, buf.address + (uint32_t)offset, src->bytes, scratch_);
+      // Past the end of the buffer the chip reads zero. An element that does not fit is past the end as a whole.
+      static constexpr uint8_t nothing[16]{};
+      const auto* ptr = offset + src->bytes > buf.bytes ? nothing : chip_bytes(memory, buf.address + (uint32_t)offset, src->bytes, scratch_);
       if (!ptr) return fail("unmapped vertex element");
       Vec raw = unbound;
       const auto format = VertexFormat::of(src->format);
@@ -432,9 +435,16 @@ private:
       Vec* dst = nullptr;
       if (!stage_ && type == 1 && base + i == 60) dst = &out.position;
       if (!stage_ && type == 2 && base + i < out.parameters.size()) dst = &out.parameters[base + i];
+      if (!stage_ && type == 1 && base + i > 60 && base + i < 64) { if (const char* why = more_positions(packet_)) return fail(why); continue; }
+      if (stage_ && !type && base + i == 61) {
+        const char* why = nullptr;
+        if (sets_depth(packet_, why) && (p.b & 7) < 7) own_depth = select(reg(source + i), p.b & 7);
+        if (why) return fail(why);
+        continue;
+      }
       if (stage_ && !type && base + i < 8) {
         dst = &colors[base + i];
-        if (!(exported >> (base + i) & 1)) *dst = unbound;
+        if (!(exported >> (base + i) & 1)) *dst = {0, 0, 0, 1};        // CB_SHADER_MASK: parts the shader leaves out
         exported |= 1u << (base + i);
       }
       if (!dst || source + i >= 128) return fail("unsupported export target");
@@ -493,24 +503,52 @@ private:
     if (!allow_sampling) return fail("sampling disabled in isolated fragment probe");
     if (stage_ != 1 || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {
-      const auto op = program_.read(clause.a + i);
-      const auto select_word = program_.read(clause.a + i + 1).a;
-      const auto opcode = op.a & 31, image = (op.a >> 8) & 255, sampler = (select_word >> 15) & 31;
-      const bool compare = opcode >= 24 && opcode <= 27;
-      const unsigned how = opcode & 3;               // 0: size on screen, 1: level in w, 2: with an offset, 3: first level
-      if ((opcode < 16 || opcode > 19) && !compare) return fail(unsupported_sample(opcode));
-      if ((op.a & 0x1800020) || (op.b & 0xFE00080) || ((op.b >> 28) & 3) != 3 || (select_word & 32767))
-        return fail("unsupported texture instruction");
-      if (image >= samplers_.size()) return fail("texture number");
-      auto& texture = samplers_[image];
-      if (!texture.prepare(resources_, image, sampler, render_targets, memory)) return fail(texture.fault);
+      const TextureOp op(program_.read(clause.a + i), program_.read(clause.a + i + 1).a);
+      if (op.fault) return fail(op.fault);
+      const auto& src = reg(op.from);
+      auto give = [&](const Vec& v) { auto& dst = reg(op.to); for (unsigned k = 0; k < 4; ++k) if (const unsigned part = op.order >> (3 * k) & 7; part != 7) dst[k] = select(v, part); };
+      if (op.opcode == TextureOp::SET_ACROSS || op.opcode == TextureOp::SET_DOWN) {
+        for (unsigned k = 0; k < 4; ++k) slopes_[op.opcode == TextureOp::SET_DOWN][k] = select(src, op.part(k));
+        continue;
+      }
+      if (op.opcode == TextureOp::SLOPES_ACROSS || op.opcode == TextureOp::SLOPES_DOWN) {
+        const unsigned n = coordinates.asks;
+        if (n == coordinates.asked.size()) return fail("too many slopes");
+        Vec here, slope{};
+        for (unsigned k = 0; k < 4; ++k) here[k] = select(src, op.part(k));
+        coordinates.asked[n] = here; ++coordinates.asks;
+        wants_neighbours = true;
+        const bool level = op.opcode == TextureOp::SLOPES_ACROSS;
+        if (const auto* other = level ? beside : below; other && n < other->asks) for (unsigned k = 0; k < 4; ++k) slope[k] = (other->asked[n][k] - here[k]) * (level ? across : down);
+        give(slope);
+        continue;
+      }
+      if (op.image >= samplers_.size()) return fail("texture number");
+      auto& texture = samplers_[op.image];
+      if (!texture.prepare(resources_, op.image, op.sampler, render_targets, memory)) return fail(texture.fault);
+      if (op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE) {
+        if (texture.cube()) return fail("texels or size of a cube");
+        auto whole = [&](unsigned k) { return std::bit_cast<uint32_t>(select(src, op.part(k))); };
+        Vec v;
+        if (op.opcode == TextureOp::LOAD) { if (!texture.load(whole(0), whole(1), whole(3), v)) return fail("texel outside the texture"); }
+        else { const auto size = texture.size(whole(0)); for (unsigned k = 0; k < 4; ++k) v[k] = std::bit_cast<float>(size[k]); }
+        give(v);
+        continue;
+      }
+      const auto how = op.how;
+      const bool compare = op.compared;
       approximate |= texture.approximate;
-      const auto& src = reg((op.a >> 16) & 127);
-      const float u = select(src, (select_word >> 20) & 7), v = select(src, (select_word >> 23) & 7);
-      const float extra = select(src, (select_word >> 29) & 7);
+      if (texture.cube() && (op.in_texels || op.moved[0] || op.moved[1] || how == TextureOp::SLOPES)) return fail("cube texture with an offset or slopes");
+      if (compare && how == TextureOp::ADDED) return fail("depth comparison with a level offset");
+      const float part_u = op.in_texels ? 1.f / float(texture.width()) : 1.f, part_v = op.in_texels ? 1.f / float(texture.height()) : 1.f;
+      const float u = select(src, op.part(0)) * part_u, v = select(src, op.part(1)) * part_v;
+      const float extra = select(src, op.part(3));
       float lod = 0;
-      if (how == 1) lod = extra;
-      else if (how != 3) {
+      if (how == TextureOp::LEVEL) lod = extra;
+      else if (how == TextureOp::SLOPES) {
+        auto size = [&](const Vec& s) { return std::hypot(s[0] * part_u * float(texture.width()), s[1] * part_v * float(texture.height())); };
+        lod = std::log2(std::max(std::max(size(slopes_[0]), size(slopes_[1])), 1e-8f));
+      } else if (how != TextureOp::FIRST) {
         const unsigned n = coordinates.count;
         if (n < coordinates.at.size()) { coordinates.at[n] = {u, v}; ++coordinates.count; }
         wants_neighbours |= texture.wants_lod();
@@ -520,28 +558,17 @@ private:
           };
           lod = std::log2(std::max(std::max(size(beside->at[n]), size(below->at[n])), 1e-8f));
         }
+        if (how == TextureOp::ADDED) lod += extra;
       }
-      const float side = texture.cube() ? select(src, (select_word >> 26) & 7) : 0.f;
+      lod += op.added;
+      texture.shift = {float(op.moved[0]) / 2, float(op.moved[1]) / 2};
+      const float side = texture.cube() ? select(src, op.part(2)) : 0.f;
       Vec rgba;
       if (!std::isfinite(lod) || (compare && !std::isfinite(extra)) || !texture.sample(u, v, lod, rgba, compare ? &extra : nullptr, side))
         return fail("invalid texture coordinates");
-      auto& dst = reg(op.b & 127);
-      for (unsigned k = 0; k < 4; ++k) {
-        const unsigned component = (op.b >> (9 + k * 3)) & 7;
-        if (component != 7) dst[k] = select(rgba, component);
-      }
+      give(rgba);
     }
     return true;
-  }
-  static const char* unsupported_sample(unsigned op) {
-    switch (op) {
-      case 0: case 1: return "vertex fetch in a texture clause";
-      case 3: return "unsupported texel load";
-      case 4: return "unsupported texture size query";
-      case 7: case 8: case 11: case 12: return "unsupported texture gradients";
-      case 15: return "unsupported four-texel fetch";
-      default: return "unsupported texture instruction";
-    }
   }
   bool push() {
     if (depth_ == stack_.size()) return fail("branch stack is full");

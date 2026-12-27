@@ -1,5 +1,6 @@
 // How long our own side of drawing takes, on a made-up scene the size of a match: 137 draws, eight characters bent by a
-// vertex program, a shadow map, a second pass that reads the first, both screens. Nothing here judges the picture.
+// vertex program, a shadow map, a second pass that reads the first, both screens. Then a chain of effects in which every
+// step draws over the memory of an earlier one, the way games use the console's fast memory. Nothing here judges the picture.
 // Usage: speed [frames]. "ours" is the processor time of the thread that runs the game; the rest of a frame is the card.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../runtime/gfx/draw_bridge.h"
@@ -203,6 +204,43 @@ int main(int argc, char** argv) {
   }
   if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }
   std::printf("Going back: %.2f ms for six frames that are not shown, the game's calls included. The next one takes %.2f ms\n", followed, after);
+  // Pictures of the whole screen, half of it and a quarter, with and without signs, in two places that they share with a
+  // depth buffer. Each is drawn, read by the next one, and gone when its memory gets the one after that.
+  struct Step { uint32_t place, width, height, format; };
+  constexpr uint32_t PLACES[] = {0xF4000000, 0xF5000000};
+  constexpr Step STEPS[] = {{0, 1920, 1080, 0x219}, {1, 960, 540, 0x219}, {0, 480, 270, 0x219}, {1, 1920, 1080, 0x1A}, {0, 960, 540, 0x1A},
+                            {1, 480, 270, 0x219}, {0, 1920, 1080, 0x219}, {1, 1920, 1080, 0x219}, {0, 1920, 1080, 0x1A}, {1, 1920, 1080, 0x1A}};
+  auto chain = [&] {
+    call("GX2SetFetchShader", {FETCH}); call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS2}); call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0});
+    call("GX2SetRasterizerClipControl", {1, 1}); call("GX2SetAttribBuffer", {0, CORNERS * 48, 48, VERTICES});
+    surface_at(DEPTH, 1920, 1080, 0x11, 4, 4, 1, PLACES[1]); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 0, 3}, {1}); call("GX2SetDepthBuffer", {DEPTH});
+    for (size_t i = 0; i < std::size(STEPS); ++i) {
+      const auto& s = STEPS[i];
+      call("GX2SetDepthOnlyControl", {i == 0, i == 0, 3});
+      surface_at(COLOR, s.width, s.height, s.format, 4, 3, 1, PLACES[s.place]); call("GX2InitColorBufferRegs", {COLOR}); call("GX2SetColorBuffer", {COLOR, 0});
+      look(float(s.width), float(s.height));
+      if (i) for (uint32_t slot = 0; slot < 2; ++slot) picture(TEX, slot);
+      else { picture(LIT, 0); picture(LIT, 1); }
+      call("GX2DrawEx", {4, 300, 0, 1});
+      surface_at(TEX, s.width, s.height, s.format, 4, 3, 1, PLACES[s.place]);
+    }
+    // The end of the chain on the screen
+    call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2SetColorBuffer", {LIT, 0}); look(WIDTH, HEIGHT); picture(TEX, 0); picture(TEX, 1);
+    call("GX2DrawEx", {4, 300, 0, 1});
+    call("GX2CopyColorBufferToScanBuffer", {LIT, 1});
+    gfx::sink(swap, 1);
+  };
+  surface_at(LIT, WIDTH, HEIGHT, 0x1A, 4, 3); call("GX2InitColorBufferRegs", {LIT});
+  for (int i = 0; i < 4; ++i) chain();
+  if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }
+  const auto begun = std::chrono::steady_clock::now();
+  const double earlier = ours();
+  const auto waited = card->spent();
+  const int chains = std::max(frames / 2, 1);
+  for (int i = 0; i < chains; ++i) chain();
+  const double reuse = (ours() - earlier) * 1e3 / chains, whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count() * 1e3 / chains;
+  if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }
+  std::printf("Effects that reuse memory: %zu pictures a frame. Ours: %.2f ms, %.2f ms of waiting. Whole frame: %.1f ms on this card\n", std::size(STEPS), reuse, (card->spent().waited - waited.waited + card->spent().back - waited.back) * 1e3 / chains, whole);
 #ifdef SPEED_REPORT
   std::printf("%s\n", card->report().c_str());
   for (const auto& [name, n] : bridge.scan().read_back()) std::printf("  back %s: %.2f\n", name.c_str(), double(n) / (frames + 4));

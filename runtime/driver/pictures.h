@@ -92,7 +92,12 @@ public:
     for (const auto& [why, n] : bridge_->scan().read_back()) std::fprintf(stderr, "BACK %llu times: %s\n", (unsigned long long)n, why.c_str());
     if (bridge_->scan().vertices_back()) std::fprintf(stderr, "BACK %llu times: streamed vertices\n", (unsigned long long)bridge_->scan().vertices_back());
     for (const auto& [why, n] : bridge_->scan().streams_here()) std::fprintf(stderr, "BY HAND %llu streams, the card could not: %s\n", (unsigned long long)n, why.c_str());
-    for (const auto& [why, n] : bridge_->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, why.c_str());
+    for (const auto& [why, n] : bridge_->scan().assumed()) std::fprintf(stderr, "TAKEN AS %llu draws: %s\n", (unsigned long long)n, why.c_str());
+    for (const auto& [why, n] : bridge_->left_out()) {
+      const auto& examples = bridge_->scan().examples();
+      const auto first = examples.find(why);
+      std::fprintf(stderr, "LEFT OUT %llu %s%s%s\n", (unsigned long long)n, why.c_str(), first == examples.end() ? "" : ". The first: ", first == examples.end() ? "" : first->second.c_str());
+    }
   }
 
 private:
