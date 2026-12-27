@@ -311,13 +311,36 @@ python tools/card_check.py private/complete "$env:WUA" --with both --sample-only
 The first draws every frame from boot. The second does the same for 12,101
 frames: the same inputs through frame 3649, then it resumes after the second
 pause and both players move. With `--rematch` it goes on to frame 14,600: both
-leave the results and the inputs of the first match come again. Nobody has seen
-the game take those yet, so look at the pictures from 12,160 on first. The third
+leave the results and go from the selection into another match. On the real game
+that has been seen up to frame 12,880, ready to fight, and not beyond. The third
 compares the card with the CPU, draw by draw, in the default samples.
 `--sample-only` draws each requested frame and the two before it. The commands of the
 other frames are only looked at (`DrawBridge::learn`), so buffers, shaders and render
 state are known, but what they would have drawn is missing: use it to narrow a fault
 down. The diagnostic uses 4 MiB host stacks and does not open a window or read input devices.
+
+### Does the second match start?
+
+```powershell
+python tools/run_evidence.py private/<an earlier run> --rematch
+python tools/card_check.py private/complete "$env:WUA" --rematch-look
+```
+
+The first takes seconds and plays nothing: it says whether the pictures that a run
+left, even one that was stopped, tell a match from the selection. The second plays
+the 14,601 frames of `--timed-match --rematch` and draws 24 of them with the two
+before each. `REMATCH` lines compare the pictures after the first match with those
+of its selection, stage screen and play, whose frames are known. Another stage does
+not matter: only the portraits and damage at the bottom count for a match, and it
+has to move in three pictures in a row. It is a hint. Look at the frames it names:
+both fighters, and a clock that started again. If the route goes as in the first
+match, the clock starts near 13,393 and frame 13,430 looks like 2,940.
+
+Anything but a moving match fails a run with `--rematch`, with the first frame of
+the reason. A match never excuses another failure, and a black sample still fails
+the full run. `--rematch-short-untried` is an experiment of 6,521 frames that quits
+the first match from its pause with L, R, A and then Plus. Nobody has seen the game
+take it, and it proves nothing about the end of a match.
 
 Review the private images. In particular check the selection grid, both
 fighters, the platform edges and the camera after unpausing. A matching
