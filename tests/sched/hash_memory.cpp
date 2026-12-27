@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Run all three modes and both negative controls with python tests/sched/hash_checks.py.
 // Standalone differential test. Link runtime/state/save.cpp and runtime/ppc/dispatch.cpp.
 // Use -Iruntime/ppc -std=c++20. Build all translation units with the same flags.
 // Default: full scan. -DS4_CACHE_PAGE_DIGESTS enables --bench on synthetic sparse writes.
@@ -153,6 +154,49 @@ void differential() {
   check(state::hash_memory()==0);
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
+// Compare against the pre-rewind snapshots as well as the current memory.
+// A cache and an undo chain that agree on the wrong state must still fail.
+void rollback_chain() {
+  ppc::Context c{};
+  for (unsigned game=1;game<=2;++game) {
+    check(state::init());
+    state::keep(8);
+    check(!state::load(0) && reference(pages)==0 && !state::hash_memory());
+    std::array<uint64_t,8> before{};
+    std::memset(ppc::span(0,pages*page,true),game,pages*page);
+    for (unsigned f=0;f<8;++f) {
+      // Overlapping deltas, one page per cache-line group plus a shared
+      // cross-page write, with a different value at every checkpoint.
+      for (unsigned i=0;i<64;++i)
+        ppc::st32(c,ppc::g_memory,(64*i+(i+f)%64)*page,game*1000+f*64+i);
+      ppc::st32(c,ppc::g_memory,64*page-1,game*100+f);
+      before[f]=reference(pages);
+      check(state::hash_memory()==before[f]);
+      state::save(f);
+      check(state::hash_memory()==before[f]);
+    }
+    // The first branch undoes seven complete deltas. Rebuild it, then
+    // unwind the new branch one checkpoint at a time, loading each twice.
+    auto rewind_twice = [&](unsigned f) {
+      for (int repeat=0;repeat<2;++repeat) {
+        ppc::st32(c,ppc::g_memory,64*page-1,0xdead0000u+repeat);
+        check(state::load(f) && !state::load(f+1));
+        check(reference(pages)==before[f] && state::hash_memory()==before[f]);
+      }
+    };
+    rewind_twice(0);
+    for (unsigned n=1;n<8;++n) {
+      ppc::st32(c,ppc::g_memory,n*page,game*17+n);
+      state::save(n);
+      before[n]=reference(pages);
+      check(state::hash_memory()==before[n]);
+    }
+    for (int f=7;f>=0;--f) rewind_twice(f);
+    ppc::st8(c,ppc::g_memory,1,0xff); // rematch with a dirty page
+  }
+  check(state::init() && reference(pages)==0 && state::hash_memory()==0);
+  std::puts("PASS sparse depth-7 rollback, branch, repeated loads and rematch");
+}
 #if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
 void bench() {
   using Clock=std::chrono::steady_clock;
@@ -184,6 +228,7 @@ int main(int argc,char** argv) {
   if (argc==2 && !std::strcmp(argv[1],"--missed-write")) return missed_write(false);
   if (argc==2 && !std::strcmp(argv[1],"--missed-zero-write")) return missed_write(true);
   differential();
+  rollback_chain();
   if (argc==1) return 0;
 #if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
   if (argc==2 && !std::strcmp(argv[1],"--bench")) { bench(); return 0; }

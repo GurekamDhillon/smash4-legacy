@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build and check each guest memory hash mode without a game or CMake.
+
+Run python tests/sched/hash_checks.py [--cxx PATH] [--bench].
+The optional synthetic benchmark has no acceptance threshold.
+"""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "build" / "hash-checks"
+VERIFY_FAILURE = "FATAL: cached guest memory digest differs from full scan"
+MODES = {
+    "FULL": ([], "PASS full scan saw unmarked write"),
+    "VERIFY": (["-DS4_VERIFY_PAGE_DIGESTS"], VERIFY_FAILURE),
+    "CACHED": (["-DS4_CACHE_PAGE_DIGESTS"], "PASS negative control: unmarked write reproduced stale cache"),
+}
+
+
+def run(command, expected, *markers):
+    result = subprocess.run(command, cwd=OUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=180, text=True)
+    print(result.stdout, end="", flush=True)
+    if result.returncode != expected or any(m not in result.stdout for m in markers):
+        raise SystemExit(f"FAIL {command} returned {result.returncode}, expected {expected} and {markers}")
+
+
+def main():
+    compiler = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("g++")
+    if not compiler and sys.platform == "win32":
+        compiler = r"C:\Program Files\LLVM\bin\clang++.exe"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cxx", default=compiler, help="C++20 compiler using GCC-style options")
+    parser.add_argument("--bench", action="store_true")
+    args = parser.parse_args()
+    if not args.cxx:
+        parser.error("provide --cxx")
+    cxx = shutil.which(args.cxx)
+    if not cxx:
+        parser.error(f"compiler not found: {args.cxx}")
+    OUT.mkdir(parents=True, exist_ok=True)
+    for mode, (flags, marker) in MODES.items():
+        print(f"Checking {mode}", flush=True)
+        exe = OUT / ("hash_" + mode.lower() + (".exe" if sys.platform == "win32" else ""))
+        subprocess.run([str(Path(cxx).absolute()), "-std=c++20", "-O3", "-DNDEBUG", "-fno-strict-aliasing",
+                        "-ffp-contract=off", *flags, "-I", ROOT / "runtime/ppc",
+                        ROOT / "tests/sched/hash_memory.cpp", ROOT / "runtime/state/save.cpp",
+                        ROOT / "runtime/ppc/dispatch.cpp", "-o", exe], cwd=OUT, check=True, timeout=180)
+        bench = ["--bench"] if args.bench and mode == "CACHED" else []
+        run([exe, *bench], 0, "differential states", "PASS sparse depth-7 rollback")
+        for fault in ("--missed-write", "--missed-zero-write"):
+            print(f"{mode} {fault} (intentional)", flush=True)
+            run([exe, fault], 86 if mode == "VERIFY" else 0, marker)
+    print("PASS all three hash modes and six negative controls")
+
+
+if __name__ == "__main__":
+    main()
