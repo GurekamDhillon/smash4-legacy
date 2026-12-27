@@ -314,7 +314,11 @@ void raster() {
   gfx::Scanout invalidated;
   const uint32_t clear[] = {gfx::head(gfx::CLEAR_COLOR, 5),color,0,0,0,0};
   const uint32_t invalidate[] = {gfx::head(gfx::INVALIDATE, 3),0x40,0x19000004,4};
-  check(invalidated.submit(clear, 6) && !invalidated.submit(invalidate, 4), "overlapping CPU write invalidates render state");
+  const uint32_t before = os::rd32(0x19000004);
+  check(invalidated.submit(clear, 6) && invalidated.submit(invalidate, 4), "a flush without a CPU write changes nothing");
+  os::wr32(0x19000004, before + 1);
+  check(!invalidated.submit(invalidate, 4), "overlapping CPU write invalidates render state");
+  os::wr32(0x19000004, before);
   for (unsigned y = 0; y < 8; ++y) for (unsigned x = 0; x < 8; ++x) {
     constexpr unsigned tones[] = {32, 96, 159, 223};
     const bool inside = x >= 1 && x < 5 && y >= 1 && y < 5;

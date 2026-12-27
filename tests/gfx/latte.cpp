@@ -61,7 +61,7 @@ int main() {
   wr32(block, ppc::swapped(std::bit_cast<uint32_t>(.5f)));
   ps.register_set.set(0);
   ps.registers[0] = std::bit_cast<uint32_t>(.25f);
-  std::array<Vec, 8> input;
+  std::array<Vec, 16> input;
   input.fill(unbound);
   input[0] = {.125f, .25f, .5f, 1};
   Vec color;
