@@ -44,7 +44,15 @@ class Menus {
     Place at = Place::Closed;
     MainEntry entry = MainEntry::Versus;
     bool stages_open = false, replaying = false, practicing = false;
-    StagePick stage;
+    Matchup launched;
+
+    // Keep the panels connected on every screen without interpreting menu
+    // presses as outfit changes. Fighter select consumes its own input once.
+    void connections(const MenuInput& input) {
+        MenuInput only{};
+        only.plugged = input.plugged;
+        outfits.tick(only);
+    }
 
     Go to(Place place) {
         at = place;
@@ -70,7 +78,7 @@ class Menus {
         case Next::None: return Go::Stay;
         case Next::Results: return to(Place::Results);
         case Next::Select: return to(Place::Fighters);
-        case Next::Game: stage = friendlies.stage(); return play();
+        case Next::Game: launched.stage = friendlies.stage(); return play();
         }
         return Go::Stay;
     }
@@ -106,16 +114,13 @@ class Menus {
     Go stage_select(const MenuInput& input) {
         // Refresh connections before consuming Confirm or advancing the random pool.
         // Stage buttons must never change the fighters' picks.
-        MenuInput connections{};
-        connections.plugged = input.plugged;
-        outfits.tick(connections);
         if (!ready()) return to(Place::Fighters);
         const auto event = stages.tick(input);
         if (event == Event::Back) return to(Place::Fighters);
         if (event != Event::Confirm) return event == Event::None ? Go::Stay : Go::Moved;
         if (!friendlies.open(stages.offered(), stages.pick(), setup.friendlies, setup.seed, setup.competitive))
             return to(Place::Fighters);
-        stage = stages.pick();
+        launched = {{outfits.view(0), outfits.view(1)}, stages.pick()};
         return play();
     }
 
@@ -141,6 +146,7 @@ public:
     Go frame(const driver::Pads& raw) {
         if (at == Place::Closed || at == Place::Play) return Go::Stay;
         const auto input = pads.read(raw);
+        if (at != Place::Fighters) connections(input);
         uint32_t pressed = 0;                               // both controllers together, for the shared screens
         for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) pressed |= input.pressed[i];
         switch (at) {
@@ -169,6 +175,7 @@ public:
         if (at != Place::Play) return Go::Stay;
         pads = {};
         const auto input = pads.read(raw);                  // what is still held from the game is not a press
+        connections(input);
         if (std::exchange(replaying, false)) return to(Place::Replays);
         if (practicing) return to(Place::Fighters);
         recordings.finished(std::move(recording));
@@ -177,12 +184,24 @@ public:
 
     Place place() const { return at; }
     MainEntry focus() const { return entry; }
-    Matchup game() const { return {{outfits.view(0), outfits.view(1)}, stage}; }
+    Matchup game() const {
+        if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
+        return {{outfits.view(0), outfits.view(1)}, launched.stage};
+    }
     // The screens themselves, for drawing and for the calls that are theirs alone.
     OutfitSelect& fighters() { return outfits; }
     StageSelect& stage_screen() { return stages; }
     OptionsMenu& options() { return settings; }
     Replays& replays() { return recordings; }
     const Friendlies& after_game() const { return friendlies; }
+    // The same, only to look at. preview.h needs nothing else.
+    const OutfitSelect& fighters() const { return outfits; }
+    const StageSelect& stage_screen() const { return stages; }
+    const OptionsMenu& options() const { return settings; }
+    const Replays& replays() const { return recordings; }
+    // What the host is running in Place::Play, as the Go that started it. Stay otherwise.
+    Go playing() const {
+        return at != Place::Play ? Go::Stay : replaying ? Go::Replay : practicing ? Go::Practice : Go::Game;
+    }
 };
 } // namespace presentation

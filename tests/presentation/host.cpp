@@ -5,6 +5,7 @@
 #include "../../game/presentation/menus.h"
 #include "cases.h"
 #include <random>
+#include <stdexcept>
 
 using namespace presentation;
 using namespace os;
@@ -20,6 +21,7 @@ struct Folder {
     fs::path path = fs::temp_directory_path() / ("s4-host-" + std::to_string(std::random_device{}()));
     fs::path profile = path / "legacy", list = path / "outfits.txt";
     Folder() {
+        if (!fs::create_directory(path)) throw std::runtime_error("test directory already exists");
         std::string text = "s4-outfits-1\n";
         for (const std::string who : {"Fx\tFox", "Fc\tFalco", "sonic\tSonic"}) for (int i = 0; i < 10; ++i) {
             const auto slot = "c0" + std::to_string(i);
@@ -171,6 +173,33 @@ void storage_that_fails() {
     }
 }
 
+void save_again() {
+    // Two tags wait for the disk. Until then they hold for the session, and afterwards nothing older is lost.
+    Folder f;
+    FileCatalog catalog(f.list, f.profile);
+    catalog.save("one", "Fx", "c01");
+    fs::rename(f.profile, f.path / "away");
+    CHECK(files::write(f.profile, "in the way"));
+    catalog.save("one", "Fc", "c02");
+    catalog.save("two", "Fx", "c03");
+    CHECK(catalog.failed && !catalog.retry() && catalog.failed);
+    CHECK(catalog.saved("one", "Fc") == "c02" && catalog.saved("two", "Fx") == "c03" && catalog.saved("two", "Fc").empty());
+    fs::remove(f.profile);
+    fs::rename(f.path / "away", f.profile);
+    CHECK(catalog.saved("one", "Fx") == "c01");             // on the disk, while another fighter of the tag waits
+    CHECK(catalog.retry() && !catalog.failed);
+    FileCatalog fresh(f.list, f.profile);
+    CHECK(fresh.saved("one", "Fx") == "c01" && fresh.saved("one", "Fc") == "c02" && fresh.saved("two", "Fx") == "c03");
+    // It is not kept longer than that: what another start saves is seen.
+    fresh.save("two", "Fx", "c00");
+    CHECK(catalog.saved("two", "Fx") == "c00" && catalog.retry() && fresh.saved("two", "Fx") == "c00");
+    // One tag that cannot be saved does not hold up the other.
+    CHECK(fs::create_directories(f.profile / "tags" / (files::safe("one") + ".new")));
+    catalog.save("one", "Fx", "c04");
+    catalog.save("two", "Fx", "c05");
+    CHECK(catalog.failed && fresh.saved("one", "Fx") == "c01" && fresh.saved("two", "Fx") == "c05" && catalog.saved("one", "Fx") == "c04");
+}
+
 void both_players_on_screen() {
     Folder f;
     Run run(f, {"", "TAG"});
@@ -227,5 +256,6 @@ void grid() {
 int main() {
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
         {"damaged and missing files", damaged_and_missing}, {"storage that fails", storage_that_fails},
+        {"save again", save_again},
         {"both players on the screen", both_players_on_screen}, {"grid", grid}});
 }
