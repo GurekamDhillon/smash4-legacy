@@ -146,7 +146,7 @@ Task 8 has to compare the game file and agree on one set of saves.
 
 | Test | Result |
 |---|---|
-| Sizes, alignments, textures, samplers and state against **Cemu's own code** (`tests/gfx`): 59 functions and random input, 59,000,000 comparisons | **0 different** |
+| Sizes, alignments, mipmaps, textures, targets, samplers, state and the place of single pixels in all 16 tile modes against **Cemu's own code** (`tests/gfx`, Cemu `c9f3f1b4`): 68 functions and random input, 97,510,280 comparisons | **0 different** |
 | Screen clock, display lists, buffers, controllers (`screen_guest.c`, 343 checks) | **PASS** |
 | A small game loop with all of it, going back 7 frames on every one | **0 different** |
 | 16 faults added on purpose | **All caught** |

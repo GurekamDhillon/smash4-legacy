@@ -16,7 +16,7 @@ namespace game { const uint32_t entry = 0, function_count = 0, import_count = 0,
 ppc::Fn imports[1];
 G
 ref="clang++ -std=c++20 -O2 -w -include $here/shim/shim.h -I$here/shim -I$cemu -I$here"
-for f in Cafe/HW/Latte/LatteAddrLib/LatteAddrLib Cafe/OS/libs/gx2/GX2_Surface Cafe/OS/libs/gx2/GX2_State Cafe/OS/libs/gx2/GX2_Texture Cafe/OS/libs/gx2/GX2_RenderTarget; do $ref -c "$cemu/$f.cpp" -o "$b/$(basename $f).o"; done
+for f in Cafe/HW/Latte/LatteAddrLib/LatteAddrLib Cafe/HW/Latte/LatteAddrLib/LatteAddrLib_Coord Cafe/OS/libs/gx2/GX2_Surface Cafe/OS/libs/gx2/GX2_State Cafe/OS/libs/gx2/GX2_Texture Cafe/OS/libs/gx2/GX2_RenderTarget; do $ref -c "$cemu/$f.cpp" -o "$b/$(basename $f).o"; done
 $ref -c "$here/reference.cpp" -o "$b/reference.o"
 clang -O2 -c "$root/third_party/zstd/zstddeclib.c" -o "$b/zstd.o"
 clang++ -std=c++20 -g -O2 -march=x86-64-v3 -ffp-contract=off -fno-strict-aliasing -Wno-unused-label -I"$r/ppc" -I"$b/gen" "$r"/ppc/*.cpp "$r"/sched/*.cpp "$r"/sched/fiber_switch.S "$r"/state/*.cpp "$r"/platform/*.cpp "$r"/os/*.cpp "$r"/files/*.cpp "$r"/gfx/*.cpp \

@@ -8,18 +8,23 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <vector>
 #include <sys/mman.h>
 
 struct Case { const char* name; uint32_t word, addr; };
 static const Case cases[] = {
 #include "cases.inc"
 };
+struct Program { const char* name; uint32_t addr; std::vector<uint32_t> words; };
+static const std::vector<Program> programs = {
+#include "programs.inc"
+};
 struct Stopped {};
 static std::map<uint32_t, ppc::Fn> table;
 namespace ppc {
 void fatal(Context&, const char*, uint32_t) { throw Stopped{}; }
 void set_function(uint32_t a, Fn f) { table[a] = f; }
-void call(Context&, uint8_t*, uint32_t) { throw Stopped{}; }
+void call(Context& c, uint8_t* m, uint32_t a) { const auto f = table.find(a); if (f == table.end()) throw Stopped{}; f->second(c, m); }
 void loop_poll(Context&) {}
 uint32_t spr_read(Context&, uint32_t) { return 0; }
 void spr_write(Context&, uint32_t, uint32_t) {}
@@ -133,9 +138,45 @@ int main(int argc, char** argv) {
       (void)rd;
     }
   }
+  // Branches and small programs, instruction by instruction in Dolphin's interpreter
+  uint64_t went[2] = {}, steps = 0;
+  const size_t alone = result.size();
+  for (const Program& k : programs)
+    for (size_t i = 0; i < k.words.size(); ++i) { const uint32_t v = __builtin_bswap32(k.words[i]); std::memcpy(theirs + k.addr + 4 * i, &v, 4); }
+  for (const Program& k : programs) for (int n = 0; n < rounds; ++n) {
+    if (!std::strcmp(k.name, "helper")) break;
+    OracleState s{};
+    for (int i = 0; i < 32; ++i) s.gpr[i] = random_int();
+    for (int i = 0; i < 8; ++i) s.cr[i] = next() & 15;
+    s.so = next() & 1; s.ov = next() & 1; s.ca = next() & 1;
+    const uint32_t few = next() % 4;
+    s.ctr = few < 3 ? few : random_int();
+    const uint32_t stop = s.lr = 0x03000000 + ((uint32_t)next() & 0xFFFFFC);
+    ppc::Context c{};
+    std::memcpy(c.r, s.gpr, sizeof c.r); std::memcpy(c.cr, s.cr, 8);
+    c.so = s.so; c.ov = s.ov; c.ca = s.ca; c.lr = s.lr; c.ctr = s.ctr;
+    const uint32_t before = s.gpr[31];
+    const OracleRun ran = oracle_run(s, theirs, k.addr, stop, 100000);
+    bool did = true;
+    try { table.at(k.addr)(c, ours); } catch (Stopped) { did = false; }
+    auto& r = result[k.name];
+    std::string why;
+    if (ran != OracleRun::returned || !did) why = "did not return";
+    else {
+      for (int i = 0; i < 32; ++i) if (c.r[i] != s.gpr[i]) why = "r" + std::to_string(i);
+      if (std::memcmp(c.cr, s.cr, 8)) why = "cr";
+      if (c.so != s.so || c.ov != s.ov || c.ca != s.ca) why = "xer";
+      if (c.lr != s.lr) why = "lr";
+      if (c.ctr != s.ctr) why = "ctr";
+    }
+    if (std::strcmp(k.name, "program")) ++went[s.gpr[31] - before != 1 && s.gpr[31] != before];
+    ++r.first; ++compared; ++steps;
+    if (!why.empty()) { ++failures; if (++r.second <= 2) printf("  %s at %08X, first word %08X: %s\n", k.name, k.addr, k.words[0], why.c_str()); }
+  }
+  printf("branches: %llu runs, %llu taken, %llu not\n", (unsigned long long)steps, (unsigned long long)went[1], (unsigned long long)went[0]);
   int wrong = 0;
   for (auto& [name, r] : result) if (r.second) { ++wrong; printf("DIFFERENT %-10s %llu of %llu\n", name.c_str(), (unsigned long long)r.second, (unsigned long long)r.first); }
-  printf("%zu instructions, %llu comparisons (%llu of them stopped in both), %llu different\n", result.size(), (unsigned long long)compared,
+  printf("%zu instructions and %zu kinds of branches and programs, %llu comparisons (%llu of them stopped in both), %llu different\n", alone, result.size() - alone, (unsigned long long)compared,
          (unsigned long long)stopped, (unsigned long long)failures);
   puts(wrong ? "FAILED" : "PASS: identical to Dolphin's interpreter");
   return wrong != 0;

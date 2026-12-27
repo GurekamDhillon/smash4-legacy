@@ -17,6 +17,8 @@ void GX2InitScissorReg(GX2ScissorReg*, uint32, uint32, uint32, uint32); void GX2
 void GX2InitViewportReg(GX2ViewportReg*, float, float, float, float, float, float); void GX2SetViewportReg(GX2ViewportReg*);
 void GX2SetDepthOnlyControl(bool, bool, DCtl::E_ZFUNC); void GX2SetPixelTexture(GX2Texture*, uint32); void GX2SetPixelSampler(GX2Sampler*, uint32);
 uint32 GX2GetSurfaceFormatBits(E_GX2SURFFMT); uint32 GX2SurfaceIsCompressed(E_GX2SURFFMT); uint32 GX2GetSurfaceMipPitch(GX2Surface*, uint32); uint32 GX2GetSurfaceMipSliceSize(GX2Surface*, uint32);
+void GX2SetVertexTexture(GX2Texture*, uint32); void GX2SetVertexSampler(GX2Sampler*, uint32); void GX2SetSurfaceSwizzle(GX2Surface*, uint32); void GX2SetRasterizerClipControl(bool, bool);
+void GX2SetVertexSamplerBorderColor(uint32, float, float, float, float); void GX2SetPixelSamplerBorderColor(uint32, float, float, float, float); void GX2SetGeometrySamplerBorderColor(uint32, float, float, float, float);
 uint32 GX2GetSurfaceSwizzleOffset(GX2Surface*, uint32); uint32 GX2GetSurfaceSwizzle(GX2Surface*); void GX2SetPrimitiveRestartIndex(uint32); void GX2SetRasterizerClipControlEx(bool, bool, bool);
 }
 static uint32be buffer[4096];
@@ -34,6 +36,12 @@ void ref_level(const uint32_t* a, uint32_t mip, uint64_t* out) {
   LatteAddrLib::GX2CalculateSurfaceInfo((E_GX2SURFFMT)a[4], a[1], a[2], a[3], (E_DIM)a[0], (E_GX2TILEMODE)a[6], a[5], mip, &o, a[7], a[8]);
   const uint64_t v[8] = {o.pitch, o.height, o.depth, o.surfSize, (uint64_t)o.hwTileMode, o.baseAlign, o.pitchAlign, o.heightAlign};
   for (int i = 0; i < 8; ++i) out[i] = v[i];
+}
+uint32_t ref_texel(const Texel& t) {
+  const auto mode = (E_HWTILEMODE)t.mode;
+  if (t.mode < 2) return LatteAddrLib::ComputeSurfaceAddrFromCoordLinear(t.x, t.y, t.slice, 0, t.bits, t.pitch, t.height, t.slices);
+  if (t.mode < 4) return LatteAddrLib::ComputeSurfaceAddrFromCoordMicroTiled(t.x, t.y, t.slice, t.bits, t.pitch, t.height, mode, t.depth);
+  return LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiled(t.x, t.y, t.slice, 0, t.bits, t.pitch, t.height, 1, mode, t.depth, t.swizzle & 1, t.swizzle >> 1);
 }
 #define T(n, t) (t)(a[n])
 #define P(type) ((type*)p)
@@ -73,6 +81,13 @@ void ref_call(int which, uint8_t* p, const uint32_t* a, const float* f) {
     case 28: GX2SetPixelSampler(P(GX2Sampler), a[0]); break;
     case 29: gx2Export_GX2SetColorBuffer(&h); break;
     case 30: gx2Export_GX2SetDepthBuffer(&h); break;
+    case 31: GX2SetVertexTexture(P(GX2Texture), a[0]); break;
+    case 32: GX2SetVertexSampler(P(GX2Sampler), a[0]); break;
+    case 33: GX2SetSurfaceSwizzle(P(GX2Surface), a[0]); break;
+    case 34: GX2SetRasterizerClipControl(a[0], a[1]); break;
+    case 35: GX2SetVertexSamplerBorderColor(a[0], f[0], f[1], f[2], f[3]); break;
+    case 36: GX2SetPixelSamplerBorderColor(a[0], f[0], f[1], f[2], f[3]); break;
+    case 37: GX2SetGeometrySamplerBorderColor(a[0], f[0], f[1], f[2], f[3]); break;
   }
 }
 uint32_t ref_number(int which, uint8_t* p, uint32_t a) {

@@ -43,5 +43,14 @@ def main(path):
     return 0 if sha == KNOWN else 1
 
 
+def checked(path):
+    try:
+        return main(path)
+    except (struct.error, ValueError, LookupError, MemoryError, zlib.error) as e:
+        return "this file is damaged or cut short: %s" % e
+    except OSError as e:
+        return str(e)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)
+    sys.exit(checked(sys.argv[1]) if len(sys.argv) == 2 else __doc__)

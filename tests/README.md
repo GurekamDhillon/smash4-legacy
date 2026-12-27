@@ -7,6 +7,9 @@ No game file is needed for any of these.
 | `python tests/test_no_game_files.py` | Checks ignore rules, paths, file signatures and sizes in HEAD history, the index and tracked edits. Run before every push |
 | `python tests/test_privacy_guard.py` | Exercises the file checks in temporary repositories using synthetic data |
 | `python tests/test_tools.py` | The dump and Melee tools fail when the file is not the right one, and never leave wrong numbers behind |
+| `python tests/test_bad_inputs.py` | Wrong updates, wrong disc revisions, and empty, cut and mislabeled files: every tool that reads a dump says no and leaves nothing behind |
+| `python tests/test_local_checks.py` | What `tools/local_checks.py` says about made-up games and discs. Needs cmake, ninja and clang |
+| `python tools/local_checks.py --game "<your .wua>" --melee "<Melee .iso>" --stats private/stats.json` | On a PC with the real files: answers the checks `base-content`, `dlc-content` and `global-rules`. Reads only, no window |
 | `tests\windows\run.bat` | Windows x64 only. Uses CMake and Ninja to compile, link and run a C++20 probe with Clang 23, Visual Studio 2022 and the Windows SDK |
 | `tests\windows\run.bat scheduler` | Adds 33 native scheduler, locking and save-state checks |
 | `tests\windows\run.bat rollback` | Adds two independent 2,000-frame logs and a seven-frame rollback test with 10,000 confirmed frames |
@@ -19,7 +22,9 @@ No game file is needed for any of these.
 | `python tests/driver/test_cemu_parity.py` | What that command says about made-up pictures. No build needed |
 | `python tests/driver/test_card_check.py` | What that command and `tools/run_evidence.py` say about made-up runs. No build needed |
 | `python3 tests/preview/run.py` | Draws a synthetic triangle in the optional CPU preview from 18 camera directions and refuses flat or broken matrices. Linux only so far |
-| `tests/oracle/run.sh <dolphin source> 3000` | Every instruction gives the same bits as Dolphin's interpreter |
+| `python tests/sched/order.py [frames]` | Three cores, contended locks, timers, events and queues: every system call comes at the same time, on the same core and with the same registers in separate runs and after going back. Needs only clang, `ld.lld` and `llvm-nm` |
+| `tests/oracle/run.sh <dolphin source> 3000` | Every instruction, every kind of branch and random small programs give the same bits as Dolphin's interpreter |
+| `tests/gfx/run.sh <Cemu source> 100000` | Layouts, state and the place of every pixel are the same as in Cemu's code. Linux. Needs a Cemu newer than 2.6, tested with `c9f3f1b43562e819a393f1cc92ce877484aeb368` |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
 | `python tests/driver/fixture.py` | Builds the small made-up game and `headless`, on Windows or Linux, and compares two runs. **Start here to write rollback tests** |
 | `tests/driver/run.sh` | The frame-by-frame driver, input scripts, and one command from a made-up `.wua` to two equal runs |

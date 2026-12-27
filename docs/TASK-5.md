@@ -5,7 +5,7 @@ is not done.**
 
 | Proof the plan asks for | Result |
 |---|---|
-| Instruction tests match Dolphin's interpreter bit for bit | **PASS.** 200 instructions, 12,372,000 comparisons, 0 different |
+| Instruction tests match Dolphin's interpreter bit for bit | **PASS.** 200 instructions, 10 kinds of branches and small programs, 17,628,000 comparisons, 0 different |
 | Every instruction in every found function decodes | **PASS for all code that can run.** 11,394,945 words, of which 6 are data the code cannot run into |
 | All C++ compiles | Not run on the game. Test programs compile |
 
@@ -54,7 +54,9 @@ This needs a PC that has the game: neither the file nor its C++ may be uploaded.
 ## Known limits
 
 - The sticky status bits of FPSCR are not tracked. The game never looks at them.
-- Not compared with Dolphin: branches (the program test covers them), cache and system instructions, `mcrfs`.
+- Not compared with Dolphin: cache and system instructions, `mcrfs`. Branches are compared in all 32 kinds of condition,
+  with and without link, and in 400 random programs. One difference is on purpose: Dolphin writes LR only when a branch
+  with link is taken, and the processor always does. The test corrects Dolphin there (`tests/oracle/oracle.cpp`).
 - `setjmp`/`longjmp` use a C++ exception. They work inside threads and after a rollback in our tests.
 - A computed jump with no table found is listed in the report. It works only if it leaves the function.
 - The cost of the exact float rules has not been measured. Measure it in Task 7.

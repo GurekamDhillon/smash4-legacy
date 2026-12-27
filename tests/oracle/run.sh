@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$here/../..; dolphin=$(cd "$1" && pwd)/Source/Core
 b=$root/build/oracle; rm -rf "$b"; mkdir -p "$b/shim/Core/PowerPC/Interpreter"
 python3 "$here/prepare_shim.py" "$dolphin" "$here" "$b/shim"
-python3 "$here/make_cases.py" "$b/cases.rpx" "$b/cases.inc"
+python3 "$here/make_cases.py" "$b/cases.rpx" "$b/cases.inc" "$b/programs.inc"
 python3 "$root/recomp/recomp.py" "$b/cases.rpx" "$b/gen" > "$b/recomp.log" || { cat "$b/recomp.log"; exit 1; }
 flags="-O2 -march=x86-64-v3 -ffp-contract=off -fno-strict-aliasing"
 i=$dolphin/Core/PowerPC/Interpreter

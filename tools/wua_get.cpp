@@ -1,9 +1,11 @@
-// Copies one file out of a .wua, for example the game's program. Nothing else is unpacked.
+// Copies one file out of a .wua, for example the game's program. Nothing else is unpacked. The output gets its name when it
+// is whole: a damaged archive leaves nothing behind, and an older output as it was.
 //     wua_get game.wua code/cross_f.rpx output
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../runtime/files/content.h"
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -23,15 +25,18 @@ static int run(const std::string& archive, const std::string& name, const char* 
     from = to + 1;
   }
   if (at < 0 || content::node(at).dir) { std::fprintf(stderr, "%s is not in the .wua\n", name.c_str()); return 1; }
-  std::ofstream out(output, std::ios::binary);
+  const std::string unfinished = std::string(output) + ".part";
+  std::error_code wrong;
+  std::ofstream out(unfinished, std::ios::binary);
   std::vector<char> part(1 << 20);
   for (uint64_t pos = 0, size = content::node(at).size; pos < size && out;) {
     const uint32_t n = (uint32_t)std::min<uint64_t>(size - pos, part.size());
-    if (!content::read(at, pos, part.data(), n)) { std::fputs("the .wua is damaged\n", stderr); return 1; }
+    if (!content::read(at, pos, part.data(), n)) { std::fputs("the .wua is damaged\n", stderr); out.close(); std::filesystem::remove(unfinished, wrong); return 1; }
     out.write(part.data(), n); pos += n;
   }
   out.close();
-  if (!out) { std::fprintf(stderr, "cannot write %s\n", output); return 1; }
+  if (out) std::filesystem::rename(unfinished, output, wrong);
+  if (!out || wrong) { std::fprintf(stderr, "cannot write %s\n", output); std::filesystem::remove(unfinished, wrong); return 1; }
   return 0;
 }
 int main(int argc, char** argv) {

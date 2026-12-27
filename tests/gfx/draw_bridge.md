@@ -61,8 +61,9 @@ The previous sink receives each original command once. Other instrumentation
 that already owns the sink can call `bridge.submit(words, count)` directly,
 as headless does. Use one method. The bridge expands nested big-endian display
 lists, capped at eight levels and 4 MiB per top-level call. A malformed packet
-sets `stream_error()` and invalidates the stream. Changing context discards
-bindings instead of inferring a saved state.
+sets `stream_error()` and invalidates the stream. Each GX2 context keeps the
+state it was left with, as the console does in the context's memory. Cemu and
+decaf agree on that. Going back in time also gives back the other contexts.
 
 `gfx::explain(packet.draw.issue)` identifies the first issue for that draw.
 The stage and slot narrow down resource failures. `occurrences(issue)`
@@ -132,8 +133,13 @@ block (`Scanout::copy_blocks`).
 
 `GX2SetDefaultState` sets the values listed in
 [decaf-emu](https://github.com/decaf-emu/decaf-emu/blob/master/src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp).
-After a context change, state the game does not set again is unknown and the
-draw is refused.
+In a context that nobody has set up, state the game has not set is unknown and the
+draw is refused. The state for clearing (`GX2SetSpecialState` 0) is refused while it
+is on. Turning it off sets the usual clipping again.
+
+One difference from both references is left as it was: here `GX2SetDefaultState` also
+lets go of buffers, textures and shaders. There it does not touch them. A game that
+does not bind them again has its draws refused, never drawn wrong.
 
 Shaders can branch, loop, use integers, address registers and the matrices of a
 uniform block by index. Textures can have mipmaps, sRGB colors and depth
