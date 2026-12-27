@@ -17,8 +17,21 @@ from dump import Dump, Invalid
 LEAST = 10
 PICTURES = ("chr_00", "chr_11", "chr_12", "chr_13", "stock_90")     # the ones the game has for every single outfit
 OTHER_NAME = {"mariod": "drmario"}                                  # pictures under another name than the fighter
+NAMES = {   # the tracker's name for each fighter of the game's files
+    "bayonetta": "Bayonetta", "captain": "Captain Falcon", "cloud": "Cloud", "dedede": "King Dedede", "diddy": "Diddy Kong",
+    "donkey": "Donkey Kong", "duckhunt": "Duck Hunt", "falco": "Falco", "fox": "Fox", "gamewatch": "Mr. Game & Watch",
+    "ganon": "Ganondorf", "gekkouga": "Greninja", "ike": "Ike", "kamui": "Corrin", "kirby": "Kirby", "koopa": "Bowser",
+    "koopajr": "Bowser Jr.", "link": "Link", "littlemac": "Little Mac", "lizardon": "Charizard", "lucario": "Lucario",
+    "lucas": "Lucas", "lucina": "Lucina", "luigi": "Luigi", "mario": "Mario", "mariod": "Dr. Mario", "marth": "Marth",
+    "metaknight": "Meta Knight", "mewtwo": "Mewtwo", "miifighter": "Mii Brawler", "miigunner": "Mii Gunner",
+    "miiswordsman": "Mii Swordfighter", "murabito": "Villager", "ness": "Ness", "pacman": "Pac-Man", "palutena": "Palutena",
+    "peach": "Peach", "pikachu": "Pikachu", "pikmin": "Olimar", "pit": "Pit", "pitb": "Dark Pit", "purin": "Jigglypuff",
+    "reflet": "Robin", "robot": "R.O.B.", "rockman": "Mega Man", "rosetta": "Rosalina & Luma", "roy": "Roy", "ryu": "Ryu",
+    "samus": "Samus", "sheik": "Sheik", "shulk": "Shulk", "sonic": "Sonic", "szerosuit": "Zero Suit Samus",
+    "toonlink": "Toon Link", "wario": "Wario", "wiifit": "Wii Fit Trainer", "yoshi": "Yoshi", "zelda": "Zelda"}
 BODY = re.compile(r"fighter/([^/]+)/model/body/c(\d\d)/model\.nud")
 PICTURE = re.compile(r"ui/replace/(?:append/)?chr/([a-z]+_\d\d)/\1_(\w+)_(\d\d)\.nut")
+NAME = re.compile(r"ui/replace/(?:append/)?chr/(chrn_\d\d)/\1_(\w+)_(\d\d)\.nut")
 
 
 def outfits(paths):

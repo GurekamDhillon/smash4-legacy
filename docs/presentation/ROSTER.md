@@ -3,7 +3,8 @@
 Checks that every planned fighter has at least ten whole outfits, each with its own costume, portrait and stock and a
 cleared source. It reads private files and changes nothing.
 
-**Simulation only.** It passes with made-up files. No real outfit has been checked, and there is no real manifest yet.
+It passes with made-up files, and with the 580 real outfits that [recolor.py](RECOLORS.md) makes from one dump. A private catalog
+with placeholder moves was used for that, because the real one does not exist yet.
 
 ```text
 python tools/presentation/roster.py --manifest private/roster.json --content private/review --catalog private/catalog.json
