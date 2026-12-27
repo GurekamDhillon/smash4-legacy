@@ -21,32 +21,12 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include "arguments.h"
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
 #ifndef S4_BUILD
 #define S4_BUILD "unknown"
-#endif
-
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-// Windows gives main() names in an old code page. The .wua and the saves folder want UTF-8.
-static std::vector<std::string> arguments(int, char**) {
-  int n = 0;
-  std::vector<std::string> out;
-  wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n);
-  for (int i = 0; w && i < n; ++i) {
-    std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr), 0);
-    WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), (int)s.size(), nullptr, nullptr);
-    s.pop_back();
-    out.push_back(s);
-  }
-  LocalFree(w);
-  return out;
-}
-#else
-static std::vector<std::string> arguments(int argc, char** argv) { return {argv, argv + argc}; }
 #endif
 
 static bool number(const char* text, uint64_t& v) {
@@ -150,12 +130,15 @@ int main(int argc, char** argv) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
-    if (pictures && (!sample_only || pictures->near_sample(f))) gfx::sink = draw;
+    const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
+    if (drawing) gfx::sink = draw;
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
-      if (s == driver::Step::Done) pictures->after(f);
+      if (!drawing) pictures->skipped();
+      else if (s == driver::Step::Done) pictures->after(f);
       if (s != driver::Step::Done || (f + 1) % 600 == 0 || f + 1 == frames) pictures->report();
+      if (s != driver::Step::Done || f + 1 == frames) pictures->finish();
     }
     if (options.probe_update_only) {
       gfx::sink = hash_commands;  // exclude the seven replayed frames from the counters

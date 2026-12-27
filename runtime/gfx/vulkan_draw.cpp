@@ -1,13 +1,16 @@
 // Draws on the graphics card with Vulkan 1.3. No window: pictures are read back or, later, shown by whoever owns one.
 //
-// Work is collected in one command buffer and handed over when somebody needs the result or a buffer is full.
-// Vertices, uniforms and indices of every draw are copied into one large buffer, because the game reuses its memory as
-// soon as a command is written down. Shaders find them through a small table: see latte_spirv.h.
+// Work is collected in a batch and handed over at the end of a frame, when a buffer is full or when somebody needs the
+// result here. Only the last one waits for the card. Vertices, uniforms and indices of every draw are copied into one large
+// buffer, because the game reuses its memory as soon as a command is written down. Each batch has its own part of it, and
+// the last part keeps streamed vertices, which never leave the card. Shaders find everything through a small table: see
+// latte_spirv.h.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #define VK_NO_PROTOTYPES
 #include "../../third_party/vulkan/vulkan_core.h"
 #include "vulkan_draw.h"
 #include "latte_spirv.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #ifdef _WIN32
@@ -27,13 +30,27 @@ namespace {
   X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
   X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
   X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) \
+  X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCmdDispatch) X(vkCmdCopyImage) X(vkCmdCopyBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdBlitImage) X(vkCreateSemaphore) X(vkDestroySemaphore) \
   X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
   X(vkCmdPushConstants) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetBlendConstants) X(vkCmdSetStencilReference) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
   X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed)
+// Only for a window
+#define S4_VK_SURFACE(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
+#define S4_VK_SHOW(X) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
+#ifdef _WIN32
+// From vulkan_win32.h, the only thing we need of it
+struct Win32Surface { VkStructureType type; const void* next; VkFlags flags; HINSTANCE instance; HWND window; };
+constexpr auto WIN32_SURFACE = VkStructureType(1000009000);
+using CreateWin32Surface = VkResult(VKAPI_PTR*)(VkInstance, const Win32Surface*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+#endif
 
 uint64_t mix(uint64_t h, const void* data, size_t n) {
   const auto* p = static_cast<const uint8_t*>(data);
+  if (n >= 256) {                                // four sums side by side for textures
+    uint64_t s[4] = {h, h + 1, h + 2, h + 3};
+    for (; n >= 32; p += 32, n -= 32) for (int i = 0; i < 4; ++i) { uint64_t v; std::memcpy(&v, p + 8 * i, 8); s[i] = (s[i] ^ v) * 0x9E3779B97F4A7C15ull; s[i] ^= s[i] >> 32; }
+    h = mix(s[0], s + 1, 24);
+  }
   for (; n >= 8; p += 8, n -= 8) { uint64_t v; std::memcpy(&v, p, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ull; h ^= h >> 32; }
   for (; n; ++p, --n) h = (h ^ *p) * 0x100000001B3ull;
   return h;
@@ -42,7 +59,7 @@ uint64_t mix(uint64_t h, const void* data, size_t n) {
 
 class VulkanDraw final : public Card {
 public:
-  bool check_shaders = false;
+  bool check_shaders = false, for_window = false;
   ~VulkanDraw() override { close(); }
 
   bool open(std::string& why) {
@@ -51,9 +68,16 @@ public:
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     info.pApplicationInfo = &app;
+#ifdef _WIN32
+    const char* extras[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
+#else
+    const char* extras[] = {"VK_KHR_surface", "VK_EXT_headless_surface"};
+#endif
+    if (for_window) { info.enabledExtensionCount = 2; info.ppEnabledExtensionNames = extras; }
     if (create_instance_(&info, nullptr, &instance_) != VK_SUCCESS) { why = "Vulkan 1.3 could not be started"; return false; }
 #define X(name) if (!(name = (PFN_##name)get_instance_(instance_, #name))) { why = "missing " #name; return false; }
     S4_VK_INSTANCE(X)
+    if (for_window) { S4_VK_SURFACE(X) }
 #undef X
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(instance_, &n, nullptr);
@@ -93,38 +117,52 @@ public:
     queue.queueFamilyIndex = family_; queue.queueCount = 1; queue.pQueuePriorities = &priority;
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &want};
     device.queueCreateInfoCount = 1; device.pQueueCreateInfos = &queue;
+    const char* show = "VK_KHR_swapchain";
+    if (for_window) { device.enabledExtensionCount = 1; device.ppEnabledExtensionNames = &show; }
     if (vkCreateDevice(physical_, &device, nullptr, &device_) != VK_SUCCESS) { why = "the graphics card could not be opened"; return false; }
 #define X(name) if (!(name = (PFN_##name)vkGetDeviceProcAddr(device_, #name))) { why = "missing " #name; return false; }
     S4_VK_DEVICE(X)
+    if (for_window) { S4_VK_SHOW(X) }
 #undef X
     vkGetDeviceQueue(device_, family_, 0, &queue_);
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
     d24_ = usable(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    streams_ = families[family_].queueFlags & VK_QUEUE_COMPUTE_BIT;
+    // For tests: S4_SIGNED=0 is a card without formats for numbers with a sign, 1 uses them even if it says it cannot blend.
+    const char* signed_ones = check_shaders ? std::getenv("S4_SIGNED") : nullptr;
+    no_signed_ = signed_ones && *signed_ones == '0'; all_signed_ = signed_ones && *signed_ones == '1';
+    wide_ = usable(VK_FORMAT_R16G16B16A16_SNORM, drawable) ? VK_FORMAT_R16G16B16A16_SNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
 
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pool.queueFamilyIndex = family_;
     VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     std::vector<VkDescriptorSetLayoutBinding> bindings(1 + DrawPacket::sampler_slots);
     for (uint32_t i = 0; i < bindings.size(); ++i)
-      bindings[i] = {i, i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, i ? VkShaderStageFlags(VK_SHADER_STAGE_FRAGMENT_BIT) : VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+      bindings[i] = {i, i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, i ? VkShaderStageFlags(VK_SHADER_STAGE_FRAGMENT_BIT) : VkShaderStageFlags(stages), nullptr};
     VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     layout.bindingCount = (uint32_t)bindings.size(); layout.pBindings = bindings.data();
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * DrawPacket::sampler_slots}};
     VkDescriptorPoolCreateInfo descriptors{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     descriptors.maxSets = sets; descriptors.poolSizeCount = 2; descriptors.pPoolSizes = sizes;
-    if (vkCreateCommandPool(device_, &pool, nullptr, &commands_) || vkCreateFence(device_, &fence, nullptr, &fence_) ||
-        vkCreateDescriptorSetLayout(device_, &layout, nullptr, &set_layout_) || vkCreateDescriptorPool(device_, &descriptors, nullptr, &descriptors_)) { why = "Vulkan ran out of memory"; return false; }
-    const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4};
+    // Parts of the large buffer: one for each batch, then the streamed vertices. All of it is one binding, so its size has a limit.
+    segment_ = std::min<uint64_t>(256u << 20, limits_.maxStorageBufferRange) / 4 & ~uint64_t(255);
+    ring_size_ = segment_ * 4;
+    for (unsigned i = 0; i < batches_.size(); ++i) {
+      auto& k = batches_[i];
+      k.begin = segment_ * i;
+      if (vkCreateCommandPool(device_, &pool, nullptr, &k.commands) || vkCreateFence(device_, &fence, nullptr, &k.fence) || vkCreateDescriptorPool(device_, &descriptors, nullptr, &k.descriptors)) { why = "Vulkan ran out of memory"; return false; }
+      VkCommandBufferAllocateInfo buffer{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+      buffer.commandPool = k.commands; buffer.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; buffer.commandBufferCount = 1;
+      if (vkAllocateCommandBuffers(device_, &buffer, &k.command)) { why = "Vulkan ran out of memory"; return false; }
+    }
+    if (vkCreateDescriptorSetLayout(device_, &layout, nullptr, &set_layout_)) { why = "Vulkan ran out of memory"; return false; }
+    const VkPushConstantRange push{stages, 0, 4};
     VkPipelineLayoutCreateInfo pipe{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pipe.setLayoutCount = 1; pipe.pSetLayouts = &set_layout_; pipe.pushConstantRangeCount = 1; pipe.pPushConstantRanges = &push;
-    VkCommandBufferAllocateInfo buffer{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    buffer.commandPool = commands_; buffer.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; buffer.commandBufferCount = 1;
-    ring_size_ = std::min<uint64_t>(64u << 20, limits_.maxStorageBufferRange);
-    if (vkCreatePipelineLayout(device_, &pipe, nullptr, &layout_) || vkAllocateCommandBuffers(device_, &buffer, &command_) ||
-        !make_buffer(ring_, ring_size_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)) { why = "Vulkan ran out of memory"; return false; }
+    if (vkCreatePipelineLayout(device_, &pipe, nullptr, &layout_) || !make_buffer(ring_, ring_size_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)) { why = "Vulkan ran out of memory"; return false; }
     // Pixels for textures the shader names but the game never set would be a mistake: there is no stand-in picture.
     fault_ = name_.c_str();
-    return begin() || (why = "Vulkan could not start recording", false);
+    return begin(0) || (why = "Vulkan could not start recording", false);
   }
 
   const char* fault() const override { return fault_; }
@@ -133,6 +171,7 @@ public:
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
+    ++serial_;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     if (b.polygon >> 11 & 7) return fail("polygon offset");
@@ -147,10 +186,15 @@ public:
     const unsigned alpha = b.alpha_test & 8 ? b.alpha_test & 7 : 8;
     const Shader *vertex = shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
     if (!vertex || !pixel) return false;
+    // Anything the game can see that is still on the card comes back now, because that ends the batch.
+    // Streamed vertices this draw takes whole stay there.
 
     // Indices, always as separate triangles with the first corner first
     if (!triangles(packet)) return false;
     if (indices_.empty()) return true;
+    uint32_t low = ~0u;
+    for (const uint32_t i : indices_) low = std::min(low, i);
+    if (!ready(packet, *vertex, pixel, *to.memory, low)) return false;
 
     // Textures. The samplers check views and layouts the same way as for drawing on the CPU.
     std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots> views{};
@@ -164,7 +208,7 @@ public:
     Image* depth = nullptr;
     uint32_t width = ~0u, height = ~0u;
     for (unsigned i = 0; i < 8; ++i) if (to.color[i]) {
-      if (!(color[i] = target(*to.color[i]))) return false;
+      if (!(color[i] = target(*to.color[i], to.sign[i]))) return false;
       width = std::min(width, color[i]->width); height = std::min(height, color[i]->height);
     }
     if (to.depth) {
@@ -173,20 +217,24 @@ public:
       width = std::min(width, depth->width); height = std::min(height, depth->height);
     }
     // Data. After the pictures, because sending those can empty the buffer.
-    const size_t estimate = need(packet, *vertex, *pixel);
-    if (estimate > ring_size_) return fail("a draw with too much data");
-    if ((used_ + estimate > ring_size_ || sets_used_ == sets) && !flush()) return false;
+    if (!room(need(packet, *vertex, pixel), "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     uint32_t base = 0;
-    if (!upload(packet, *vertex, *pixel, *to.memory, base)) return false;
+    std::array<uint32_t, latte::TABLE_WORDS> table{};
+    bool from_card = false;
+    if (!upload(packet, *vertex, pixel, *to.memory, low, table, from_card)) return false;
+    base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
     const VkPipeline pipeline = make_pipeline(packet, *vertex, *pixel, to, color, depth);
     if (!pipeline) return false;
 
-    // Pictures drawn since the last barrier are finished before they are read
-    bool wait = false;
+    // Pictures drawn and vertices streamed since the last barrier are finished before they are read
+    bool wait = from_card && streaming_, looks = false;
     for (auto* s : sampled) if (s && s->drawn) wait = true;
-    const bool same = drawing_ && !to.clear_mask && !wait && !stale_ && color == attached_ && to.srgb == attached_srgb_ && depth == attached_depth_;
+    for (auto* s : sampled) if (s && s == depth) looks = true;          // the depth buffer in use as a texture: nothing writes to it
+    std::array<VkImageView, 8> view{};
+    for (unsigned i = 0; i < 8; ++i) if (color[i]) view[i] = to.srgb[i] ? color[i]->srgb : to.sign[i] && !color[i]->stand_in ? color[i]->sign : color[i]->view;
+    const bool same = drawing_ && !wait && !stale_ && view == attached_ && depth == attached_depth_ && looks == attached_looks_;
     if (!same) {
       end_drawing();
       barrier();
@@ -195,42 +243,131 @@ public:
       for (unsigned i = 0; i < 8; ++i) {
         at[i] = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         if (!color[i]) continue;
-        at[i].imageView = to.srgb[i] ? color[i]->srgb : color[i]->view; at[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        at[i].loadOp = (to.clear_mask >> i & 1) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-        at[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        at[i].imageView = view[i]; at[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL; at[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; at[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         count = i + 1;
       }
       VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
       r.renderArea.extent = {width, height}; r.layerCount = 1; r.colorAttachmentCount = count; r.pColorAttachments = at;
       if (depth) {
-        z.imageView = depth->view; z.imageLayout = VK_IMAGE_LAYOUT_GENERAL; z.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; z.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        z.imageView = depth->view; z.imageLayout = VK_IMAGE_LAYOUT_GENERAL; z.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; z.storeOp = looks ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE;
         r.pDepthAttachment = &z;
         if (to.depth->pixels.has_stencil()) r.pStencilAttachment = &z;
       }
       vkCmdBeginRendering(command_, &r);
-      drawing_ = true; attached_ = color; attached_depth_ = depth; attached_srgb_ = to.srgb;
+      drawing_ = true; attached_ = view; attached_depth_ = depth; attached_looks_ = looks;
     }
 
     VkDescriptorSet set;
-    if (!describe(*pixel, views, set)) return false;
+    if (!describe(pixel, views, set)) return false;
     vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
-    vkCmdPushConstants(command_, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4, &base);
+    vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
-    for (auto* c : color) if (c) c->drawn = true;
-    if (depth) depth->drawn = true;
+    for (auto* c : color) if (c) { c->drawn = true; ++c->version; }
+    if (depth && !looks) { depth->drawn = true; if ((b.depth_control & 6) == 6 || (b.depth_control & 1)) ++depth->version; }
     ++draws_;
+    return true;
+  }
+
+  // The vertex program as a compute shader. Its results stay in the last part of the large buffer.
+  bool stream(const DrawPacket& packet, GpuMemory& memory, const std::array<StreamTarget, 4>& to, const std::vector<uint32_t>& corners, unsigned& written) override {
+    if (!streams_) return fail("no compute on this graphics card");
+    std::array<uint32_t, 4> strides{};
+    for (unsigned i = 0; i < 4; ++i) strides[i] = to[i].stride;
+    const Shader* s = shader(packet, 0, {}, 0, 8, &strides);
+    if (!s) return false;
+    const auto& d = packet.draw;
+    const uint32_t total = d.count * d.instances;
+    if ((total + latte::STREAM_GROUP - 1) / latte::STREAM_GROUP > limits_.maxComputeWorkGroupCount[0]) return fail("too many streamed vertices");
+    std::array<uint32_t, 4> at{};
+    uint64_t bytes = 0;
+    for (unsigned i = 0; i < 4; ++i) if (s->from.streams >> i & 1) {
+      if (!to[i].ready || to[i].address & 3) return fail("stream buffer or its position never set");
+      bytes += uint64_t(total) * to[i].stride + 64;
+    }
+    if (bytes > segment_) return fail("too many streamed vertices");
+    uint32_t low = corners.empty() ? d.first : ~0u;
+    for (const uint32_t i : corners) low = std::min(low, i);
+    if (!ready(packet, *s, nullptr, memory, low)) return false;
+    // A place for the results. Whatever is still wanted there goes to memory first.
+    if (heap_ + bytes > segment_) heap_ = 0;
+    const uint32_t start = uint32_t(segment_ * batches_.size() + heap_);
+    if (!memory.vacate(start, (uint32_t)bytes)) return fail("the graphics card stopped answering");
+    // Words the program leaves out keep what memory has, so those bytes go along.
+    std::array<bool, 4> whole{};
+    size_t kept = 0;
+    for (unsigned i = 0; i < 4; ++i) if (s->from.streams >> i & 1) {
+      whole[i] = s->from.stream_words[i].count() == to[i].stride / 4;
+      if (whole[i]) continue;
+      if (!memory.settle(to[i].address, total * to[i].stride)) return fail("stream buffer memory");
+      kept += size_t(total) * to[i].stride;
+    }
+    indices_.assign(corners.begin(), corners.end());
+    if (!room(need(packet, *s, nullptr) + kept, "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
+    std::array<uint32_t, latte::TABLE_WORDS> table{};
+    bool from_card = false;
+    if (!upload(packet, *s, nullptr, memory, low, table, from_card)) return false;
+    uint32_t next = start;
+    for (unsigned i = 0; i < 4; ++i) if (s->from.streams >> i & 1) {
+      at[i] = next;
+      table[latte::STREAM_BUFFERS + i] = next / 4;
+      next += (total * to[i].stride + 63) & ~63u;
+    }
+    table[latte::STREAM_CORNERS] = indices_.empty() ? 0 : place(indices_.data(), indices_.size() * 4) / 4;
+    table[latte::STREAM_FIRST] = d.first; table[latte::STREAM_COUNT] = d.count; table[latte::STREAM_TOTAL] = total;
+    const uint32_t base = place(table.data(), sizeof table) / 4;
+    end_drawing();
+    // Not between streams, unless one reads another: they never write to the same place
+    if (!streaming_ || from_card || start < last_heap_) barrier();
+    last_heap_ = start;
+    bool copied = false;
+    for (unsigned i = 0; i < 4; ++i) if ((s->from.streams >> i & 1) && !whole[i]) {
+      const auto* old = memory.read(to[i].address, total * to[i].stride, scratch_);
+      if (!old) return fail("stream buffer memory");
+      const VkBufferCopy c{place(old, size_t(total) * to[i].stride), at[i], VkDeviceSize(total) * to[i].stride};
+      if (!copied) barrier();
+      vkCmdCopyBuffer(command_, ring_.buffer, ring_.buffer, 1, &c);
+      copied = true;
+    }
+    if (copied) barrier();
+    auto& pipeline = pipelines_[mix(6, &s->id, sizeof s->id)];
+    if (!pipeline) {
+      VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+      info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, s->module, "main", nullptr};
+      info.layout = layout_;
+      if (vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline)) { pipeline = VK_NULL_HANDLE; return fail("the graphics driver refused a pipeline"); }
+    }
+    VkDescriptorSet set;
+    if (!describe(nullptr, {}, set)) return false;
+    vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &set, 0, nullptr);
+    vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
+    vkCmdDispatch(command_, (total + latte::STREAM_GROUP - 1) / latte::STREAM_GROUP, 1, 1);
+    streaming_ = true;
+    heap_ = next - segment_ * batches_.size();
+    for (unsigned i = 0; i < 4; ++i) if ((s->from.streams >> i & 1) && !memory.hold(to[i].address, total * to[i].stride, at[i])) return fail("stream buffer memory");
+    written = s->from.streams;
+    ++count_.streams;
+    return true;
+  }
+  bool fetch(uint32_t offset, uint32_t bytes, uint8_t* to) override {
+    if (!flush(true)) return false;
+    std::memcpy(to, ring_.data + offset, bytes);
     return true;
   }
 
   bool read(ColorSurface& c) override {
     auto* image = find(c.card.id);
     if (!image) return fail("a picture is no longer on the graphics card");
-    const unsigned each = color::bytes(c.s.format);
+    const unsigned each = image->stand_in ? 8 : color::bytes(c.s.format);
     const uint8_t* p = fetch(*image, VK_IMAGE_ASPECT_COLOR_BIT, each);
     if (!p) return false;
+    if (image->stand_in) {
+      for (size_t i = 0; i < c.pixels.size(); ++i) { uint64_t v; std::memcpy(&v, p + i * 8, 8); c.pixels[i] = color::pack(c.s.format, color::unpack(wide(), v, true), true); }
+      return true;
+    }
     for (size_t i = 0; i < c.pixels.size(); ++i) { uint64_t v = 0; std::memcpy(&v, p + i * each, each); c.pixels[i] = v; }
     return true;
   }
@@ -245,10 +382,12 @@ public:
     for (size_t i = 0; i < n; ++i) {
       uint32_t v = 0;
       std::memcpy(&v, p + i * (to.kind == 1 ? 2 : 4), to.kind == 1 ? 2 : 4);
-      if (to.kind == 3) v = d24_ ? v & 0xFFFFFF : to.encode(std::bit_cast<float>(v));
+      if (to.kind == 3 && d24_) v &= 0xFFFFFF;
+      else if (to.kind >= 2 && to.kind <= 5) v = to.encode(std::bit_cast<float>(v));
       to.depth[i] = v;
     }
-    if (to.has_stencil() && !to.stencil.empty()) {
+    if (to.has_stencil()) {
+      to.stencil.resize(n);
       if (!(p = fetch(*image, VK_IMAGE_ASPECT_STENCIL_BIT, 1))) return false;
       std::memcpy(to.stencil.data(), p, n);
     }
@@ -257,23 +396,261 @@ public:
   void drop(uint64_t id) override {
     const auto it = targets_.find(id);
     if (it == targets_.end()) return;
-    retired_.push_back(std::move(it->second));                       // the card may still be drawing to it
+    retire(it->second);
     targets_.erase(it);
+  }
+  bool can_sample(const DepthSurface& d) const override {
+    return usable(depth_format(d.pixels.kind), VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+  }
+  bool clear(ColorSurface& c, uint64_t bits, bool sign) override {
+    Image* i = target(c, sign, true);
+    if (!i) return false;
+    const auto v = color::unpack(c.s.format, bits, i->stand_in);
+    VkClearColorValue value;
+    std::copy_n(v.begin(), 4, value.float32);
+    const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    end_drawing();
+    barrier();
+    vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    i->drawn = true; ++i->version;
+    return true;
+  }
+  // which: 1 depth, 2 stencil. Clearing one of them needs a buffer that has the other.
+  bool clear(DepthSurface& d, uint32_t which, float z, uint8_t stencil) override {
+    const bool marks = d.pixels.has_stencil(), whole = (which & 1) && ((which & 2) || !marks);
+    Image* i = target(d, whole);
+    if (!i) return false;
+    VkClearDepthStencilValue value{std::clamp(z, 0.f, 1.f), stencil};
+    if (d.pixels.kind == 4 || d.pixels.kind == 5) value.depth = color::widen_depth(d.pixels.encode(z));
+    const VkImageSubresourceRange all{(which & 1 ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : 0u) | ((which & 2) && marks ? VkImageAspectFlags(VK_IMAGE_ASPECT_STENCIL_BIT) : 0u), 0, 1, 0, 1};
+    if (!all.aspectMask) return true;
+    end_drawing();
+    barrier();
+    vkCmdClearDepthStencilImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    i->drawn = true; ++i->version;
+    return true;
+  }
+  bool copy(ColorSurface& from, ColorSurface& to, uint32_t width, uint32_t height) override {
+    Image *a = target(from, false), *b = a ? target(to, false) : nullptr;
+    // The second may have moved the first: ask again
+    if (!b || !(a = find(from.card.id)) || a->format != b->format) return false;
+    between(*a, VK_IMAGE_ASPECT_COLOR_BIT, *b, width, height);
+    b->drawn = true; ++b->version;
+    return true;
+  }
+  bool copy(DepthSurface& from, ColorSurface& to, uint32_t width, uint32_t height) override {
+    if (from.pixels.kind != 1 && from.pixels.kind != 6) return fail("depth copy of this format");
+    Image *a = target(from), *b = a ? target(to, false) : nullptr;
+    if (!b || !(a = find(from.card.id))) return false;
+    if (!through(*a, VK_IMAGE_ASPECT_DEPTH_BIT, *b, VK_IMAGE_ASPECT_COLOR_BIT, width, height, from.pixels.kind == 1 ? 2 : 4)) return false;
+    b->drawn = true; ++b->version;
+    return true;
+  }
+  uint64_t keep_screen(ColorSurface& c, uint32_t width, uint32_t height) override {
+    Image* from = target(c, false);
+    if (!from || from->stand_in || width > from->width || height > from->height) return 0;
+    uint64_t id = 0;
+    for (auto& [k, s] : screens_) if (!s.taken && s.image.width == width && s.image.height == height && s.image.format == from->format) id = k;
+    if (!id) {
+      id = next_id_++;
+      if (!make_image(screens_[id].image, width, height, 1, from->format, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) { screens_.erase(id); return 0; }
+      from = find(c.card.id);
+    }
+    auto& s = screens_[id];
+    s.taken = true;
+    between(*from, VK_IMAGE_ASPECT_COLOR_BIT, s.image, width, height);
+    return id;
+  }
+  bool read_screen(uint64_t id, std::vector<uint32_t>& rgba) override {
+    const auto it = screens_.find(id);
+    if (it == screens_.end()) return fail("a picture is no longer on the graphics card");
+    const uint8_t* p = fetch(it->second.image, VK_IMAGE_ASPECT_COLOR_BIT, 4);
+    if (!p) return false;
+    rgba.resize(size_t(it->second.image.width) * it->second.image.height);
+    for (size_t i = 0; i < rgba.size(); ++i) { uint32_t v; std::memcpy(&v, p + i * 4, 4); rgba[i] = ppc::swapped(v); }
+    return true;
+  }
+  bool window(void* program, void* handle, uint32_t width, uint32_t height) override {
+    if (!for_window) return fail("opened without a window");
+#ifdef _WIN32
+    const auto create = (CreateWin32Surface)(void*)get_instance_(instance_, "vkCreateWin32SurfaceKHR");
+    const Win32Surface info{WIN32_SURFACE, nullptr, 0, (HINSTANCE)program, (HWND)handle};
+#else
+    (void)program; (void)handle;                                       // for tests: a window nobody sees
+    const auto create = (PFN_vkCreateHeadlessSurfaceEXT)get_instance_(instance_, "vkCreateHeadlessSurfaceEXT");
+    const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT, nullptr, 0};
+#endif
+    VkBool32 fits = VK_FALSE;
+    if (!create || create(instance_, &info, nullptr, &surface_) || vkGetPhysicalDeviceSurfaceSupportKHR(physical_, family_, surface_, &fits) || !fits) return fail("the graphics card cannot draw in a window");
+    VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (auto& b : batches_) if (vkCreateSemaphore(device_, &signal, nullptr, &b.arrived)) return fail("the graphics card is out of memory");
+    return resize(width, height);
+  }
+  // Pictures for the window, as many as the card wants to have at once. Called again when the window changes.
+  bool resize(uint32_t width, uint32_t height) override {
+    if (!surface_) return fail("no window");
+    wanted_width_ = width; wanted_height_ = height;
+    VkSurfaceCapabilitiesKHR can;
+    if (!flush(true) || vkDeviceWaitIdle(device_) || vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &can)) return fail("the window is gone");
+    if (can.currentExtent.width != 0xFFFFFFFF) { width = can.currentExtent.width; height = can.currentExtent.height; }
+    else { width = std::clamp(width, can.minImageExtent.width, can.maxImageExtent.width); height = std::clamp(height, can.minImageExtent.height, can.maxImageExtent.height); }
+    out_width_ = width; out_height_ = height;
+    if (!width || !height) return true;                                // minimized: nothing to show until it comes back
+    uint32_t n = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(n);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, formats.data());
+    const VkSurfaceFormatKHR* chosen = nullptr;                        // the game's colors are finished: no other conversion
+    for (const auto& f : formats) if (f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) { chosen = &f; break; }
+    if (!chosen || !(can.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return fail("the window has no usable format");
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &n, nullptr);
+    std::vector<VkPresentModeKHR> modes(n);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &n, modes.data());
+    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    info.surface = surface_; info.minImageCount = std::max(can.minImageCount + 1, 3u);
+    if (can.maxImageCount) info.minImageCount = std::min(info.minImageCount, can.maxImageCount);
+    info.imageFormat = chosen->format; info.imageColorSpace = chosen->colorSpace; info.imageExtent = {width, height}; info.imageArrayLayers = 1;
+    info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT; info.preTransform = can.currentTransform;
+    info.compositeAlpha = can.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    // Mailbox never makes the game wait for the screen and never tears. Every card has the other one.
+    info.presentMode = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_MAILBOX_KHR) != modes.end() ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+    info.clipped = VK_TRUE; info.oldSwapchain = chain_;
+    VkSwapchainKHR made = VK_NULL_HANDLE;
+    const bool ok = !vkCreateSwapchainKHR(device_, &info, nullptr, &made);
+    vkDestroySwapchainKHR(device_, chain_, nullptr);
+    for (auto s : shown_) vkDestroySemaphore(device_, s, nullptr);
+    shown_.clear(); outs_.clear();
+    chain_ = made;
+    if (!ok) return fail("the window has no pictures");
+    vkGetSwapchainImagesKHR(device_, chain_, &n, nullptr);
+    outs_.resize(n); shown_.resize(n);
+    vkGetSwapchainImagesKHR(device_, chain_, &n, outs_.data());
+    VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (auto& s : shown_) if (vkCreateSemaphore(device_, &signal, nullptr, &s)) return fail("the graphics card is out of memory");
+    return true;
+  }
+  // Puts a kept screen in the window, as large as it fits, with black around it.
+  bool present(uint64_t id) override {
+    const auto it = screens_.find(id);
+    if (!surface_ || it == screens_.end()) return fail("no picture for the window");
+    if (!out_width_ || !out_height_) return resize(wanted_width_, wanted_height_);
+    uint32_t which = 0;
+    VkResult got = vkAcquireNextImageKHR(device_, chain_, 1000000000ull, batches_[now_].arrived, VK_NULL_HANDLE, &which);
+    if (got == VK_ERROR_OUT_OF_DATE_KHR) return resize(wanted_width_, wanted_height_);      // this one is lost, the next one fits
+    if (got != VK_SUCCESS && got != VK_SUBOPTIMAL_KHR) return got == VK_TIMEOUT || got == VK_NOT_READY ? true : fail("the window is gone");
+    const Image& from = it->second.image;
+    end_drawing();
+    barrier();
+    auto turn = [&](VkImageLayout a, VkImageLayout b, VkAccessFlags before, VkAccessFlags after) {
+      VkImageMemoryBarrier m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+      m.srcAccessMask = before; m.dstAccessMask = after; m.oldLayout = a; m.newLayout = b; m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      m.image = outs_[which]; m.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
+    };
+    turn(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+    const VkClearColorValue black{};
+    const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(command_, outs_[which], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+    turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    const double size = std::min(double(out_width_) / from.width, double(out_height_) / from.height);
+    const int32_t w = std::max(1, int32_t(from.width * size + .5)), h = std::max(1, int32_t(from.height * size + .5)), x = (int32_t(out_width_) - w) / 2, y = (int32_t(out_height_) - h) / 2;
+    VkImageBlit b{};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = {int32_t(from.width), int32_t(from.height), 1};
+    b.dstOffsets[0] = {x, y, 0}; b.dstOffsets[1] = {x + w, y + h, 1};
+    vkCmdBlitImage(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, outs_[which], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+    turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
+    if (!flush(false, batches_[now_].arrived, shown_[which])) return false;
+    VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    info.waitSemaphoreCount = 1; info.pWaitSemaphores = &shown_[which]; info.swapchainCount = 1; info.pSwapchains = &chain_; info.pImageIndices = &which;
+    got = vkQueuePresentKHR(queue_, &info);
+    ++presented_;
+    if (got == VK_ERROR_OUT_OF_DATE_KHR || got == VK_SUBOPTIMAL_KHR) return resize(wanted_width_, wanted_height_);
+    return got == VK_SUCCESS || fail("the window is gone");
+  }
+  uint64_t presented() const override { return presented_; }
+  // A small copy of a kept screen, on its way back with this batch. Read when the card is done with it anyway.
+  bool watch(uint64_t id, uint64_t tag) override {
+    const auto it = screens_.find(id);
+    if (it == screens_.end()) return false;
+    if (!looks_.buffer && !make_buffer(looks_, look_bytes * batches_.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
+    if (!small_.image && !make_image(small_, look_width, look_height, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+    if (batches_[now_].watching && !flush()) return false;             // room for one in each batch
+    end_drawing();
+    barrier();
+    VkImageBlit b{};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = {int32_t(it->second.image.width), int32_t(it->second.image.height), 1};
+    b.dstOffsets[1] = {int32_t(look_width), int32_t(look_height), 1};
+    vkCmdBlitImage(command_, it->second.image.image, VK_IMAGE_LAYOUT_GENERAL, small_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
+    barrier();
+    VkBufferImageCopy c{};
+    c.bufferOffset = now_ * look_bytes; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; c.imageExtent = {look_width, look_height, 1};
+    vkCmdCopyImageToBuffer(command_, small_.image, VK_IMAGE_LAYOUT_GENERAL, looks_.buffer, 1, &c);
+    batches_[now_].watching = true; batches_[now_].tag = tag;
+    return true;
+  }
+  std::vector<Look> watched(bool all) override {
+    if (all) flush(true);
+    return std::exchange(seen_, {});
+  }
+  uint64_t texture_bytes() const override { return texture_bytes_; }
+  void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
+  void touched(uint32_t at, uint32_t bytes) override {
+    for (auto& [key, k] : known_) for (unsigned i = 0; i < k.count && k.sure; ++i)
+      if (uint64_t(at) + bytes > k.at[i] && at < uint64_t(k.at[i]) + k.bytes[i]) k.sure = false;
+  }
+  void next_frame() override {
+    ++frame_;
+    flush();
+    // Pictures nobody used lately. The more there are, the sooner they go.
+    const uint64_t patience = texture_bytes_ > (512ull << 20) ? 2 : texture_bytes_ > (256ull << 20) ? 60 : 600;
+    std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
+    std::erase_if(known_, [&](auto& k) { return k.second.used + 600 < frame_; });
+  }
+  std::string report() const override {
+    char text[400];
+    const double each = frame_ > 1 ? double(frame_ - 1) : 1;
+    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies. %zu shaders, %zu pipelines, %.0f MB of textures",
+                  double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
+                  double(count_.looked) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
+    return text;
   }
 
 private:
-  static constexpr uint32_t sets = 4096;
+  static constexpr uint32_t sets = 2048;
+  static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+  static constexpr VkFormatFeatureFlags drawable = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 #define X(name) PFN_##name name = nullptr;
-  S4_VK_INSTANCE(X) S4_VK_DEVICE(X)
+  S4_VK_INSTANCE(X) S4_VK_DEVICE(X) S4_VK_SURFACE(X) S4_VK_SHOW(X)
 #undef X
   struct Buffer { VkBuffer buffer = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; uint8_t* data = nullptr; uint64_t size = 0; };
   struct Image {
-    VkImage image = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE, srgb = VK_NULL_HANDLE;
+    VkImage image = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE, srgb = VK_NULL_HANDLE, sign = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED; VkImageAspectFlags aspects = 0;
-    uint32_t width = 0, height = 0, levels = 1;
+    uint32_t width = 0, height = 0, levels = 1, layers = 1;
     bool drawn = false;                          // drawn to since the last barrier
-    uint64_t used = 0;
+    bool stand_in = false;                       // numbers with a sign in a wider format, because the card cannot draw the real one
+    uint64_t serial = 0;                         // the draw that used it last
+    uint64_t used = 0, version = 1, copied = 0, bytes = 0;            // version: changes with the contents. copied: the version this one was made from
     std::map<uint32_t, VkImageView> views;       // other channel orders
+  };
+  struct Screen { Image image; bool taken = false; };
+  // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
+  // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // A sum of every sixteenth piece of 256 bytes, from the given one on
+  static uint64_t part_of(uint64_t h, const uint8_t* p, uint32_t n, unsigned which) {
+    for (uint64_t at = which * 256u; at < n; at += 4096) h = mix(h, p + at, std::min<uint64_t>(256, n - at));
+    return h;
+  }
+  struct Batch {
+    VkCommandPool commands = VK_NULL_HANDLE; VkCommandBuffer command = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE; VkDescriptorPool descriptors = VK_NULL_HANDLE;
+    VkSemaphore arrived = VK_NULL_HANDLE;        // the window has a free picture
+    uint64_t begin = 0;                          // its part of the large buffer
+    bool busy = false;
+    bool watching = false; uint64_t tag = 0;     // it brings a small copy of a screen back
+    std::vector<Image> retired;                  // pictures that go when the card is done with this batch
   };
   struct Shader { latte::Translation from; VkShaderModule module = VK_NULL_HANDLE; uint64_t id = 0; };
 
@@ -287,24 +664,39 @@ private:
   VkPhysicalDeviceMemoryProperties memory_{};
   uint32_t family_ = 0;
   VkQueue queue_ = VK_NULL_HANDLE;
-  VkCommandPool commands_ = VK_NULL_HANDLE;
+  VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+  VkSwapchainKHR chain_ = VK_NULL_HANDLE;
+  std::vector<VkImage> outs_;                    // the window's pictures
+  std::vector<VkSemaphore> shown_;               // for each of them: ready to be shown
+  uint32_t out_width_ = 0, out_height_ = 0, wanted_width_ = 0, wanted_height_ = 0;
+  uint64_t presented_ = 0;
+  static constexpr uint32_t look_width = 320, look_height = 180, look_bytes = look_width * look_height * 4;
+  Buffer looks_;                                 // small copies of screens, one for each batch
+  Image small_;
+  std::vector<Look> seen_;
+  std::array<Batch, 3> batches_;
+  unsigned now_ = 0;                             // the batch being written
   VkCommandBuffer command_ = VK_NULL_HANDLE;
-  VkFence fence_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
-  VkDescriptorPool descriptors_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
-  bool anisotropy_ = false, mirror_once_ = false, d24_ = false;
+  bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
+  VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
   const char* fault_ = "";
   Buffer ring_, back_;                           // back: pictures on their way from the card
-  uint64_t ring_size_ = 0, used_ = 0, next_id_ = 1, clock_ = 0, draws_ = 0;
+  uint64_t ring_size_ = 0, segment_ = 0, used_ = 0, next_id_ = 1, frame_ = 1, draws_ = 0, heap_ = 0, texture_bytes_ = 0;
+  uint32_t last_heap_ = 0;
+  uint64_t serial_ = 0;
+  bool streaming_ = false;                       // vertices were streamed since the last barrier
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies; double waited; } count_{};
   uint32_t sets_used_ = 0;
   bool drawing_ = false, stale_ = false;          // stale: something was copied into a picture since rendering began
-  std::array<Image*, 8> attached_{};
-  std::array<bool, 8> attached_srgb_{};
+  std::array<VkImageView, 8> attached_{};
   Image* attached_depth_ = nullptr;
+  bool attached_looks_ = false;
   std::map<uint64_t, Image> targets_, textures_;
-  std::vector<Image> retired_;
+  std::map<uint64_t, Known> known_;
+  std::map<uint64_t, Screen> screens_;
   std::map<uint64_t, Shader> shaders_;
   std::map<uint64_t, VkPipeline> pipelines_;
   std::map<uint64_t, VkSampler> samplers_;
@@ -335,16 +727,24 @@ private:
       vkDeviceWaitIdle(device_);
       for (auto& [id, i] : targets_) destroy(i);
       for (auto& [id, i] : textures_) destroy(i);
-      for (auto& i : retired_) destroy(i);
+      for (auto& [id, s] : screens_) destroy(s.image);
+      destroy(small_);
+      vkDestroyBuffer(device_, looks_.buffer, nullptr); vkFreeMemory(device_, looks_.memory, nullptr);
+      for (auto& b : batches_) for (auto& i : b.retired) destroy(i);
       for (auto& [id, s] : shaders_) vkDestroyShaderModule(device_, s.module, nullptr);
       for (auto& [id, p] : pipelines_) vkDestroyPipeline(device_, p, nullptr);
       for (auto& [id, s] : samplers_) vkDestroySampler(device_, s, nullptr);
       for (auto* b : {&ring_, &back_}) { vkDestroyBuffer(device_, b->buffer, nullptr); vkFreeMemory(device_, b->memory, nullptr); }
-      vkDestroyPipelineLayout(device_, layout_, nullptr); vkDestroyDescriptorPool(device_, descriptors_, nullptr); vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
-      vkDestroyFence(device_, fence_, nullptr); vkDestroyCommandPool(device_, commands_, nullptr);
+      vkDestroyPipelineLayout(device_, layout_, nullptr); vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
+      for (auto& b : batches_) { vkDestroyDescriptorPool(device_, b.descriptors, nullptr); vkDestroyFence(device_, b.fence, nullptr); vkDestroyCommandPool(device_, b.commands, nullptr); }
+      for (auto& b : batches_) vkDestroySemaphore(device_, b.arrived, nullptr);
+      for (auto s : shown_) vkDestroySemaphore(device_, s, nullptr);
+      if (chain_) vkDestroySwapchainKHR(device_, chain_, nullptr);
       vkDestroyDevice(device_, nullptr);
       device_ = VK_NULL_HANDLE;
     }
+    if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
+    surface_ = VK_NULL_HANDLE;
     if (instance_ && vkDestroyInstance) vkDestroyInstance(instance_, nullptr);
     instance_ = VK_NULL_HANDLE;
   }
@@ -369,7 +769,10 @@ private:
     return allocate(r, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT, b.memory) &&
            !vkBindBufferMemory(device_, b.buffer, b.memory, 0) && !vkMapMemory(device_, b.memory, 0, VK_WHOLE_SIZE, 0, (void**)&b.data);
   }
-  bool begin() {
+  bool begin(unsigned batch) {
+    now_ = batch;
+    command_ = batches_[now_].command;
+    used_ = batches_[now_].begin; sets_used_ = 0;
     VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     return vkBeginCommandBuffer(command_, &info) == VK_SUCCESS;
@@ -378,33 +781,49 @@ private:
   void barrier() {
     VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     m.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT; m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, nullptr, 0, nullptr);
+    vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &m, 0, nullptr, 0, nullptr);
     for (auto& [id, i] : targets_) i.drawn = false;
-    stale_ = false;
+    stale_ = false; streaming_ = false;
   }
   void end_drawing() { if (drawing_) vkCmdEndRendering(command_); drawing_ = false; }
-  bool flush() {
+  void retire(Image& i) { texture_bytes_ -= i.bytes; i.bytes = 0; batches_[now_].retired.push_back(std::move(i)); i = {}; }   // the card may still be using it
+  bool finished(Batch& b) {
+    if (!b.busy) return true;
+    const auto start = std::chrono::steady_clock::now();
+    if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering");
+    count_.waited += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); ++count_.waits;
+    vkResetFences(device_, 1, &b.fence);
+    vkResetCommandPool(device_, b.commands, 0);
+    vkResetDescriptorPool(device_, b.descriptors, 0);
+    for (auto& i : b.retired) destroy(i);
+    b.retired.clear();
+    if (b.watching) {
+      std::vector<uint32_t> cells(look_width * look_height);
+      std::memcpy(cells.data(), looks_.data + size_t(&b - batches_.data()) * look_bytes, look_bytes);
+      for (auto& v : cells) v = ppc::swapped(v);
+      seen_.push_back(Look::of(b.tag, cells.data(), cells.size()));
+      b.watching = false;
+    }
+    b.busy = false;
+    return true;
+  }
+  // Hands over what was collected. wait: until the card has done it, because its results are wanted here.
+  bool flush(bool wait = false, VkSemaphore after = VK_NULL_HANDLE, VkSemaphore then = VK_NULL_HANDLE) {
     end_drawing();
     barrier();
     VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     info.commandBufferCount = 1; info.pCommandBuffers = &command_;
-    if (vkEndCommandBuffer(command_) || vkQueueSubmit(queue_, 1, &info, fence_) || vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering");
-    vkResetFences(device_, 1, &fence_);
-    vkResetCommandPool(device_, commands_, 0);
-    vkResetDescriptorPool(device_, descriptors_, 0);
-    used_ = 0; sets_used_ = 0;
-    for (auto& i : retired_) destroy(i);
-    retired_.clear();
-    ++clock_;
-    // A changing full-size texture can consume gigabytes before 2000 entries.
-    // The submission fence has completed. Keep recently reused images.
-    if (textures_.size() > 96) std::erase_if(textures_, [&](auto& t) {
-      if (t.second.used + 4 > clock_) return false;
-      destroy(t.second);
-      return true;
-    });
-    return begin() || fail("the graphics card stopped answering");
+    const VkPipelineStageFlags at = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    if (after) { info.waitSemaphoreCount = 1; info.pWaitSemaphores = &after; info.pWaitDstStageMask = &at; }
+    if (then) { info.signalSemaphoreCount = 1; info.pSignalSemaphores = &then; }
+    if (vkEndCommandBuffer(command_) || vkQueueSubmit(queue_, 1, &info, batches_[now_].fence)) return fail("the graphics card stopped answering");
+    count_.data += used_ - batches_[now_].begin; ++count_.batches;
+    batches_[now_].busy = true;
+    if (wait) for (auto& b : batches_) if (!finished(b)) return false;
+    const unsigned next = (now_ + 1) % batches_.size();
+    return finished(batches_[next]) && (begin(next) || fail("the graphics card stopped answering"));
   }
+  uint64_t limit() const { return batches_[now_].begin + segment_; }
   uint32_t place(const void* data, size_t bytes, size_t align = 4) {
     used_ = (used_ + align - 1) / align * align;
     const uint32_t at = (uint32_t)used_;
@@ -416,13 +835,13 @@ private:
   // ---- pictures ----
   void destroy(Image& i) {
     for (auto& [order, v] : i.views) vkDestroyImageView(device_, v, nullptr);
-    vkDestroyImageView(device_, i.srgb, nullptr); vkDestroyImageView(device_, i.view, nullptr);
+    vkDestroyImageView(device_, i.srgb, nullptr); vkDestroyImageView(device_, i.sign, nullptr); vkDestroyImageView(device_, i.view, nullptr);
     vkDestroyImage(device_, i.image, nullptr); vkFreeMemory(device_, i.memory, nullptr);
     i = {};
   }
   VkImageView view_of(const Image& i, VkFormat format, VkImageAspectFlags aspects, VkComponentMapping order = {}) {
     VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    v.image = i.image; v.viewType = VK_IMAGE_VIEW_TYPE_2D; v.format = format; v.components = order; v.subresourceRange = {aspects, 0, i.levels, 0, 1};
+    v.image = i.image; v.viewType = i.layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D; v.format = format; v.components = order; v.subresourceRange = {aspects, 0, i.levels, 0, i.layers};
     VkImageView out = VK_NULL_HANDLE;
     vkCreateImageView(device_, &v, nullptr, &out);
     return out;
@@ -447,8 +866,34 @@ private:
       case 0x33: return VK_FORMAT_BC3_UNORM_BLOCK;
       case 0x34: return VK_FORMAT_BC4_UNORM_BLOCK;
       case 0x35: return VK_FORMAT_BC5_UNORM_BLOCK;
+      case color::RGBA32F: return VK_FORMAT_R32G32B32A32_SFLOAT;
       default: return VK_FORMAT_UNDEFINED;
     }
+  }
+  static VkFormat signed_of(VkFormat f) {
+    switch (f) {
+      case VK_FORMAT_R8_UNORM: return VK_FORMAT_R8_SNORM;
+      case VK_FORMAT_R8G8_UNORM: return VK_FORMAT_R8G8_SNORM;
+      case VK_FORMAT_R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_SNORM;
+      case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return VK_FORMAT_A2B10G10R10_SNORM_PACK32;
+      case VK_FORMAT_R16_UNORM: return VK_FORMAT_R16_SNORM;
+      case VK_FORMAT_R16G16_UNORM: return VK_FORMAT_R16G16_SNORM;
+      case VK_FORMAT_R16G16B16A16_UNORM: return VK_FORMAT_R16G16B16A16_SNORM;
+      case VK_FORMAT_BC4_UNORM_BLOCK: return VK_FORMAT_BC4_SNORM_BLOCK;
+      case VK_FORMAT_BC5_UNORM_BLOCK: return VK_FORMAT_BC5_SNORM_BLOCK;
+      default: return VK_FORMAT_UNDEFINED;
+    }
+  }
+  // Whether the card can read or draw a format with signs as it is. What it asks: see `drawable`.
+  bool signs(VkFormat f, bool draw) const {
+    const VkFormat s = signed_of(f);
+    // Ten bits with signs always get the stand-in for drawing: few cards have them, and llvmpipe loses their two bits of alpha
+    if (draw && f == VK_FORMAT_A2B10G10R10_UNORM_PACK32) return false;
+    return s && !no_signed_ && usable(s, draw ? drawable & ~(all_signed_ ? VkFormatFeatureFlags(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) : 0u) : VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+  }
+  unsigned wide() const { return wide_ == VK_FORMAT_R16G16B16A16_SNORM ? color::RGBA16 : color::RGBA16F; }
+  VkFormat depth_format(unsigned kind) const {
+    return kind == 1 ? VK_FORMAT_D16_UNORM : kind == 2 || kind == 4 || kind == 6 ? VK_FORMAT_D32_SFLOAT : kind == 3 && d24_ ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
   }
   static VkFormat srgb_of(VkFormat f) {
     switch (f) {
@@ -459,43 +904,68 @@ private:
       default: return VK_FORMAT_UNDEFINED;
     }
   }
-  bool make_image(Image& i, uint32_t width, uint32_t height, uint32_t levels, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspects) {
+  bool make_image(Image& i, uint32_t width, uint32_t height, uint32_t levels, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspects, uint32_t layers = 1) {
     if (width > limits_.maxImageDimension2D || height > limits_.maxImageDimension2D) return fail("a picture too large for the graphics card");
     const VkFormat other = aspects == VK_IMAGE_ASPECT_COLOR_BIT ? srgb_of(format) : VK_FORMAT_UNDEFINED;
+    const bool sign = aspects == VK_IMAGE_ASPECT_COLOR_BIT && signs(format, usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    info.flags = other ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
-    info.imageType = VK_IMAGE_TYPE_2D; info.format = format; info.extent = {width, height, 1}; info.mipLevels = levels; info.arrayLayers = 1;
+    info.flags = (other || sign ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0) | (layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0);
+    info.imageType = VK_IMAGE_TYPE_2D; info.format = format; info.extent = {width, height, 1}; info.mipLevels = levels; info.arrayLayers = layers;
     info.samples = VK_SAMPLE_COUNT_1_BIT; info.tiling = VK_IMAGE_TILING_OPTIMAL; info.usage = usage; info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (vkCreateImage(device_, &info, nullptr, &i.image)) return fail("the graphics card is out of memory");
     VkMemoryRequirements r;
     vkGetImageMemoryRequirements(device_, i.image, &r);
     if (!allocate(r, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, i.memory) || vkBindImageMemory(device_, i.image, i.memory, 0)) return fail("the graphics card is out of memory");
-    i.format = format; i.aspects = aspects; i.width = width; i.height = height; i.levels = levels;
+    i.format = format; i.aspects = aspects; i.width = width; i.height = height; i.levels = levels; i.layers = layers;
+    // A view of a depth buffer for drawing has both parts, one for reading only the depth
     i.view = view_of(i, format, aspects);
     if (other) i.srgb = view_of(i, other, aspects);
-    if (!i.view || (other && !i.srgb)) return fail("the graphics card is out of memory");
+    if (sign) i.sign = view_of(i, signed_of(format), aspects);
+    if (!i.view || (other && !i.srgb) || (sign && !i.sign)) return fail("the graphics card is out of memory");
     end_drawing();
     VkImageMemoryBarrier m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     m.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; m.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-    m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; m.image = i.image; m.subresourceRange = {aspects, 0, levels, 0, 1};
+    m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; m.image = i.image; m.subresourceRange = {aspects, 0, levels, 0, layers};
     vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
     return true;
   }
   // Rows of pixels or blocks into one level or aspect. The bytes go through the large buffer.
   uint8_t* into(size_t bytes, uint32_t& at) {
     used_ = (used_ + 15) & ~uint64_t(15);
-    if (used_ + bytes > ring_size_) return nullptr;
+    if (used_ + bytes > limit()) return nullptr;
     at = (uint32_t)used_;
     used_ += bytes;
     return ring_.data + at;
   }
-  bool room(size_t bytes) { return bytes + 64 > ring_size_ ? fail("a picture too large to send") : used_ + bytes + 64 <= ring_size_ || flush(); }
-  void copy_in(Image& i, uint32_t at, uint32_t row, uint32_t level, VkImageAspectFlags aspect, uint32_t width, uint32_t height) {
+  bool room(size_t bytes, const char* why = "a picture too large to send") { return bytes + 64 > segment_ ? fail(why) : used_ + bytes + 64 <= limit() || flush(); }
+  // Whole pictures from one image to another of the same format
+  void between(Image& from, VkImageAspectFlags aspect, Image& to, uint32_t width, uint32_t height) {
+    end_drawing();
+    barrier();
+    VkImageCopy c{};
+    c.srcSubresource = c.dstSubresource = {aspect, 0, 0, 1}; c.extent = {width, height, 1};
+    vkCmdCopyImage(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, to.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    stale_ = true; ++count_.copies;
+  }
+  // The same between a depth buffer and a color picture with the same bytes: through the large buffer, all on the card
+  bool through(Image& from, VkImageAspectFlags a, Image& to, VkImageAspectFlags b, uint32_t width, uint32_t height, unsigned each) {
+    uint32_t at = 0;
+    if (!room(size_t(width) * height * each) || !into(size_t(width) * height * each, at)) return fail("a picture too large to send");
+    end_drawing();
+    barrier();
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = at; copy.imageSubresource = {a, 0, 0, 1}; copy.imageExtent = {width, height, 1};
+    vkCmdCopyImageToBuffer(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, ring_.buffer, 1, &copy);
+    copy_in(to, at, 0, 0, b, width, height);
+    ++count_.copies;
+    return true;
+  }
+  void copy_in(Image& i, uint32_t at, uint32_t row, uint32_t level, VkImageAspectFlags aspect, uint32_t width, uint32_t height, uint32_t layer = 0) {
     end_drawing();
     barrier();
     VkBufferImageCopy c{};
-    c.bufferOffset = at; c.bufferRowLength = row; c.imageSubresource = {aspect, level, 0, 1}; c.imageExtent = {width, height, 1};
+    c.bufferOffset = at; c.bufferRowLength = row; c.imageSubresource = {aspect, level, layer, 1}; c.imageExtent = {width, height, 1};
     vkCmdCopyBufferToImage(command_, ring_.buffer, i.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
     stale_ = true;
   }
@@ -511,41 +981,59 @@ private:
     VkBufferImageCopy c{};
     c.imageSubresource = {aspect, 0, 0, 1}; c.imageExtent = {i.width, i.height, 1};
     vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, back_.buffer, 1, &c);
-    return flush() ? back_.data : nullptr;
+    ++count_.back; count_.back_bytes += bytes;
+    return flush(true) ? back_.data : nullptr;
   }
   Image* find(uint64_t id) { const auto it = targets_.find(id); return it == targets_.end() ? nullptr : &it->second; }
-  Image* target(ColorSurface& c) {
+  // sign: this use needs numbers with a sign. Then a card that cannot draw them so gets a wider picture that stands in.
+  // fresh: everything in it is about to be replaced, so nothing has to be sent.
+  Image* target(ColorSurface& c, bool sign, bool fresh = false) {
     auto* i = find(c.card.id);
+    const bool stand_in = sign && !signs(format_of(c.s.format), true);
+    if (i && i->stand_in != stand_in) {                                // from one to the other through our pixels
+      if (i->serial == serial_) { fail("one surface with and without a sign in the same draw"); return nullptr; }
+      if (c.card.newer && !fresh && !read(c)) return nullptr;
+      const uint64_t old = c.card.id;
+      c.card = {};
+      drop(old);
+      i = nullptr;
+    }
     if (!i) {
-      const VkFormat format = format_of(c.s.format);
+      const VkFormat format = stand_in ? wide_ : format_of(c.s.format);
       if (!usable(format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) { fail("color format this graphics card cannot draw to"); return nullptr; }
       c.card.id = next_id_++; c.card.stale = true;
       i = &targets_[c.card.id];
       if (!make_image(*i, c.s.pitch, c.s.rows, 1, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return nullptr;
+      i->stand_in = stand_in;
     }
+    if (fresh) c.card.stale = false;
     if (c.card.stale && !c.card.newer) {
-      const unsigned each = color::bytes(c.s.format);
+      const unsigned each = stand_in ? 8 : color::bytes(c.s.format);
       uint32_t at = 0;
       if (!room(c.pixels.size() * each)) return nullptr;
       auto* p = into(c.pixels.size() * each, at);
-      for (size_t k = 0; k < c.pixels.size(); ++k) std::memcpy(p + k * each, &c.pixels[k], each);
+      if (stand_in) for (size_t k = 0; k < c.pixels.size(); ++k) { const uint64_t v = color::pack(wide(), color::unpack(c.s.format, c.pixels[k], true), true); std::memcpy(p + k * 8, &v, 8); }
+      else for (size_t k = 0; k < c.pixels.size(); ++k) std::memcpy(p + k * each, &c.pixels[k], each);
       copy_in(*i, at, 0, 0, VK_IMAGE_ASPECT_COLOR_BIT, i->width, i->height);
-      c.card.stale = false;
+      ++count_.sent; count_.sent_bytes += c.pixels.size() * each;
+      c.card.stale = false; ++i->version;
     }
+    i->serial = serial_;
     return i;
   }
-  Image* target(DepthSurface& d) {
+  Image* target(DepthSurface& d, bool fresh = false) {
     auto& from = d.pixels;
-    if (from.depth.size() != size_t(from.width) * from.height) { fail("no matching depth target"); return nullptr; }
     auto* i = find(d.card.id);
+    if (!fresh && !(i && d.card.newer) && from.depth.size() != size_t(from.width) * from.height) { fail("no matching depth target"); return nullptr; }
     const bool stencil = from.has_stencil();
     if (!i) {
-      const VkFormat format = from.kind == 1 ? VK_FORMAT_D16_UNORM : from.kind == 6 ? VK_FORMAT_D32_SFLOAT : from.kind == 3 && d24_ ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
+      const VkFormat format = depth_format(from.kind);
       d.card.id = next_id_++; d.card.stale = true;
       i = &targets_[d.card.id];
-      if (!make_image(*i, from.width, from.height, 1, format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+      if (!make_image(*i, from.width, from.height, 1, format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (can_sample(d) ? VkImageUsageFlags(VK_IMAGE_USAGE_SAMPLED_BIT) : 0u),
                       VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u))) return nullptr;
     }
+    if (fresh) d.card.stale = false;
     if (d.card.stale && !d.card.newer) {
       const size_t n = from.depth.size(), each = from.kind == 1 ? 2 : 4;
       uint32_t at = 0, marks = 0;
@@ -553,93 +1041,166 @@ private:
       auto* p = into(n * each, at);
       for (size_t k = 0; k < n; ++k) {
         uint32_t v = from.depth[k];
-        if (from.kind == 3 && !d24_) v = std::bit_cast<uint32_t>(float(v / 16777215.0));
+        if (from.kind == 2 || (from.kind == 3 && !d24_)) v = std::bit_cast<uint32_t>(float(v / 16777215.0));
+        else if (from.kind == 4 || from.kind == 5) v = std::bit_cast<uint32_t>(color::widen_depth(v));
         std::memcpy(p + k * each, &v, each);
       }
       copy_in(*i, at, 0, 0, VK_IMAGE_ASPECT_DEPTH_BIT, i->width, i->height);
       if (stencil && !from.stencil.empty()) { std::memcpy(into(n, marks), from.stencil.data(), n); copy_in(*i, marks, 0, 0, VK_IMAGE_ASPECT_STENCIL_BIT, i->width, i->height); }
-      d.card.stale = false;
+      ++count_.sent; count_.sent_bytes += n * each;
+      d.card.stale = false; ++i->version;
     }
     return i;
   }
 
   bool texture(const DrawPacket& packet, unsigned slot, unsigned sampler, bool compared, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
     latte::Sampler s;
-    if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory, to.preview)) return fail(s.fault);
+    s.later = true;                                                    // the bytes only when they are needed
+    const auto& words = packet.bindings.stages[1].textures[slot];
+    if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory)) return fail(s.fault);
     const auto& top = s.levels_[0];
-    const VkFormat format = compared && s.format_ == color::R32F ? VK_FORMAT_D32_SFLOAT : compared && s.format_ == color::R16 ? VK_FORMAT_D16_UNORM : format_of(s.format_);
-    if (!format || (compared && !(format == VK_FORMAT_D32_SFLOAT || format == VK_FORMAT_D16_UNORM))) return fail("depth comparison with this format");
+    // What the picture on the card has to be. Formats it does not have become wider ones.
+    VkFormat format = format_of(s.format_);
+    bool wider = false;
+    if (compared) {
+      if (s.format_ != color::R32F && s.format_ != color::R16 && s.format_ != color::D24S8 && s.format_ != color::D32FS8) return fail("depth comparison with this format");
+      wider = s.format_ == color::D24S8 || s.format_ == color::D32FS8;
+      format = s.format_ == color::R16 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
+    } else if (s.format_ == color::D24S8 || s.format_ == color::D32FS8) { wider = true; format = VK_FORMAT_R32_SFLOAT; }
+    else if (!format) { wider = true; format = VK_FORMAT_R16G16B16A16_UNORM; }
+    else if (s.sign_ && !signs(format, false)) { wider = true; format = wide_; }
+    const VkImageAspectFlags aspect = compared ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     Image* image = nullptr;
-    if (s.count_ == 1 && top.id && !compared) {
-      // A surface that was drawn. The picture on the card has the padding of its rows, so it only fits when there is none.
+    bool wide_sign = wider;                                            // its plain view already has the sign
+    if (s.count_ == 1 && top.id > to.surfaces->size()) {
+      // The depth buffer itself. Its picture has the padding of its rows, so it only fits when there is none.
+      auto& d = (*to.depths)[top.id - to.surfaces->size() - 1];
+      Image* from = target(d);
+      if (!from) return false;
+      if (from->width == top.width && from->height == top.height) { image = from; drawn = from; }
+      else if (!crop(d.card.id, from->format, from->aspects, top.width, top.height, [&]() -> Image* { return target(d); }, 0, image)) return false;
+    } else if (s.count_ == 1 && top.id) {
       auto& c = (*to.surfaces)[top.id - 1];
-      if (c.s.pitch == top.width && c.s.rows == top.height) {
-        if (!(image = target(c))) return false;
-        drawn = image;
-      } else if (!crop(c, top.width, top.height, image)) return false;
+      if (!target(c, s.sign_)) return false;
+      Image* from = find(c.card.id);
+      wide_sign = from->stand_in;
+      auto again = [&]() -> Image* { return target(c, s.sign_); };
+      if (compared) {
+        if (wider) return fail("depth comparison with this format");
+        if (!crop(c.card.id, format, VK_IMAGE_ASPECT_DEPTH_BIT, top.width, top.height, again, color::bytes(c.s.format), image)) return false;
+      } else if (c.s.pitch == top.width && c.s.rows == top.height) { image = from; drawn = from; }
+      else if (!crop(c.card.id, from->format, VK_IMAGE_ASPECT_COLOR_BIT, top.width, top.height, again, 0, image)) return false;
     } else {
       for (unsigned m = 0; m < s.count_; ++m) if (s.levels_[m].id) return fail("a drawn surface as one of several mipmaps");
-      if (!upload_texture(s, format, compared, image)) return false;
+      if (!upload_texture(s, words, to.memory, format, wider, aspect, image)) return false;
     }
-    image->used = clock_;
+    image->used = frame_;
     out.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     out.sampler = sampler_of(s, compared);
-    const uint32_t order = s.srgb_ | s.channels_[0] << 1 | s.channels_[1] << 4 | s.channels_[2] << 7 | s.channels_[3] << 10;
-    if (compared) { out.imageView = image->view; return out.sampler != VK_NULL_HANDLE; }
+    const bool sign = s.sign_ && !wide_sign, deep = image->aspects & VK_IMAGE_ASPECT_DEPTH_BIT;
+    const uint32_t order = (compared ? 5u << 2 | 4u << 5 | 4u << 8 | 4u << 11 : s.channels_[0] << 2 | s.channels_[1] << 5 | s.channels_[2] << 8 | s.channels_[3] << 11) | (s.srgb_ ? 1u : sign ? 2u : 0u);
     auto& view = image->views[order];
     if (!view) {
       static constexpr VkComponentSwizzle names[] = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE};
-      view = view_of(*image, s.srgb_ ? srgb_of(image->format) : image->format, VK_IMAGE_ASPECT_COLOR_BIT, {names[s.channels_[0]], names[s.channels_[1]], names[s.channels_[2]], names[s.channels_[3]]});
+      // A depth buffer read as a texture has its value in the first channel, then 0, 0, 1 like any other.
+      auto name = [&](unsigned k) { const unsigned c = s.channels_[k]; return names[deep && c ? (c == 3 || c == 5 ? 5 : 4) : c]; };
+      const VkComponentMapping as_is{};
+      view = view_of(*image, s.srgb_ ? srgb_of(image->format) : sign ? signed_of(image->format) : image->format, deep ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT),
+                     compared ? as_is : VkComponentMapping{name(0), name(1), name(2), name(3)});
     }
     out.imageView = view;
     return (view && out.sampler) || fail("the graphics card is out of memory");
   }
-  // The visible part of a drawn surface as a picture of its own.
-  bool crop(ColorSurface& c, uint32_t width, uint32_t height, Image*& image) {
-    auto* from = target(c);
-    if (!from) return false;
-    const uint64_t size[] = {c.card.id, width, height};
+  // The visible part of a surface as a picture of its own, made again only when the surface changed. through: bytes of a
+  // pixel when the copy has another kind of format.
+  template <typename F> bool crop(uint64_t id, VkFormat format, VkImageAspectFlags aspects, uint32_t width, uint32_t height, F surface, unsigned through_bytes, Image*& image) {
+    const uint64_t size[] = {id, width, height, uint64_t(format)};
     image = &textures_[mix(1, size, sizeof size)];
-    if (!image->image && !make_image(*image, width, height, 1, from->format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
-    // Through the large buffer: there and back, in order
-    const unsigned each = color::bytes(c.s.format);
-    uint32_t at = 0;
-    if (!room(size_t(width) * height * each) || !into(size_t(width) * height * each, at)) return fail("a picture too large to send");
-    end_drawing();
-    barrier();
-    VkBufferImageCopy copy{};
-    copy.bufferOffset = at; copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; copy.imageExtent = {width, height, 1};
-    vkCmdCopyImageToBuffer(command_, from->image, VK_IMAGE_LAYOUT_GENERAL, ring_.buffer, 1, &copy);
-    copy_in(*image, at, 0, 0, VK_IMAGE_ASPECT_COLOR_BIT, width, height);
+    if (!image->image) {
+      if (!make_image(*image, width, height, 1, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspects)) return false;
+      image->bytes = size_t(width) * height * 4; texture_bytes_ += image->bytes;
+    }
+    Image* from = surface();
+    if (!from) return false;
+    if (image->copied == from->version) return true;
+    if (through_bytes) {
+      if (!room(size_t(width) * height * through_bytes) || !(from = surface()) || !through(*from, VK_IMAGE_ASPECT_COLOR_BIT, *image, VK_IMAGE_ASPECT_DEPTH_BIT, width, height, through_bytes)) return false;
+    } else between(*from, aspects, *image, width, height);
+    image->copied = from->version;
     return true;
   }
-  bool upload_texture(const latte::Sampler& s, VkFormat format, bool compared, Image*& image) {
-    const bool blocks = surface::compressed(s.format_);
-    uint64_t key = mix(2 + compared, &s.format_, sizeof s.format_);
-    size_t total = 0;
-    for (unsigned m = 0; m < s.count_; ++m) {
-      const auto& l = s.levels_[m];
-      const uint32_t shape[] = {l.width, l.height, l.slice.pitch, l.slice.rows, l.slice.mode, l.slice.swizzle, l.slice.depth};
-      key = mix(mix(key, shape, sizeof shape), l.bytes, l.slice.size());
-      total += size_t(l.slice.pitch) * l.slice.rows * l.slice.bytes + 16;
+  bool upload_texture(latte::Sampler& s, const std::array<uint32_t, 7>& words, const GpuMemory* memory, VkFormat format, bool wider, VkImageAspectFlags aspect, Image*& image) {
+    // Its registers say where it is and how it is laid out. The sum of its bytes says which picture that is.
+    const uint32_t how[] = {uint32_t(format), wider, aspect};
+    auto& known = known_[mix(mix(2, words.data(), sizeof words), how, sizeof how)];
+    known.used = frame_;
+    if (known.sure && known.frame != frame_) {
+      const unsigned which = frame_ & 15;
+      uint64_t part = which;
+      for (unsigned m = 0; m < s.count_; ++m) {
+        if (!s.fetch(m, memory)) return fail(s.fault);
+        part = part_of(part, s.levels_[m].bytes, known.bytes[m], which);
+        count_.looked += known.bytes[m] / 16;
+      }
+      known.sure = part == known.parts[which];
+      known.frame = frame_;
     }
-    auto& t = textures_[key];
+    if (!known.sure) {
+      uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
+      for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
+      known.count = s.count_;
+      for (unsigned m = 0; m < s.count_; ++m) {
+        auto& l = s.levels_[m];
+        const uint32_t bytes = uint32_t(l.slice.size()) * s.faces_;
+        if (!s.fetch(m, memory)) return fail(s.fault);
+        const uint32_t shape[] = {l.width, l.height, l.slice.pitch, l.slice.rows, l.slice.mode, l.slice.swizzle, l.slice.depth, s.format_, s.packed_};
+        key = mix(key, shape, sizeof shape);
+        for (unsigned i = 0; i < 16; ++i) known.parts[i] = part_of(known.parts[i], l.bytes, bytes, i);
+        known.at[m] = l.at; known.bytes[m] = bytes;
+        count_.looked += bytes;
+      }
+      known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
+    }
+    auto& t = textures_[known.key];
     image = &t;
     if (t.image) return true;
+    size_t total = 0;
+    const bool blocks = surface::compressed(s.format_) && !wider;
+    const unsigned out_bytes = !wider ? 0 : format == VK_FORMAT_R32_SFLOAT || format == VK_FORMAT_D32_SFLOAT ? 4 : 8;
+    for (unsigned m = 0; m < s.count_; ++m) {
+      const auto& l = s.levels_[m];
+      if (!l.bytes && !s.fetch(m, memory)) return fail(s.fault);
+      total += (wider ? size_t(l.width) * l.height * out_bytes : size_t(l.slice.size())) * s.faces_ + 16 * s.faces_;
+    }
     const uint32_t width = s.levels_[0].width, height = s.levels_[0].height;
     if (!usable(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return fail("texture format this graphics card cannot read");
     // The number of levels must fit the size. The game may name more than that; the rest repeat the smallest.
     const uint32_t levels = std::min<uint32_t>(s.count_, (uint32_t)std::bit_width(std::max(width, height)));
-    if (!room(total) || !make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, compared ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT)) return false;
-    for (unsigned m = 0; m < levels; ++m) {
+    if (!room(total) || !make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.faces_)) return false;
+    t.bytes = total; texture_bytes_ += total;
+    ++count_.sent; count_.sent_bytes += total;
+    for (unsigned m = 0; m < levels; ++m) for (unsigned face = 0; face < s.faces_; ++face) {
       const auto& l = s.levels_[m];
-      const unsigned block = blocks ? 4 : 1, columns = (l.width + block - 1) / block, rows = (l.height + block - 1) / block, each = l.slice.bytes;
+      const unsigned block = blocks ? 4 : 1, columns = (l.width + block - 1) / block, rows = (l.height + block - 1) / block, each = wider ? out_bytes : l.slice.bytes;
       uint32_t at = 0;
       auto* p = into(size_t(columns) * rows * each, at);
       if (!p) return fail("a picture too large to send");
-      const aperture::Addressing layout(l.slice);
-      for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, l.bytes + layout.offset(x, y), each);
-      copy_in(t, at, 0, m, t.aspects, std::max(width >> m, 1u), std::max(height >> m, 1u));
+      if (wider) {
+        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
+          std::array<float, 4> v;
+          if (!s.raw(m, face, x, y, v)) return fail("texture layout");
+          auto* q = p + (size_t(y) * columns + x) * each;
+          if (each == 4) { const float z = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? std::clamp(v[0], 0.f, 1.f) : v[0]; std::memcpy(q, &z, 4); }
+          else { const bool sign = s.sign_; const uint64_t w = sign ? color::pack(wide(), v, true) : color::pack(color::RGBA16, v); std::memcpy(q, &w, 8); }
+        }
+      } else {
+        auto slice = l.slice;
+        slice.layer = face;
+        const aperture::Addressing layout(slice);
+        const auto* bytes = l.bytes + face * l.slice.size();
+        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, bytes + layout.offset(x, y), each);
+      }
+      copy_in(t, at, 0, m, aspect, std::max(width >> m, 1u), std::max(height >> m, 1u), face);
     }
     return true;
   }
@@ -685,13 +1246,22 @@ private:
     }
     return true;
   }
-  const Shader* shader(const DrawPacket& packet, unsigned stage, const latte::PixelInputs& inputs, unsigned wanted, unsigned alpha) {
+  // strides: the vertex program that only streams, with these bytes for each vertex in the four buffers
+  const Shader* shader(const DrawPacket& packet, unsigned stage, const latte::PixelInputs& inputs, unsigned wanted, unsigned alpha, const std::array<uint32_t, 4>* strides = nullptr) {
     const auto& program = packet.draw.shaders[stage].program;
     const auto* bytes = ppc::span(program.address, program.bytes, false);
     if (!bytes) { fail("unmapped shader program"); return nullptr; }
     uint64_t key = mix(mix(4 + stage, bytes, program.bytes), &inputs, sizeof inputs);
     const bool half = packet.bindings.clip >> 19 & 1;
-    if (stage) { const uint32_t more[] = {wanted, alpha}; key = mix(key, more, sizeof more); }
+    if (strides) key = mix(key, strides->data(), sizeof *strides);
+    if (stage) {
+      uint32_t cubes = 0;                                              // a cube texture needs other instructions
+      const auto& s = packet.draw.shaders[1];
+      for (uint32_t i = 0; i < s.sampler_count && i < DrawPacket::sampler_slots; ++i)
+        if (const auto* p = ppc::span(s.samplers + i * 12 + 8, 4, false)) if (const uint32_t slot = word(p); slot < DrawPacket::sampler_slots) cubes |= uint32_t(latte::Sampler::is_cube(packet.bindings.stages[1].textures[slot])) << slot;
+      const uint32_t more[] = {wanted, alpha, cubes};
+      key = mix(key, more, sizeof more);
+    }
     else {
       const auto* d = ppc::span(packet.bindings.stages[0].descriptor, 0x134, false);
       if (!d) { fail("unmapped vertex shader descriptor"); return nullptr; }
@@ -702,7 +1272,8 @@ private:
     if (!s.id) {
       s.id = next_id_++;
       latte::Translator t(packet, stage);
-      if (stage) s.from = t.pixel(inputs, wanted, alpha);
+      if (strides) s.from = t.stream(*strides);
+      else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }
       if (!s.from.fault) {
         if (check_shaders) write_down(s);
@@ -735,7 +1306,7 @@ private:
     std::memset(static_cast<void*>(&key), 0, sizeof key);
     key.vertex = vertex.id; key.pixel = pixel.id;
     for (unsigned i = 0; i < 8; ++i) if (color[i]) {
-      key.formats[i] = to.srgb[i] ? srgb_of(color[i]->format) : color[i]->format;
+      key.formats[i] = to.srgb[i] ? srgb_of(color[i]->format) : to.sign[i] && !color[i]->stand_in ? signed_of(color[i]->format) : color[i]->format;
       if (b.color_control >> (8 + i) & 1) {
         const uint32_t w = b.blend[i];
         key.blend[i] = w >> 29 & 1 ? w | 1u << 31 : (w & 0xFFFF) | (w & 0xFFFF) << 16 | 1u << 31;
@@ -788,7 +1359,7 @@ private:
       blends[i].srcColorBlendFactor = factor(w & 31); blends[i].colorBlendOp = how[w >> 5 & 7]; blends[i].dstColorBlendFactor = factor(w >> 8 & 31);
       blends[i].srcAlphaBlendFactor = factor(w >> 16 & 31); blends[i].alphaBlendOp = how[w >> 21 & 7]; blends[i].dstAlphaBlendFactor = factor(w >> 24 & 31);
       blends[i].colorWriteMask = key.masks >> (4 * i) & 15;
-      if (w >> 31 && !usable(formats[i], VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) { fail("blending this format on this graphics card"); return VK_NULL_HANDLE; }
+      if (w >> 31 && !all_signed_ && !usable(formats[i], VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) { fail("blending this format on this graphics card"); return VK_NULL_HANDLE; }
       count = i + 1;
     }
     VkPipelineColorBlendStateCreateInfo merge{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -805,16 +1376,16 @@ private:
     if (vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &out)) { out = VK_NULL_HANDLE; fail("the graphics driver refused a pipeline"); }
     return out;
   }
-  bool describe(const Shader& pixel, const std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots>& views, VkDescriptorSet& set) {
+  bool describe(const Shader* pixel, const std::array<VkDescriptorImageInfo, DrawPacket::sampler_slots>& views, VkDescriptorSet& set) {
     VkDescriptorSetAllocateInfo a{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    a.descriptorPool = descriptors_; a.descriptorSetCount = 1; a.pSetLayouts = &set_layout_;
+    a.descriptorPool = batches_[now_].descriptors; a.descriptorSetCount = 1; a.pSetLayouts = &set_layout_;
     if (vkAllocateDescriptorSets(device_, &a, &set)) return fail("too many draws in one go");
     ++sets_used_;
     const VkDescriptorBufferInfo ring{ring_.buffer, 0, ring_size_};
     std::array<VkWriteDescriptorSet, 1 + DrawPacket::sampler_slots> w;
     uint32_t n = 0;
     w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &ring, nullptr}; ++n;
-    for (unsigned i = 0; i < DrawPacket::sampler_slots; ++i) if (pixel.from.textures[i]) { w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i + 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &views[i], nullptr, nullptr}; ++n; }
+    for (unsigned i = 0; pixel && i < DrawPacket::sampler_slots; ++i) if (pixel->from.textures[i]) { w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i + 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &views[i], nullptr, nullptr}; ++n; }
     vkUpdateDescriptorSets(device_, n, w.data(), 0, nullptr);
     return true;
   }
@@ -855,40 +1426,62 @@ private:
     }
     return true;
   }
-  static uint32_t block_bytes(const DrawPacket::Buffer& b) { return std::min(b.bytes, 65536u); }
-  size_t need(const DrawPacket& packet, const Shader& vertex, const Shader& pixel) const {
+  // How much of a uniform block a shader can reach
+  static uint32_t block_bytes(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return s.indexed[i] ? std::min(b.bytes, 65536u) : std::min(b.bytes, s.block_words[i] * 4); }
+  size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel) const {
     size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 2 * 4096 + 256;
     for (unsigned i = 0; i < 16; ++i) {
       if (vertex.from.buffers[i]) n += packet.bindings.buffers[i].bytes + 16;
-      if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i]) + 16;
-      if (pixel.from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i]) + 16;
+      if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 16;
+      if (pixel && pixel->from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i], pixel->from, i) + 16;
     }
     return n;
   }
-  bool upload(const DrawPacket& packet, const Shader& vertex, const Shader& pixel, const GpuMemory& memory, uint32_t& base) {
+  // Only the vertices the draw uses, from the first to the last
+  bool span_of(const DrawPacket& packet, unsigned slot, uint32_t low, uint64_t& from, uint64_t& to) {
+    const auto& v = packet.bindings.buffers[slot];
+    from = v.bytes; to = 0;
+    for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) {
+      const uint64_t first = a.divisor ? 0 : low, last = a.divisor ? (packet.draw.instances - 1) / a.divisor : packet.draw.max_vertex;
+      from = std::min(from, first * v.stride + a.offset); to = std::max(to, last * v.stride + a.offset + a.bytes);
+    }
+    if (to > v.bytes || from >= to) return fail("attribute outside vertex buffer");
+    from &= ~uint64_t(3);
+    return true;
+  }
+  bool ready(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, uint32_t low) {
+    uint64_t from, to;
+    uint32_t at;
+    for (unsigned i = 0; i < 16; ++i) {
+      if (vertex.from.buffers[i]) {
+        if (!span_of(packet, i, low, from, to)) return false;
+        const uint32_t start = packet.bindings.buffers[i].address + (uint32_t)from;
+        if (!memory.on_card(start, uint32_t(to - from), at) && !memory.settle(start, uint32_t(to - from))) return fail("streamed vertices did not come back");
+      }
+      for (const Shader* s : {&vertex, pixel}) if (s && s->from.blocks[i]) {
+        const auto& b = packet.bindings.stages[s == pixel].blocks[i];
+        if (!memory.settle(b.address, block_bytes(b, s->from, i))) return fail("streamed vertices did not come back");
+      }
+    }
+    return true;
+  }
+  bool upload(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, uint32_t low, std::array<uint32_t, latte::TABLE_WORDS>& table, bool& from_card) {
     const auto& b = packet.bindings;
-    std::array<uint32_t, latte::TABLE_WORDS> table{};
-    // Only the vertices the draw uses, from the first to the last
-    uint32_t low = ~0u;
-    for (const uint32_t i : indices_) low = std::min(low, i);
     for (unsigned i = 0; i < 16; ++i) if (vertex.from.buffers[i]) {
       const auto& v = b.buffers[i];
-      uint64_t from = v.bytes, to = 0;
-      for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == i) {
-        const uint64_t first = a.divisor ? 0 : low, last = a.divisor ? (packet.draw.instances - 1) / a.divisor : packet.draw.max_vertex;
-        from = std::min(from, first * v.stride + a.offset); to = std::max(to, last * v.stride + a.offset + a.bytes);
-      }
-      if (to > v.bytes || from >= to) return fail("attribute outside vertex buffer");
-      from &= ~uint64_t(3);
+      uint64_t from, to;
+      if (!span_of(packet, i, low, from, to)) return false;
+      uint32_t at;
+      if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");
       table[latte::VERTEX_BUFFERS + i] = place(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back
     }
-    for (unsigned stage = 0; stage < 2; ++stage) {
-      const auto& s = (stage ? pixel : vertex).from;
+    for (unsigned stage = 0; stage < (pixel ? 2u : 1u); ++stage) {
+      const auto& s = (stage ? *pixel : vertex).from;
       const auto& from = b.stages[stage];
       for (unsigned i = 0; i < 16; ++i) if (s.blocks[i]) {
-        const uint32_t bytes = block_bytes(from.blocks[i]);
+        const uint32_t bytes = block_bytes(from.blocks[i], s, i);
         const auto* p = bytes >= s.block_words[i] * 4 ? memory.read(from.blocks[i].address, bytes, scratch_) : nullptr;
         if (!p) return fail("uniform block missing or too short");
         table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i] = place(p, bytes) / 4;
@@ -899,7 +1492,6 @@ private:
       }
     }
     table[latte::ALPHA_REFERENCE] = b.alpha_reference;
-    base = place(table.data(), sizeof table) / 4;
     return true;
   }
   bool dynamic(const DrawPacket& packet, uint32_t width, uint32_t height) {
@@ -927,9 +1519,9 @@ private:
   }
 };
 
-Card* open_vulkan(std::string& why, bool check_shaders) {
+Card* open_vulkan(std::string& why, bool check_shaders, bool for_window) {
   auto* v = new VulkanDraw;
-  v->check_shaders = check_shaders;
+  v->check_shaders = check_shaders; v->for_window = for_window;
   if (v->open(why)) return v;
   delete v;
   return nullptr;

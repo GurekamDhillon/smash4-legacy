@@ -84,7 +84,9 @@ if(S4_GENERATED)
   endif()
   add_library(engine OBJECT ${engine} "${rt}/driver/driver.cpp" "${rt}/driver/script.cpp")
   add_executable(headless "${rt}/driver/headless.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
-  set(programs headless)
+  # Not part of the usual build: tools/play.py asks for it
+  add_executable(play EXCLUDE_FROM_ALL "${rt}/driver/play.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+  set(programs headless play)
   # Tests that use runtime/driver/driver.h: every tests/rollback/*.cpp is a program of its own
   file(GLOB rollback CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/rollback/*.cpp")
   foreach(source ${rollback})
