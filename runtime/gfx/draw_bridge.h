@@ -36,6 +36,8 @@ public:
   const std::map<std::string, uint64_t>& left_out() const { return scan_.left_out(); }
   bool submit(const uint32_t* words, size_t count) {
     remaining_ = 4 * 1024 * 1024;
+    const auto timing = in(Phases::Commands);
+    if (scan_.card) ++scan_.card->phases.commands;
     if (!words || !count || count > 1026) return reject("invalid sink packet size");
     return packet(words, count, 0);
   }
@@ -179,19 +181,24 @@ private:
       return true;
     }
     if (op == DRAW || op == DRAW_INDEXED) {
-      last_.collect(bindings_, ++draws_, op == DRAW_INDEXED, w, failed_ != nullptr);
+      { const auto timing = in(Phases::Packets); last_.collect(bindings_, ++draws_, op == DRAW_INDEXED, w, failed_ != nullptr); }
+      const auto timing = in(Phases::Surfaces);
       if (scan_valid_) {
         if (!inspect_only_ && scan_.draw(last_)) last_.draw.issue = DrawIssue::Rendered;
         else { scan_valid_ = false; first_unrendered_ = op; }
       }
       ++issues_[static_cast<size_t>(last_.draw.issue)];
       if (report_) report_(last_, data_);
-    } else if (scan_valid_ && ((inspect_only_ && op == TO_SCREEN) || !scan_.submit(words, count))) {
+      return true;
+    }
+    const auto timing = in(op == INVALIDATE ? Phases::Changes : Phases::Surfaces, op >= DRAW);
+    if (scan_valid_ && ((inspect_only_ && op == TO_SCREEN) || !scan_.submit(words, count))) {
       scan_valid_ = false;
       first_unrendered_ = op;
     }
     return true;
   }
+  Phases::In in(Phases::Phase to, bool counts = true) { return Phases::In(counts && scan_.card ? &scan_.card->phases : nullptr, to); }
   // GX2SetContextState. While a context is in use the chip writes its registers down in it, and loads them when the game
   // comes back to it. Without a context they stay as they are, and nobody writes them down. The first time a context is
   // seen, what the game does not set has values that we did not see.
