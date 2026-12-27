@@ -221,7 +221,9 @@ int main(int argc, char** argv) {
       look(float(s.width), float(s.height));
       if (i) for (uint32_t slot = 0; slot < 2; ++slot) picture(TEX, slot);
       else { picture(LIT, 0); picture(LIT, 1); }
-      call("GX2DrawEx", {4, 300, 0, 1});
+      // The first is a scene, the others effects: one triangle over everything
+      if (i) call("GX2SetAttribBuffer", {0, 3 * 48, 48, PALETTE + 0x8000});
+      call("GX2DrawEx", {4, i ? 3u : 300u, 0, 1});
       surface_at(TEX, s.width, s.height, s.format, 4, 3, 1, PLACES[s.place]);
     }
     // The end of the chain on the screen
@@ -231,6 +233,7 @@ int main(int argc, char** argv) {
     gfx::sink(swap, 1);
   };
   surface_at(LIT, WIDTH, HEIGHT, 0x1A, 4, 3); call("GX2InitColorBufferRegs", {LIT});
+  floats(PALETTE + 0x8000, {-1, 1, 0, 1, -1, 1, 1, 0, 0, 0, 0, 1, -1, -3, 0, 1, -1, -3, 1, 0, 0, 2, 0, 1, 3, 1, 0, 1, 3, 1, 1, 0, 2, 0, 0, 1});
   for (int i = 0; i < 4; ++i) chain();
   if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }
   const auto begun = std::chrono::steady_clock::now();
@@ -240,7 +243,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < chains; ++i) chain();
   const double reuse = (ours() - earlier) * 1e3 / chains, whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count() * 1e3 / chains;
   if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }
-  std::printf("Effects that reuse memory: %zu pictures a frame. Ours: %.2f ms, %.2f ms of waiting. Whole frame: %.1f ms on this card\n", std::size(STEPS), reuse, (card->spent().waited - waited.waited + card->spent().back - waited.back) * 1e3 / chains, whole);
+  std::printf("Effects that reuse memory: %zu pictures a frame, %.1f of them drawn over as a whole. Ours: %.2f ms, %.2f ms of waiting. Whole frame: %.1f ms on this card\n", std::size(STEPS), double(bridge.scan().covered()) / (chains + 4), reuse, (card->spent().waited - waited.waited + card->spent().back - waited.back) * 1e3 / chains, whole);
 #ifdef SPEED_REPORT
   std::printf("%s\n", card->report().c_str());
   for (const auto& [name, n] : bridge.scan().read_back()) std::printf("  back %s: %.2f\n", name.c_str(), double(n) / (frames + 4));

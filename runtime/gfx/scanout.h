@@ -50,6 +50,9 @@ struct ColorSurface {
   std::vector<uint64_t> pixels;
   CardCopy card;
   std::vector<uint64_t> seen;                    // a sum of the game's own bytes for each page, from when we took over
+  // Not 0: only this much of it, from the upper left corner, was ever drawn. The rest is still in memory, see `whole`.
+  uint32_t wide = 0, tall = 0;
+  bool sized = false;                            // somebody used it as a picture of exactly that size
   size_t size() const { return size_t(s.pitch) * s.rows; }
 };
 struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0, swizzle = 0; uint64_t used = 0, written = 0; bool dirty = false, other = false; latte::DepthTarget pixels; CardCopy card; };
@@ -96,10 +99,13 @@ public:
   // The card's copy of the chip's memory. `put` lays a surface out in it, `complete` in `chip` says which parts are newest
   // there, and `fetch_copy` brings some back. False: it has to be done here.
   GpuMemory* chip = nullptr;
-  virtual bool put(ColorSurface&) { return false; }
-  virtual bool put(DepthSurface&) { return false; }
+  // going: the surface is dropped right after. Then the card may wait until somebody looks at the memory, and often
+  // nobody does before the next picture is there.
+  virtual bool put(ColorSurface&, bool going) { (void)going; return false; }
+  virtual bool put(DepthSurface&, bool going) { (void)going; return false; }
   virtual bool can_take(const ColorSurface&) { return false; }         // whether a surface can be read from the copy later
   virtual bool can_take(const DepthSurface&) { return false; }
+  virtual bool fill(ColorSurface&, uint32_t width, uint32_t height) { (void)width; (void)height; return false; }   // everything beyond this from the copy
   virtual bool fetch_copy(uint32_t, uint32_t, uint8_t*) { return false; }
   // A finished picture for the screen. It stays on the card until somebody wants to look at it here. 0: cannot.
   virtual uint64_t keep_screen(ColorSurface&, uint32_t, uint32_t) { return 0; }
@@ -233,6 +239,7 @@ public:
       c.other = true;
       for (auto& k : kept_) if (k.s == c.s && k.written < m.clock && k.until >= m.clock) {
         if (k.card ? card->put_back(k.card, c) : !k.pixels.empty()) {
+          c.wide = 0;
           if (k.card) on_the_card(c); else { c.pixels = k.pixels; changed(c); }
           c.written = k.written; c.lasting = true;
         }
@@ -301,6 +308,8 @@ public:
     return all;
   }
   uint64_t vertices_back() const { return memory_.settled(); }
+  // Surfaces whose old contents nobody had to read, because the first draw covered them.
+  uint64_t covered() const { return covered_; }
   // Vertex streams the card could not do, and why. The processor did them.
   const std::map<std::string, uint64_t>& streams_here() const { return streams_here_; }
 
@@ -352,6 +361,8 @@ private:
     }
     latte::Targets targets;
     std::array<Color*, 8> color{};
+    // Targets that start out black because this draw covers them. If nothing comes of it, memory still has what was there.
+    struct Forget { Scanout& s; ~Forget() { for (auto* c : s.blank_) if (!c->dirty) s.let_go(*c); s.blank_.clear(); } } forget_them{*this};
     for (size_t i = 0; i < b.color.size(); ++i) {
       const auto& t = b.color[i];
       if (!t.address || !(b.channel_masks >> (4 * i) & 15) || (b.color_control & 16)) continue;
@@ -360,7 +371,14 @@ private:
       if ((t.view & ~0xFFE7FFu) || (t.view >> 13) != slice) return block("color target with several slices");
       if (!color::bytes(format) || (t.info >> 16 & 15) || (!sign && number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u)))
         return block("unsupported color target");
-      if (!(color[i] = target(from_registers(t.address, t.size, mode, format, slice)))) return block("color target layout or memory");
+      const Surface s = from_registers(t.address, t.size, mode, format, slice);
+      uint32_t width = 0, height = 0;
+      const bool over = !held(s) && covers(packet, s, unsigned(i), width, height);
+      if (!(color[i] = target(s, !over))) return block("color target layout or memory");
+      if (over) {
+        blank_.push_back(color[i]); ++covered_;
+        if (width < s.pitch || height < s.rows) { color[i]->wide = width; color[i]->tall = height; }
+      } else if (color[i]->wide && ((b.scissor[1] & 32767) > color[i]->wide || (b.scissor[1] >> 16 & 32767) > color[i]->tall) && !whole(*color[i])) return block("color target layout or memory");
       keep(*color[i]);
       targets.color[i] = {&color[i]->pixels, color[i]->s.pitch, color[i]->s.rows, format, number == 6, sign};
     }
@@ -404,6 +422,7 @@ private:
       if (keep_going && color[0] && (clear_signed_scene || (prevent_light_feedback && color[0]->composited)) && to.sign[0] &&
           color[0]->s.format == color::RGB10A2 && color[0]->frame != swaps_) {
         auto& c = *color[0];
+        c.wide = 0;
         if (card->clear(c, 0, true)) on_the_card(c);
         else { c.pixels.assign(c.size(), 0); changed(c); }
         ++scene_clears;
@@ -533,7 +552,7 @@ private:
   std::map<uint32_t, uint32_t> swizzles_;        // of depth buffers, by address
   bool rewinds_ = false;                         // somebody asked for a moment
   void keep(Color& c) {
-    if (!rewinds_ || !c.lasting || c.other) return;
+    if (!rewinds_ || !c.lasting || c.other || !whole(c)) return;
     auto& k = *std::min_element(kept_.begin(), kept_.end(), [](auto& a, auto& b) { return a.until < b.until; });
     if (card && k.card) card->drop_screen(k.card);
     k = {c.s, c.written, clock_, 0, {}};
@@ -552,10 +571,10 @@ private:
   }
   bool in_the_copy(uint32_t at, uint32_t bytes) const { return card && memory_.owns(at, bytes) && !memory_.holes(at, bytes); }
   // Into the card's copy of memory, without the pixels coming here.
-  template <typename T> bool put(T& t, uint32_t at, uint32_t bytes) {
+  template <typename T> bool put(T& t, uint32_t at, uint32_t bytes, bool going) {
     if (!card || !t.card.newer || !GpuMemory::ownable(at, bytes)) return false;
     meet();
-    if (!card->put(t)) return false;
+    if (!card->put(t, going)) return false;
     card->touched(at, bytes);
     return memory_.own(at, bytes);
   }
@@ -565,9 +584,14 @@ private:
   }
   template <typename T> void let_go(T& t) { if (card && t.card.id) card->drop(t.card.id); t = {}; }
   // Puts a color surface back into memory in the console's layout.
-  bool store(Color& c) {
+  bool store(Color& c, bool going = false) {
     if (!c.dirty) return true;
-    if (put(c, c.s.address, c.s.bytes())) { c.dirty = false; look(c); return true; }
+    if (c.wide) {
+      const auto l = surface::level({surface::D2, c.wide, c.tall, 1, c.s.format, 0, c.s.mode, false, false}, 0);
+      if (c.sized && l.pitch == c.s.pitch && l.height == c.s.rows && l.mode == c.s.mode) c.wide = 0;       // only there to fill the last tiles
+      else if (!whole(c)) return false;
+    }
+    if (put(c, c.s.address, c.s.bytes(), going)) { c.dirty = false; look(c); return true; }
     if (!sync(c, "a color picture used in another form")) return false;
     const aperture::Slice slice = c.s.slice();
     const aperture::Addressing layout(slice);
@@ -587,10 +611,10 @@ private:
     return into_memory(c.s.address, tiled_.data(), (uint32_t)slice.size());
   }
   // Depth goes back as the chip writes it: 24 bits with the stencil above them, or a float with the stencil in a second word.
-  bool store(Depth& d) {
+  bool store(Depth& d, bool going = false) {
     if (!d.dirty) return true;
     d.dirty = false;
-    if (put(d, d.address, d.bytes)) return true;
+    if (put(d, d.address, d.bytes, going)) return true;
     const auto& p = d.pixels;
     if (!sync(d, "a depth buffer used in another form")) return false;
     if (p.depth.empty()) return memory_.lose(d.address, d.bytes);
@@ -614,13 +638,99 @@ private:
   // Another use of this memory: whatever we hold there goes back, and is let go unless it is only being looked at.
   bool release(uint32_t at, uint32_t bytes, bool forget = true) {
     bool ok = true;
-    for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { ok &= store(c); if (forget) let_go(c); }
-    for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) { ok &= store(d); if (forget) let_go(d); }
+    for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { ok &= store(c, forget); if (forget) let_go(c); }
+    for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) { ok &= store(d, forget); if (forget) let_go(d); }
     return ok;
   }
   static bool sensible(const Surface& s) {
     return s.address && s.pitch && s.pitch <= 8192 && s.rows && s.rows <= 8192 && color::bytes(s.format) && s.slice().valid() &&
            s.slice().size() <= 256 * 1024 * 1024 && ppc::span(s.address, s.bytes(), false);
+  }
+  // What was never drawn of a surface comes from memory now.
+  bool whole(Color& c) {
+    if (!c.wide) return true;
+    const uint32_t width = std::exchange(c.wide, 0), height = c.tall;
+    if (card && c.card.newer && !memory_.holes(c.s.address, c.s.bytes()) && card->fill(c, width, height)) return true;
+    std::vector<uint64_t> old;
+    if (!sync(c, "the edge of a picture") || !load(c.s, old)) return false;
+    for (uint32_t y = 0; y < c.s.rows; ++y) for (uint32_t x = y < height ? width : 0; x < c.s.pitch; ++x) c.pixels[size_t(y) * c.s.pitch + x] = old[size_t(y) * c.s.pitch + x];
+    c.card.stale = true;
+    return true;
+  }
+  // Somebody looks at this much of it.
+  bool whole(Color& c, uint32_t width, uint32_t height) {
+    if (c.wide && (width > c.wide || height > c.tall)) return whole(c);
+    c.sized |= width == c.wide && height == c.tall;
+    return true;
+  }
+  std::vector<Color*> blank_;
+  uint64_t covered_ = 0;
+  // Whether this draw replaces everything that can be seen of a surface that is not here yet. Effects do that: each covers
+  // memory that was another picture before, and nobody will look at that one again. width, height: how much it draws. What
+  // is beyond stays in memory until somebody wants it.
+  bool covers(const DrawPacket& packet, const Surface& s, unsigned target, uint32_t& width, uint32_t& height) const {
+    const auto& b = packet.bindings;
+    const auto& d = packet.draw;
+    if (d.count < 3 || d.count > 6 || d.instances != 1 || (b.channel_masks >> (4 * target) & 15) != 15 || (b.color_control >> (8 + target) & 1) ||
+        (b.color_control >> 16 & 255) != 0xCC || (b.alpha_test & 8) || b.alpha_to_mask || b.special || b.mode > 1 || !(b.scissor[0] >> 31) || (b.scissor[0] & 0x7FFF7FFF) ||
+        (b.depth_control & 1) || ((b.depth_control & 2) && (b.depth_control >> 4 & 7) != 7) || (b.polygon >> 3 & 3)) return false;
+    if (d.shape != 4 && d.shape != 5 && d.shape != 6 && d.shape != 19) return false;
+    width = std::min(s.pitch, b.scissor[1] & 32767); height = std::min(s.rows, b.scissor[1] >> 16 & 32767);
+    if (!width || !height || !sensible(s)) return false;
+    const latte::PixelEnd end(latte::Program(d.shaders[1].program));
+    if (end.drops || !(end.colors >> (b.color_control & 2 ? 0 : target) & 1)) return false;
+    // Where its corners are
+    latte::Shader shader(packet, 0);
+    shader.memory = &memory_; shader.assume = keep_going;
+    double x[6], y[6];
+    const bool half = b.clip >> 19 & 1;
+    auto real = [&](unsigned k) { return double(std::bit_cast<float>(b.viewport[k])); };
+    for (unsigned i = 0; i < d.count; ++i) {
+      uint32_t id = d.first + i;
+      if (d.indexed) {
+        const unsigned size = d.index_format & 1 ? 4 : 2;
+        const auto* p = ppc::span(d.indices + i * size, size, false);
+        if (!p) return false;
+        uint32_t index = 0;
+        for (unsigned j = 0; j < size; ++j) index = index << 8 | p[d.index_format < 2 ? size - 1 - j : j];
+        if (packet.restarts(index)) return false;
+        id = d.first + index;
+      }
+      latte::Output out;
+      if (!shader.vertex(id, 0, out)) return false;
+      const auto& p = out.position;
+      if (!(p[3] > 0) || (!(b.clip >> 26 & 1) && p[2] < (half ? 0 : -p[3])) || (!(b.clip >> 27 & 1) && p[2] > p[3])) return false;
+      x[i] = p[0] / p[3] * real(0) + real(1); y[i] = p[1] / p[3] * real(2) + real(3);
+      if (!std::isfinite(x[i]) || !std::isfinite(y[i])) return false;
+    }
+    auto turn = [&](unsigned a, unsigned c, double px, double py) { return (x[c] - x[a]) * (py - y[a]) - (y[c] - y[a]) * (px - x[a]); };
+    // One triangle over all pixel centers, or two that share the longest line of one rectangle
+    auto shown = [&](double area) { const bool front = (area > 0) == ((b.polygon >> 2 & 1) != 0); return area != 0 && !(b.polygon >> (front ? 0 : 1) & 1); };
+    const double right = width - .5, bottom = height - .5;
+    // A card draws nothing outside of the viewport, however large the triangle is
+    if (real(1) - std::abs(real(0)) > .5 || real(1) + std::abs(real(0)) < right || real(3) - std::abs(real(2)) > .5 || real(3) + std::abs(real(2)) < bottom) return false;
+    auto one = [&](unsigned i, unsigned j, unsigned k) {
+      const double area = turn(i, j, x[k], y[k]), sign = area > 0 ? 1 : -1;
+      if (!shown(area)) return false;
+      for (const auto& [px, py] : {std::pair{.5, .5}, std::pair{right, .5}, std::pair{.5, bottom}, std::pair{right, bottom}})
+        if (turn(i, j, px, py) * sign <= 0 || turn(j, k, px, py) * sign <= 0 || turn(k, i, px, py) * sign <= 0) return false;
+      return true;
+    };
+    if (one(0, 1, 2)) return true;
+    std::array<unsigned, 6> t{0, 1, 2, 2, 1, 3};
+    if (d.shape == 4 && d.count == 6) t = {0, 1, 2, 3, 4, 5};
+    else if (d.count != 4) return false;
+    else if (d.shape != 6) t = {0, 1, 2, 0, 2, 3};
+    const double left = *std::min_element(x, x + d.count), far = *std::max_element(x, x + d.count), top = *std::min_element(y, y + d.count), low = *std::max_element(y, y + d.count);
+    if (left >= .5 || far <= right || top >= .5 || low <= bottom) return false;
+    unsigned corners[2]{};                       // which of the four each triangle has
+    for (unsigned k = 0; k < 6; ++k) {
+      const double px = x[t[k]], py = y[t[k]];
+      if ((px != left && px != far) || (py != top && py != low)) return false;
+      corners[k / 3] |= 1u << ((px == far) + 2 * (py == low));
+    }
+    auto missing = [&](unsigned k) { const unsigned gone = 15 & ~corners[k]; return std::has_single_bit(gone) ? std::countr_zero(gone) : 9; };
+    return missing(0) + missing(1) == 3 && shown(turn(t[0], t[1], x[t[2]], y[t[2]])) && shown(turn(t[3], t[4], x[t[5]], y[t[5]]));
   }
   // The surface as a target. Its old contents are read unless they are about to be replaced.
   Color* target(const Surface& s, bool contents = true) {
@@ -630,7 +740,7 @@ private:
     for (auto& c : colors_) if (!c.s.address) slot = &c;
     if (!slot) {
       slot = &*std::min_element(colors_.begin(), colors_.end(), [](auto& a, auto& b) { return a.used < b.used; });
-      if (!store(*slot)) return nullptr;
+      if (!store(*slot, true)) return nullptr;
     }
     let_go(*slot);
     slot->s = s; slot->used = clock_;
@@ -670,7 +780,7 @@ private:
     for (auto& d : depths_) if (!d.address) slot = &d;
     if (!slot) {
       slot = &*std::min_element(depths_.begin(), depths_.end(), [](auto& a, auto& b) { return a.used < b.used; });
-      if (!store(*slot)) return nullptr;
+      if (!store(*slot, true)) return nullptr;
     }
     let_go(*slot);
     slot->address = address; slot->bytes = bytes; slot->size = size; slot->mode = mode; slot->used = clock_;
@@ -722,8 +832,10 @@ private:
       if (!at || !bytes) continue;
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }
       for (const auto& d : depths_) carried_ += d.other && d.address && touches(at, bytes, d.address, d.bytes);
-      for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes()) &&
-          !(plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode)) store(c);
+      for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) {
+        if (plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode) whole(c, shape.width, shape.height);
+        else store(c);
+      }
       for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) {
         // The runtime does not pass on the bank and pipe bits of a depth buffer. The texture knows them, and they stay
         // the same for the next depth buffer there.
@@ -770,6 +882,7 @@ private:
     Color* c = target(s, false);
     if (!c) return false;
     keep(*c);
+    c->wide = 0;
     const uint64_t bits = color::pack(s.format, value, sign);
     if (card && card->clear(*c, bits, sign)) { on_the_card(*c); return true; }
     c->pixels.assign(c->size(), bits);
@@ -825,13 +938,14 @@ private:
     if (card) for (auto& from : colors_) if (from.s == a) {
       Color* c = target(b);
       auto* again = c ? held(a) : nullptr;                             // making room may have put the source aside
+      if (again && (!whole(*c) || !whole(*again, width, height))) return false;
       if (again) keep(*c);
       if (again && card->copy(*again, *c, width, height)) { on_the_card(*c); return true; }
       break;
     }
-    if (!contents(a, pixels)) { error_ = "copy source is not readable"; return false; }
+    if (!contents(a, pixels, width, height)) { error_ = "copy source is not readable"; return false; }
     Color* c = target(b);
-    if (!c || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
+    if (!c || !whole(*c) || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
     keep(*c);
     for (uint32_t y = 0; y < height; ++y) std::copy_n(&pixels[size_t(y) * a.pitch], width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
@@ -850,6 +964,7 @@ private:
     Depth* d = depth_target(read(from + 36), size_word(l.pitch, l.height), shape.mode, b.format == color::R16 ? 1 : 6);
     if (!d || touches(d->address, d->bytes, b.address, b.bytes())) { error_ = "depth copy source"; return false; }
     Color* c = target(b);
+    if (c && !whole(*c)) { error_ = "copy destination layout or memory"; return false; }
     if (c) keep(*c);
     if (c && card && card->copy(*d, *c, shape.width, shape.height)) { on_the_card(*c); return true; }
     if (!sync(*d, "copying a depth buffer")) { error_ = "depth copy source"; return false; }
@@ -861,8 +976,9 @@ private:
   }
   Color* held(const Surface& s) { for (auto& c : colors_) if (c.s == s) return &c; return nullptr; }
   // What a surface holds now, without making it a target.
-  bool contents(const Surface& s, std::vector<uint64_t>& pixels) {
-    if (auto* c = held(s)) { if (!sync(*c, "looking at a whole picture")) return false; pixels = c->pixels; return true; }
+  // width, height: how much of it matters, if not all.
+  bool contents(const Surface& s, std::vector<uint64_t>& pixels, uint32_t width = ~0u, uint32_t height = ~0u) {
+    if (auto* c = held(s)) { if (!whole(*c, width, height) || !sync(*c, "looking at a whole picture")) return false; pixels = c->pixels; return true; }
     return release(s.address, s.bytes(), false) && load(s, pixels);
   }
   bool queue(const uint32_t* w) {
@@ -883,10 +999,10 @@ private:
     forget(shown);
     auto& out = shown.image;
     out.width = w[1]; out.height = w[2];
-    if (auto* c = held(s)) { carried_ += c->other; c->lasting |= c->frame != swaps_; }
+    if (auto* c = held(s)) { carried_ += c->other; c->lasting |= c->frame != swaps_; if (!whole(*c, w[1], w[2])) return false; }
     if (auto* c = held(s); c && card && (c->card.newer || c->card.waiting) && (shown.card = card->keep_screen(*c, w[1], w[2]))) return true;
     std::vector<uint64_t> pixels;
-    if (!contents(s, pixels)) return false;
+    if (!contents(s, pixels, w[1], w[2])) return false;
     out.rgba.resize(size_t(out.width) * out.height);
     for (uint32_t y = 0; y < out.height; ++y) for (uint32_t x = 0; x < out.width; ++x)
       out.rgba[size_t(y) * out.width + x] = ppc::swapped(uint32_t(pixels[size_t(y) * s.pitch + x]));

@@ -437,45 +437,53 @@ public:
   void drop(uint64_t id) override {
     const auto it = targets_.find(id);
     if (it == targets_.end()) return;
-    // The next surface of this shape takes it over. Making pictures is slow.
-    it->second.used = frame_;
-    if (spare_.size() < 48) spare_.push_back(std::move(it->second)); else retire(it->second);
+    leave(it->second);
     targets_.erase(it);
   }
 
   // ---- surfaces in the card's copy of memory ----
-  bool put(ColorSurface& c) override {
+  bool put(ColorSurface& c, bool going) override {
     Image* i = find(c.card.id);
     if (!i || !tiles_ || (i->stand_in && c.s.format != color::RGB10A2)) return false;
-    Area* a = area(c.s.address, c.s.bytes());
-    const unsigned each = i->stand_in ? 8 : color::bytes(c.s.format);
-    if (!a || !rows(c.size() * each)) return false;
-    out_of(*i, VK_IMAGE_ASPECT_COLOR_BIT, 0);
     const auto kind = !i->stand_in ? retile::TO : wide_ == VK_FORMAT_R16G16B16A16_SNORM ? retile::TO_FROM_SNORM : retile::TO_FROM_HALF;
-    if (!arrange(kind, c.s.slice(), c.s.rows, a->buffer, c.s.address - a->start)) return false;
-    ++count_.laid;
-    return true;
+    return put(c.card.id, {{}, c.s.slice(), kind, c.s.address, c.s.bytes(), uint32_t(c.size() * (i->stand_in ? 8 : color::bytes(c.s.format))), 0}, going);
   }
-  bool put(DepthSurface& d) override {
-    Image* i = find(d.card.id);
+  bool put(DepthSurface& d, bool going) override {
     const unsigned kind = d.pixels.kind;
-    if (!i || !tiles_ || !tiled(kind)) return false;
-    const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
-    Area* a = area(d.address, d.bytes);
+    if (!find(d.card.id) || !tiles_ || !tiled(kind)) return false;
     const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
-    if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
-    out_of(*i, VK_IMAGE_ASPECT_DEPTH_BIT, 0);
-    if (marks) out_of(*i, VK_IMAGE_ASPECT_STENCIL_BIT, marks);
-    if (!arrange(kind == 7 ? retile::TO_FLOAT_STENCIL : marks ? retile::TO_DEPTH_STENCIL : retile::TO, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
-    ++count_.laid;
-    return true;
+    const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
+    return put(d.card.id, {{}, slice, kind == 7 ? retile::TO_FLOAT_STENCIL : marks ? retile::TO_DEPTH_STENCIL : retile::TO, d.address, d.bytes, uint32_t(slice.size()) + (marks ? n : 0), marks}, going);
   }
   bool can_take(const ColorSurface& c) override {
     return tiles_ && c.s.slice().valid() && GpuMemory::ownable(c.s.address, c.s.bytes()) && area(c.s.address, c.s.bytes());
   }
+  bool fill(ColorSurface& c, uint32_t width, uint32_t height) override {
+    Image* i = find(c.card.id);
+    if (!i || !can_take(c) || (i->stand_in && c.s.format != color::RGB10A2)) return false;
+    Area* a = there(c.s.address, c.s.bytes());
+    const uint32_t each = i->stand_in ? 8 : color::bytes(c.s.format);
+    if (!a || !rows(c.size() * each)) return false;
+    const auto kind = !i->stand_in ? retile::FROM : wide_ == VK_FORMAT_R16G16B16A16_SNORM ? retile::FROM_TO_SNORM : retile::FROM_TO_HALF;
+    if (!arrange(kind, c.s.slice(), c.s.rows, a->buffer, c.s.address - a->start)) return false;
+    end_drawing();
+    barrier();
+    VkBufferImageCopy parts[2]{};
+    uint32_t n = 0;
+    auto part = [&](uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+      if (!w || !h) return;
+      auto& p = parts[n++];
+      p.bufferOffset = (VkDeviceSize(y) * c.s.pitch + x) * each; p.bufferRowLength = c.s.pitch; p.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      p.imageOffset = {int32_t(x), int32_t(y), 0}; p.imageExtent = {w, h, 1};
+    };
+    part(width, 0, c.s.pitch - width, height); part(0, height, c.s.pitch, c.s.rows - height);
+    if (n) vkCmdCopyBufferToImage(command_, rows_.buffer, i->image, VK_IMAGE_LAYOUT_GENERAL, n, parts);
+    stale_ = true; i->version = ++versions_; ++count_.taken;
+    return true;
+  }
   bool can_take(const DepthSurface& d) override { return tiles_ && tiled(d.pixels.kind) && GpuMemory::ownable(d.address, d.bytes) && area(d.address, d.bytes); }
   bool fetch_copy(uint32_t at, uint32_t bytes, uint8_t* to) override {
-    if (!big_enough(back_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
+    if (!lay_out(at, bytes) || !big_enough(back_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
     end_drawing();
     barrier();
     for (uint32_t done = 0; done < bytes;) {                           // one stretch may end in the middle
@@ -742,13 +750,14 @@ public:
     std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
     std::erase_if(known_, [&](auto& k) { return k.second.used + 600 < frame_; });
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
+    while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
   }
   std::string report() const override {
     char text[500];
     const double each = frame_ > 1 ? double(frame_ - 1) : 1;
-    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory, %.2f out of it, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures",
+    std::snprintf(text, sizeof text, "CARD per frame: %.2f batches, %.2f waits (%.2f ms), %.2f pictures back (%.2f MB), %.2f textures sent (%.2f MB), %.1f MB looked at, %.1f MB of data, %.2f streams, %.2f copies, %.2f pictures into its memory (%.2f more were for nothing), %.2f out of it, %.2f new pictures. %zu shaders, %zu pipelines, %.0f MB of textures",
                   double(count_.batches) / each, double(count_.waits) / each, count_.waited * 1e3 / each, double(count_.back) / each, double(count_.back_bytes) / 1e6 / each, double(count_.sent) / each, double(count_.sent_bytes) / 1e6 / each,
-                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.taken) / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
+                  double(count_.looked + (chip ? chip->guest.looked : 0)) / 1e6 / each, double(count_.data) / 1e6 / each, double(count_.streams) / each, double(count_.copies) / each, double(count_.laid) / each, double(count_.spared) / each, double(count_.taken) / each, double(count_.made) / each, shaders_.size(), pipelines_.size(), double(texture_bytes_) / 1e6);
     return text;
   }
 
@@ -796,6 +805,8 @@ private:
   };
   // A stretch of the chip's memory as the card has it. Which bytes there are the newest is noted in gpu_memory.h.
   struct Area { Buffer buffer; uint32_t start = 0; };
+  // A picture that belongs into it but has not been laid out in tiles yet
+  struct Parked { Image image; aperture::Slice slice; retile::Kind kind; uint32_t at, bytes, rows, marks; };
   struct Lists { retile::Order order; uint32_t table = 0, pattern = 0; };
   struct Shader { latte::Translation from; VkShaderModule module = VK_NULL_HANDLE; uint64_t id = 0; };
 
@@ -840,7 +851,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made; double waited, back_time; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time; } count_{};
   bool tiles_ = false;                           // pictures can be rearranged on the card
   VkDescriptorSetLayout tile_sets_ = VK_NULL_HANDLE;
   VkPipelineLayout tile_layout_ = VK_NULL_HANDLE;
@@ -850,6 +861,8 @@ private:
   std::vector<Area> areas_;
   std::map<std::array<uint32_t, 7>, Lists> lists_;
   std::vector<Image> spare_;                     // targets nobody has now
+  std::vector<Parked> parked_;                   // no two in the same place
+  uint64_t parked_for_ = 0;                      // whose memory they belong to
   uint32_t sets_used_ = 0;
   bool drawing_ = false, stale_ = false;          // stale: something was copied into a picture since rendering began
   std::array<VkImageView, 8> attached_{};
@@ -895,6 +908,7 @@ private:
       for (auto& b : batches_) for (auto& i : b.retired) destroy(i);
       for (auto& b : batches_) for (auto& i : b.emptied) destroy(i);
       for (auto& i : spare_) destroy(i);
+      for (auto& p : parked_) destroy(p.image);
       for (auto& a : areas_) destroy(a.buffer);
       for (auto* b : {&rows_, &turned_, &table_}) destroy(*b);
       for (auto p : tile_programs_) vkDestroyPipeline(device_, p, nullptr);
@@ -1287,8 +1301,50 @@ private:
     vkCmdCopyBufferToImage(command_, rows_.buffer, i.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
     stale_ = true;
   }
+  // The next surface of this shape takes a picture over. Making them is slow.
+  void leave(Image& i) {
+    i.used = frame_;
+    if (spare_.size() < 48) spare_.push_back(std::move(i)); else retire(i);
+    i = {};
+  }
+  bool put(uint64_t id, Parked p, bool going) {
+    if (!chip) return false;
+    if (parked_for_ != chip->id) { for (auto& old : parked_) leave(old.image); parked_.clear(); parked_for_ = chip->id; }
+    // What is covered as a whole was for nothing. What is covered in part has to be there first.
+    std::erase_if(parked_, [&](Parked& old) { if (old.at < p.at || uint64_t(old.at) + old.bytes > uint64_t(p.at) + p.bytes) return false; leave(old.image); ++count_.spared; return true; });
+    if (!lay_out(p.at, p.bytes) || !area(p.at, p.bytes)) return false;
+    auto* i = find(id);
+    if (!going) return lay_out(p, *i);
+    p.image = std::move(*i);
+    targets_.erase(id);
+    parked_.push_back(std::move(p));
+    return true;
+  }
+  bool lay_out(const Parked& p, const Image& i) {
+    Area* a = area(p.at, p.bytes);
+    if (!a || !rows(p.rows)) return false;
+    out_of(i, i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0);
+    if (p.marks) out_of(i, VK_IMAGE_ASPECT_STENCIL_BIT, p.marks);
+    if (!arrange(p.kind, p.slice, p.slice.rows, a->buffer, p.at - a->start, p.marks)) return false;
+    ++count_.laid;
+    return true;
+  }
+  // Whatever waits for this part of memory
+  bool lay_out(uint32_t at, uint32_t bytes) {
+    for (size_t k = 0; k < parked_.size();) {
+      if (at >= uint64_t(parked_[k].at) + parked_[k].bytes || parked_[k].at >= uint64_t(at) + bytes) { ++k; continue; }
+      Parked p = std::move(parked_[k]);
+      parked_.erase(parked_.begin() + ptrdiff_t(k));
+      // Nobody wants what has been written over since, by the game or by the processor's side of the chip
+      const bool ok = !chip || chip->id != parked_for_ || !chip->owns(p.at, p.bytes) || lay_out(p, p.image);
+      leave(p.image);
+      if (!ok) return false;
+    }
+    return true;
+  }
   // Makes sure that the card's copy of memory has all of this range, and says where.
   Area* there(uint32_t at, uint32_t bytes) {
+    if (!lay_out(at, bytes)) return nullptr;
     Area* a = area(at, bytes);
     if (!a || !chip) return nullptr;
     const bool ok = chip->complete(at, bytes, [&](uint32_t from, const uint8_t* p, uint32_t n) {
@@ -1398,6 +1454,15 @@ private:
       if (!take(c, *i)) { fail("a picture did not come out of the graphics card's memory"); return nullptr; }
       c.card.waiting = c.card.stale = false; c.card.newer = true;
       i->version = ++versions_;
+    }
+    if (c.card.stale && !c.card.newer && c.pixels.empty()) {           // nobody has drawn on it yet
+      const VkClearColorValue zero{};
+      const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      end_drawing();
+      barrier();
+      vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
+      stale_ = true; i->rough = false; i->version = ++versions_;
+      c.card.stale = false; c.card.newer = true;
     }
     if (c.card.stale && !c.card.newer) {
       if (c.pixels.size() != c.size()) c.pixels.assign(c.size(), 0);

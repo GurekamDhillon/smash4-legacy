@@ -989,9 +989,10 @@ std::vector<Seen> random_scene(uint32_t seed, unsigned length) {
   // Few places and few sizes, so that they meet
   std::vector<Form> forms;
   const uint32_t formats[] = {0x1A, 0x19, 0x219, 0x1A, 0x219, 0x0F, 0x07, 0x01, 0x1F, 0x05}, widths[] = {24, 64, 128, 200}, heights[] = {16, 40, 64, 96}, modes[] = {1, 2, 4, 4, 4};
-  for (int i = 0; i < 9; ++i) forms.push_back({REGION + roll(6) * 0x8000 + roll(2) * 0x3800, widths[roll(4)], heights[roll(4)], formats[roll(10)], modes[roll(5)], roll(2) * roll(8)});
+  auto usual = [&](uint32_t format) { return any_byte ? format : format == 0x07 || format == 0x01 || format == 0x05 ? 0x0Fu : format; };       // halves of two words can be that code too
+  for (int i = 0; i < 9; ++i) forms.push_back({REGION + roll(6) * 0x8000 + roll(2) * 0x3800, widths[roll(4)], heights[roll(4)], usual(formats[roll(10)]), modes[roll(5)], roll(2) * roll(8)});
   const uint32_t depth_formats[] = {0x11, 0x5, 0x80E, 0x11, 0x81C};
-  for (int i = 0; i < 3; ++i) forms.push_back({REGION + roll(6) * 0x8000, widths[roll(4)], heights[roll(4)], depth_formats[roll(5)], 4, 0});
+  for (int i = 0; i < 3; ++i) forms.push_back({REGION + roll(6) * 0x8000, widths[roll(4)], heights[roll(4)], depth_formats[any_byte ? roll(5) : 0], 4, 0});
   struct Held { uint32_t at, bytes, format; };
   std::vector<Held> held;                                            // what the renderer still has as a surface: the game must not write there
   auto takes = [&](uint32_t at, uint32_t bytes, uint32_t format = 0) { std::erase_if(held, [&](const Held& h) { return h.at < at + bytes && at < h.at + h.bytes; }); held.push_back({at, bytes, format}); };
@@ -1027,7 +1028,7 @@ std::vector<Seen> random_scene(uint32_t seed, unsigned length) {
         if (g.at < f.at + own && f.at < g.at + bytes) break;         // not from a picture into itself
         if (g.at + bytes > REGION + REGION_BYTES) break;
         target(f);
-        if (roll(2)) call("GX2SetScissor", {roll(f.width), roll(f.height), 1 + roll(f.width), 1 + roll(f.height)});
+        if (roll(2)) { const uint32_t x = roll(f.width) * roll(2), y = roll(f.height) * roll(2); call("GX2SetScissor", {x, y, 1 + roll(f.width - x), 1 + roll(f.height - y)}); }
         call("GX2SetColorBuffer", {SECOND, 0}); call("GX2SetDepthOnlyControl", {0, 0, 0});
         set(TEX + 0x74, {0, 1, 0, 1, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
         call("GX2InitSampler", {SAMP, 0, 0}); call("GX2SetPixelSampler", {SAMP, 0});
@@ -1035,8 +1036,11 @@ std::vector<Seen> random_scene(uint32_t seed, unsigned length) {
         code(64, 2, 1u << 23); code(65, 0, DONE | END | XYZW); code(66, 16, XYZW << 9 | 3u << 28); code(67, 1u << 23, 0);
         const float u = float(f.width) / float(g.width), v = float(f.height) / float(g.height);
         const float corners[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, v, 0, 1}, {1, 1, 0, 1, u, 0, 0, 1}, {1, -1, 0, 1, u, v, 0, 1}};
-        for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(corners[i][k]));
-        call("GX2DrawEx", {6, 4, 0, 1});
+        const uint32_t how = roll(3);                                // a strip, a list or one large triangle
+        const float large[3][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -3, 0, 1, 0, 2 * v, 0, 1}, {3, 1, 0, 1, 2 * u, 0, 0, 1}};
+        const int order[] = {0, 1, 2, 2, 1, 3};
+        for (int i = 0; i < 6; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(how == 2 ? large[i % 3][k] : corners[how == 1 ? order[i] : i % 4][k]));
+        call("GX2DrawEx", {how ? 4u : 6u, how == 1 ? 6u : how ? 3u : 4u, 0, 1});
         takes(f.at, own);
         break;
       }
@@ -1150,6 +1154,57 @@ void memory_as_textures() {
     s.expect(G, B, "and the depth with it, format " + std::to_string(format)); }
   if (card && !(tiles && *tiles == '0')) { const auto text = card->report(); check(text.find(" 0.00 out of it") == std::string::npos, "the card did this itself: " + text); }
   for (uint32_t i = 0; i < 0x20000; i += 4) wr32(0x19060000 + i, 0);
+}
+// Which draws replace a whole surface, so that nobody has to look at what was there.
+void whole_surfaces() {
+  constexpr uint32_t PLACE = 0x19060000;
+  struct Try { const char* what; bool whole; void (*set)(); std::initializer_list<Corner> corners; uint32_t shape; };
+  const std::initializer_list<Corner> strip{{-1, 1, 0, 1}, {-1, -1, 0, 1}, {1, 1, 0, 1}, {1, -1, 0, 1}}, large{{-1, 1, 0, 1}, {-1, -3, 0, 1}, {3, 1, 0, 1}}, half{{-1, 1, 0, 1}, {-1, -1, 0, 1}, {1, 1, 0, 1}},
+      quad{{-1, 1, 0, 1}, {-1, -1, 0, 1}, {1, -1, 0, 1}, {1, 1, 0, 1}}, bow{{-1, 1, 0, 1}, {1, -1, 0, 1}, {-1, -1, 0, 1}, {1, 1, 0, 1}}, far{{-2, 2, 0, 2}, {-2, -2, 0, 2}, {2, 2, 0, 2}, {2, -2, 0, 2}},
+      narrow{{-1, 1, 0, 1}, {-1, -1, 0, 1}, {.5f, 1, 0, 1}, {.5f, -1, 0, 1}}, behind{{-1, 1, 2, 1}, {-1, -1, 2, 1}, {1, 1, 2, 1}, {1, -1, 2, 1}};
+  for (const auto& t : std::initializer_list<Try>{
+           {"a strip", true, [] {}, strip, 6}, {"one large triangle", true, [] {}, large, 4}, {"a quad", true, [] {}, quad, 19}, {"a fan", true, [] {}, quad, 5}, {"a strip farther away", true, [] {}, far, 6},
+           {"half of it", false, [] {}, half, 4}, {"two halves on the same side", false, [] {}, bow, 6}, {"not all columns", false, [] {}, narrow, 6}, {"behind the last depth", false, [] {}, behind, 6},
+           {"behind it, but not cut there", true, [] { call("GX2SetRasterizerClipControl", {1, 0}); }, behind, 6},
+           {"a small scissor", true, [] { call("GX2SetScissor", {0, 0, 4, SIDE}); }, strip, 6}, {"a scissor that starts later", false, [] { call("GX2SetScissor", {1, 0, SIDE - 1, SIDE}); }, strip, 6},
+           {"one channel less", false, [] { call("GX2SetTargetChannelMasks", {7, 0, 0, 0, 0, 0, 0, 0}); }, strip, 6},
+           {"blending", false, [] { call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); }, strip, 6},
+           {"an alpha test", false, [] { call("GX2SetAlphaTest", {1, 4}, {.5}); }, strip, 6}, {"a depth test", false, [] { depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 0, 1}); }, strip, 6},
+           {"a depth test that all pass", true, [] { depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 7}); }, strip, 6},
+           {"the front that is not drawn", false, [] { call("GX2SetCullOnlyControl", {0, 1, 0}); }, strip, 6}, {"only the front", true, [] { call("GX2SetCullOnlyControl", {0, 0, 1}); }, strip, 6},
+           {"a program that drops pixels", false, [] { code(64, 4, 8u << 26); code(65, 0, DONE | END | XYZW); code(68, 0 | 249u << 13 | 1u << 31, 45u << 7); set(PS + 0xA4, {40, PROG + 64 * 8, 0}); }, strip, 6}}) {
+    Stage s; for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0x0000FFFF);           // blue
+    color_at(TEX, PLACE); call("GX2SetColorBuffer", {TEX, 0}); t.set();
+    const uint64_t before = s.bridge.scan().covered();
+    uint32_t at = VERTS; for (const auto& p : t.corners) { floats(at, {p.x, p.y, p.z, p.w, 1, 0, 0, 1}); at += 32; }
+    call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS}); call("GX2DrawEx", {t.shape, (uint32_t)t.corners.size(), 0, 1});
+    check(!s.bridge.render_error() && (s.bridge.scan().covered() > before) == t.whole, std::string("covers a surface: ") + t.what + (s.bridge.render_error() ? std::string(", ") + s.bridge.render_error() : ""));
+    std::vector<uint64_t> pixels;
+    const uint32_t pitch = os::rd32(TEX + 60);
+    bool ok = s.bridge.inspect(TEX, pixels);
+    const bool narrow_scissor = std::string(t.what) == "a small scissor";                     // what is beyond comes from memory when somebody looks
+    for (uint32_t i = 0; ok && t.whole && i < 64; ++i) ok = pixels[i / 8 * pitch + i % 8] == (narrow_scissor && i % 8 > 3 ? 0xFFFF0000 : 0xFF0000FF);
+    check(ok, std::string("and nothing else is left: ") + t.what);
+  }
+  // What cannot be drawn leaves memory as it was
+  { Stage s; s.bridge.keep_going(); for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0x0000FFFF);
+    color_at(SECOND, PLACE); call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE2); code(66, 15, XYZW << 9 | 3u << 28); textured_full(s); call("GX2SetColorBuffer", {COLOR, 0});
+    s.expect(B, B, "a draw that is left out changes nothing", SECOND); check(s.bridge.scan().covered() == 1 && !s.bridge.left_out().empty(), "although it would have covered everything"); }
+  // Four of eight columns, then the memory in another form. Nobody used the picture as one of four columns, so the others count
+  for (const bool used : {false, true}) {
+    Stage s; for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0x0000FFFF);
+    color_at(SECOND, PLACE, 0x1A, 1); const uint32_t pitch = os::rd32(SECOND + 60);
+    call("GX2SetColorBuffer", {SECOND, 0}); call("GX2SetScissor", {0, 0, 4, SIDE}); s.full(RED); call("GX2SetScissor", {0, 0, SIDE, SIDE}); call("GX2SetColorBuffer", {COLOR, 0});
+    if (used) { sampling(PLACE, 0x1A, 1); wr32(TEX + 4, 4); set(TEX + 0x74, {0, 1, 0, 1, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); textured_full(s); s.expect(R, R, "a narrow picture used as one"); }
+    sampling(PLACE + 0x100, 0x1A, 1, SIDE - 1); (void)pitch; textured_full(s);                 // one row further down: another picture for us
+    s.expect(R, used ? 0 : B, used ? "what is beyond its size is no picture" : "what was not drawn is still what the game wrote"); }
+  // Memory that is one picture after another, each covered by the next: only the last one is ever laid out
+  if (const char* tiles = std::getenv("S4_TILES"); card && !(tiles && *tiles == '0')) {
+    Stage s;
+    for (uint32_t i = 0; i < 40; ++i) { color_at(TEX, PLACE, i % 2 ? 0x1A : 0x19, i % 3 ? 4 : 2); call("GX2SetColorBuffer", {TEX, 0}); s.full(i % 2 ? GREEN : RED); }
+    s.expect(G, G, "the last of forty pictures in one place", TEX);
+    check(s.bridge.scan().covered() == 40, "all of them were covered"); }
+  for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0);
 }
 void memory_in_other_forms() {
   const char* more = std::getenv("S4_SEEDS");                        // for a long search: S4_SEEDS=1000 draws 400 other scenes
@@ -1525,7 +1580,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);
