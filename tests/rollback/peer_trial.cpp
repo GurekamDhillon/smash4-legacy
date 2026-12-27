@@ -7,6 +7,7 @@
 // translation unit until the platform's build links the full network library.
 #include "../../net/input_transport.cpp"
 #include "../../runtime/driver/script.h"
+#include "../../runtime/state/save.h"
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -140,6 +141,7 @@ int main(int argc, char** argv) {
             const auto& x = link.stats();
             check(peer.confirmed() == end && link.remote_latest() == end && link.peer_ack() == end &&
                   !x.malformed && !x.gaps && !x.conflicts && !x.too_far_ahead && !x.other_game, "incomplete");
+            check(!state::stats.digest_fallback, "configured digest mode unavailable");
             std::cout << "D " << peer.confirmed() << ' ' << link.peer_ack() << ' ' << s.rewinds
                       << ' ' << s.replayed << ' ' << s.largest << ' ' << s.stalls << ' ' << s.early
                       << ' ' << s.speculative << ' ' << link.samples().judged() << ' ' << link.samples().exact()

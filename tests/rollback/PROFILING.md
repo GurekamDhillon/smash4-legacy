@@ -45,12 +45,37 @@ next capture, step and hash. The separate phase medians need not add up.
   a cached digest, and neither path can identify writes to a never-marked
   page. Keep this experimental until full sessions and rematches agree.
 
-`tools/build_game.py --page-digests full|verify|cached` selects the same
+* WATCH adds Windows write tracking to the cache. It can notice stores
+  to previously used pages that bypassed the software dirty map. It does
+  not repair the undo map or bring never-marked pages into the digest.
+  WATCH_VERIFY compares the result with FULL on every call. Verification
+  fails if tracking is unavailable, and the timer rejects fallback runs.
+  Always exercise WATCH_VERIFY on the same route before timing WATCH.
+
+`tools/build_game.py --page-digests full|verify|cached|watch|watch_verify` selects the same
 mode and resets profiling on normal builds. For an exploratory build only,
 `-DS4_PROFILE_SLICES=ON` records elapsed time between fiber switches for
 the seven corrected steps. Buckets identify the thread, its entry and the
 last return register at yield. A bucket may cover many different calls.
 Keep these details private. Use an uninstrumented build for comparisons.
+
+### Matched partial-title diagnostic at 68c55b3
+
+Optimized Windows build with return checks, identical two-pad route, no
+fiber instrumentation. Each arm ran three checkpoints starting at 3000,
+stride 60, one warmup and two measured corrections per port. All 24
+independent reference rows and 96 corrected points matched per arm.
+
+| Mode | Seven hashes, median ms | Seven steps, median ms | With restore, captures and hashes, median ms | Maximum ms | At or over 12 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WATCH_VERIFY | 892.93 | 123.09 | 1037.87 | 1436.71 | 12/12 |
+| FULL | 736.59 | 108.03 | 851.98 | 1009.01 | 12/12 |
+| WATCH | 34.34 | 114.36 | 163.12 | 218.21 | 12/12 |
+
+These are sequential samples on a shared machine. The combined median
+improved 5.22 times. The simulation alone still missed budget even at
+its fastest. Repeat on a complete interactive match before drawing
+conclusions about online play. FULL remains the default.
 
 Build the profile_replay, rollback_trial and headless targets together with
 the same runtime, generated image and options. Run verify.py first. Keep its

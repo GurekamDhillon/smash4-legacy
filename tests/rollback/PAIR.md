@@ -30,6 +30,18 @@ links. Each peer must keep the same cadence counters across its own arms.
 The comparison deltas sum each statistic over both peers before subtracting
 OFF from ON. Tick counts measure the simulated link, not wall-clock latency.
 
+Configure both binaries with the same known `S4_REVISION` and compiler
+options. Before the first exchange both peers must match the reference
+build and the preceding frame's six fields. The controller relays datagrams
+through two Python loopback sockets and exchanges messages with native
+peers over pipes. This measures simulated schedules on one host.
+
+Only received duplicates and observed out-of-order originals satisfy the
+impairment checks. A schedule alone cannot pass them. Each matched pair
+writes a separate `.pair-N.partial.json` with `complete=false`. Use a fresh
+report name on each invocation. Only the final file has `complete=true`
+and even that file keeps the release acceptance flag false.
+
 The offline checks stub out subprocesses and UDP endpoints.
 
 ```text

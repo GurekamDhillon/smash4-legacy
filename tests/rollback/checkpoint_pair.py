@@ -239,8 +239,10 @@ def main():
         ap.error("--compare requires 80 ms and samples")
     if args.coalesce_late_stick and (args.no_early or args.compare):
         ap.error("test the experimental arm separately with early samples on")
-    if args.report.exists():
-        ap.error("use a new report path")
+    if args.report.exists() or (args.matrix and any(
+            args.report.with_suffix(f".pair-{i}.partial.json").exists()
+            for i in range(1, len(SCENARIOS) + 1))):
+        ap.error("use a new report path without existing partial receipts")
     partial = bool(args.partial_archives)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
