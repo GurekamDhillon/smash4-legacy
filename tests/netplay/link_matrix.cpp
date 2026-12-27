@@ -501,34 +501,85 @@ void toggle_samples(int slot) {
     receive(prior);
     receive(disabled);
     CHECK(rx.samples().entries().empty() && rx.stats().samples_ignored == 4);
+    // A genuinely new revision for an ambiguous target is also suppressed.
     const auto down = sample(2,true), up = sample(2);
     receive(up);
     rx.set_accept_samples(true); // idempotent
     receive(down);
-    CHECK(side.tick() && side.guest.state == expected(2) && side.guest.published == 1);
+    CHECK(rx.samples().entries().empty() && side.tick() && side.guest.published == 1);
     commit(2);
-    CHECK(side.tick() && side.guest.published == 2 && rx.samples().judged() == 1);
+    CHECK(side.tick() && side.guest.published == 2 && rx.samples().judged() == 0);
     CHECK(rx.remote_pad(2,pad.data()) && pad == input(2,remote));
-    commit(3);
-    side.commit(3);
-    CHECK(side.tick() && side.guest.published == 3 && rx.samples().judged() == 1);
-    // A legacy sender cannot distinguish a fresh report from a delayed copy
-    // for the same target. Resume legacy predictions on the next target.
-    auto legacy = sample(4);
+    constexpr int resume = 2 + mu_net::kRollbackHorizon + mu_net::kMaxInputDelay + 2;
+    for (int n = 3; n < resume; ++n) {
+        commit(n);
+        side.commit(n);
+        CHECK(side.tick() && side.guest.published == n);
+    }
+    Packet history;
+    rx.build_commit(++now,history);
+    CHECK(tx.on_message(history.data(), history.size(), ++now, reply));
+    auto legacy = sample(resume);
+    CHECK(!legacy.empty());
     std::fill(legacy.begin()+15,legacy.end(),0);
     receive(legacy);
-    CHECK(rx.samples().best(4,3));
+    CHECK(rx.samples().best(resume,resume-1));
+    commit(resume);
+    side.commit(resume);
+    CHECK(side.tick() && side.guest.published == resume && rx.samples().judged() == 1);
     rx.set_accept_samples(false);
     rx.set_accept_samples(true);
-    receive(legacy);
-    CHECK(!rx.samples().best(4,3) && rx.samples().judged() == 1);
-    commit(4);
-    side.commit(4);
-    CHECK(side.tick() && side.guest.published == 4 && rx.samples().judged() == 1);
-    legacy = sample(5);
-    std::fill(legacy.begin()+15,legacy.end(),0);
-    receive(legacy);
-    CHECK(rx.samples().best(5,4));
+    receive(sample(resume+1));
+    CHECK(rx.samples().entries().empty() && rx.samples().judged() == 1);
+}
+
+void unseen_samples(int delay, bool legacy) {
+    using namespace mu_net;
+    constexpr int lead = kRollbackHorizon + kMaxInputDelay + 1;
+    InputTransport tx, rx;
+    Packet reply, history;
+    auto sample = [&](int n) {
+        Packet p;
+        tx.build_sample(n,input(n,1).data(),p);
+        CHECK(p.size() == kSampleSize);
+        if (legacy) std::fill(p.begin()+15,p.end(),0);
+        return p;
+    };
+    auto receive = [&](const Packet& p) {
+        CHECK(rx.on_message(p.data(),p.size(),1,reply));
+    };
+    auto advance = [&](int n) {
+        CHECK(rx.commit(n,input(n,0).data()));
+        rx.build_commit(n,history);
+        CHECK(tx.on_message(history.data(),history.size(),n,reply));
+    };
+    rx.set_accept_samples(false);
+    rx.set_accept_samples(true);
+    receive(sample(1));
+    CHECK(rx.samples().best(1,0));
+    advance(1);
+    const auto unseen = sample(2);
+    rx.set_accept_samples(false);
+    advance(2); // the sender may continue progressing while we are opted out
+    const auto delayed = sample(2 + kRollbackHorizon + delay + 1);
+    Packet impossible;
+    tx.build_sample(3+lead,input(3+lead,1).data(),impossible);
+    CHECK(impossible.empty());
+    rx.set_accept_samples(true);
+    advance(3);
+    rx.set_accept_samples(true);
+    receive(delayed);
+    receive(unseen);
+    receive(sample(2+lead));
+    CHECK(rx.samples().entries().empty() && rx.stats().samples_ignored == 3);
+    receive(sample(3+lead));
+    CHECK(rx.samples().best(3+lead,0) && rx.remote_latest() == 0);
+    rx.reset(period, kGameFrameSpan);
+    tx.reset(period, kGameFrameSpan);
+    rx.set_accept_samples(true);
+    receive(delayed);
+    receive(sample(1));
+    CHECK(rx.samples().best(1,0) && rx.stats().other_game == 1);
 }
 
 void history_exhausted() {
@@ -557,6 +608,9 @@ int main() {
     }
     history_exhausted();
     for (int slot : {0,1}) toggle_samples(slot);
+    for (int delay = mu_net::kMinInputDelay; delay <= mu_net::kMaxInputDelay; ++delay)
+        for (bool legacy : {false,true}) unseen_samples(delay,legacy);
+    std::puts("PASS unseen delayed reports, both formats, all supported delays and rematch");
     std::puts("PASS both mid-game early-input toggles and delayed duplicates");
     compare_asymmetric(40000,80000,0);
     compare_asymmetric(80000,40000,0);
