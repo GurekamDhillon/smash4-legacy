@@ -44,11 +44,18 @@ ROOT = Path(__file__).resolve().parents[1]
 FRAMES = 3530
 SHOWN = "1500,1900,2300,2500,2760,2940,3050,3160,3230,3435,3520"
 MATCH_SAMPLES = "2760,2940,3000,3050,3100,3160,3230,3435,3520,3700,3900,4500,5500,6500,7500,8500,9500,10000,10300,10440,10520,10650,10850,11100,11400,11800,12100"
+REMATCH_SAMPLES = "12160,12300,12600,12880,12960,13120,13400,13700,13775,13955,14065,14175,14400,14600"
+SELECTION, REMATCH = 1885, 12900               # the first Plus of the replay on the selection screen, and where it comes again
 
 
-def timed_inputs():
-    """Extend the original replay only after its 3,650-frame reference ends."""
-    lines = [(ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().rstrip()]
+def timed_inputs(rematch=False):
+    """Extend the original replay only after its 3,650-frame reference ends.
+
+    rematch: both players leave the results, then the inputs of the first match come again from the selection screen on.
+    Nobody has seen the game take these yet, so look at the pictures first.
+    """
+    replay = (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().rstrip()
+    lines = [replay]
 
     def pad(frame, button, x=0, y=0, player=1):
         controller = "gamepad" if player == 1 else "pro"
@@ -72,6 +79,15 @@ def timed_inputs():
     for frame in (10940, 11200, 11500, 11840):
         pad(frame, "a")
         pad(frame + 10, "none")
+    if rematch:
+        for frame in range(12180, 12800, 120):
+            for button, at in (("a", frame), ("none", frame + 10)):
+                pad(at, button)
+                pad(at, button, player=2)
+        for line in replay.splitlines()[1:]:
+            frame, rest = line.split(" ", 1)
+            if SELECTION <= int(frame) < 3190:                       # up to the first pause
+                lines.append(f"{int(frame) - SELECTION + REMATCH} {rest}")
     return "\n".join(lines) + "\n"
 
 
@@ -289,6 +305,7 @@ def main():
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--script", type=Path)
     inputs.add_argument("--timed-match", action="store_true", help="resume after both pauses and play through the timer")
+    parser.add_argument("--rematch", action="store_true", help="after --timed-match: leave the results and start another match (its inputs have not been tried yet)")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
@@ -307,10 +324,12 @@ def main():
         parser.error("--clear-signed-scene is only for --with card")
     if args.timed_match and args.fixture:
         parser.error("--timed-match requires the real game")
+    if args.rematch and not args.timed_match:
+        parser.error("--rematch comes after --timed-match")
     if args.frames is None:
-        args.frames = 12101 if args.timed_match else FRAMES
+        args.frames = 14601 if args.rematch else 12101 if args.timed_match else FRAMES
     if args.pictures is None:
-        args.pictures = MATCH_SAMPLES if args.timed_match else SHOWN
+        args.pictures = f"{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
     if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
@@ -342,7 +361,7 @@ def main():
     script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
     if args.timed_match:
         script = out / "extended.txt"
-        script.write_text(timed_inputs(), encoding="utf8")
+        script.write_text(timed_inputs(args.rematch), encoding="utf8")
     command = [str(program), "--image", str(image), "--script", str(script.resolve()), "--frames", str(args.frames), "--log", "frames.txt",
                "--draw", args.where, "--pictures", ",".join(map(str, samples))]
     if args.sample_only:
@@ -364,7 +383,7 @@ def main():
             print(line)
     last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
     for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT", "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED")):
+        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "TAKEN AS", "LEFT OUT", "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED")):
             break
         print(line)
     print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")

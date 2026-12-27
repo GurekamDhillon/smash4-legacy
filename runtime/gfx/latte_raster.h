@@ -35,7 +35,17 @@ struct Targets {
   DepthTarget* depth = nullptr;
   const Sampler::Targets* textures = nullptr;   // memory whose newest contents are in the renderer
   const GpuMemory* memory = nullptr;
+  bool assume = false;                           // see Shader::assume
 };
+// Names the kind of primitive, for a report. The text outlives everybody who has it.
+inline const char* primitive(uint32_t shape) {
+  static const auto names = [] {
+    std::array<std::array<char, 40>, 32> t{};
+    for (unsigned i = 0; i < 32; ++i) std::snprintf(t[i].data(), t[i].size(), "unsupported primitive type %u", i);
+    return t;
+  }();
+  return shape < 32 ? names[shape].data() : "unsupported primitive type with adjacency or tessellation";
+}
 class Raster {
 public:
   const char* fault = nullptr;
@@ -64,9 +74,10 @@ public:
     targets_ = targets;
     if (targets.textures) pixel_.render_targets = *targets.textures;
     vertex_.memory = pixel_.memory = targets.memory;
+    vertex_.assume = targets.assume;
     const auto& b = packet_.bindings;
     const auto& draw = packet_.draw;
-    if (draw.issue != DrawIssue::ShaderExecution) return fail(explain(draw.issue));
+    if (!packet_.runs()) return fail(explain(draw.issue));
     // Draw only where every attached target has pixels.
     width_ = height_ = 0;
     auto limit = [&](unsigned w, unsigned h) { width_ = width_ ? std::min(width_, w) : w; height_ = height_ ? std::min(height_, h) : h; };
@@ -81,7 +92,7 @@ public:
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     if (!probe_ && !output_state()) return false;
     if (draw.shape != 4 && draw.shape != 5 && draw.shape != 6 && draw.shape != 19)
-      return fail("unsupported primitive type");
+      return fail(primitive(draw.shape));
     if (draw.count < 3 || (draw.shape == 4 && draw.count % 3) || (draw.shape == 19 && draw.count % 4) ||
         uint64_t(draw.count) * draw.instances > (probe_ ? 256 : 65536)) return fail("invalid or oversized primitive batch");
     if (!link()) return false;
@@ -112,7 +123,7 @@ public:
           unsigned index = 0;
           for (unsigned j = 0; j < stride; ++j)
             index = (index << 8) | p[draw.index_format < 2 ? stride - 1 - j : j];
-          if (b.restart_set && index == b.restart) {
+          if (packet_.restarts(index)) {
             if (draw.shape == 4 || draw.shape == 19) return fail("restart inside primitive list");
             used = 0; odd = false;
             continue;
@@ -167,7 +178,10 @@ private:
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP})
       if (!b.written[op]) return fail("state left from another context");
     if (b.alpha_to_mask) return fail("alpha to mask");
-    if (b.polygon >> 11 & 7) return fail("polygon offset");
+    if (b.polygon >> 11 & 3 && b.depth_control & 2) {
+      if (!b.written[POLYGON_OFFSET]) return fail("polygon offset never set");
+      for (const uint32_t v : b.polygon_offset) if (!std::isfinite(std::bit_cast<float>(v))) return fail("invalid polygon offset");
+    }
     if (b.depth_control & 3) {
       const auto* depth_ = targets_.depth;
       if (!depth_ || depth_->depth.size() != size_t(depth_->width) * depth_->height) return fail("no matching depth target");
@@ -368,6 +382,20 @@ private:
     if (std::abs(v.x) > 32768 || std::abs(v.y) > 32768) return fail("outside raster guard band");
     return true;
   }
+  // How much further away all of a triangle counts, so that marks on a wall can be drawn over it. PA_SU_POLY_OFFSET: slopes
+  // in sixteenths of a pixel, constants in steps of the depth buffer. A float's steps depend on the farthest corner.
+  double moved(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front) const {
+    const auto& s = packet_.bindings;
+    if (!(s.polygon >> (front ? 11 : 12) & 1) || !targets_.depth || !(s.depth_control & 2)) return 0;
+    auto number = [&](unsigned k) { return double(std::bit_cast<float>(s.polygon_offset[k])); };
+    const double across = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) / area, down = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) / area;
+    const unsigned kind = targets_.depth->kind;
+    int e = 0;
+    std::frexp(std::max({std::abs(a.z), std::abs(b.z), std::abs(c.z)}), &e);
+    const double step = std::ldexp(1., kind == 1 ? -16 : kind < 6 ? -24 : e - 1 - 23), limit = number(4);
+    const double by = number(front ? 0 : 2) / 16 * std::max(std::abs(across), std::abs(down)) + number(front ? 1 : 3) * step;
+    return limit > 0 ? std::min(by, limit) : limit < 0 ? std::max(by, limit) : by;
+  }
   static double edge(const Vertex& a, const Vertex& b, double x, double y) {
     return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
   }
@@ -394,6 +422,7 @@ private:
     budget_ -= candidates;
     std::array<Vec, 16> inputs;
     inputs.fill(unbound);
+    const double nearer = moved(a, b, c, area, front);
     double ea = 0, eb = 0, ec = 0;
     auto place = [&](int x, int y) {
       ea = edge(b, c, x + .5, y + .5); eb = edge(c, a, x + .5, y + .5); ec = edge(a, b, x + .5, y + .5);
@@ -427,6 +456,7 @@ private:
         below_ = pixel_.coordinates;
         place(x, y);
         pixel_.beside = &beside_; pixel_.below = &below_;
+        pixel_.across = x & 1 ? -1.f : 1.f; pixel_.down = y & 1 ? -1.f : 1.f;
       }
       interpolate();
       // Alpha test looks at the first color even when only depth is written.
@@ -439,9 +469,12 @@ private:
       if (!knew && pixel_.wants_neighbours) { --x; continue; }        // found out just now: this pixel again
       if (probe_) { ++fragments; return true; }
       if (pixel_.killed) continue;
+      if (tests_alpha && !(pixel_.exported & 1)) return fail("alpha test without a color");
       if (tests_alpha && !passes(state.alpha_test & 7, pixel_.colors[0][3], std::bit_cast<float>(state.alpha_reference))) continue;
-      if (!visible(unsigned(x), unsigned(y), (ea * a.z + eb * b.z + ec * c.z) / area, front)) continue;
-      for (unsigned i = 0; i < 8; ++i) if (writes_ >> i & 1) {
+      if (pixel_.own_depth && !std::isfinite(*pixel_.own_depth)) return fail("pixel depth that is no number");
+      if (!visible(unsigned(x), unsigned(y), pixel_.own_depth ? double(*pixel_.own_depth) : (ea * a.z + eb * b.z + ec * c.z) / area + nearer, front)) continue;
+      // A target that the program has no color for keeps what it has (CB_SHADER_MASK)
+      for (unsigned i = 0; i < 8; ++i) if ((writes_ >> i & 1) && (pixel_.exported >> (copies ? 0 : i) & 1)) {
         auto& old = (*targets_.color[i].pixels)[size_t(y) * targets_.color[i].pitch + unsigned(x)];
         old = merged(i, old, pixel_.colors[copies ? 0 : i]);
       }
