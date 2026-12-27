@@ -226,9 +226,10 @@ int main(int argc, char** argv) {
       call("GX2DrawEx", {4, i ? 3u : 300u, 0, 1});
       surface_at(TEX, s.width, s.height, s.format, 4, 3, 1, PLACES[s.place]);
     }
-    // The end of the chain on the screen
+    // Composite using the same fullscreen triangle as the effects. The bound
+    // buffer contains only three vertices, not the initial scene's 300.
     call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2SetColorBuffer", {LIT, 0}); look(WIDTH, HEIGHT); picture(TEX, 0); picture(TEX, 1);
-    call("GX2DrawEx", {4, 300, 0, 1});
+    call("GX2DrawEx", {4, 3, 0, 1});
     call("GX2CopyColorBufferToScanBuffer", {LIT, 1});
     gfx::sink(swap, 1);
   };
@@ -239,7 +240,7 @@ int main(int argc, char** argv) {
   const auto begun = std::chrono::steady_clock::now();
   const double earlier = ours();
   const auto waited = card->spent();
-  const int chains = std::max(frames / 2, 1);
+  const int chains = (std::max)(frames / 2, 1);
   for (int i = 0; i < chains; ++i) chain();
   const double reuse = (ours() - earlier) * 1e3 / chains, whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count() * 1e3 / chains;
   if (bridge.render_error()) { std::printf("BAD stopped at %s\n", bridge.render_error()); return 1; }

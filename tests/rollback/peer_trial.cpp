@@ -9,6 +9,7 @@
 #include "../../runtime/driver/script.h"
 #include "../../runtime/state/save.h"
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -37,6 +38,8 @@ void emit(const Packet& p) {
 }
 
 int main(int argc, char** argv) {
+    const bool measure = argc > 6 && std::string(argv[argc-1]) == "--time-corrections";
+    if (measure) --argc;
     const bool coalesce = argc > 6 && std::string(argv[argc-1]) == "--coalesce-late-stick";
     if (coalesce) --argc;
     if (argc != 6 && (argc < 9 || argc > 11 || std::string(argv[6]) != "--from-checkpoint")) return 2;
@@ -105,10 +108,6 @@ int main(int argc, char** argv) {
         };
         check(audio.publish(n, consume) && heard == h.heard, "wrong corrected audio");
         check(!audio.publish(n, consume) && !audio.begin(n), "duplicate playback or rewrite");
-        std::printf("H %llu %u %016llX %016llX %016llX %016llX\n",
-                    (unsigned long long)(origin + n - 1), f.pictures,
-                    (unsigned long long)h.memory, (unsigned long long)h.threads,
-                    (unsigned long long)h.drawn, (unsigned long long)h.heard);
     };
 
     for (int t = 0; t < end + 128; ++t) {
@@ -165,7 +164,29 @@ int main(int argc, char** argv) {
             if (bytes[0] != mu_net::kMsgCommit) check(link.remote_latest() == was, "false confirmation");
             if (!reply.empty()) replies.push_back(std::move(reply));
         }
+        // Include restore, captures, intermediate hashes and confirmed audio.
+        // Keep formatting and pipe backpressure outside the timing interval.
+        const auto prior = peer.confirmed();
+        const auto replayed = peer.counts().replayed;
+        const auto head = driver::frame();
+        using Clock = std::chrono::steady_clock;
+        const auto start = measure ? Clock::now() : Clock::time_point{};
         check(peer.tick(link, begin, record, confirm), "rollback");
+        const auto finish = measure ? Clock::now() : Clock::time_point{};
+        const auto depth = peer.counts().replayed - replayed;
+        if (measure && depth) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(finish-start).count();
+            std::cout << "T " << t << ' ' << depth << ' ' << driver::frame()-head << ' ' << elapsed << '\n';
+        }
+        for (int n = prior+1; n <= peer.confirmed(); ++n) {
+            const auto& f = pending[n % pending.size()];
+            check(f.number == n, "lost confirmed digest");
+            const auto& h = f.hash;
+            std::printf("H %llu %u %016llX %016llX %016llX %016llX\n",
+                        (unsigned long long)(origin + n - 1), f.pictures,
+                        (unsigned long long)h.memory, (unsigned long long)h.threads,
+                        (unsigned long long)h.drawn, (unsigned long long)h.heard);
+        }
         std::cout << "A " << link.peer_ack();
         for (const auto& p : replies) emit(p);
         std::cout << std::endl;

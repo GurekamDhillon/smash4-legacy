@@ -236,6 +236,21 @@ class PrivateFolder(unittest.TestCase):
         write(path, data)
         self.assertIn("benchmark candidate", self.cli("--measure")[1]["error"])
 
+    def test_partner_versions_and_runtime_bound_before_online_check(self):
+        path = self.root / "shootout.json"
+        self.addCleanup(path.write_bytes, path.read_bytes())
+        data = receipt(REV)
+        for v in ("0.3.17", "0.3.19"):
+            for key in ("4glory-4xm", "4glory-poyo"):
+                data["controls"][key]["version"] = v
+            write(path, data)
+            self.assertIn("4Glory", self.cli("--measure")[1]["error"])
+        data = receipt(REV)
+        data["controls"]["4glory-4xm"]["backend"] = "cemu-poyo"
+        write(path, data)
+        self.assertIn("identical 4Glory", self.cli()[1]["error"])
+        self.live.assert_not_called()
+
     def test_repeated_difference_and_platform_difference(self):
         folder = self.root / "traces/windows-x64"
         changed = trace("windows-x64").replace(b"5 6 0000000000000005", b"5 6 0000000000000004")

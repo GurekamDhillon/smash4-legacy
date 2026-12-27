@@ -15,6 +15,8 @@ ROUNDS = 14
 MIN_TICKS = 3600
 TARGET = 20
 PIN = re.compile(r"[a-f0-9]{64}")
+MIN_VERSION = (0, 3, 18)
+MOD_VERSION = "1.8.2"
 
 
 def need(condition, reason):
@@ -34,6 +36,20 @@ def pin(value):
 
 def number(value):
     return type(value) is int and 0 < value <= 1_000_000_000
+
+
+def version(value):
+    need(type(value) is str and re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", value),
+         "invalid 4Glory version")
+    return tuple(map(int, value.split(".")))
+
+
+def match_partner(controls, interop):
+    """Bind the actual timed runtimes to tested peers before the live release check."""
+    for key, data in controls.items():
+        if key.startswith("4glory-"):
+            need(data["version"] == interop["version"] and data["exe"] == interop["builds"][data["backend"]],
+                 "benchmark and crossplay require identical 4Glory versions and executables")
 
 
 def percentile(hist, q, expected):
@@ -84,10 +100,25 @@ def grade(doc, revision):
          and CONTROLS.keys() <= inventory.keys(), "missing PC comparator")
     seen = set()
     results = []
+    partner_version = None
     for key, kind in inventory.items():
         need(type(key) is str and re.fullmatch(r"[a-z0-9-]{1,48}", key) and kind in ("stock", "mod")
              and CONTROLS.get(key, kind) == kind, "invalid comparator")
-        data = obj(controls[key], "version exe package rounds")
+        fields = "version exe package rounds"
+        if key.startswith("4glory-"):
+            fields += " backend"
+        if key == "4glory-4xm":
+            fields += " modVersion"
+        data = obj(controls[key], fields)
+        if key.startswith("4glory-"):
+            need(version(data["version"]) >= MIN_VERSION and partner_version in (None, data["version"]),
+                 "obsolete or inconsistent 4Glory benchmark version")
+            partner_version = data["version"]
+            need(data["backend"] in ("native", "cemu-poyo") and
+                 (key != "4glory-poyo" or data["backend"] == "cemu-poyo") and
+                 (key != "4glory-native" or data["backend"] == "native"), "wrong 4Glory backend")
+            if key == "4glory-4xm":
+                need(data["modVersion"] == MOD_VERSION, "wrong 4xM version")
         need(type(data["version"]) is str and data["version"].strip(), "missing release version")
         pin(data["package"])
         need(pin(data["exe"]) != candidate, "self comparison")

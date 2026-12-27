@@ -1,5 +1,28 @@
 # Locating slow seven-frame replays
 
+## Timing a peer correction
+
+Build the test guest first. Point both programs at the same build directory.
+
+```powershell
+cmake --build build/driver-fixture/out --target headless peer_trial
+python tests/rollback/peers.py --frames 600 --time-corrections --report build/peer-ticks.json
+```
+
+Use `--bin-dir` to select other builds of the same fixture. Each peer times
+`DriverPeer::tick` on the steady clock after packet receipt and before printing
+results. This includes checking predictions, restoring, saving checkpoints,
+replaying, hashing intermediate outputs, advancing when possible, and checking
+the confirmed audio. Loopback transit, log writes, device output, graphics
+presentation and real title workloads are outside the measurement.
+
+Read `runs[].peers[].correction_ticks` by replay depth **and** forward step.
+A depth of seven with one forward step means eight simulations in that tick.
+The reader checks count, replay total and maximum depth against each peer's
+counters. It compares confirmed states against the independent headless log.
+An empty list means no corrections. The synthetic report cannot approve
+the real-match budget.
+
 ## Cost of a deep correction
 
 The diagnostic parser reports `load_plus_seven_ms` for the budget comparison.
@@ -36,7 +59,11 @@ measured repeats per port. One warmup per port precedes measurement.
 Append the game directory and loose archive directory to the executable
 for an incomplete-title diagnostic. Keep both local. A partial trace can
 only be compared with another partial trace. Use a fresh log per run.
-Compare only runs whose independently checked reference rows match.
+Compare only runs whose independently checked reference rows match. Generate
+the straight log with the matching revision. Pass `--allow-cross-revision`
+only for a deliberate comparison. The reader labels differing or unknown
+revisions. Inert trials contribute to timings and compared points, but only
+windows where the wrong input changed memory or drawing count as corrected.
 
 The executable checks each of eight points for each correction, including
 frame, swap count, guest memory, threads, drawing and sound. The reader

@@ -38,6 +38,23 @@ with exit 4. Two identical non-fixture images must both fail validation
 with exit 5, including when the peer has left while setup ACKs drain.
 Neither failure may produce a success receipt.
 
+### Comparing early-input stalls
+
+Rebuild `session_trial` for the extended local timing receipt. Repeat the
+same `--compare` command with `--off-first` and a fresh report path to run
+each delay in the opposite order. Deltas always subtract OFF from ON.
+Review both orders by delay and game before interpreting any difference.
+Seven display intervals span about 116.8 ms. At 120 ms one-way delay a
+committed remote input can arrive beyond the prediction window.
+
+`rewind_stalls` counts stalled ticks that also replayed frames.
+`stalls_without_rewind` covers the other stalled ticks. Their advance
+costs in microseconds are `rewind_stall_us` and `stall_only_us`. These
+costs exclude scheduled sleep. `max_streak` is the longest consecutive
+stall run on either peer in one game. `late_stalls` independently counts
+stalls that began at least one display interval behind schedule and can
+overlap either group. Coincidence alone cannot establish a cause.
+
 ### Local input and asymmetric links
 
 On Windows the native fixture executable accepts exactly one source per
