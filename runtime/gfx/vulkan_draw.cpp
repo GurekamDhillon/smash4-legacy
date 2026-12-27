@@ -154,6 +154,8 @@ public:
     vkGetDeviceQueue(device_, family_, 0, &queue_);
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
     d24_ = usable(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    // For tests: S4_D24=0 is a card without depth in 24 bits, as many are.
+    if (const char* deep = check_shaders ? std::getenv("S4_D24") : nullptr; deep && *deep == '0') d24_ = false;
     streams_ = families[family_].queueFlags & VK_QUEUE_COMPUTE_BIT;
     // For tests: S4_SIGNED=0 is a card without formats for numbers with a sign, 1 uses them even if it says it cannot blend.
     const char* signed_ones = check_shaders ? std::getenv("S4_SIGNED") : nullptr;
@@ -474,7 +476,7 @@ public:
     if (!find(d.card.id) || !tiles_ || !tiled(kind)) return false;
     const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
-    return put(d.card.id, {{}, slice, kind == 7 ? retile::TO_FLOAT_STENCIL : marks ? retile::TO_DEPTH_STENCIL : retile::TO, d.address, d.bytes, uint32_t(slice.size()) + (marks ? n : 0), marks}, going);
+    return put(d.card.id, {{}, slice, kind == 7 ? retile::TO_FLOAT_STENCIL : marks ? (d24_ ? retile::TO_DEPTH_STENCIL : retile::TO_DEPTH_STENCIL_FROM_FLOAT) : retile::TO, d.address, d.bytes, uint32_t(slice.size()) + (marks ? n : 0), marks}, going);
   }
   bool can_take(const ColorSurface& c) override {
     return tiles_ && c.s.slice().valid() && GpuMemory::ownable(c.s.address, c.s.bytes()) && area(c.s.address, c.s.bytes());
@@ -1265,8 +1267,8 @@ private:
   }
   static constexpr VkBufferUsageFlags any_use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
   bool rows(uint64_t bytes) { return big_enough(rows_, bytes, any_use, false); }
-  // Depth buffers whose pixels are the same words on the card and in the chip's memory
-  bool tiled(unsigned kind) const { return kind == 1 || (kind == 3 && d24_) || kind == 6 || kind == 7; }
+  // Depth buffers that the card can arrange as the chip's memory has them
+  static bool tiled(unsigned kind) { return kind == 1 || kind == 3 || kind == 6 || kind == 7; }
   // The stretch that has all of these bytes. Nothing uses a stretch across the end of another: they are put together.
   Area* area(uint32_t at, uint32_t bytes) {
     for (auto& a : areas_) if (at >= a.start && uint64_t(at) + bytes <= a.start + a.buffer.size) return &a;
@@ -1440,7 +1442,7 @@ private:
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
     const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
-    if (!arrange(kind == 7 ? retile::FROM_FIRST_FLOAT : kind == 6 ? retile::FROM_DEPTH_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
+    if (!arrange(kind == 7 ? retile::FROM_FIRST_FLOAT : kind == 6 ? retile::FROM_DEPTH_FLOAT : kind == 3 && !d24_ ? retile::FROM_DEPTH_STENCIL_AS_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
     if (marks && !arrange(kind == 7 ? retile::FROM_SECOND_STENCIL : retile::FROM_STENCIL, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
     rows_into(i, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, i.width, i.height);
     if (marks) rows_into(i, VK_IMAGE_ASPECT_STENCIL_BIT, marks, 0, i.width, i.height);
