@@ -256,7 +256,7 @@ class Profile:
             with tempfile.TemporaryDirectory(dir=folder, prefix="outfits-") as tmp:
                 pack = Path(tmp).resolve() / "outfits.bin"
                 try:
-                    summary = build(Path(outfits), pack)
+                    summary = build(Path(outfits), pack, game=Path(game))
                 except ValueError as error:
                     raise Unavailable(f"Invalid Legacy outfit staging. {error}") from error
                 run([*command, "--profile", "legacy", "--legacy-outfits", pack,
