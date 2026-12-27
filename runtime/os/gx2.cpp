@@ -28,29 +28,31 @@ static uint32_t fbits(double d) { return std::bit_cast<uint32_t>((float)d); }
 static uint32_t F(Context& c, int n) { return fbits(c.f[n].ps0); }                                        // n from 1
 static uint32_t fixed8(double v) { const float x = (float)v * 8.0f; return x >= 65535.0f ? 0xFFFFu : x > 0 ? (uint32_t)x : 0; }
 
-// The caller reserves word zero for the header. Both destinations consume the
-// same packet synchronously, without copying into a maximum-sized sink buffer.
-static void write_down(Context& c, uint32_t op, uint32_t* w, uint32_t n) {
+static void write_down(Context& c, uint32_t op, const uint32_t* v, uint32_t n) {
   const uint32_t l = LISTS + c.core * 16, list = rd32(l);
-  w[0] = head(op, n);
   if (!list) {
-    if (sink) sink(w, n + 1);
+    if (!sink) return;
+    uint32_t w[1100];
+    w[0] = head(op, n);
+    for (uint32_t i = 0; i < n; ++i) w[i + 1] = v[i];
+    sink(w, n + 1);
     return;
   }
   const uint32_t used = rd32(l + 8);
   if ((used + n + 1) * 4 > rd32(l + 4)) stop(c, "a display list is too small");
-  for (uint32_t i = 0; i <= n; ++i) wr32(list + (used + i) * 4, w[i]);
+  wr32(list + used * 4, head(op, n));
+  for (uint32_t i = 0; i < n; ++i) wr32(list + (used + 1 + i) * 4, v[i]);
   wr32(l + 8, used + n + 1);
 }
-template <typename... T> static void put(Context& c, uint32_t op, T... v) { uint32_t w[] = {0, (uint32_t)v...}; write_down(c, op, w, sizeof...(v)); }
-static void put_from(Context& c, uint32_t op, uint32_t at, uint32_t n) { uint32_t w[17]; for (uint32_t i = 0; i < n; ++i) w[i + 1] = rd32(at + i * 4); write_down(c, op, w, n); }
+template <typename... T> static void put(Context& c, uint32_t op, T... v) { const uint32_t w[] = {(uint32_t)v..., 0}; write_down(c, op, w, sizeof...(v)); }
+static void put_from(Context& c, uint32_t op, uint32_t at, uint32_t n) { uint32_t w[16]; for (uint32_t i = 0; i < n; ++i) w[i] = rd32(at + i * 4); write_down(c, op, w, n); }
 
 // ---- state: "Init" fills a structure of the game's, "Set...Reg" uses it, "Set" does both at once ----
 #define STATE(name, op, words, fill_in) \
   static void name##_fill(Context& c, int k, uint32_t* w) { (void)c; (void)k; fill_in; } \
   OS(GX2Init##name##Reg) { uint32_t w[16]; const uint32_t to = arg(c, 0); name##_fill(c, 1, w); for (int i = 0; i < words; ++i) wr32(to + i * 4, w[i]); } \
   OS(GX2Set##name##Reg) { put_from(c, op, arg(c, 0), words); } \
-  OS(GX2Set##name) { uint32_t w[17]; name##_fill(c, 0, w + 1); write_down(c, op, w, words); }
+  OS(GX2Set##name) { uint32_t w[16]; name##_fill(c, 0, w); write_down(c, op, w, words); }
 #define A(n) any(c, k + (n))
 #define B(n) (uint32_t)(A(n) != 0)
 STATE(AlphaTest, ALPHA_TEST, 2, w[0] = (A(1) & 7) | B(0) << 3; w[1] = F(c, 1))
@@ -333,33 +335,15 @@ OS(GX2SetVertexShader) { put(c, SHADER, 0, arg(c, 0)); }
 OS(GX2SetPixelShader) { put(c, SHADER, 1, arg(c, 0)); }
 OS(GX2SetGeometryShader) { put(c, SHADER, 2, arg(c, 0)); }
 OS(GX2SetShaderModeEx) { put(c, SHADER_MODE, arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), arg(c, 4), arg(c, 5), arg(c, 6)); }
-// Read the whole payload before any list writes, even when the buffers overlap.
-static void uniform_packet(Context& c, uint32_t stage, uint32_t n, uint32_t* w) {
-  const uint32_t from = arg(c, 2);
-  w[1] = stage << 16 | arg(c, 0);
-  for (uint32_t i = 0; i < n; ++i) w[i + 2] = rd32(from + i * 4);
-  write_down(c, UNIFORMS, w, n + 1);
-}
-// Keep the Windows stack probe out of small uploads, even under LTO.
-#if defined(_MSC_VER)
-__declspec(noinline)
-#elif defined(__GNUC__)
-__attribute__((noinline))
-#endif
-static void large_uniforms(Context& c, uint32_t stage, uint32_t n) {
-  uint32_t w[1026];
-  uniform_packet(c, stage, n, w);
-}
 static void uniforms(Context& c, uint32_t stage) {
-  const uint32_t n = arg(c, 1);
+  const uint32_t n = arg(c, 1), from = arg(c, 2); uint32_t w[1025];
   // Minus one is GX2's answer when a shader has no uniform of that name. Smash 4 sets it all the same. The console would
   // write far outside the registers a shader can read, so there is nothing to write down. Any other place still counts.
   if (arg(c, 0) == UINT32_MAX) return;
   if (arg(c, 0) + (uint64_t)n > 1024) stop(c, "uniform registers out of range");
-  constexpr uint32_t small = 64;
-  if (n > small) return large_uniforms(c, stage, n);
-  uint32_t w[small + 2];
-  uniform_packet(c, stage, n, w);
+  w[0] = stage << 16 | arg(c, 0);
+  for (uint32_t i = 0; i < n; ++i) w[i + 1] = rd32(from + i * 4);
+  write_down(c, UNIFORMS, w, n + 1);
 }
 OS(GX2SetVertexUniformReg) { uniforms(c, 0); }
 OS(GX2SetPixelUniformReg) { uniforms(c, 1); }
