@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T05:45:25.643Z",
+  "updated": "2026-12-27T05:52:15.799Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2683,6 +2683,14 @@
       "at": "2026-12-27T05:45:25.643Z",
       "source": "3ffb7ace797dc99b2939a7ff8ff14455e206442d",
       "author": "Hero"
+    },
+    {
+      "id": "vulkan-output",
+      "at": "2026-12-27T05:52:15.799Z",
+      "author": "Hero",
+      "name": "Seimy’s new renderer compared at frame 2,940",
+      "note": "On the same partial title, Seimy’s PR #42 drew 476 of 574 calls near frame 2,940. The prior run drew 466. The renderer reported 10 assumptions and 98 omitted calls. Both displays produced images and all 60 compared states matched. This sample does not establish complete rendering, sustained speed or a playable rematch.",
+      "source": "45ec3d862270a30d184814ca6495ca6202b91b3d"
     }
   ]
 }
