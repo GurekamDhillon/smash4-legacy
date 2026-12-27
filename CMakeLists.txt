@@ -147,7 +147,7 @@ if(S4_GENERATED)
   if(S4_CHECK_RETURNS)
     string(APPEND shown " -DS4_CHECK_RETURNS")
   endif()
-  set_source_files_properties("${rt}/driver/headless.cpp" PROPERTIES COMPILE_DEFINITIONS
+  set_source_files_properties("${rt}/driver/headless.cpp" "tests/rollback/peer_trial.cpp" PROPERTIES COMPILE_DEFINITIONS
     "S4_REVISION=\"${S4_REVISION}\";S4_BUILD=\"clang ${CMAKE_CXX_COMPILER_VERSION} ${shown}\"")
   foreach(t ${programs})
     target_link_libraries(${t} PRIVATE content)

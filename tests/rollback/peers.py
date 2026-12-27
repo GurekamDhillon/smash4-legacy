@@ -78,7 +78,8 @@ def shutdown(peer):
     peer.stdout.close()
 
 
-def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None):
+def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None,
+          initial=None):
     """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
 
     Empty drops, two delays duplicate. The fixed lag is the minimum in either
@@ -86,6 +87,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
     """
     if scheduler is not None and faults:
         raise Failed("choose only one packet scheduler")
+    if bool(checkpoint) != bool(initial):
+        raise Failed("checkpoint requires a checked revision and starting state")
+    delivered = getattr(scheduler, "delivered", None)
     frames = len(expected)
     lag = (ms * 60 + 1000) // 1001
     queued = defaultdict(list)
@@ -107,8 +111,8 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                     raise Failed("invalid scheduled delivery")
                 dropped += int(not delays)
                 repeated += int(len(delays) == 2)
-                for delta in delays:
-                    queued[tick + delta].append((source, data))
+                for copy, delta in enumerate(delays):
+                    queued[tick + delta].append((source, data, tick, copy))
                 continue
             due = tick + lag
             if faults:
@@ -119,9 +123,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                     due += 2
                     delayed += 1
                 if sent % 23 == 0:
-                    queued[due].append((source, data))
+                    queued[due].append((source, data, tick, 1))
                     repeated += 1
-            queued[due].append((source, data))
+            queued[due].append((source, data, tick, 0))
 
     with ExitStack() as stack:
         udp = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) for _ in paths]
@@ -130,7 +134,13 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             sock.settimeout(10)
         for i, sock in enumerate(udp):
             sock.connect(udp[1-i].getsockname())
-        peers = []
+        peers, timers = [], []
+        def watchdog(peer):
+            timer = threading.Timer(900, peer.kill)
+            timer.daemon = True
+            timer.start()
+            stack.callback(timer.cancel)
+            return timer
         for slot, path in enumerate(paths):
             p = subprocess.Popen([bins / ("peer_trial" + EXT), image, path, str(slot),
                                   str(frames), str(int(early)), *checkpoint], stdin=subprocess.PIPE,
@@ -139,10 +149,14 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                                  stdout=subprocess.PIPE, text=True, encoding="ascii")
             stack.callback(shutdown, p)
             peers.append(p)
-            timer = threading.Timer(900, p.kill)
-            timer.daemon = True
-            timer.start()
-            stack.callback(timer.cancel)
+            timers.append(watchdog(p))
+        if checkpoint:
+            for slot, p in enumerate(peers):
+                if read(p) != ["I", *initial]:
+                    raise Failed(f"peer {slot} checkpoint state or build differs from the reference")
+            for timer, p in zip(timers, peers):
+                timer.cancel()
+                watchdog(p)
         for tick in range(frames + 100):
             for slot, p in enumerate(peers):
                 output = read(p)
@@ -150,13 +164,15 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                     raise Failed("missing COMMIT")
                 queue(tick, slot, output[1:])
             inbound = [[], []]
-            for source, data in queued.pop(tick, []):
+            for source, data, sent_tick, copy in queued.pop(tick, []):
                 dest = 1 - source
                 if udp[source].send(data) != len(data):
                     raise Failed("short UDP send")
                 packet = udp[dest].recv(2048)
                 if packet != data:
                     raise Failed("unexpected loopback packet")
+                if delivered is not None:
+                    delivered(tick, source, data, sent_tick, copy)
                 carried += 1
                 inbound[dest].append(packet.hex())
             for slot, p in enumerate(peers):

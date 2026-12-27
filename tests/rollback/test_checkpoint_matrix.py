@@ -12,17 +12,55 @@ import checkpoint_pair as cp
 import peers
 
 
-def exercise(schedule, early, frames=36):
+def exercise(schedule, early, frames=36, omit=None):
+    queue = []
+    def send(tick, slot, data):
+        for index, delay in enumerate(schedule(tick, slot, data)):
+            queue.append((tick+delay,slot,data,tick,index))
     for tick in range(frames):
         for slot in (0, 1):
-            schedule(tick, slot, bytes([cp.COMMIT, tick]))
+            send(tick, slot, bytes([cp.COMMIT, tick]))
             if early and tick+1 < frames:
-                schedule(tick, slot, bytes([cp.SAMPLE, tick+1]))
-            schedule(tick, slot, bytes([cp.ACK, tick]))
+                send(tick, slot, bytes([cp.SAMPLE, tick+1]))
+            send(tick, slot, bytes([cp.ACK, tick]))
+    for row in sorted(queue,key=lambda row: row[0]):
+        if omit is None or not omit(*row):
+            schedule.delivered(*row)
     schedule.validate(early, frames)
+    return len(queue)
 
 
 class Schedules(unittest.TestCase):
+    def test_faults_must_arrive_in_both_directions(self):
+        for source in (0,1):
+            for fault in ("duplicate","reorder"):
+                schedule = cp.Schedule((40,120))
+                def omit(tick, slot, data, sent, index):
+                    return slot == source and data[0] == cp.COMMIT and (
+                        bool(index) if fault == "duplicate" else (sent + 3*slot)%19 == 4)
+                with self.assertRaisesRegex(cp.Failed, "directional fault coverage"):
+                    exercise(schedule,False,omit=omit)
+                self.assertGreater(schedule.totals[source]["scheduled_duplicate_commits"],0)
+                field = "duplicated_commits" if fault == "duplicate" else "reordered_commits"
+                self.assertEqual(schedule.totals[source][field],0)
+                self.assertGreater(schedule.totals[1-source][field],0)
+
+    def test_duplicate_requires_prior_matching_original(self):
+        s = cp.Schedule((40,120))
+        packet = bytes([cp.COMMIT,14])
+        self.assertEqual(s(14,0,packet), (3,4))
+        with self.assertRaises(cp.Failed):
+            s.delivered(18,0,packet,14,1)
+        s.delivered(17,0,packet,14,0)
+        with self.assertRaises(cp.Failed):
+            s.delivered(18,0,packet+b"!",14,1)
+        self.assertEqual(s.totals[0]["duplicated_commits"],0)
+        s.delivered(18,0,packet,14,1)
+        self.assertEqual(s.totals[0]["duplicated_commits"],1)
+        self.assertEqual(s.totals[0]["reordered_commits"],0)
+        with self.assertRaises(cp.Failed):
+            s.delivered(18,0,packet,14,1)
+
     def test_directions(self):
         for ms in cp.SCENARIOS:
             off, on = cp.Schedule(ms), cp.Schedule(ms)
@@ -70,18 +108,26 @@ class Schedules(unittest.TestCase):
             self.assertIs(expected, reference)
             self.assertFalse(faults)
             self.assertEqual(ms, min(scheduler.ms))
-            exercise(scheduler, early)
+            receipts = exercise(scheduler, early)
             results = [dict(confirmed=36, ack=36, confirmed_rows=36, max_rows_in_tick=1,
                             max_ticks_without_row=8, last_row_tick=43, rewinds=2,
                             replayed=5-int(early), stalls=1, predicted=10, early_used=int(early),
-                            samples_exact=0, samples_judged=int(early), commits_received=36,
-                            acks_received=35, tv_blocks=200,gamepad_blocks=200)
-                       for _ in range(2)]
-            return dict(early=early, differences=0, peers=results, held_two_extra_ticks=0)
+                            samples_exact=0, samples_judged=int(early),
+                            commits_received=d["delivered_commits"], acks_received=d["delivered_acks"],
+                            tv_blocks=200,gamepad_blocks=200)
+                       for d in reversed(scheduler.totals)]
+            return dict(early=early, differences=0, peers=results, held_two_extra_ticks=0,
+                        loopback_datagrams=receipts)
         with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
             runs, comparisons = cp.matrix(paths, expected, None, None, [])
         self.assertEqual((len(runs),len(comparisons)), (12,6))
         self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
+        for slot in (0,1):
+            for key in ("duplicated_commits","reordered_commits","delivered_acks","delivered_commits"):
+                pair = copy.deepcopy(runs[-2:])
+                pair[1]["directions"][slot][key] = 0
+                with self.assertRaises(cp.Failed):
+                    cp.verify_pair(pair,36)
         for slot in (0,1):
             for key in ("ack","confirmed","confirmed_rows","max_rows_in_tick","last_row_tick"):
                 pair = copy.deepcopy(runs[:2])
@@ -116,7 +162,10 @@ class Schedules(unittest.TestCase):
             with patch.object(peers.socket,"socket",return_value=sock), \
                     patch.object(peers.subprocess,"Popen",side_effect=[peer(0),peer(1)]), \
                     patch.object(peers.threading,"Timer"):
-                return peers.match(["a","b"],rows,0,False,False,scheduler=cp.Schedule((0,0)))
+                schedule = cp.Schedule((0,0))
+                result = peers.match(["a","b"],rows,0,False,False,scheduler=schedule)
+                self.assertEqual([d["delivered_commits"] for d in schedule.totals], [2,2])
+                return result
         for p in trial()["peers"]:
             self.assertEqual(p["max_rows_in_tick"], 2)
             self.assertEqual(p["max_ticks_without_row"], 1)
