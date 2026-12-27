@@ -71,6 +71,50 @@ void practice_availability() {
         CHECK(fits(now(h)));
     }
 }
+void fighter_status_line() {
+    const auto status = [](Host& h) { return fighter_status(preview(h.menus)).id; };
+    const auto plug = [](Host& h, bool one, bool two) {
+        h.held.player[0].kind = one ? PadKind::GameCube : PadKind::None;
+        h.held.player[1].kind = two ? PadKind::Pro : PadKind::None;
+        h.step();
+    };
+    Content content;
+    Host h(content);
+    CHECK(status(h).empty());
+    go(h, {PAD_A, PAD_A});
+    CHECK(status(h) == "Both players: press A when ready");
+    h.tap(PAD_A, 0);
+    CHECK(status(h) == "Player 2: press A when ready");
+    h.tap(PAD_PLUS, 0);
+    CHECK(h.menus.place() == Place::Fighters);
+    plug(h, true, false);                                   // one who is ready still waits for the other in a versus game
+    CHECK(status(h) == "Player 2: connect a controller");
+    plug(h, false, true);
+    CHECK(status(h) == "Player 1: connect a controller");
+    plug(h, false, false);
+    CHECK(status(h) == "Connect two controllers");
+    plug(h, true, true);
+    h.tap(preview(h.menus).players[0].state == PlayerPanel::Ready ? 0u : uint32_t(PAD_A), PAD_A);
+    CHECK(status(h) == "Press Start to choose a stage");
+    // It lies on no other text and on no panel.
+    auto all = fighter_screen(h.menus.fighters(), content.fighters.list, [](const std::string& id) { return id; });
+    const auto line = fighter_status(preview(h.menus));
+    for (const auto& s : all) if (s.kind == Sprite::Text || s.kind == Sprite::Portrait || s.id == "logo" || s.id == "bottom-bar")
+        CHECK(s.x >= line.x + line.w || line.x >= s.x + s.w || s.y >= line.y + line.h || line.y >= s.y + s.h);
+    h.tap(0, PAD_PLUS);
+    CHECK(h.menus.place() == Place::Stages && status(h).empty());
+
+    Host alone(content);                                    // in practice one player is enough
+    go(alone, {PAD_A, PAD_DOWN, PAD_A});
+    plug(alone, false, false);
+    CHECK(status(alone) == "Connect a controller");
+    plug(alone, true, false);
+    CHECK(status(alone) == "Player 1: press A when ready");
+    alone.tap(PAD_A, 0);
+    CHECK(status(alone) == "Press Start to choose a stage");
+    plug(alone, true, true);                                // whoever joins has to be ready too
+    CHECK(status(alone) == "Player 2: press A when ready");
+}
 void option_pages() {
     Content content;
     auto setup = Host::named();
@@ -222,6 +266,16 @@ void any_frame() {
             seen |= 1 << int(after.place);
             const bool drawn = after.place != Place::Play && after.place != Place::Fighters;
             good &= drawn == !s.empty() && fits(s);
+            if (after.place == Place::Fighters) {           // the line tells the truth: Start goes on exactly when it says so
+                Menus next = h.menus;
+                auto pads = h.held;
+                for (auto& pad : pads.player) pad.buttons = 0;
+                next.frame(pads);
+                for (auto& pad : pads.player) pad.buttons = PAD_PLUS;
+                next.frame(pads);
+                const auto line = fighter_status(after).id;
+                good &= !line.empty() && (line == "Press Start to choose a stage") == (next.place() == Place::Stages);
+            } else good &= fighter_status(after).id.empty();
             for (const auto& x : s) good &= x.id.find("cpu") == std::string::npos;
             // Moving the focus changes words or a picture on the screen, not only a layer that can be lost on someone.
             if (before.place == after.place && drawn && (before.entry != after.entry || before.options != after.options || before.replay != after.replay)) good &= words(old) != words(s);
@@ -234,6 +288,6 @@ void any_frame() {
 
 int main() {
     return run_cases("screen", {{"title and main menu", title_and_main}, {"practice availability", practice_availability},
-        {"options", option_pages}, {"replays", replay_rows}, {"stage select", stage_grid}, {"hidden stage", hidden_stage},
+        {"fighter select status", fighter_status_line}, {"options", option_pages}, {"replays", replay_rows}, {"stage select", stage_grid}, {"hidden stage", hidden_stage},
         {"results", after_a_game}, {"any frame", any_frame}});
 }

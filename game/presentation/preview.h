@@ -53,6 +53,8 @@ struct Preview {
     std::vector<ReplayRow> replays;                 // on the replay screen
     int replay = 0;                                 // the row under the cursor
     bool practice_available = false;                // uses the same rule as main menu navigation
+    bool practice = false;                          // on fighter select: one player is enough
+    bool can_continue = false;                      // on fighter select: Start goes on to the stages
     bool operator==(const Preview&) const = default;
 };
 
@@ -80,6 +82,10 @@ inline Preview preview(const Menus& menus) {
     case Place::Main:
         out.entry = menus.focus();
         out.practice_available = menus.practice_available();
+        break;
+    case Place::Fighters:
+        out.practice = menus.practice();
+        out.can_continue = menus.can_continue();
         break;
     case Place::Stages:
         out.stage.pick = menus.stage_screen().view();

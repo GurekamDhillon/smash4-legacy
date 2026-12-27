@@ -72,7 +72,8 @@ int main(int count, char** words) {
     ScreenInfo info;
     info.stages = menus.stage_screen().offered();
     info.fighter = name;
-    const auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
+    auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
+    if (menus.place() == Place::Fighters && !screen.empty()) screen.push_back(fighter_status(preview(menus)));
     if (screen.empty()) return std::fputs("Nothing to draw. A game runs, or the outfit list changed.\n", stderr), 1;
     for (const auto& s : screen)
         std::printf("%d\t%d\t%g\t%g\t%g\t%g\t%s\n", s.kind, s.port, s.x, s.y, s.w, s.h, s.id.c_str());
