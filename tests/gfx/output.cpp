@@ -748,6 +748,248 @@ void chip_memory() {
   check(byte(48) == 100 && !memory.write(0x02, data, 0xFFFFFFFF), "written again");
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0);
 }
+// Whole pictures in the card's own copy of memory. Here the card is an array.
+void shared_memory() {
+  static std::vector<uint8_t> there(0x10000);
+  constexpr uint32_t at = 0x190A0000;
+  unsigned fetched = 0;
+  gfx::GpuMemory memory;
+  memory.card = &fetched;
+  memory.fetch_copy = [](void* n, uint32_t from, uint32_t bytes, uint8_t* to) { ++*static_cast<unsigned*>(n); std::copy_n(&there[from - at], bytes, to); return true; };
+  std::vector<uint8_t> copy;
+  auto byte = [&](uint32_t i) { const auto* p = memory.read(at + i, 1, copy); return p ? int(*p) : -1; };
+  std::vector<std::pair<uint32_t, uint32_t>> sent;
+  auto complete = [&](uint32_t from, uint32_t bytes) { sent.clear(); return memory.complete(at + from, bytes, [&](uint32_t a, const uint8_t* p, uint32_t n) { sent.push_back({a - at, n}); std::copy_n(p, n, &there[a - at]); return true; }); };
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0x07070707);
+  std::fill(there.begin(), there.end(), 50);
+  check(memory.own(at + 0x800, 0x2000) && memory.owns(at + 0x27FF, 1) && !memory.owns(at + 0x2800, 0x100) && !memory.owns(at, 0x800) && !fetched, "a picture that only the card has");
+  check(!memory.own(at + 0x10, 0x100) && !memory.own(at, 0x90), "only whole pieces of 256 bytes");
+  const uint64_t first = memory.stamp(at, 0x3000);
+  check(first == memory.stamp(at, 0x3000), "nothing changed");
+  check(complete(0, 0x3000) && sent == std::vector<std::pair<uint32_t, uint32_t>>{{0, 0x800}, {0x2800, 0x800}} && there[0] == 7 && there[0x800] == 50 && !fetched, "the card gets what it lacks, and nothing else");
+  check(byte(0x7FF) == 7 && !fetched && byte(0x800) == 50 && fetched == 1 && byte(0x801) == 50 && fetched == 1 && !memory.owns(at + 0x800, 0x100) && memory.owns(at + 0x900, 0x100), "one piece comes back, once");
+  check(memory.stamp(at, 0x3000) != first, "and that counts as a change, to be safe");
+  // The game writes a line inside of it and says so
+  wr32(at + 0x1010, 0x02020202); memory.guest.touched(at + 0x1010, 4);
+  const uint64_t second = memory.stamp(at, 0x3000);
+  fetched = 0;
+  check(complete(0x1000, 0x1000) && fetched == 1 && sent == std::vector<std::pair<uint32_t, uint32_t>>{{0x1000, 0x100}} && there[0x1010] == 2 && there[0x1000] == 7 && there[0x1020] == 50, "a line that the game wrote is the game's, for the card too");
+  check(memory.stamp(at, 0x3000) != second && memory.owns(at + 0x1100, 0x100), "the rest stays there");
+  // Without saying so it is noticed too, a little later
+  wr32(at + 0x1800, 0x03030303);
+  bool seen = false;
+  for (int i = 0; i < 16; ++i) { memory.guest.next_frame(); check(complete(0x1000, 0x1000), "complete"); seen |= there[0x1800] == 3; }
+  check(seen, "what the game wrote in silence is found within sixteen frames");
+  // Memory nobody asked about for a while is read as a whole
+  wr32(at + 0x8004, 0x04040404);
+  check(memory.own(at + 0x8000, 0x1000) && byte(0x8004) == 50, "the card's picture is newer than what was there");
+  wr32(at + 0x8004, 0x05050505);
+  for (int i = 0; i < 5; ++i) memory.guest.next_frame();
+  check(memory.own(at + 0x8000, 0x1000) && byte(0x8004) == 50, "also when the game had used the place in between");
+  // Ordinary writes and lost bytes take pieces over. What they cover in part comes back first.
+  std::fill(there.begin(), there.end(), 60);
+  check(memory.own(at + 0x4000, 0x1000), "another picture");
+  const uint8_t some[4] = {1, 2, 3, 4};
+  check(memory.write(at + 0x4080, some, 4) && byte(0x407F) == 60 && byte(0x4080) == 1 && byte(0x4084) == 60 && memory.owns(at + 0x4100, 0x100), "a few bytes written into it");
+  check(memory.lose(at + 0x4200, 0x100) && byte(0x4200) == -1 && byte(0x4300) == 60, "a piece of it lost");
+  check(memory.own(at + 0x4200, 0x100) && byte(0x4200) == 60, "and drawn again");
+  memory.fetch_copy = [](void*, uint32_t, uint32_t, uint8_t*) { return false; };
+  check(memory.own(at + 0x6000, 0x100) && byte(0x6000) == -1, "nothing is made up when the card does not answer");
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0);
+}
+
+// Memory that is one picture after another, in every form and in random order. Each step copies pixels exactly, so the
+// processor and the card have to agree about every bit.
+struct Form { uint32_t at, width, height, format, mode, swizzle; };
+struct Seen { std::string what; std::vector<uint64_t> pixels; };
+constexpr uint32_t REGION = 0x1A000000, REGION_BYTES = 0x100000;
+uint32_t image_bytes(uint32_t at) { return os::rd32(at + 32); }
+void form_at(uint32_t at, Form& f, uint32_t use, uint32_t view = 0) {
+  for (uint32_t i = 0; i < 0x100; i += 4) wr32(at + i, 0);
+  set(at, {surface::D2, f.width, f.height, 1, 1, f.format, 0, use, 0, 0, 0, 0, f.mode});
+  set(at + 0x74, {0, view, 1});
+  call("GX2CalcSurfaceSizeAndAlignment", {at});
+  f.at = f.at / os::rd32(at + 56) * os::rd32(at + 56);
+  wr32(at + 36, f.at);
+  if (surface::macro_tiled(os::rd32(at + 48))) wr32(at + 52, (os::rd32(at + 52) & ~0x700u) | f.swizzle << 8);
+}
+std::vector<Seen> random_scene(uint32_t seed, unsigned length) {
+  std::vector<Seen> out;
+  uint64_t state = seed * 0x9E3779B97F4A7C15ull + 1;
+  auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
+  // Two codes mean -1, and a card that draws signs in half floats keeps only one of them. With S4_SIGNED=1 it keeps both.
+  // Otherwise no byte may be part of the other one.
+  const char* signs = std::getenv("S4_SIGNED");
+  const bool any_byte = signs && *signs == '1';
+  auto word = [&] {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) { uint32_t b = roll(256); if (!any_byte && (b < 16 || (b >= 128 && b < 192))) b = (b & 15) | 64; v = v << 8 | b; }
+    return v;
+  };
+  for (uint32_t i = 0; i < REGION_BYTES; i += 4) wr32(REGION + i, word());
+  // Few places and few sizes, so that they meet
+  std::vector<Form> forms;
+  const uint32_t formats[] = {0x1A, 0x19, 0x219, 0x1A, 0x219, 0x0F, 0x07, 0x01, 0x1F, 0x05}, widths[] = {24, 64, 128, 200}, heights[] = {16, 40, 64, 96}, modes[] = {1, 2, 4, 4, 4};
+  for (int i = 0; i < 9; ++i) forms.push_back({REGION + roll(6) * 0x8000 + roll(2) * 0x3800, widths[roll(4)], heights[roll(4)], formats[roll(10)], modes[roll(5)], roll(2) * roll(8)});
+  const uint32_t depth_formats[] = {0x11, 0x5, 0x80E, 0x11, 0x81C};
+  for (int i = 0; i < 3; ++i) forms.push_back({REGION + roll(6) * 0x8000, widths[roll(4)], heights[roll(4)], depth_formats[roll(5)], 4, 0});
+  struct Held { uint32_t at, bytes, format; };
+  std::vector<Held> held;                                            // what the renderer still has as a surface: the game must not write there
+  auto takes = [&](uint32_t at, uint32_t bytes, uint32_t format = 0) { std::erase_if(held, [&](const Held& h) { return h.at < at + bytes && at < h.at + h.bytes; }); held.push_back({at, bytes, format}); };
+  Stage s;
+  auto look = [&](uint32_t structure, const std::string& what) {
+    Seen now{what, {}};
+    if (!s.bridge.inspect(structure, now.pixels)) now.what += std::string(": ") + (s.bridge.render_error() ? s.bridge.render_error() : "cannot be read");
+    out.push_back(std::move(now));
+  };
+  auto target = [&](const Form& f) {
+    floats(VIEW, {f.width * .5f, f.width * .5f, f.height * -.5f, f.height * .5f, .5f, .5f});
+    call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, f.width, f.height});
+  };
+  auto number = [&] { return double(int(roll(3)) - 1); };
+  for (unsigned step = 0; step < length && !s.bridge.render_error(); ++step) {
+    const std::string name = "seed " + std::to_string(seed) + " step " + std::to_string(step);
+    Form f = forms[roll(9)], g = forms[roll(9)], d = forms[9 + roll(3)];
+    const bool sign = f.format == 0x219;
+    switch (roll(9)) {
+      case 0: {
+        form_at(SECOND, f, 2); call("GX2InitColorBufferRegs", {SECOND});
+        const double r = number(), green = number(), b = number(), a = number();
+        call("GX2ClearColor", {SECOND}, {sign ? r : r * r, sign ? green : green * green, sign ? b : b * b, sign ? a : a * a});
+        takes(f.at, image_bytes(SECOND));
+        break;
+      }
+      case 1: case 2: case 3: case 4: {                              // some memory as a picture, copied into this one or a part of it
+        form_at(SECOND, f, 2); call("GX2InitColorBufferRegs", {SECOND});
+        g.format = f.format;
+        if (roll(4) == 0) g.at = f.at + image_bytes(SECOND) / 0x800 * 0x800;            // right behind it
+        form_at(TEX, g, 1);
+        const uint32_t bytes = image_bytes(TEX), own = image_bytes(SECOND);
+        if (g.at < f.at + own && f.at < g.at + bytes) break;         // not from a picture into itself
+        if (g.at + bytes > REGION + REGION_BYTES) break;
+        target(f);
+        if (roll(2)) call("GX2SetScissor", {roll(f.width), roll(f.height), 1 + roll(f.width), 1 + roll(f.height)});
+        call("GX2SetColorBuffer", {SECOND, 0}); call("GX2SetDepthOnlyControl", {0, 0, 0});
+        set(TEX + 0x74, {0, 1, 0, 1, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
+        call("GX2InitSampler", {SAMP, 0, 0}); call("GX2SetPixelSampler", {SAMP, 0});
+        set(PS + 0xA4, {32, PROG + 64 * 8, 0}); set(PS + 0xD0, {1, TABLE}); set(TABLE, {0, 1, 0});
+        code(64, 2, 1u << 23); code(65, 0, DONE | END | XYZW); code(66, 16, XYZW << 9 | 3u << 28); code(67, 1u << 23, 0);
+        const float u = float(f.width) / float(g.width), v = float(f.height) / float(g.height);
+        const float corners[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, v, 0, 1}, {1, 1, 0, 1, u, 0, 0, 1}, {1, -1, 0, 1, u, v, 0, 1}};
+        for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(corners[i][k]));
+        call("GX2DrawEx", {6, 4, 0, 1});
+        takes(f.at, own);
+        break;
+      }
+      case 5: {                                                      // depth and stencil, whole or only one of them
+        form_at(DEPTH, d, 4); call("GX2InitDepthBufferRegs", {DEPTH});
+        // What a clear leaves alone is only known in a buffer that is still there
+        const bool there = std::any_of(held.begin(), held.end(), [&](const Held& h) { return h.at == d.at && h.bytes == image_bytes(DEPTH) && h.format == d.format; });
+        call("GX2ClearDepthStencilEx", {DEPTH, any_byte ? roll(256) : 0x41 + roll(63), there ? 1 + roll(3) : 3}, {roll(5) * .25});
+        takes(d.at, image_bytes(DEPTH), d.format);
+        break;
+      }
+      case 6: {                                                      // the game writes where no surface is
+        const uint32_t at = REGION + roll(REGION_BYTES / 0x400 / 4) * 0x400 + roll(3) * 36, bytes = 4 + roll(0x1800) * 4;
+        if (std::any_of(held.begin(), held.end(), [&](const Held& h) { return h.at < at + bytes && at < h.at + h.bytes; })) break;
+        for (uint32_t i = 0; i < bytes; i += 4) wr32(at + i, word());
+        call("GX2Invalidate", {0x42, at, bytes});
+        break;
+      }
+      case 7: { const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)}; s.bridge.submit(swap, 1); break; }
+      case 8: {
+        form_at(SECOND, g, 2); g.format = f.format; g.width = f.width; g.height = f.height;
+        form_at(SECOND, g, 2); form_at(TEX, f, 2);
+        if (f.at < g.at + image_bytes(SECOND) && g.at < f.at + image_bytes(TEX)) break;
+        if (g.at + image_bytes(SECOND) > REGION + REGION_BYTES) break;
+        call("GX2CopySurface", {TEX, 0, 0, SECOND, 0, 0});
+        takes(g.at, image_bytes(SECOND));
+        break;
+      }
+    }
+    if (roll(4) == 0) { Form any = forms[roll(9)]; form_at(TEX, any, 2); look(TEX, name + ", a picture of format " + std::to_string(any.format)); }
+  }
+  if (s.bridge.render_error()) out.push_back({"seed " + std::to_string(seed) + ": " + s.bridge.render_error(), {}});
+  for (auto f : forms) { if (f.format == 0x81C || f.format == 0x80E || f.format == 0x11 || f.format == 0x5) f.format = f.format == 0x5 ? 0x5 : 0x1A; form_at(TEX, f, 2); look(TEX, "seed " + std::to_string(seed) + " at the end, format " + std::to_string(f.format)); }
+  return out;
+}
+// The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
+void memory_as_textures() {
+  auto draw_at = [](Stage& s, Form f, Color c) {
+    form_at(SECOND, f, 2); call("GX2InitColorBufferRegs", {SECOND}); call("GX2SetColorBuffer", {SECOND, 0});
+    floats(VIEW, {f.width * .5f, f.width * .5f, f.height * -.5f, f.height * .5f, .5f, .5f});
+    call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, f.width, f.height}); Stage::plain(); s.full(c);
+    floats(VIEW, {4, 4, -4, 4, .5f, .5f});
+    call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE}); call("GX2SetColorBuffer", {COLOR, 0});
+  };
+  for (uint32_t mode : {1u, 2u, 4u}) {
+    const auto name = ", tile mode " + std::to_string(mode);
+    { Stage s; const float red = 0xF800 / 65535.f;                   // every pixel of 64 bits is a block of BC1: both ends red, all pixels at the first
+      draw_at(s, {0x19060000, SIDE, SIDE, 0x1F, mode, 0}, {red, red, 0, 0});
+      sampling(0x19060000, 0x31, mode); textured_full(s); s.expect(R, R, "a drawn picture as compressed blocks" + name); }
+    { Stage s; draw_at(s, {0x19060000, SIDE, SIDE, 0x1A, mode, 0}, RED); draw_at(s, {0x19070000, SIDE / 2, SIDE / 2, 0x1A, mode, 0}, GREEN);
+      for (const auto& [times, tint] : {std::pair{1.f, R}, std::pair{2.f, G}}) {
+        sampling(0x19060000, 0x1A, mode, SIDE, 1, 2, 0x19070000);
+        call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0});
+        textured_full(s, times); s.expect(tint, tint, "drawn pictures as mipmaps, " + std::to_string(times) + name); } }
+    { Stage s; draw_at(s, {0x19060000, SIDE, SIDE, 0x1A, mode, 0}, {-0.f, 1, 0, 1});          // 0xFF00FF00: alpha and green
+      sampling(0x19060000, 0x19, mode); textured_full(s);            // red 768, green 63 and blue 1008 of 1023, alpha 3 of 3
+      s.expect(0xBF10FBFF, 0xBF10FBFF, "bytes as ten bits" + name); }
+  }
+  // A depth buffer in memory: seen by a texture that is taller, so that it cannot be the buffer itself
+  for (uint32_t format : {5u, 0x11u, 0x80Eu, 0x81Cu}) {
+    const auto name = ", format " + std::to_string(format);
+    Stage s; depth_buffer(format, 0x5A); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.left(RED, .25f); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(ZIMAGE, format, 4, SIDE * 16, 4);
+    auto top = [&](bool reference) {
+      const float v = reference ? 1.f : 1 / 16.f, corners[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, v, 0, 1}, {1, 1, 0, 1, 1, 0, 0, 1}, {1, -1, 0, 1, 1, v, 0, 1}};
+      for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(corners[i][k]));
+      call("GX2DrawEx", {6, 4, 0, 1});
+    };
+    top(false);
+    s.expect(0x400000FF, R, "a depth buffer that is only in memory" + name, SECOND);
+    wr32(SAMP, os::rd32(SAMP) | 1u << 26); call("GX2SetPixelSampler", {SAMP, 0});            // compare: reference less than depth
+    set(TABLE, {0, 1, 0});
+    code(66, 24, XYZW << 9 | 3u << 28); code(67, 1u << 23 | 1u << 29, 0);                    // reference is the coordinate y
+    top(false);
+    const auto* p = s.screen(SECOND);
+    check(p && (*p)[0] == R && (*p)[7] == R, "compared with what it holds: nearer" + name);
+    const float high[4] = {.5f, .5625f, .5f, .5625f};                // rows 64 to 71 are nothing the depth buffer wrote: 0
+    for (int i = 0; i < 4; ++i) wr32(VERTS + i * 32 + 20, std::bit_cast<uint32_t>(high[i]));
+    call("GX2DrawEx", {6, 4, 0, 1});
+    p = s.screen(SECOND);
+    check(p && (*p)[0] == K && (*p)[7] == K, "and below it nothing" + name);
+  }
+  const char* tiles = std::getenv("S4_TILES");
+  if (card && !(tiles && *tiles == '0')) { const auto text = card->report(); check(text.find(" 0.00 out of it") == std::string::npos, "the card did this itself: " + text); }
+  for (uint32_t i = 0; i < 0x20000; i += 4) wr32(0x19060000 + i, 0);
+}
+void memory_in_other_forms() {
+  const char* more = std::getenv("S4_SEEDS");                        // for a long search: S4_SEEDS=1000 draws 400 other scenes
+  const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 400 : 40;
+  unsigned pictures = 0, refused = 0;
+  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+    auto* const real = std::exchange(card, nullptr);
+    const auto want = random_scene(seed, 60);
+    card = real;
+    for (const auto& w : want) { pictures += !w.pixels.empty(); if (w.pixels.empty()) { ++refused; if (refused < 4) std::fprintf(stderr, "  %s\n", w.what.c_str()); } }
+    if (!card) continue;
+    const auto got = random_scene(seed, 60);
+    bool ok = got.size() == want.size();
+    if (!ok) std::fprintf(stderr, "  %zu pictures instead of %zu, the last is %s\n", got.size(), want.size(), got.empty() ? "none" : got.back().what.c_str());
+    for (size_t i = 0; ok && i < got.size(); ++i) if (got[i].what != want[i].what || got[i].pixels != want[i].pixels) {
+      ok = false;
+      size_t n = 0, wrong = 0;
+      for (size_t k = got[i].pixels.size(); k--;) if (k < want[i].pixels.size() && got[i].pixels[k] != want[i].pixels[k]) { n = k; ++wrong; }
+      std::fprintf(stderr, "  %s: %s, %zu of %zu pixels differ, the first is %zu: %llX instead of %llX\n", want[i].what.c_str(), got[i].what.c_str(), wrong, want[i].pixels.size(), n,
+                   (unsigned long long)(got[i].pixels.empty() ? 0 : got[i].pixels[n]), (unsigned long long)(want[i].pixels.empty() ? 0 : want[i].pixels[n]));
+    }
+    check(ok, "memory in other forms, seed " + std::to_string(seed));
+  }
+  check((more || !refused) && pictures > seeds * 12, "enough pictures to compare: " + std::to_string(pictures) + ", and " + std::to_string(refused) + " that could not be read");
+  for (uint32_t i = 0; i < REGION_BYTES; i += 4) wr32(REGION + i, 0);
+}
 void keep_going() {
   Stage s; s.bridge.keep_going();
   s.left(RED);
@@ -1097,7 +1339,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);
