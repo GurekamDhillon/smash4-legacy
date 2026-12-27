@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Headless scripted peer. Only normalized local pad samples cross the wire.
+// Headless fixture peer. Only normalized local pad samples cross the wire.
 #include "direct_session.h"
 #include "session_input.h"
 #include "session_output.h"
@@ -13,6 +13,10 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#ifdef _WIN32
+#include "../host/xinput_provider.h"
+#include <optional>
+#endif
 
 namespace launcher {
 using namespace mu_net;
@@ -141,10 +145,12 @@ int fail(int code, const char* reason) {
 bool Simulation::prepare(SessionDescriptor& d, int slot) {
     // The source type and conditions belong to the negotiated settings.
     // Each player's own samples stay local until the corresponding tick.
+    // Agree on the provider, keeping the physical port private to this peer.
     d.rules_profile = 0x53000000u | (uint32_t(stress) << 23) | (uint32_t(synthetic_pads) << 22) |
+                      (uint32_t(xinput_port >= 0) << 21) |
                       (uint32_t(games) << 16) | frames;
     if (!image_digest(image, d.content_hash)) return false;
-    if (synthetic_pads) return true;
+    if (synthetic_pads || xinput_port >= 0) return true;
     std::error_code error;
     driver::Script input;
     std::string why;
@@ -175,7 +181,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
     reply << "{\"status\":\"simulated\",\"profile\":\""
           << (profile == GameplayProfile::Legacy ? "legacy" : "vanilla")
           << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
-          << (synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
+          << (xinput_port >= 0 ? "xinput" : synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
     for (int game = 1; game <= games; ++game) {
         if (const int error = check_fixture(session.descriptor())) return error;
         if (session.state() != SessionState::Ready || session.descriptor().profile != profile ||
@@ -187,7 +193,16 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             return fail(5, "Driver could not start the negotiated session.");
         io::ScriptInput script_input(local);
         io::SyntheticInput synthetic(slot);
-        io::Sampler sampler(synthetic_pads ? static_cast<io::InputProvider&>(synthetic) : script_input);
+        io::InputProvider* provider = &script_input;
+        if (synthetic_pads) provider = &synthetic;
+#ifdef _WIN32
+        // No reads until the peers agree, validate the fixture and start the
+        // driver. Reset the release latch and capture sequence on every game.
+        std::optional<host::windows::XInputProvider> native;
+        if (xinput_port >= 0)
+            provider = &native.emplace(unsigned(xinput_port), 100000, &XInputGetState);
+#endif
+        io::Sampler sampler(*provider);
         Confirmations output;
         const auto dropped = test_link.dropped, reordered = test_link.reordered;
         if (stress) test_link.set_plan({1, 150, 0, 450, 3, false});
@@ -231,7 +246,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 return fail(6, "Could not send the next provisional sample.");
             std::this_thread::sleep_until(next - 4ms);
             session.tick();
-            if (predict && synthetic_pads && !report(io::Phase::Revised, pad))
+            if (predict && (synthetic_pads || xinput_port >= 0) && !report(io::Phase::Revised, pad))
                 return fail(6, "Could not revise a provisional sample.");
         }
         GameResult result{};

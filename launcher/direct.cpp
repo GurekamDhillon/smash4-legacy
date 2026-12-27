@@ -86,6 +86,14 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_SESSION
         if (key == "--image" && !sim.image) { sim.image = argv[i]; continue; }
         if (key == "--script" && !sim.script) { sim.script = argv[i]; continue; }
+#ifdef _WIN32
+        if (key == "--xinput-port" && sim.xinput_port < 0) {
+            uint16_t port = 0;
+            if (!number(value, port) || port < 1 || port > 4) return false;
+            sim.xinput_port = port - 1;
+            continue;
+        }
+#endif
         if (key == "--frames" && !sim.frames) {
             if (!number(value, sim.frames) || sim.frames < 16 || sim.frames > 10000) return false;
             continue;
@@ -107,8 +115,9 @@ bool parse_args(int argc, char** argv, Options& opts) {
         } else return false;
     }
 #ifdef S4_DIRECT_SESSION
-    if (!session || !sim.image || bool(sim.script) == sim.synthetic_pads || !sim.frames || !sim.games ||
-        (sim.stress && !opts.loopback)) return false;
+    const bool native = sim.xinput_port >= 0;
+    if (!session || !sim.image || bool(sim.script) + sim.synthetic_pads + native != 1 ||
+        !sim.frames || !sim.games || ((sim.stress || native) && !opts.loopback)) return false;
 #endif
     return profile && mode && opts.slot >= 0 && opts.port && endpoint(peer, opts);
 }
@@ -254,8 +263,13 @@ int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
 #ifdef S4_DIRECT_SESSION
-        std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads) --frames N --games N "
-                   "--profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port --loopback|--direct [--stress]\n", stderr);
+        std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
+#ifdef _WIN32
+                   "|--xinput-port 1..4"
+#endif
+                   ") --frames N --games N --profile legacy|vanilla --slot 0|1 --port N "
+                   "--peer IPv4:port --loopback|--direct [--stress]\n"
+                   "Synthetic fixture only. XInput requires Windows and --loopback on both peers.\n", stderr);
 #else
         std::fputs("Usage: s4_direct --profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port "
                    "--loopback|--direct\n", stderr);

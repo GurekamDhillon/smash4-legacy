@@ -102,17 +102,26 @@ endif()
 file(SHA512 "${fixture}/gen/image.bin" fixture_image)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${fixture}/guest.rpx" "${fixture}/gen/image.bin" "${S4_GENERATED}/report.json")
-add_executable(s4_direct_session EXCLUDE_FROM_ALL
-    "${root}/launcher/direct.cpp" "${root}/launcher/direct_session.cpp"
-    "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
-target_include_directories(s4_direct_session PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
-target_compile_definitions(s4_direct_session PRIVATE S4_DIRECT_SESSION S4_REVISION="${S4_REVISION}"
+# Share the exact same launcher objects between the fixture and isolated test.
+add_library(s4_fixture_peer OBJECT EXCLUDE_FROM_ALL
+    "${root}/launcher/direct.cpp" "${root}/launcher/direct_session.cpp")
+target_include_directories(s4_fixture_peer PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
+target_compile_definitions(s4_fixture_peer PRIVATE S4_DIRECT_SESSION S4_REVISION="${S4_REVISION}"
     S4_FIXTURE_SHA512="${fixture_image}")
-target_compile_options(s4_direct_session PRIVATE -ffp-contract=off -fno-strict-aliasing)
+target_compile_options(s4_fixture_peer PRIVATE -ffp-contract=off -fno-strict-aliasing)
 if(S4_CHECK_RETURNS)
-  target_compile_definitions(s4_direct_session PRIVATE S4_CHECK_RETURNS)
+  target_compile_definitions(s4_fixture_peer PRIVATE S4_CHECK_RETURNS)
 endif()
-target_link_libraries(s4_direct_session PRIVATE s4_net s4_mono content)
+target_link_libraries(s4_fixture_peer PUBLIC s4_net s4_mono content)
+set(fixture_objects "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+add_executable(s4_direct_session EXCLUDE_FROM_ALL ${fixture_objects})
+target_link_libraries(s4_direct_session PRIVATE s4_fixture_peer)
 if(WIN32)
-  target_link_libraries(s4_direct_session PRIVATE shell32)
+  target_link_libraries(s4_direct_session PRIVATE shell32 xinput)
+  add_executable(s4_session_fake EXCLUDE_FROM_ALL
+      "${root}/tests/host/session_fake.cpp" ${fixture_objects})
+  target_link_libraries(s4_session_fake PRIVATE s4_fixture_peer shell32)
+  # windows_devices.h requests the SDK import library via pragma. Only the
+  # test executable suppresses that directive and supplies its own reader.
+  target_link_options(s4_session_fake PRIVATE "LINKER:/nodefaultlib:xinput.lib")
 endif()

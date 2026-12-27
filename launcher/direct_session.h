@@ -8,6 +8,7 @@ struct Simulation {
     const char* image = nullptr;
     const char* script = nullptr;
     uint16_t frames = 0, games = 0;
+    int xinput_port = -1; // zero-based physical port, never the network slot
     bool stress = false, synthetic_pads = false;
     bool prepare(mu_net::SessionDescriptor&, int slot);
     int check_fixture(const mu_net::SessionDescriptor&) const;
