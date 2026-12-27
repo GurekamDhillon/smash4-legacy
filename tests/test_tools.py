@@ -21,9 +21,10 @@ def run(tool, *args):
     return r.returncode, r.stdout + r.stderr
 
 
-def disc(path, fox_gravity):
-    """A tiny disc with the files the tool opens: one float table in each, zeros but for Fox's three known values."""
-    names = ["Pl%s.dat" % c for c in melee_stats.FILES.values()] + ["PlCo.dat"]
+def disc(path, fox_gravity, after=()):
+    """A tiny disc with the files the tool opens: one float table in each, zeros but for Fox's three known values.
+    after: names of more files behind those, as on the real disc."""
+    names = ["Pl%s.dat" % c for c in melee_stats.FILES.values()] + ["PlCo.dat", *after]
     entries, strings, bodies, at = [struct.pack(">III", 1 << 24, 0, len(names) + 1)], b"", b"", 0x4000
     for name in names:
         table = bytearray(0x400)

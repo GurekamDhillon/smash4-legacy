@@ -5,10 +5,10 @@
 The output is made from the game, so it must stay in private/. Only files that changed are written, so
 a rebuild compiles only those. SPDX-License-Identifier: GPL-3.0-or-later
 """
-import argparse, collections, json, multiprocessing, os, pathlib, struct, sys, time
+import argparse, collections, json, multiprocessing, os, pathlib, struct, sys, time, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rpx import Rpx, NOBITS, F_ALLOC, RPL_IMPORTS
+from rpx import Rpx, RpxError, NOBITS, F_ALLOC, RPL_IMPORTS
 from functions import Program
 from emit import Emitter, fname
 
@@ -61,8 +61,13 @@ def main():
     t0 = time.time()
     folder = pathlib.Path(args.out)
     folder.mkdir(parents=True, exist_ok=True)
-    rpx = Rpx(pathlib.Path(args.rpx).read_bytes())
-    program = p = Program(rpx)
+    try:
+        rpx = Rpx(pathlib.Path(args.rpx).read_bytes())
+        program = p = Program(rpx)
+    except OSError as e:
+        sys.exit(str(e))
+    except (RpxError, zlib.error, struct.error, ValueError, LookupError, MemoryError) as e:
+        sys.exit("%s: not a whole RPX program (%s). Nothing was written" % (args.rpx, e))
     count = len(p.start)
     words = sum(e - s for s, e in zip(p.start, p.end)) // 4
     print("sha1 %s, entry %08X" % (rpx.sha1, rpx.entry))

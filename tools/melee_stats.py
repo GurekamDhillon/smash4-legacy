@@ -36,12 +36,14 @@ def main(iso, out):
     f.seek(fst_at)
     fst = f.read(fst_size)
     count = struct.unpack(">I", fst[8:12])[0]
-    disc = {}
+    disc, size = {}, f.seek(0, 2)
     for i in range(1, count):
         a, start, length = struct.unpack(">III", fst[i * 12:i * 12 + 12])
         if a >> 24 == 0:
             s = count * 12 + (a & 0xFFFFFF)
             disc[fst[s:fst.index(b"\0", s)].decode()] = (start, length)
+            if start + length > size:                    # also when it is a file that is not read here
+                sys.exit("this disc image is cut short: it has %d bytes and needs at least %d. Nothing was written" % (size, start + length))
 
     def first_struct(name):
         """The first structure the file's first root points at, as bytes from there on."""
@@ -70,4 +72,9 @@ def main(iso, out):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)
+    try:
+        sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)
+    except (struct.error, ValueError, LookupError, MemoryError) as e:
+        sys.exit("this disc image is damaged or cut short (%s). Nothing was written" % e)
+    except OSError as e:
+        sys.exit(str(e))
