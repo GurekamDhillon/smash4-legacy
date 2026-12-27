@@ -4,6 +4,8 @@ import report from './public/verified.json' with {type:'json'}
 import {score,fingerprint} from './public/rules.mjs'
 import {teamScore,checkShare} from './public/team-score.mjs'
 import {evaluate,compact,withLiveTeam} from './live-team.mjs'
+import {timelineCommits} from './branch-activity.mjs'
+import {publicPulls,activityHours,workSummary} from './public/pulls.mjs'
 
 const now=Date.parse('2026-12-27T00:00:00Z')
 const board=score(course,report,await fingerprint(course))
@@ -56,4 +58,36 @@ vulkan[3]='active'
 assert.equal(evaluate(anchored,[],[],[],now).people[1].points,22)
 vulkan[4]='partial'
 assert.ok(evaluate(anchored,[],[],[],now).people[1].points>22)
+// Peace's stacked PRs can both include the same commit, including commits
+// by Hero. Credit the actual author once while preserving the open PR label.
+const draft={...items[2],draft:true,user:'gurekamdhillon'}
+const stack={...draft,id:120,head:'e'.repeat(40)}
+const edit={pr:draft.id,id:'f'.repeat(40),date:draft.date,title:'A change\nextra',user:'Hero88go',body:'sensitive'}
+const draftRows=[draft,stack]
+const revisions=[edit,{...edit,pr:120},{...edit,id:stack.head,pr:120,user:'gurekamdhillon'}]
+const timeline=timelineCommits([],publicPulls(draftRows),draftRows,revisions)
+assert.equal(timeline.length,2)
+assert.equal(timeline[0].branch,'PR #102')
+assert.equal(timeline[0].title,'A change')
+assert.ok(!JSON.stringify(timeline).includes('sensitive'))
+const hourly=activityHours([],timeline,now)
+assert.equal(hourly.get('Hero').at(-1),1)
+assert.equal(hourly.get('Peace').at(-1),1)
+const unlinked=timelineCommits([],publicPulls(draftRows),draftRows,[{...edit,user:'Contributor'}])
+assert.equal(unlinked[0].author,'Contributor')
+assert.equal(activityHours(draftRows,unlinked,now).get('Peace').at(-1),1)
+assert.equal(workSummary(draftRows,unlinked)[2].text,'2 open · 0 merged · 1 PR update')
+assert.equal(workSummary(draftRows,unlinked)[2].commit,undefined)
+const main=[{...timeline[0],branch:'main'}]
+assert.deepEqual(timelineCommits(main,publicPulls(draftRows),draftRows,[edit]),main)
+for(const updated of [{head:'9'.repeat(40)},{closed:true},{merged:true}]){
+  const latest=publicPulls([{...draft,...updated}])
+  assert.deepEqual(timelineCommits([],latest,[draft],[edit]),[])
+}
+assert.deepEqual(timelineCommits([],publicPulls(draftRows),draftRows,[
+  {...edit,pr:0},{...edit,id:'invalid'},{...edit,date:'bad date'},null
+]),[])
+const richer=withLiveTeam({commits:[],items,pullCommits:revisions,progress:{inputs:baseline}},local,now)
+assert.equal(richer.progress.live,relay.progress.live)
+assert.deepEqual(richer.progress.people,relay.progress.people)
 console.log('PASS identical Relay and Legacy totals, four contributors, expiry, deletion, duplicate events and handoff gains')

@@ -56,8 +56,14 @@ export function activityHours(items,commits,now){
     seen.add(id)
     series[index]++
   }
-  for(const c of commits)if(!c.merge&&c.sha)add(c.sha,c.author,c.at)
-  for(const p of publicPulls(items)){
+  const pulls=publicPulls(items)
+  const owners=new Map(pulls.filter(p=>!p.merged).map(p=>[p.id,p.user]))
+  for(const c of commits)if(!c.merge&&c.sha){
+    // Unlinked revisions count as activity on a PR, never as a personal
+    // commit by its owner. Known co-authors keep their own commit event.
+    add(c.sha,c.author==='Contributor'&&owners.has(c.pr)?owners.get(c.pr):c.author,c.at)
+  }
+  for(const p of pulls){
     add('pr'+p.id,p.user,p.created)
     if(p.merged)add('merged'+p.id,p.user,p.mergedAt)
   }
@@ -69,10 +75,13 @@ export function workSummary(items,commits=[]){
     const mine=all.filter(p=>contributor(p.user)===name&&authors.has(p.user.toLowerCase()))
     const tagged=name==='T26'?all.filter(p=>!authors.has(p.user.toLowerCase())&&(/^\[T26\]/i.test(p.title)||/^t26\//i.test(p.ref))):[]
     const direct=commits.filter(c=>!c.merge&&authors.get(String(c.author).toLowerCase())===name)
+    const ids=new Set(mine.filter(p=>!p.merged).map(p=>p.id))
+    const updates=new Set(commits.filter(c=>!c.merge&&c.author==='Contributor'&&ids.has(c.pr)).map(c=>c.sha))
     const active=mine.filter(p=>!p.merged).length
     const stats=[]
     if(direct.length)stats.push(direct.length+' commit'+(direct.length===1?'':'s'))
     if(mine.length)stats.push(active+' open · '+(mine.length-active)+' merged')
+    if(updates.size)stats.push(updates.size+' PR update'+(updates.size===1?'':'s'))
     if(tagged.length)stats.push(tagged.length+' tagged · author unconfirmed')
     return {name,latest:mine[0]||tagged[0],commit:direct[0],text:stats.join(' · ')||
       (name==='T26'?'Peace’s models ready · no T26 submission seen':'No public changes seen')}
