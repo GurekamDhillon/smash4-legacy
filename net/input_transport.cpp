@@ -94,11 +94,13 @@ void InputTransport::build_commit(uint64_t now_us, std::vector<uint8_t>& out) {
   ++stats_.commits_sent;
 }
 
-void InputTransport::build_ping(uint64_t now_us, std::vector<uint8_t>& out) const {
+void InputTransport::build_ping(uint64_t now_us, std::vector<uint8_t>& out) {
   out.clear();
   Writer w(out);
   w.u8(kMsgPing);
   w.u32((uint32_t)now_us);
+  probes_[next_probe_] = {now_us, true};
+  next_probe_ = (next_probe_ + 1) % kProbeSlots;
 }
 
 // A sender may simulate up to the rollback horizon past our newest pad,
@@ -264,7 +266,14 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
   // A round trip over two seconds is not a measurement, it is a stale or invented stamp.
   auto take_round_trip = [&](uint32_t echoed) {
     const uint32_t rtt = (uint32_t)now_us - echoed;
-    if (rtt <= 2000000u) { ping_us_ = rtt; has_ping_ = true; }
+    if (rtt > 2000000u || rtt > now_us) return;
+    const uint64_t sent = now_us - rtt;
+    // Ordering the local send times keeps delayed ACKs and pregame PONGs
+    // from replacing a newer measurement. ACK progress remains independent.
+    if (has_ping_ && sent <= last_rtt_sent_us_) return;
+    last_rtt_sent_us_ = sent;
+    ping_us_ = rtt;
+    has_ping_ = true;
   };
   switch (type) {
     case kMsgCommit:
@@ -292,7 +301,16 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
     case kMsgPong: {
       const uint32_t echoed = r.u32();
       if (!r.done()) break;
-      take_round_trip(echoed);
+      // PONG has no game number. Never take it across a transport reset
+      // or let a duplicate count twice. Check expiry on the full clock.
+      for (auto& probe : probes_) {
+        if (!probe.pending || uint32_t(probe.sent_us) != echoed || now_us < probe.sent_us) continue;
+        probe.pending = false;
+        if (now_us - probe.sent_us <= 2000000u) {
+          take_round_trip(echoed);
+          break;
+        }
+      }
       return true;
     }
     case kMsgSample: {

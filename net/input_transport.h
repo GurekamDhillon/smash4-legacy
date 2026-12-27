@@ -118,7 +118,8 @@ class InputTransport {
   // kMaxCommitHistory. Empty while nothing was committed. Also records (frame, now) as this side's
   // frame clock for the time-offset estimate, so it is called once a simulation tick, stalled or not.
   void build_commit(uint64_t now_us, std::vector<uint8_t>& out);
-  void build_ping(uint64_t now_us, std::vector<uint8_t>& out) const;
+  // Records the local send time. Only a reply to a current probe can set RTT.
+  void build_ping(uint64_t now_us, std::vector<uint8_t>& out);
   // Early inputs (revision 2). A SAMPLE never moves remote_latest(): only a COMMIT confirms a frame.
   // The samples kept are the peer's early pads for frames after remote_latest(), for prediction.
   void build_sample(int32_t target, const uint8_t pad[kPadWireSize], std::vector<uint8_t>& out);
@@ -180,6 +181,12 @@ class InputTransport {
   uint64_t clock_us_ = 0;
   bool has_ping_ = false;
   uint32_t ping_us_ = 0;
+  uint64_t last_rtt_sent_us_ = 0;
+  // Ready sends one probe every 250 ms. Keep both ends of the 2 s window.
+  struct Probe { uint64_t sent_us = 0; bool pending = false; };
+  static constexpr int kProbeSlots = 9;
+  Probe probes_[kProbeSlots]{};
+  int next_probe_ = 0;
   int32_t offsets_[kTimeSyncSamples] = {};
   int offset_count_ = 0, offset_next_ = 0;
   uint64_t last_progress_us_ = 0;
