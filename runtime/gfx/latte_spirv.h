@@ -16,8 +16,12 @@ enum Table : unsigned {                         // word offsets in the table
   VERTEX_BUFFERS = 0,                           // 16: where each buffer starts, in bytes from the start of the storage buffer
   VERTEX_BLOCKS = 16, PIXEL_BLOCKS = 32,        // 16 each: where each uniform block starts, in words
   VERTEX_REGISTERS = 48, PIXEL_REGISTERS = 49,  // where the 1024 uniform registers start, in words
-  ALPHA_REFERENCE = 50, TABLE_WORDS = 52
+  ALPHA_REFERENCE = 50,
+  // For streamed vertices: the corners in order as words (or 0 when they simply count up), the first one, how many in an
+  // instance and in all, and where each stream buffer starts, in words
+  STREAM_CORNERS = 51, STREAM_FIRST = 52, STREAM_COUNT = 53, STREAM_TOTAL = 54, STREAM_BUFFERS = 55, TABLE_WORDS = 60
 };
+constexpr unsigned STREAM_GROUP = 64;           // vertices a compute group works out
 struct PixelInputs {                            // how the two shaders are joined
   unsigned count = 0;
   std::array<uint8_t, 16> parameter{}, how{};    // which vertex output; 1: from the first corner only, 2: without perspective
@@ -26,11 +30,13 @@ struct Translation {
   std::vector<uint32_t> code;
   const char* fault = nullptr;
   std::array<uint32_t, 16> block_words{};       // how much of each uniform block it reads for certain
-  std::bitset<16> blocks, buffers;
+  std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
-  std::bitset<18> textures, compared;
+  std::bitset<18> textures, compared, cubes;
   std::array<uint8_t, 18> samplers{};
   unsigned exported = 0;                        // pixel colors it writes
+  unsigned streams = 0;                         // stream buffers it writes
+  std::array<std::bitset<256>, 4> stream_words; // which words of a vertex's part it always writes
 };
 
 class Translator {
@@ -38,6 +44,8 @@ public:
   explicit Translator(const DrawPacket& packet, unsigned stage)
       : packet_(packet), stage_(stage), program_(packet.draw.shaders[stage].program) {}
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
+  // The same program as a compute shader that writes the vertices it streams out and draws nothing. Strides are in bytes.
+  Translation stream(const std::array<uint32_t, 4>& strides) { streaming_ = true; strides_ = strides; return finish(); }
   // wanted: color targets that must be written. alpha: comparison for the alpha test, or 8 for none.
   Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha) { inputs_ = inputs; wanted_ = wanted; alpha_ = alpha; return finish(); }
 
@@ -47,7 +55,9 @@ private:
   const DrawPacket& packet_;
   unsigned stage_;
   Program program_;
-  bool half_ = false;
+  bool half_ = false, streaming_ = false;
+  std::array<uint32_t, 4> strides_{};
+  Id stream_index_ = 0, stream_end_ = 0;
   PixelInputs inputs_;
   unsigned wanted_ = 0, alpha_ = 8;
   Translation out_;
@@ -166,8 +176,9 @@ private:
   }
 
   // ---- operands and ALU, in the order of latte_shader.h ----
-  Id block_word(unsigned block, Id row, unsigned part, uint32_t certain) {
+  Id block_word(unsigned block, Id row, unsigned part, uint32_t certain, bool indexed) {
     out_.blocks.set(block);
+    if (indexed) out_.indexed.set(block);
     out_.block_words[block] = std::max(out_.block_words[block], certain);
     return word_at(add(add(start_of((stage_ ? PIXEL_BLOCKS : VERTEX_BLOCKS) + block), make(196, uint_(), {row, u(2)})), u(part)));
   }
@@ -189,7 +200,7 @@ private:
       const unsigned block = clause.a >> (bank ? 26 : 22) & 15, mode = bank ? clause.b & 3 : clause.a >> 30, start = clause.b >> (bank ? 10 : 2) & 255;
       if (!mode || mode == 3 || (src & 31) >= mode * 16) { fail("uniform block line not locked"); return 0; }
       const unsigned row = start * 16 + (src & 31);
-      v = block_word(block, moved ? add(u(row), by) : u(row), part, moved ? 1 : row * 4 + part + 1);
+      v = block_word(block, moved ? add(u(row), by) : u(row), part, moved ? 1 : row * 4 + part + 1, moved);
     } else if (src >= 256) {
       const unsigned row = src - 256;
       if (moved) out_.registers.set(); else out_.registers.set(row * 4 + part);
@@ -328,7 +339,7 @@ private:
           case 57: r = extra(38, uint_(), {ua, ub}); break;
           case 58: case 59: case 60: case 61: mask(compare(op - 58, 1, ua, ub)); break;
           case 62: case 63: mask(compare(op - 61, 2, ua, ub)); break;
-          case 80: case 81: case 83:
+          case 80: case 81: case 82: case 83:
             if (unit[j] == 4 || (reduce && reduction != op)) return fail("mixed four-part ALU operation");
             real(op == 80 ? times(fa(), fb()) : op == 81 ? exact(133, fa(), fb()) : fa());
             reduction = op; ++reduce;
@@ -348,18 +359,14 @@ private:
           case 109: real(make(112, float_(), {ua})); break;
           case 110: case 111: {                                      // whole turns do not matter: take them away before the multiplication
             const Id a = fa(), part = exact(131, a, extra(2, float_(), {a}));
-            real(extra(op == 110 ? 13 : 14, float_(), {make(133, float_(), {part, f(6.28318530718f)})}));
+            real(sine(op == 110 ? part : exact(131, f(.25f), extra(4, float_(), {part}))));
             break;
           }
           case 112: r = make(195, uint_(), {ua, make(199, uint_(), {ub, u(31)})}); break;
           case 113: r = make(194, uint_(), {ua, make(199, uint_(), {ub, u(31)})}); break;
           case 114: r = make(196, uint_(), {ua, make(199, uint_(), {ub, u(31)})}); break;
           case 115: case 117: r = make(132, uint_(), {ua, ub}); break;
-          case 116: case 118: {
-            const Id both = make(op == 116 ? 152 : 151, declare(30, {uint_(), uint_()}), {ua, ub});
-            r = make(81, uint_(), {both, 1});
-            break;
-          }
+          case 116: case 118: r = high_word(ua, ub, op == 116); break;
           case 121: {
             const Id a = fa(), inside = extra(81, float_(), {a, f(0), f(4294967040.f)});
             r = choose(uint_(), make(190, bool_(), {a, f(4294967296.f)}), u(~0u), make(109, uint_(), {inside}));
@@ -369,7 +376,10 @@ private:
         }
         value[unit[j]] = r;
       }
-      if (reduce) {
+      if (reduce && reduction == 82) {
+        if (reduce != 4) return fail("incomplete four-part ALU operation");
+        project(value);
+      } else if (reduce) {
         if (reduce != 4) return fail("incomplete four-part ALU operation");
         auto join = [&](Id a, Id b) { return reduction == 83 ? extra(40, float_(), {a, b}) : exact(129, a, b); };
         const Id low = join(as_float(value[0]), as_float(value[1])), high = join(as_float(value[2]), as_float(value[3]));
@@ -396,6 +406,58 @@ private:
       i += words;
     }
     return true;
+  }
+  // The CUBE instruction: see Sampler::project. In: z, z, x, y. Out: t, s, twice the longest part, face.
+  void project(std::array<Id, 5>& value) {
+    const Id x = as_float(value[2]), y = as_float(value[3]), z = as_float(value[0]);
+    auto size = [&](Id v) { return extra(4, float_(), {v}); };
+    auto less = [&](Id v) { return make(184, bool_(), {v, f(0)}); };
+    auto minus = [&](Id v) { return make(127, float_(), {v}); };
+    auto pick = [&](Id when, Id a, Id b) { return choose(float_(), when, a, b); };
+    const Id ax = size(x), ay = size(y), az = size(z);
+    const Id on_z = make(167, bool_(), {make(190, bool_(), {az, ax}), make(190, bool_(), {az, ay})}), on_y = make(190, bool_(), {ay, ax});
+    const Id nx = less(x), ny = less(y), nz = less(z);
+    const Id t = pick(on_z, minus(y), pick(on_y, pick(ny, minus(z), z), minus(y)));
+    const Id s = pick(on_z, pick(nz, minus(x), x), pick(on_y, x, pick(nx, z, minus(z))));
+    const Id major = pick(on_z, z, pick(on_y, y, x));
+    const Id face = pick(on_z, pick(nz, f(5), f(4)), pick(on_y, pick(ny, f(3), f(2)), pick(nx, f(1), f(0))));
+    value[0] = as_word(t); value[1] = as_word(s); value[2] = as_word(make(133, float_(), {major, f(2)})); value[3] = as_word(face);
+  }
+  // From a place on a face, as shaders make it, to a direction: see Sampler::direction.
+  Id direction(Id across, Id down, Id side) {
+    const Id a = exact(131, exact(133, across, f(2)), f(3)), b = exact(131, exact(133, down, f(2)), f(3));
+    const Id face = make(109, uint_(), {extra(81, float_(), {extra(8, float_(), {exact(129, side, f(.5f))}), f(0), f(5)})});
+    const Id m = choose(float_(), make(170, bool_(), {make(199, uint_(), {face, u(1)}), u(0)}), f(1), f(-1));
+    const Id minus_b = make(127, float_(), {b}), along = exact(133, m, a);
+    const Id on_x = make(176, bool_(), {face, u(2)}), on_y = make(176, bool_(), {face, u(4)});
+    const Id x = choose(float_(), on_x, m, choose(float_(), on_y, a, along));
+    const Id y = choose(float_(), on_x, minus_b, choose(float_(), on_y, m, minus_b));
+    const Id z = choose(float_(), on_x, make(127, float_(), {along}), choose(float_(), on_y, exact(133, m, b), m));
+    return make(80, vector_(3), {x, y, z});
+  }
+  // The upper half of a product, from products that fit in a word. SPIR-V has an instruction for it, but on Windows an
+  // Intel UHD 630 disagreed in the three programs of tests/gfx/shaders.cpp whose results went through it.
+  Id high_word(Id a, Id b, bool sign) {
+    auto low = [&](Id v) { return make(199, uint_(), {v, u(0xFFFF)}); };
+    auto high = [&](Id v) { return make(194, uint_(), {v, u(16)}); };
+    auto product = [&](Id x, Id y) { return make(132, uint_(), {x, y}); };
+    const Id al = low(a), ah = high(a), bl = low(b), bh = high(b);
+    const Id one = add(product(ah, bl), high(product(al, bl))), two = add(product(al, bh), low(one));
+    Id r = add(add(product(ah, bh), high(one)), high(two));
+    if (sign) for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}})
+      r = make(130, uint_(), {r, make(199, uint_(), {make(195, uint_(), {x, u(31)}), y})});       // a negative one counts 2^32 too much
+    return r;
+  }
+  // Sine of an angle in turns. Worked out here: drivers may be off by 2^-11, and each in its own way.
+  // Take away half turns, then the usual series for up to a quarter turn. The rest of it is below 1e-7.
+  Id sine(Id turns) {
+    const Id half = extra(2, float_(), {exact(133, turns, f(2))}), rest = exact(131, turns, exact(133, half, f(.5f)));
+    const Id x = exact(133, rest, f(6.28318530718f)), xx = exact(133, x, x);
+    constexpr float series[] = {-2.5052108385e-8f, 2.7557319224e-6f, -1.9841269841e-4f, 8.3333333333e-3f, -1.6666666667e-1f};
+    Id sum = f(series[0]);
+    for (unsigned i = 1; i < 5; ++i) sum = exact(129, exact(133, sum, xx), f(series[i]));
+    const Id s = exact(129, exact(133, exact(133, sum, xx), x), x);
+    return choose(float_(), make(180, bool_(), {half, f(0)}), s, make(127, float_(), {s}));
   }
   Id limited(Id v, bool to_zero) {
     if (!to_zero) return extra(43, float_(), {v, f(-3.402823466e38f), f(3.402823466e38f)});
@@ -496,7 +558,7 @@ private:
       const Id row = read(op.a >> 16 & 127, op.a >> 24 & 3);
       const unsigned first = (last & 65535) / 4;
       std::array<Id, 4> v;
-      for (unsigned k = 0; k < 4; ++k) v[k] = block_word(block, row, first + k, 1);
+      for (unsigned k = 0; k < 4; ++k) v[k] = block_word(block, row, first + k, 1, true);
       assign(op.b & 127, op.b >> 9, v);
     }
     return true;
@@ -522,17 +584,18 @@ private:
       if ((op.a & 0x1800020) || (op.b & 0xFE00080) || (op.b >> 28 & 3) != 3 || (last & 32767)) return fail("unsupported texture instruction");
       if (image >= images_.size() || sampler >= images_.size()) return fail("texture number");
       if (out_.textures[image] && (out_.samplers[image] != sampler || out_.compared[image] != compared)) return fail("one texture with two samplers");
-      const Id type = declare(27, {declare(25, {float_(), 1, compared, 0, 0, 1, 0})});     // 2D, sampled
+      const bool cube = Sampler::is_cube(packet_.bindings.stages[1].textures[image]);
+      const Id type = declare(27, {declare(25, {float_(), cube ? 3u : 1u, compared, 0, 0, 1, 0})});     // sampled
       if (!images_[image]) {
         images_[image] = global(0, type);
         decorate(images_[image], {34, 0}); decorate(images_[image], {33, image + 1});
-        out_.textures.set(image); out_.samplers[image] = uint8_t(sampler); out_.compared[image] = compared;
+        out_.textures.set(image); out_.samplers[image] = uint8_t(sampler); out_.compared[image] = compared; out_.cubes[image] = cube;
       }
       auto source = [&](unsigned at) {
         const unsigned channel = last >> at & 7;
         return channel < 4 ? as_float(read(op.a >> 16 & 127, channel)) : f(channel == 5 ? 1.f : 0.f);
       };
-      const Id place = make(80, vector_(2), {source(20), source(23)}), from = load(type, images_[image]);
+      const Id place = cube ? direction(source(20), source(23), source(26)) : make(80, vector_(2), {source(20), source(23)}), from = load(type, images_[image]);
       const bool given = how == 1 || how == 3;
       const Id level = how == 1 ? source(29) : f(0);
       std::array<Id, 4> v;
@@ -573,6 +636,27 @@ private:
         else { if (!old) old = load(vector_(4), to); parts[k] = make(81, float_(), {old, k}); }
       }
       store(to, make(80, vector_(4), {parts[0], parts[1], parts[2], parts[3]}));
+    }
+    return true;
+  }
+  // MEM_STREAM0 to 3, as the interpreter does it.
+  bool stream_out(Pair p) {
+    const unsigned type = p.a >> 13 & 3, base = p.a & 8191, source = p.a >> 15 & 127, step = (p.a >> 30) + 1, buffer = p.cf() - 32;
+    const unsigned mask = p.b >> 12 & 15, burst = p.b >> 17 & 15;
+    if (stage_) return fail("stream output from a pixel shader");
+    if (type || (p.a & (1u << 22))) return fail("indexed stream output");
+    if (source + burst >= 128) return fail("unsupported stream output");
+    if (!streaming_) return true;                                      // the drawing half of a draw that does both
+    const uint32_t stride = strides_[buffer];
+    if (!stride || stride % 4 || stride > 1024) return fail("stream output outside its vertex");
+    const Id start = add(start_of(STREAM_BUFFERS + buffer), make(132, uint_(), {stream_index_, u(stride / 4)}));
+    out_.streams |= 1u << buffer;
+    const bool always = !depth_ && loops_.empty() && !deciding_;
+    for (unsigned i = 0; i <= burst; ++i) for (unsigned k = 0; k < 4; ++k) if (mask >> k & 1) {
+      const unsigned at = base + i * step + k;
+      if (at >= stride / 4) return fail("stream output outside its vertex");
+      if (always) out_.stream_words[buffer].set(at);
+      store(make(65, pointer(12, uint_()), {memory_, u(0), add(start, u(at))}), read(source + i, k));
     }
     return true;
   }
@@ -639,6 +723,7 @@ private:
           if (stage_) return fail("pixel shader fetch call");
           if (!guarded([&] { return fetch(); })) return false;
           break;
+        case 32: case 33: case 34: case 35: if (!guarded([&] { return stream_out(p); })) return false; break;
         case 39: case 40: if (!guarded([&] { return export_value(p); })) return false; break;
         case 1: if (!guarded([&] { return texture(p); })) return false; break;
         case 2: case 3: if (!guarded([&] { return fetch_block(p); })) return false; break;
@@ -657,7 +742,7 @@ private:
     put(types_, 29, {words, uint_()}); decorate(words, {6, 4});
     const Id block = declare(30, {words}), push = [&] { const Id t = next_++; put(types_, 30, {t, uint_()}); return t; }();
     for (const Id s : {block, push}) { decorate(s, {2}); put(marks_, 72, {s, 0, 35, 0}); }
-    put(marks_, 72, {block, 0, 24});
+    if (!streaming_) put(marks_, 72, {block, 0, 24});
     memory_ = global(12, block);
     decorate(memory_, {34, 0}); decorate(memory_, {33, 0});
     const Id constants = global(9, push);
@@ -675,6 +760,22 @@ private:
         const Id v = load(vector_(4), in);
         for (unsigned k = 0; k < 4; ++k) store(reg(i, k), as_word(make(81, float_(), {v, k})));
       }
+    } else if (streaming_) {
+      const Id type = declare(23, {uint_(), 3}), global_id = global(1, type);
+      decorate(global_id, {11, 28});
+      stream_index_ = make(81, uint_(), {load(type, global_id), 0});
+      const Id inside = label();
+      stream_end_ = label();
+      const Id some = make(176, bool_(), {stream_index_, table(STREAM_TOTAL)});       // the last group is not full
+      put(body_, 247, {stream_end_, 0}); put(body_, 250, {some, inside, stream_end_});
+      open(inside);
+      const Id count = table(STREAM_COUNT), nth = make(137, uint_(), {stream_index_, count}), corners = table(STREAM_CORNERS);
+      instance_index_ = make(134, uint_(), {stream_index_, count});
+      const Id named = make(171, bool_(), {corners, u(0)});
+      vertex_index_ = choose(uint_(), named, word_at(add(corners, nth)), add(table(STREAM_FIRST), nth));
+      store(reg(0, 0), vertex_index_); store(reg(0, 3), instance_index_);
+      position_ = local(vector_(4), zero4());
+      for (auto& p : parameters_) p = local(vector_(4), zero4());
     } else {
       const Id vertex = global(1, uint_()), instance = global(1, uint_());
       decorate(vertex, {11, 42}); decorate(instance, {11, 43});
@@ -685,7 +786,10 @@ private:
     }
     std::swap(prologue, body_);
     if (!program()) return std::move(out_);
-    if (stage_) {
+    if (streaming_) {
+      if (!out_.streams) { fail("stream output without a stream shader"); return std::move(out_); }
+      go(stream_end_); open(stream_end_);
+    } else if (stage_) {
       if ((out_.exported & wanted_) != wanted_) { fail("missing pixel export"); return std::move(out_); }
       Id drop = load(bool_(), killed_);
       if (alpha_ < 8) {
@@ -729,9 +833,10 @@ private:
     put(code, 17, {1});
     put(code, 11, {math_, 0x4C534C47, 0x6474732E, 0x3035342E, 0});    // "GLSL.std.450"
     put(code, 14, {0, 1});
-    code.push_back(uint32_t(interface_.size() + 5) << 16 | 15); code.insert(code.end(), {stage_ ? 4u : 0u, main, 0x6E69616D, 0});
+    code.push_back(uint32_t(interface_.size() + 5) << 16 | 15); code.insert(code.end(), {streaming_ ? 5u : stage_ ? 4u : 0u, main, 0x6E69616D, 0});
     code.insert(code.end(), interface_.begin(), interface_.end());
     if (stage_) put(code, 16, {main, 7});
+    if (streaming_) put(code, 16, {main, 17, STREAM_GROUP, 1, 1});
     code.insert(code.end(), marks_.begin(), marks_.end());
     code.insert(code.end(), types_.begin(), types_.end());
     put(code, 54, {void_(), main, 0, nothing}); put(code, 248, {begin});

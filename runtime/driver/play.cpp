@@ -1,0 +1,142 @@
+// The original game in a window, with controllers, keyboard and sound. Nothing of Legacy is loaded.
+//
+//     play --image image.bin --game game.wua [--saves folder] [--frames N] [--fast-forward yes]
+//
+// --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
+// nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
+// this PC could go.
+// Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
+// for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
+//
+// One thread runs the game, draws and shows. The game runs at the console's 60000/1001 frames a second; when this PC
+// cannot keep up it runs slower, never with skipped frames. What the renderer cannot draw is left out and listed at the end.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "driver.h"
+#include "../files/disk.h"
+#include "../gfx/draw_bridge.h"
+#include "../gfx/vulkan_draw.h"
+#include "run_watch.h"
+#include "present_pacing.h"
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <memory>
+#include <vector>
+#include "play_window.h"
+#include "arguments.h"
+
+static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
+static std::unique_ptr<gfx::DrawBridge> bridge;
+static std::unique_ptr<play::Speakers> speakers;
+static play::Clock::duration drawing{};
+static void draw(const uint32_t* w, size_t n) {
+  const auto start = play::Clock::now();
+  bridge->submit(w, n);
+  drawing += play::Clock::now() - start;
+}
+static void listen(sound::Device d, const int16_t* pairs) { speakers->take(d, pairs); }
+
+int main(int argc, char** argv) {
+  const char* image = nullptr;
+  uint64_t frames = 0;
+  bool free_running = false;
+  os::Options options;
+  const auto args = arguments(argc, argv);
+  for (size_t i = 1; i < args.size(); i += 2) {
+    const std::string k = args[i];
+    const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;
+    bool ok = v != nullptr;
+    if (!ok) {}
+    else if (k == "--image") image = v;
+    else if (k == "--game") options.game = v;
+    else if (k == "--saves") options.saves = v;
+    else if (k == "--fast-forward") free_running = !std::strcmp(v, "yes");
+    else if (k == "--frames") { const auto r = std::from_chars(v, v + std::strlen(v), frames); ok = r.ec == std::errc{} && !*r.ptr; }
+    else ok = false;
+    if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
+  }
+  if (!image) { std::fputs("needs --image\n", stderr); return 2; }
+
+  play::Window window;
+  if (!window.open()) { std::fputs("no window\n", stderr); return 1; }
+  std::string why;
+  std::unique_ptr<gfx::Card> card(gfx::open_vulkan(why, false, true));
+  if (!card) { std::fprintf(stderr, "%s\n", why.c_str()); return 1; }
+  std::fprintf(stderr, "drawing on %s\n", card->fault());
+  if (!card->window(window.program(), window.handle(), window.width, window.height)) { std::fprintf(stderr, "%s\n", card->fault()); return 1; }
+
+  os::print = messages;
+  if (!driver::start(image, options)) return 1;
+  bridge = std::make_unique<gfx::DrawBridge>();
+  bridge->use(card.get());
+  bridge->keep_going();
+  speakers = std::make_unique<play::Speakers>();
+  // The frame log's sums are not needed here
+  gfx::sink = draw;
+  sound::sink = listen;
+
+  const auto period = std::chrono::duration_cast<play::Clock::duration>(std::chrono::duration<double>(1001. / 60000));
+  const auto start = play::Clock::now();
+  auto next = start, counted = start;
+  uint64_t before = 0, attempted = 0, queued_before = 0;
+  std::vector<float> took;
+  took.reserve(1 << 16);
+  driver::PresentPacing pacing;
+  driver::RunWatch watch;
+  driver::Step step = driver::Step::Done;
+  bool lost = false;
+  while (!window.closing && (!frames || driver::frame() < frames)) {
+    window.pump();
+    if (window.resized) { window.resized = false; if (!card->resize(window.width, window.height)) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; } }
+    const auto began = play::Clock::now();
+    step = driver::step(window.pads());
+    if (step != driver::Step::Done) break;
+    if (frames) watch.after(driver::frame() - 1, *bridge, card.get());
+    if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != attempted) {
+      attempted = driver::pictures();
+      const bool ok = card->present(id);
+      pacing.after(card->presented(), play::Clock::now());
+      if (!ok) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; }
+    }
+    const auto now = play::Clock::now();
+    if (took.size() < took.capacity()) took.push_back(std::chrono::duration<float, std::milli>(now - began).count());
+    if (now - counted >= std::chrono::seconds(1)) {
+      char text[80];
+      const double elapsed = std::chrono::duration<double>(now - counted).count();
+      std::snprintf(text, sizeof text, "Smash 4 | %.1f game fps | %.1f presents/s", double(driver::frame() - before) / elapsed, double(pacing.queued - queued_before) / elapsed);
+      queued_before = pacing.queued;
+      window.title(text);
+      counted = now; before = driver::frame();
+    }
+    next += period;
+    if (free_running || now > next + 4 * period) next = now;                 // too far behind to catch up
+    else play::wait_until(next);
+  }
+  const double seconds = std::chrono::duration<double>(play::Clock::now() - start).count();
+  gfx::sink = nullptr; sound::sink = nullptr;
+  if (options.saves && step == driver::Step::Done) { std::string problem; if (!disk::store(problem)) std::fprintf(stderr, "the save data was not written: %s\n", problem.c_str()); }
+  if (step != driver::Step::Done) std::fprintf(stderr, "stopped in frame %llu: %s\n%s", (unsigned long long)driver::frame(), step == driver::Step::Ended ? "the game ended" : "no thread can run", driver::threads().c_str());
+
+  const double done = double(std::max<uint64_t>(driver::frame(), 1));
+  std::fprintf(stderr, "\n%llu frames in %.1f s, %.1f a second. %.2f ms of each went into drawing. %llu of %llu presents accepted\n", (unsigned long long)driver::frame(), seconds, seconds > 0 ? double(driver::frame()) / seconds : 0.,
+               std::chrono::duration<double, std::milli>(drawing).count() / done, (unsigned long long)pacing.queued, (unsigned long long)pacing.attempts);
+  if (!took.empty()) {
+    std::vector<float> sorted = took;
+    std::sort(sorted.begin(), sorted.end());
+    auto at = [&](double part) { return sorted[size_t(part * double(sorted.size() - 1))]; };
+    std::fprintf(stderr, "TIME for a frame in ms: half under %.2f, 95%% under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu took longer than 16.68\n", at(.5), at(.95), at(.99), sorted.back(),
+                 (size_t)std::count_if(took.begin(), took.end(), [](float t) { return t > 16.683f; }), took.size());
+  }
+  auto& apart = pacing.apart;
+  if (!apart.empty()) {
+    std::sort(apart.begin(), apart.end());
+    auto at = [&](double part) { return apart[size_t(part * double(apart.size() - 1))]; };
+    std::fprintf(stderr, "PACING between accepted presents (host ms): 1%% under %.2f, half under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu came over half a frame late\n", at(.01), at(.5), at(.99), apart.back(),
+                 (size_t)std::count_if(apart.begin(), apart.end(), [](float t) { return t > 1.5f * 16.683f; }), apart.size());
+  }
+  if (frames) watch.report(card.get(), nullptr);
+  std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
+  for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
+  bridge.reset(); speakers.reset();
+  return lost || (step != driver::Step::Done && step != driver::Step::Ended) ? 1 : 0;
+}

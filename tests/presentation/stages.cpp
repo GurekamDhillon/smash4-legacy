@@ -141,6 +141,11 @@ void seeded_random() {
     std::set<std::vector<std::string>> sequences;
     for (uint32_t seed = 0; seed < 20; ++seed) for (auto mode : {Alternates::On, Alternates::Random}) {
         Screen here(mode, seed), there(mode, seed);
+        auto& list = there.catalog.list;
+        std::reverse(list.begin(), list.end());
+        for (auto& entry : list) std::reverse(entry.alternates.begin(), entry.alternates.end());
+        CHECK(there.select.open(there.catalog, mode, seed));
+        CHECK(there.select.view().stage == "tower" && there.select.offered().front().stage == "tower");
         there.press(1, PAD_LEFT);             // on the random entry, where confirming does the same
         std::vector<std::string> sequence;
         bool same = true, own_picture = true, stays = true;
@@ -165,6 +170,20 @@ void seeded_random() {
     auto& all = counts[1];
     CHECK(all.size() == 6 && near(all["arena/legal"], 222) && near(all["arena/alt1"], 222) && near(all["arena/alt2"], 222));
     CHECK(near(all["harbor/legal"], 333) && near(all["harbor/alt1"], 333) && near(all["tower/legal"], 667));
+}
+
+void alternate_order() {
+    Screen a, b;
+    auto& looks = b.catalog.list.front().alternates;
+    std::reverse(looks.begin(), looks.end());
+    CHECK(b.select.open(b.catalog, Alternates::On, 1));
+    CHECK(b.press(0, PAD_X) == Event::Preview && b.shows("arena", "alt2"));
+    CHECK(a.select.open(a.catalog, Alternates::Random, 7));
+    CHECK(b.select.open(b.catalog, Alternates::Random, 7));
+    for (int n = 0; n < 40; ++n) {
+        CHECK(a.press(0, PAD_A) == Event::Confirm && b.press(0, PAD_A) == Event::Confirm);
+        CHECK(a.select.pick() == b.select.pick());
+    }
 }
 
 void one_changed_value() {
@@ -390,7 +409,7 @@ int main() {
     return run_cases("stage", {
         {"previews", previews}, {"alternates on, random and off", enabled_random_and_off},
         {"hidden and disabled", hidden_and_disabled}, {"seeded random", seeded_random},
-        {"one changed value", one_changed_value}, {"incomplete exports", incomplete_exports},
+        {"alternate order", alternate_order}, {"one changed value", one_changed_value}, {"incomplete exports", incomplete_exports},
         {"stage with several forms", several_forms},
         {"return navigation", return_navigation}, {"both controllers", both_controllers},
         {"invalid input", invalid_input}, {"random play", random_play}, {"Vanilla bypass", vanilla_bypass}});

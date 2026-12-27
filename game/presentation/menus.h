@@ -104,17 +104,27 @@ class Menus {
         return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
     }
     Go stage_select(const MenuInput& input) {
+        // Refresh connections before consuming Confirm or advancing the random pool.
+        // Stage buttons must never change the fighters' picks.
+        MenuInput connections{};
+        connections.plugged = input.plugged;
+        outfits.tick(connections);
+        if (!ready()) return to(Place::Fighters);
         const auto event = stages.tick(input);
         if (event == Event::Back) return to(Place::Fighters);
         if (event != Event::Confirm) return event == Event::None ? Go::Stay : Go::Moved;
+        if (!friendlies.open(stages.offered(), stages.pick(), setup.friendlies, setup.seed, setup.competitive))
+            return to(Place::Fighters);
         stage = stages.pick();
-        friendlies.open(stages.offered(), stage, setup.friendlies, setup.seed, setup.competitive);
         return play();
     }
 
 public:
     // Everything starts over. In Vanilla nothing is read and every call below does nothing.
     bool open(const Sources& from, const SessionSetup& session) {
+        if (session.profile == Profile::Legacy &&
+            (session.friendlies.rotation < Rotation::Off || session.friendlies.rotation > Rotation::RoundRobin))
+            return false;
         Menus next;
         next.setup = session;
         if (!next.outfits.open(from.fighters, session.profile) || !next.settings.open(from.options, session.names, session.profile) ||

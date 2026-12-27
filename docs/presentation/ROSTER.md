@@ -20,7 +20,9 @@ The output has counts only. `--details` adds the fighter and slot of every findi
 ## What goes in
 
 - **Content** is the folder of the [release audit](../../tests/release/README.md):
-  `fighters/<fighter>/<slot>/{costume,portrait,stock}.<extension>`.
+  `fighters/<fighter>/<slot>/{costume,portrait,stock}.<extension>`. The portrait is a zip, because the game has four for every
+  outfit: `chr_00`, `chr_11`, `chr_12` and `chr_13`, each with any extension and no folder. More pictures named like these are
+  fine. The Koopalings and Villagers have them.
 - **Catalog** is the same `s4-catalog-1` file.
 - **Manifest** is new and private. It says which planned fighter each code is and where every file came from.
 
@@ -60,7 +62,8 @@ Unfinished work is fine. Leave out what does not exist yet and the check lists i
 |---|---|
 | `missing` | A planned fighter, folder or file is not there, or the file is empty or a link |
 | `short` | A fighter has fewer than ten outfits without any finding |
-| `duplicate` | The same file is used twice anywhere in the roster, or one fighter has two codes |
+| `portrait` | One of the four portraits is missing or empty, or the file is not a zip of portraits |
+| `duplicate` | The same file or portrait is used twice anywhere in the roster, or one fighter has two codes |
 | `mismatch` | A file was made for another slot, or a code or name belongs to another fighter |
 | `changed` | The file is not the one that was recorded |
 | `provenance` | No record, an unknown or unclear source, or a portrait not based on the original art |

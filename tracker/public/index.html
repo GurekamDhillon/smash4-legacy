@@ -27,7 +27,7 @@
   <div role="status" id="notice" hidden></div>
   <section id="overview" aria-label="Release progress">
     <div class="head"><div><p class="cap"><b class="speed">///</b> Project progress</p><h1>Road to release</h1></div>
-    <div class="by"><div><strong>Seimy <span>+</span> Hero88go</strong><small id="age">Checking the latest results</small></div><div class="team" aria-hidden="true"><b>S</b><b>H</b></div></div></div>
+    <div class="by"><div><strong>Seimy <span>+</span> Hero <span>+</span> Peace <span>+</span> T26</strong><small id="age">Checking the latest results</small></div><div class="team" aria-hidden="true"><b>S</b><b>H</b><b>P</b><b>T</b></div></div></div>
     <div class="hero" id="hero">
       <div class="keyart" aria-hidden="true">
         <div class="rays"></div>
@@ -38,7 +38,7 @@
       </div>
       <div class="shade"></div>
       <div class="measure">
-        <div class="cap"><b data-i="ping"></b> Estimated progress</div>
+        <div class="cap"><b data-i="ping"></b> Team estimate</div>
         <div class="number" id="meter" role="progressbar" aria-label="Checks verified" aria-valuemin="0" aria-valuemax="100"><span id="major">–</span><small id="minor"></small><em>%</em></div>
         <p id="score">Reading test results…</p><button class="policy" id="basis">How it’s measured</button>
       </div>
@@ -48,8 +48,23 @@
         <div class="ticks"></div>
       </div>
     </div>
+    <div id="crew" aria-label="Team contributions in project points"></div>
+    <div class="allocation">Points follow the assigned work. Peace wrote the first stage and mode drafts for T26’s queue.
+      <a href="#activity">Full timeline ↗</a> <a href="https://relay-duo.pages.dev/?smash&amp;journal" target="_blank" rel="noopener">Relay ↗</a></div>
     <div id="summary"></div>
     <div id="sources"></div>
+    <div id="build-status" hidden>
+      <strong>Optimized PC build</strong>
+      <span></span>
+      <progress aria-label="Completed build steps"></progress>
+      <b></b>
+      <time></time>
+    </div>
+    <section id="team-live" hidden aria-label="Live integration">
+      <div class="title"><h2>Team activity</h2><a href="#activity" class="action">All updates ↗</a></div>
+      <div id="pr-board" aria-live="polite"></div>
+      <div id="relay-latest"></div>
+    </section>
     <section id="blockers" hidden>
       <div class="title"><h2>Major blockers</h2><a href="#tests?status=blocked" class="action">Blocked tests <b data-i="right"></b></a></div>
       <div id="bottlenecks"></div>
@@ -87,7 +102,7 @@
   </section>
   <noscript>JavaScript is required to display and check the live results.</noscript>
 </main>
-<footer class="wrap"><div><b>SMASH 4 LEGACY</b> <span>by Seimy &amp; Hero88go · <a href="https://www.smashbros.com/wiiu-3ds/us/" target="_blank" rel="noreferrer">Fighter art from Nintendo ↗</a></span></div><button class="action policy"><b data-i="info"></b> How scoring works</button></footer>
+<footer class="wrap"><div><b>SMASH 4 LEGACY</b> <span>by Seimy, Hero88go, Peace &amp; T26 · <a href="https://www.smashbros.com/wiiu-3ds/us/" target="_blank" rel="noreferrer">Fighter art from Nintendo ↗</a></span></div><button class="action policy"><b data-i="info"></b> How scoring works</button></footer>
 <dialog id="details" aria-labelledby="detail-title"><button class="close" aria-label="Close" data-i="close"></button><div id="body"></div></dialog>
 <script type="module" src="/app.js"></script>
 </body></html>

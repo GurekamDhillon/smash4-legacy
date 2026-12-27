@@ -22,6 +22,42 @@ void need(bool ok, const std::string& what) {
     if (!ok) { std::fprintf(stderr, "FAIL %s\n", what.c_str()); std::exit(1); }
 }
 
+struct TickTimes {
+    uint64_t advance_us = 0, rewind_us = 0, stalled_us = 0, max_advance = 0, max_late = 0;
+    int late_ticks = 0, late_stalls = 0;
+
+    void record(const s4net::Counters& before, const s4net::Counters& after, uint64_t cost, uint64_t late) {
+        const bool stalled = after.stalls != before.stalls;
+        advance_us += cost;
+        if (after.rewinds != before.rewinds) rewind_us += cost;
+        if (stalled) stalled_us += cost;
+        if (late * 60 >= 1001000) { ++late_ticks; late_stalls += stalled; }
+        max_advance = std::max(max_advance, cost);
+        max_late = std::max(max_late, late);
+    }
+};
+
+// Exercise exact timing boundaries without sleeping or depending on OS scheduling.
+void check_times() {
+    TickTimes t;
+    s4net::Counters c{};
+    auto tick = [&](bool rewind, bool stall, uint64_t cost, uint64_t late) {
+        const auto before = c;
+        c.rewinds += rewind;
+        c.stalls += stall;
+        t.record(before, c, cost, late);
+    };
+    tick(false, false, 10, 16683);
+    tick(true, false, 40, 16684);
+    tick(false, true, 15, 900);
+    tick(true, true, 55, 20000);
+    tick(false, false, 1, 0);
+    need(t.advance_us == 121 && t.rewind_us == 95 && t.stalled_us == 70,
+         "overlapping rewind and stall time");
+    need(t.late_ticks == 2 && t.late_stalls == 1 && t.max_late == 20000 && t.max_advance == 55,
+         "late tick threshold and maximum");
+}
+
 // Delay the input channel at the receive boundary. Deliver control packets
 // inside the connector callback so the verified path can be pinned there.
 struct Delayed : Link {
@@ -218,8 +254,7 @@ struct Trial {
         const auto start = Clock::now();
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
-        uint64_t advance_us = 0, rewind_us = 0, stalled_us = 0, max_advance = 0, max_late = 0;
-        int late_ticks = 0, late_stalls = 0;
+        TickTimes times;
         gameplay::ButtonBuffer linear;
         gameplay::LCancel linear_landing;
         if (legacy) {
@@ -284,13 +319,7 @@ struct Trial {
             }
             const uint64_t cost = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - begin).count();
             const uint64_t late = std::chrono::duration_cast<std::chrono::microseconds>(begin - deadline).count();
-            const bool stalled = match.counts().stalls != before.stalls;
-            advance_us += cost;
-            if (match.counts().rewinds != before.rewinds) rewind_us += cost;
-            if (stalled) stalled_us += cost;
-            if (late * 60 >= 1001000) { ++late_ticks; late_stalls += stalled; }
-            max_advance = std::max(max_advance, cost);
-            max_late = std::max(max_late, late);
+            times.record(before, match.counts(), cost, late);
             deadline = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
             std::this_thread::sleep_until(deadline - 10ms);
             session.tick();
@@ -332,9 +361,9 @@ struct Trial {
                     game, count, r.rewinds, r.replayed,
                     r.largest, r.stalls, r.early, (unsigned long long)c.checksums_compared,
                     (unsigned long long)c.transport.samples_received, c.ping_us, sound[0],
-                    ticks, (unsigned long long)elapsed_us, (unsigned long long)advance_us,
-                    (unsigned long long)rewind_us, (unsigned long long)stalled_us, (unsigned long long)max_advance,
-                    late_ticks, late_stalls, (unsigned long long)max_late,
+                    ticks, (unsigned long long)elapsed_us, (unsigned long long)times.advance_us,
+                    (unsigned long long)times.rewind_us, (unsigned long long)times.stalled_us, (unsigned long long)times.max_advance,
+                    times.late_ticks, times.late_stalls, (unsigned long long)times.max_late,
                     to_hex(result.transcript_digest.data(), 32).c_str(), to_hex(result.match_id.data(), 16).c_str());
         std::fflush(stdout);
         if (game < games) need(session.begin_next_game(), "rematch");
@@ -343,6 +372,7 @@ struct Trial {
 } // namespace
 
 int main(int argc, char** argv) {
+    check_times();
     if (argc != 11 && argc != 12) return 2;
     const std::string profile = argc == 12 ? argv[11] : "legacy";
     if (profile != "legacy" && profile != "vanilla") return 2;

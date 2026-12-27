@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/presentation"))
@@ -296,6 +297,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.run_stages()[0], 0)
         (self.made.base / "ls").unlink()
         self.assertEqual(self.run_stages()[0], 2)
+
+    def test_safe_exports(self):
+        out = self.folder / "review"
+        for number, name in enumerate(("legal", "LeGaL", "invalid.name")):
+            alt = self.folder / str(number) / name
+            (alt / "param").mkdir(parents=True)
+            (alt / MAIN).write_bytes(lvd(blast=230.))
+            self.assertEqual(self.run_stages("--stage", "melee/Field", "--alternate", alt, "--out", out)[0], 2)
+            self.assertFalse(out.exists())
+        for name in ("melee/..", "melee/C:", "other/test", "melee/X/Y", "end/..\\bad", "melee/COM1"):
+            with self.assertRaises(dump.Invalid):
+                stages.stage_id(name)
+        with mock.patch.object(stages, "stages", return_value=["melee/Field-omega", "end/Field"]):
+            self.assertIn("duplicate stage ID", self.run_stages("--out", out, "--details")[1])
+        legal = out / "stages/Field/legal"
+        legal.mkdir(parents=True)
+        target = self.folder / "untouched"
+        target.write_text("sentinel")
+        (legal / "blast.txt").hardlink_to(target)
+        self.assertEqual(self.run_stages("--stage", "melee/Field", "--out", out)[0], 2)
+        self.assertEqual(target.read_text(), "sentinel")
+        self.assertFalse((legal / "collision.txt").exists())
+
+    def test_alternate_must_apply(self):
+        for path in ("param/field_00.lvd", "param/Field_00.LVD", "param/sub/Field_00.lvd", "model/missing-folder.nut"):
+            with self.subTest(path), self.assertRaises(dump.Invalid):
+                self.look({path: lvd()})
+
+    def test_each_form_has_playable_geometry(self):
+        d = self.dump()
+        names, read = stages.legal(d, "melee/Field")
+        second = "param/Field_01.lvd"
+        for key in ("starts", "respawns", "blast", "camera", "collisions"):
+            incomplete = level.read(lvd(), second)
+            incomplete[key] = incomplete[key][:1] if key in ("starts", "respawns") else []
+            with self.subTest(key), mock.patch.object(level, "read", side_effect=[level.read(lvd(), MAIN), incomplete]):
+                with self.assertRaisesRegex(dump.Invalid, key):
+                    stages.geometry(names | {second}, lambda path: lvd() if path == second else read(path), "Field")
 
     def test_outfits(self):
         # Hero has nine bodies and eight stock icons. Dr. Mario's pictures have another name. The Mii is left out.

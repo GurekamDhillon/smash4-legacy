@@ -21,32 +21,12 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include "arguments.h"
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
 #ifndef S4_BUILD
 #define S4_BUILD "unknown"
-#endif
-
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-// Windows gives main() names in an old code page. The .wua and the saves folder want UTF-8.
-static std::vector<std::string> arguments(int, char**) {
-  int n = 0;
-  std::vector<std::string> out;
-  wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n);
-  for (int i = 0; w && i < n; ++i) {
-    std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr), 0);
-    WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), (int)s.size(), nullptr, nullptr);
-    s.pop_back();
-    out.push_back(s);
-  }
-  LocalFree(w);
-  return out;
-}
-#else
-static std::vector<std::string> arguments(int argc, char** argv) { return {argv, argv + argc}; }
 #endif
 
 static bool number(const char* text, uint64_t& v) {
@@ -150,12 +130,15 @@ int main(int argc, char** argv) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
     if (options.probe_update_only) { graphics.begin_frame(); gfx::sink = inspect; }
-    if (pictures && (!sample_only || pictures->near_sample(f))) gfx::sink = draw;
+    const bool drawing = pictures && (!sample_only || pictures->near_sample(f));
+    if (drawing) gfx::sink = draw;
     const driver::Step s = driver::step(script.at(f));
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
-      if (s == driver::Step::Done) pictures->after(f);
+      if (!drawing) pictures->skipped();
+      else if (s == driver::Step::Done) pictures->after(f);
       if (s != driver::Step::Done || (f + 1) % 600 == 0 || f + 1 == frames) pictures->report();
+      if (s != driver::Step::Done || f + 1 == frames) pictures->finish();
     }
     if (options.probe_update_only) {
       gfx::sink = hash_commands;  // exclude the seven replayed frames from the counters
@@ -169,11 +152,14 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "\nstopped in frame %llu: %s, code %u\n%s", (unsigned long long)f, s == driver::Step::Ended ? "the game ended" : "no thread can run", code, driver::threads().c_str());
       return 1;
     }
-    if (f < from && !every) continue;                    // hashing takes time
+    // During warmup only restore endpoints need a reference hash. Keep
+    // capturing every frame so the first rollback can cross the log boundary.
+    const bool checking = every && driver::frame() % every == 0;
+    if (f < from && !checking) continue;
     last = driver::hashes();
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0 || options.probe_update_only) std::fflush(log);
-    if (every && driver::frame() % every == 0) {
+    if (checking) {
       if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }
       for (int i = 0; i < 7; ++i) { driver::capture(); if (driver::step(script.at(driver::frame())) != driver::Step::Done) break; }
       ++restores;

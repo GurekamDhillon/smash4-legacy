@@ -81,7 +81,8 @@ struct ReplayStore {
     virtual ~ReplayStore() = default;
     virtual std::vector<std::string> names() = 0;
     virtual std::optional<std::string> read(const std::string& name) = 0;
-    virtual bool write(const std::string& name, const std::string& data) = 0;    // all of it, or nothing
+    // Create atomically. Never replace an existing file, even if another writer raced names().
+    virtual bool write(const std::string& name, const std::string& data) = 0;
 };
 enum class Kept { Nothing, Memory, Saved, Failed };
 enum class Playable { Ready, Missing, Corrupt, OtherBuild };
@@ -102,13 +103,15 @@ class Replays {
     static constexpr char prefix[] = "replay-";
     // The number after the highest one, so an earlier game is never replaced.
     std::string next_name() const {
+        constexpr size_t max_digits = 18;
         uint64_t last = 0;
         for (const auto& name : store->names()) {
             const std::string digits = name.starts_with(prefix) ? name.substr(std::size(prefix) - 1) : "";
-            if (digits.empty() || digits.size() > 18 || digits.find_first_not_of("0123456789") != std::string::npos) continue;
+            if (digits.empty() || digits.size() > max_digits || digits.find_first_not_of("0123456789") != std::string::npos) continue;
             last = std::max(last, uint64_t(std::stoull(digits)));
         }
         const auto number = std::to_string(last + 1);
+        if (number.size() > max_digits) return {};
         return prefix + std::string(number.size() < 6 ? 6 - number.size() : 0, '0') + number;
     }
     std::optional<Recording> look(ReplayEntry& entry) const {
@@ -149,7 +152,7 @@ public:
         if (!store || previous.empty()) return Kept::Nothing;
         if (!previous_name.empty()) return Kept::Saved;
         const auto name = next_name();
-        if (!store->write(name, previous)) return Kept::Failed;
+        if (name.empty() || !store->write(name, previous)) return Kept::Failed;
         previous_name = name;
         return Kept::Saved;
     }

@@ -122,9 +122,8 @@ uniform block by index. Textures can have mipmaps, sRGB colors and depth
 comparison.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
-loops counted by a loop constant, subroutines, 3D, cube and array textures,
-texel loads and gathers, polygon offset, dual-source blending
-and logic operations.
+loops counted by a loop constant, subroutines, 3D and array textures, texel
+loads and gathers, polygon offset, dual-source blending and logic operations.
 
 ## Drawing on the graphics card
 
@@ -138,13 +137,21 @@ alpha-to-mask. Both vertex execution paths recognize indexed uniform fetches
 inside a texture clause. Stream exports write all enabled component lanes
 even when the spacing between burst entries is one word.
 
-The diagnostic renderer in keep-going mode uses unsigned storage for signed
-normalized RGBA8 and RGB10A2 targets and their matching texture views.
-It skips a full-screen blend between signed surfaces to prevent highlights
-from accumulating to white. Lighting and postprocessing can differ as a result.
-Strict checks still reject unsupported signed formats. The texture cache
-starts pruning at 97 entries after a completed submission. Images used in
-the most recent four submissions stay resident.
+Colors from -1 to 1 (signed RGBA8, RGB10A2 and the others) keep their sign. A
+card that cannot draw one of them gets a wider picture that stands in (tests:
+`S4_SIGNED=0` and `1` choose the way). Cube
+textures work, and so does drawing on one of their sides.
+
+Work goes to the card in batches, at the end of each frame. Three can be under
+way at once. Streamed vertices are worked out by a compute shader and stay on
+the card (see `GpuMemory::hold`), depth buffers are used as textures directly,
+clears and copies happen there too, and a finished screen only comes back when
+somebody asks for its pixels. A texture is read again after the game says that
+it changed. In between, a sixteenth of it is checked in each frame.
+
+Two things are worked out in the shader because cards disagree about them:
+sines, and the upper half of an integer product. An Intel UHD 630 on Windows
+gave other results in the programs that used the second.
 
 ```
 python tests/gfx/aperture.py --card
@@ -158,13 +165,45 @@ checked with the official validator, `spirv-val`.
 
 Tested on Linux with llvmpipe and on Windows x64 with an Intel UHD 630.
 Windows checks include a scripted game from the owner's complete USA
-archive. No Cemu comparison has been established. Every draw copies its
-vertices, stream output still runs on the CPU, and depth used as a texture
-goes through memory.
+archive, with the renderer before signed colors, cubes, batches and the window.
+Those have only been tried on Linux with made-up data. No Cemu comparison has
+been established. Every draw still copies its vertices.
 
 To see the game, add `--draw card --pictures 1500,2940` to `headless`, or use
 `tools/card_check.py`. There, what cannot be drawn is left out and counted by
 name instead of ending the picture.
+
+## Speed and the window
+
+`tests/gfx/speed.cpp` times our side of a made-up frame the size of a match. It
+says nothing about the card. On the same Linux machine it went from 692 ms to
+under 5 ms with the changes above.
+
+At the end of a run `headless` prints where the time went: `CARD` for each
+frame, `BACK` for pixels that had to be fetched and why, `BY HAND` for vertex
+streams the card could not do.
+
+`tools/play.py` plays the game in a window with controllers, keyboard and
+sound. `--fast` compiles the game's code with optimization first. `--measure N`
+prints frame times without waiting for the clock. The Windows parts have not
+been compiled or run yet.
+
+## Paused frames and long runs
+
+The first match preview had two empty pictures, frames 3230 and 3520. Both are
+paused. `headless --draw` now looks at a small copy of every screen it shows,
+some frames later, so that nothing waits. `card_check.py` prints:
+
+- `PAUSED` and `PLAYING`: screens in those parts of the scripted match, and how
+  many were black. One black screen there means `NOT YET`.
+- `SCREENS`: every black stretch of the run, and the longest without a change.
+- `PACE`: speed, longest frame, draws left out and memory every 600 frames.
+
+`screens.txt` has a line for each screen. `play.py --measure N` prints the same
+and `PACING`, the time between two pictures in the window.
+
+`output.cpp` plays a made-up match of 2,400 frames with a pause of 800, a black
+transition and new textures. The real frames have not been checked this way yet.
 
 ## Windows match diagnostics
 

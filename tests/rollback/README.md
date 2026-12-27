@@ -56,7 +56,10 @@ See ../session/README.md for the additional native ENet tests.
   Only the first load and seven corrected steps are timed. Capturing, prediction,
   hashing and the sliding confirmation sit outside that timer. Every comparison
   covers frame, swap count, memory, threads, drawing commands and audio.
-  A correct replay can still miss the under-12-ms target.
+  A correct replay can still miss the under-12-ms target. The report's
+  `all_windows_under_12_ms` uses the count before rounding. A displayed
+  maximum of 12.00000 can fall on either side of the threshold. Both the
+  verifier and profiler reject inconsistent nearest ranks or overrun counts.
 
 ## Additional Windows diagnostics
 
@@ -71,6 +74,47 @@ After building the fixture, `python tests/rollback/import_coverage.py PATH_TO_UP
 compares the local program's imports against the compiled registry and counts
 the runtime's own data declarations. It returns 1 when entries are missing.
 This measures names registered. Several services still use placeholders.
+
+## Short private probe from Seimy's preview
+
+The original GamePad-Pro script at 17b258d pauses at frame 3190.
+Its two-minute match cannot cover 10,006 uninterrupted ticks at 60 Hz.
+Use a short diagnostic to test both players after the reported GO at 2940.
+Use the same standard headless and rollback_trial build and full local archive.
+Where the preview files are absent, read the input from the merged main branch
+into a new private path. The following example runs from the repository root.
+
+```powershell
+git show 17b258d:tools/native-preview/GamePad-Pro.txt | Set-Content -Encoding ascii private/preview-route.txt
+python tests/rollback/verify.py --preview-probe --bin-dir BIN_DIR --image IMAGE --archive ARCHIVE --script private/preview-route.txt --evidence private/probe-01
+```
+
+The probe preserves frames 0 through 2999 and drives both sticks and attacks
+through 3125. Two independent processes must agree before 120 confirmations
+and their six lookahead ticks are tested. The last tick may be at most 3160.
+Both player perturbations must still affect draw hashes. Keep probe-input.txt
+for profile_replay.py in place of the original script. Confirm gameplay
+separately. The preview used diagnostic runtime changes, and these new inputs
+can change gameplay. A passing probe cannot authorize Task 7.
+
+### Partial title diagnostic
+
+With only the update and four loose base archives available, supply the
+update parent directory as UPDATE_PARENT and the loose archive directory
+as BASE_FILES. Use a fresh evidence directory and the same reviewed input.
+
+```text
+python tests/rollback/verify.py --preview-probe --bin-dir BIN_DIR --image IMAGE --archive UPDATE_PARENT --probe-base-files BASE_FILES --script private/preview-route.txt --evidence private/partial-probe-01
+```
+
+This option requires the short preview route. Both headless runs receive
+`--probe-update-only` and `--probe-base-files`. The rewind process receives
+the same base directory. Each trace must begin with
+`diagnostic incomplete base title`, which the normal verifier rejects.
+The report has scope `partial-title-diagnostic` and keeps `task7_accepted`
+false even when every comparison and timing check succeeds. Keep this
+evidence separate from full-title and performance runs. The standard
+profiler does not accept partial traces.
 
 ## Later private run
 

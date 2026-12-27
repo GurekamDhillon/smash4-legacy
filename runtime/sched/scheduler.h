@@ -16,7 +16,9 @@
 namespace sched {
 
 constexpr int MAX_THREADS = 128, CORES = 3;
-constexpr uint32_t HOST_STACK = 512 * 1024;
+// Match startup can nest guest calls deeply in the unoptimized boot build.
+// Only the live portion of each stack is copied into a rollback checkpoint.
+constexpr uint32_t HOST_STACK = 4 * 1024 * 1024;
 constexpr uint64_t TICKS_PER_SECOND = 62156250;     // the console's timer: a 248.625 MHz bus / 4
 constexpr uint64_t NEVER = ~0ull;
 constexpr uint32_t SLICE_TICKS = 512;               // time that passes per 1024 loops, about 8 microseconds

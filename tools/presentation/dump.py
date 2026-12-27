@@ -71,6 +71,9 @@ def index(raw):
         need(1 <= depth <= len(parents) + 1, label, "wrong depth in the index")
         parents[depth - 1:] = [label + endings[name >> 24]]
         path = "".join(parents)
+        need("\\" not in path and ":" not in path and
+             all(part and part not in (".", "..") and not part.endswith((" ", ".")) for part in path.removesuffix("/").split("/")),
+             "resource", "unsafe path in index")
         need(path not in files, path, "twice in the index")
         files[path] = offset, stored, full, flags
     return files
@@ -93,7 +96,7 @@ class Dump:
             raise Invalid(f"{error.filename}: cannot be read") from None
         except (struct.error, IndexError, ValueError) as error:
             raise error if isinstance(error, Invalid) else Invalid("resource: damaged index") from None
-        need(table[:4] == b"of\x02\0" and len(table) == 8 + 16 * struct.unpack_from("<I", table, 4)[0], "ls", "not an index")
+        need(len(table) >= 8 and table[:4] == b"of\x02\0" and len(table) == 8 + 16 * struct.unpack_from("<I", table, 4)[0], "ls", "not an index")
         self.base_files = {row[0]: row[1:4] for row in struct.iter_unpack("<IIIHxx", table[8:])}
 
     def package(self, path):

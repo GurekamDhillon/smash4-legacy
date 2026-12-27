@@ -4,6 +4,7 @@
 #pragma once
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
+#include "run_watch.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -46,6 +47,7 @@ public:
     spent_ += std::chrono::steady_clock::now() - start;
   }
   void after(uint64_t frame) {
+    watch_.after(frame, *bridge_, card_.get());
     if (!wanted_.count(frame)) return;
     for (const uint32_t screen : {1u, 4u}) {
       const auto* image = bridge_->presented(screen);
@@ -56,12 +58,19 @@ public:
       if (image) { if (save(name, *image)) ++saved; else ++unwritten; }
     }
   }
+  void skipped() { watch_.skipped(); }
+  void finish() { watch_.report(card_.get(), "screens.txt"); }
   uint64_t drawn() const { return bridge_->rendered() - bridge_->draws_left_out(); }
   uint64_t left_out() const { return bridge_->draws_left_out(); }
   void report() const {
     std::fprintf(stderr, "DRAWN %llu of %llu draws, %llu streamed vertices, %.1f s spent drawing\n", (unsigned long long)drawn(),
                  (unsigned long long)bridge_->draws(), (unsigned long long)bridge_->streamed(), std::chrono::duration<double>(spent_).count());
     if (bridge_->approximate_draws()) std::fprintf(stderr, "APPROXIMATE %llu draws with an anisotropic filter\n", (unsigned long long)bridge_->approximate_draws());
+    // Where the time goes, for the next thing to make faster
+    if (card_) std::fprintf(stderr, "%s\n", card_->report().c_str());
+    for (const auto& [why, n] : bridge_->scan().read_back()) std::fprintf(stderr, "BACK %llu times: %s\n", (unsigned long long)n, why.c_str());
+    if (bridge_->scan().vertices_back()) std::fprintf(stderr, "BACK %llu times: streamed vertices\n", (unsigned long long)bridge_->scan().vertices_back());
+    for (const auto& [why, n] : bridge_->scan().streams_here()) std::fprintf(stderr, "BY HAND %llu streams, the card could not: %s\n", (unsigned long long)n, why.c_str());
     for (const auto& [why, n] : bridge_->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, why.c_str());
   }
 
@@ -69,6 +78,7 @@ private:
   std::unique_ptr<gfx::Card> card_;              // goes after the bridge that uses it
   std::unique_ptr<gfx::DrawBridge> bridge_;
   std::set<uint64_t> wanted_;
+  RunWatch watch_;
   std::chrono::steady_clock::duration spent_{};
   static bool save(const std::string& name, const gfx::Scanout::Image& image) {
     FILE* f = std::fopen(name.c_str(), "wb");

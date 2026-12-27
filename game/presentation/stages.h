@@ -81,6 +81,8 @@ class StageSelect {
     template<class T> int at_random(const std::vector<T>& list) {
         std::vector<int> offered;
         for (int i = 0; i < int(list.size()); ++i) if (!list[i].hidden) offered.push_back(i);
+        // Catalog order controls navigation. Map the seed to eligible IDs in a stable order.
+        std::sort(offered.begin(), offered.end(), [&](int a, int b) { return list[a].id < list[b].id; });
         return offered[random() % offered.size()];
     }
     Event move(int side) {

@@ -15,9 +15,24 @@ $revision = git rev-parse HEAD
 $generated = (Resolve-Path build/driver-fixture/gen).Path
 cmake -S tests/session -B build/session -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DS4_DEPENDENCIES=$dependencies" "-DS4_GENERATED=$generated" "-DS4_REVISION=$revision" -DS4_CHECK_RETURNS=ON
 cmake --build build/session --target session_trial headless --parallel 2
+cmake --build build/session --target checksum_order checksum_history defense_rewind
+ctest --test-dir build/session -R "heartbeat_order|checksum_history|defense_rewind" --output-on-failure
 python tests/session/pair.py --frames 300 --report build/session-check.json
 python tests/session/pair.py --profile vanilla --frames 300 --report build/vanilla-check.json
 ```
+
+The defense rewind check combines InputTransport, DriverPeer and RuntimeAdapter
+with a synthetic frame clock and scripted fighter events. It delays seven
+commits after impact, delivers an earlier press after a revised release, then
+checks each confirmed shift and launch against a straight run. Both ports
+exercise standing and crouching impacts with provisional inputs on and off.
+This fixture does not boot the guest or measure a physical controller.
+
+The checksum history check compares 600 retained entries against the previous
+ordered map across sparse confirmations, wraparound, revisions and rematches.
+Run the built checksum_history executable with --bench for a local median of
+seven 100,000-frame batches. This measures insertion and a seven-frame-old
+lookup in isolation. Use the full replay profiler to measure rollback latency.
 
 The default profile is `legacy`. For a short local diagnostic use
 `--profile legacy --frames 60 --quick` or `--profile vanilla --frames 60 --quick`

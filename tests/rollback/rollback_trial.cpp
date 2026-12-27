@@ -47,7 +47,7 @@ struct Row {
 struct Trace {
     Frame from, count, time, script, initial;
     std::vector<Row> rows;
-    explicit Trace(const char* path) {
+    explicit Trace(const char* path, bool partial) {
         std::ifstream input(path);
         auto field = [&](const std::string& name) {
             std::string line;
@@ -56,6 +56,7 @@ struct Trace {
             if (!line.starts_with(name)) invalid("unexpected trace field");
             return line.substr(name.size());
         };
+        if (partial && !field("diagnostic incomplete base title").empty()) invalid("partial title marker");
         if (!field("s4 frame log 1").empty()) invalid("trace version");
         for (auto k : {"revision ", "build ", "platform "})
             if (field(k).empty()) invalid("missing metadata");
@@ -64,6 +65,7 @@ struct Trace {
         time = number(field("start_time "));
         from = number(field("from "));
         const auto end = number(field("frames "));
+        if (partial && (from < 3000 || end > 3161)) invalid("outside preview probe interval");
         if (end > 100000000 || from >= end || end - from < depth ||
             end - from > max_trials + depth - 1) invalid("range");
         count = end - from - depth + 1;
@@ -191,14 +193,21 @@ void run(const Trace& t, const std::vector<Pads>& inputs) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4 && argc != 5) invalid("usage: rollback_trial IMAGE SCRIPT TRACE [ARCHIVE]");
-    Trace trace(argv[3]);
+    const bool partial = argc == 7 && std::string(argv[5]) == "--probe-base-files";
+    if (argc != 4 && argc != 5 && !partial)
+        invalid("usage: rollback_trial IMAGE SCRIPT TRACE [ARCHIVE [--probe-base-files DIRECTORY]]");
+    Trace trace(argv[3], partial);
     driver::Script script;
     std::string problem;
     if (!script.read(argv[2], problem) || script.id != trace.script) invalid("input script mismatch");
     os::Options opts{};
     opts.start_time = trace.time;
-    if (argc == 5) opts.game = argv[4];
+    if (argc >= 5) opts.game = argv[4];
+    if (partial) {
+        opts.probe_update_only = true;
+        opts.partial_archives = argv[6];
+        std::fputs("Diagnostic only. Incomplete base title. No match approval.\n", stderr);
+    }
     if (!driver::start(argv[1], opts)) fail(0, "boot", "image");
     if (driver::hashes().memory != trace.initial) fail(0, "boot", "start_memory");
     driver::Pads current{};
