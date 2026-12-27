@@ -7,12 +7,19 @@
 // translation unit until the platform's build links the full network library.
 #include "../../net/input_transport.cpp"
 #include "../../runtime/driver/script.h"
+#include "../../runtime/state/save.h"
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
+#ifndef S4_REVISION
+#define S4_REVISION "unknown"
+#endif
+#ifndef S4_BUILD
+#define S4_BUILD "unknown"
+#endif
 
 namespace {
 using host::pad_wire::Bytes;
@@ -59,6 +66,14 @@ int main(int argc, char** argv) {
     check(driver::start(argv[1], options), "start");
     for (uint64_t f = 0; f < origin; ++f)
         check(driver::step(prefix.at(f)) == driver::Step::Done, "checkpoint warmup");
+    if (origin) {
+        const auto h = driver::hashes();
+        std::printf("I %s %s %llu %u %016llX %016llX %016llX %016llX\n", S4_REVISION, S4_BUILD,
+                    (unsigned long long)(driver::frame() - 1), driver::pictures(),
+                    (unsigned long long)h.memory, (unsigned long long)h.threads,
+                    (unsigned long long)h.drawn, (unsigned long long)h.heard);
+        std::fflush(stdout);
+    }
     host::ConfirmedAudio audio;
     check(audio.install(), "audio sink");
     int blocks[2] = {};
@@ -126,6 +141,7 @@ int main(int argc, char** argv) {
             const auto& x = link.stats();
             check(peer.confirmed() == end && link.remote_latest() == end && link.peer_ack() == end &&
                   !x.malformed && !x.gaps && !x.conflicts && !x.too_far_ahead && !x.other_game, "incomplete");
+            check(!state::stats.digest_fallback, "configured digest mode unavailable");
             std::cout << "D " << peer.confirmed() << ' ' << link.peer_ack() << ' ' << s.rewinds
                       << ' ' << s.replayed << ' ' << s.largest << ' ' << s.stalls << ' ' << s.early
                       << ' ' << s.speculative << ' ' << link.samples().judged() << ' ' << link.samples().exact()

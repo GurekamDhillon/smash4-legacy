@@ -44,5 +44,8 @@ Hashes hashes();
 uint64_t draw_hash();                                    // hashes().drawn alone, without scanning guest RAM and threads
 void capture();                                          // capturing the same frame again replaces the old capture
 bool restore(uint64_t frame);                            // false: no such capture. Later captures are gone
+// Buffer guest address spans for invalidation after restore returns. Do not reenter the driver.
+using RestoredRange = void (*)(void* userdata, uint32_t at, uint32_t bytes) noexcept;
+bool restore(uint64_t frame, RestoredRange emit, void* userdata);
 std::string threads();                                   // for a person: what every game thread is doing
 }  // namespace driver

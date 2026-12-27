@@ -5,11 +5,31 @@ import {score,fingerprint} from './public/rules.mjs'
 const read=name=>JSON.parse(fs.readFileSync(new URL('./public/'+name+'.json',import.meta.url)))
 const c=read('course'),r=read('verified'),b=score(c,r,await fingerprint(c))
 const current=teamScore(b,{},r.seimyOriginalPercent)
+assert.deepEqual(Object.values(current.assignments).flat().sort(),b.checks.map(x=>x.id).sort())
+for(const [owner,id] of Object.entries({Hero:'rollback-budget',Seimy:'vulkan-output',Peace:'menu-navigation',T26:'legal-stages'}))
+  assert.ok(current.assignments[owner].includes(id))
 console.log(current)
 const blank={checks:b.checks.map(x=>({...x,state:'pending',evidence:undefined}))}
 assert.equal(teamScore(blank).percent,0)
 assert.equal(teamScore(blank,{},44).percent,22)
 assert.equal(teamScore(blank,{},999).percent,0)
+// An updated report covers the same original half. An increase cannot erase
+// or re-award progress already tracked against the handoff.
+const handoff=structuredClone(blank)
+for(const id of ['main-menu','fighter-select','stage-select'])
+  handoff.checks.find(c=>c.id===id).state='pass'
+const seimy=claim=>teamScore(handoff,{},claim).people[1]
+const tracked=seimy(44).raw
+assert.ok(tracked>23&&tracked<24)
+for(const claim of [44,45,46,47,48,72])
+  assert.equal(seimy(claim).raw,Math.max(tracked,claim/2))
+assert.equal(seimy(45).points,seimy(44).points)
+assert.equal(seimy(46).points,seimy(44).points)
+assert.ok(seimy(46).detail.includes('tracked'))
+assert.equal(seimy(48).detail,'48% reported on original 50')
+assert.equal(seimy(43).raw,21.5)
+assert.equal(seimy(null).raw,seimy(73).raw)
+assert.ok(seimy(null).raw<22)
 const menu=blank.checks.find(c=>c.id==='menu-navigation')
 menu.state='active'
 assert.equal(teamScore(blank,{[menu.id]:70}).people[2].points,0.7)

@@ -36,6 +36,8 @@ const phrases={
   'code-menu':/\b(?:gameplay options|code menu)\b/,
   'portrait-art':/\b(?:fighter|roster|outfit) portraits?\b|\bportrait(?:s)? (?:provenance|of each outfit)\b/,
   'costume-selection':/\b(?:costume|outfit) select(?:ion)?\b/,
+  'legal-stages':/\blegal stages\b/,
+  'platform-regression':/\bplatform regression\b/,
   'stage-collision':/\b(?:stage (?:geometry|collision)|alternate collision)\b/,
   'stage-camera':/\b(?:stage|alternate) camera\b/,
   'stage-blast-zones':/\b(?:stage|alternate) blast zones?\b/,
@@ -70,6 +72,10 @@ const paths=[
   [/^(?:tools|tests)\/presentation\/(?:test_)?(?:roster|recolor|outfits)\.py$/, 'content-audit'],
   [/^(?:tools|tests)\/presentation\/(?:test_)?(?:portraits|textures)\.py$/, 'portrait-art'],
   [/^(?:game|tests)\/presentation\/stages\.(?:h|cpp)$/, 'stage-select'],
+  // Targeted test implementations only. Generic release audits, selection
+  // models and seed-restore runners do not establish work on either gate.
+  [/^tests\/(?:modes|release)\/(?:test_)?legal_stages\.(?:cpp|py)$/, 'legal-stages'],
+  [/^tests\/(?:modes|release)\/(?:test_)?platform_regression\.(?:cpp|py)$/, 'platform-regression'],
   [/^(?:game|tests)\/(?:presentation|modes)\/(?:stage_files|stage_geometry)\.(?:h|cpp)$/, 'te-stages'],
   [/^(?:tools|tests)\/presentation\/(?:test_)?stages\.py$/, 'stage-collision'],
   [/^(?:game|tests|tools)\/(?:presentation|modes)\/friendlies\.(?:h|cpp|py)$/, 'te-friendlies'],

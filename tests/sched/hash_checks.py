@@ -20,13 +20,20 @@ MODES = {
     "VERIFY": (["-DS4_VERIFY_PAGE_DIGESTS"], VERIFY_FAILURE),
     "CACHED": (["-DS4_CACHE_PAGE_DIGESTS"], "PASS negative control: unmarked write reproduced stale cache"),
 }
+if sys.platform == "win32":
+    for mode in ("WATCH_VERIFY", "WATCH"):
+        flags = ["-DS4_WATCH_PAGE_DIGESTS"]
+        if mode == "WATCH_VERIFY":
+            flags.append("-DS4_VERIFY_PAGE_DIGESTS")
+        MODES[mode] = (flags, "PASS write watch saw unmarked write")
 
 
 def run(command, expected, *markers):
     result = subprocess.run(command, cwd=command[0].parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=180, text=True)
     print(result.stdout, end="", flush=True)
-    if result.returncode != expected or any(m not in result.stdout for m in markers):
+    unexpected = "write tracking unavailable" in result.stdout and "--unwatched" not in command
+    if result.returncode != expected or unexpected or any(m not in result.stdout for m in markers):
         raise SystemExit(f"FAIL {command} returned {result.returncode}, expected {expected} and {markers}")
 
 
@@ -53,12 +60,16 @@ def main():
                         "-ffp-contract=off", *flags, "-I", ROOT / "runtime/ppc",
                         ROOT / "tests/sched/hash_memory.cpp", ROOT / "runtime/state/save.cpp",
                         ROOT / "runtime/ppc/dispatch.cpp", "-o", exe], cwd=out, check=True, timeout=180)
-        bench = ["--bench"] if args.bench and mode != "VERIFY" else []
+        bench = ["--bench"] if args.bench and not mode.endswith("VERIFY") else []
         run([exe, *bench], 0, "differential states", "PASS sparse depth-7 rollback")
         for fault in ("--missed-write", "--missed-zero-write"):
             print(f"{mode} {fault} (intentional)", flush=True)
             run([exe, fault], 86 if mode == "VERIFY" else 0, marker)
-    print("PASS all three hash modes and six negative controls")
+        if mode == "WATCH":
+            run([exe, "--unwatched"], 0, "PASS untracked mapping forced a full scan")
+        if mode == "WATCH_VERIFY":
+            run([exe, "--unwatched"], 87, "write tracking unavailable")
+    print(f"PASS {len(MODES)} hash modes and {len(MODES)*2} missed-write controls")
 
 
 if __name__ == "__main__":

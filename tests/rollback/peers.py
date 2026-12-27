@@ -78,12 +78,24 @@ def shutdown(peer):
     peer.stdout.close()
 
 
-def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=()):
+def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None,
+          initial=None):
+    """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
+
+    Empty drops, two delays duplicate. The fixed lag is the minimum in either
+    direction. Only the default fault injector uses global datagram counts.
+    """
+    if scheduler is not None and faults:
+        raise Failed("choose only one packet scheduler")
+    if bool(checkpoint) != bool(initial):
+        raise Failed("checkpoint requires a checked revision and starting state")
+    delivered = getattr(scheduler, "delivered", None)
     frames = len(expected)
     lag = (ms * 60 + 1000) // 1001
     queued = defaultdict(list)
     sent = dropped = repeated = delayed = carried = 0
     counts, acks = [0, 0], [0, 0]
+    last_row, longest_silence, largest_batch = [-1, -1], [0, 0], [0, 0]
 
     def queue(tick, source, packets):
         nonlocal sent, dropped, repeated, delayed
@@ -92,6 +104,16 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             if not data or len(data) > 1100:
                 raise Failed("unexpected datagram length")
             sent += 1
+            if scheduler is not None:
+                delays = scheduler(tick, source, data)
+                if not isinstance(delays, tuple) or len(delays) > 2 or any(
+                        type(d) is not int or not lag <= d <= 32 for d in delays):
+                    raise Failed("invalid scheduled delivery")
+                dropped += int(not delays)
+                repeated += int(len(delays) == 2)
+                for copy, delta in enumerate(delays):
+                    queued[tick + delta].append((source, data, tick, copy))
+                continue
             due = tick + lag
             if faults:
                 if sent % 13 == 0:
@@ -101,9 +123,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                     due += 2
                     delayed += 1
                 if sent % 23 == 0:
-                    queued[due].append((source, data))
+                    queued[due].append((source, data, tick, 1))
                     repeated += 1
-            queued[due].append((source, data))
+            queued[due].append((source, data, tick, 0))
 
     with ExitStack() as stack:
         udp = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) for _ in paths]
@@ -112,7 +134,13 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             sock.settimeout(10)
         for i, sock in enumerate(udp):
             sock.connect(udp[1-i].getsockname())
-        peers = []
+        peers, timers = [], []
+        def watchdog(peer):
+            timer = threading.Timer(900, peer.kill)
+            timer.daemon = True
+            timer.start()
+            stack.callback(timer.cancel)
+            return timer
         for slot, path in enumerate(paths):
             p = subprocess.Popen([bins / ("peer_trial" + EXT), image, path, str(slot),
                                   str(frames), str(int(early)), *checkpoint], stdin=subprocess.PIPE,
@@ -121,10 +149,14 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                                  stdout=subprocess.PIPE, text=True, encoding="ascii")
             stack.callback(shutdown, p)
             peers.append(p)
-            timer = threading.Timer(900, p.kill)
-            timer.daemon = True
-            timer.start()
-            stack.callback(timer.cancel)
+            timers.append(watchdog(p))
+        if checkpoint:
+            for slot, p in enumerate(peers):
+                if read(p) != ["I", *initial]:
+                    raise Failed(f"peer {slot} checkpoint state or build differs from the reference")
+            for timer, p in zip(timers, peers):
+                timer.cancel()
+                watchdog(p)
         for tick in range(frames + 100):
             for slot, p in enumerate(peers):
                 output = read(p)
@@ -132,23 +164,30 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                     raise Failed("missing COMMIT")
                 queue(tick, slot, output[1:])
             inbound = [[], []]
-            for source, data in queued.pop(tick, []):
+            for source, data, sent_tick, copy in queued.pop(tick, []):
                 dest = 1 - source
                 if udp[source].send(data) != len(data):
                     raise Failed("short UDP send")
                 packet = udp[dest].recv(2048)
                 if packet != data:
                     raise Failed("unexpected loopback packet")
+                if delivered is not None:
+                    delivered(tick, source, data, sent_tick, copy)
                 carried += 1
                 inbound[dest].append(packet.hex())
             for slot, p in enumerate(peers):
                 send(p, "R " + " ".join(inbound[slot]))
             for slot, p in enumerate(peers):
                 words = read(p)
+                before = counts[slot]
                 while words[0] == "H":
                     check_frame(words[1:], expected, slot, counts[slot])
                     counts[slot] += 1
                     words = read(p)
+                if scheduler is not None and counts[slot] != before:
+                    longest_silence[slot] = max(longest_silence[slot], tick - last_row[slot] - 1)
+                    largest_batch[slot] = max(largest_batch[slot], counts[slot] - before)
+                    last_row[slot] = tick
                 if words[0] != "A" or len(words) < 2:
                     raise Failed("missing ACK phase")
                 acks[slot] = int(words[1])
@@ -180,6 +219,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                 raise Failed("exceeded the replay budget without stalling")
             if not lag and (s["rewinds"] or s["predicted"]):
                 raise Failed("unnecessary speculation with zero delay")
+            if scheduler is not None:
+                s.update(confirmed_rows=counts[slot], max_ticks_without_row=longest_silence[slot],
+                         max_rows_in_tick=largest_batch[slot], last_row_tick=last_row[slot])
             results.append(s)
         if faults and not min(dropped, repeated, delayed):
             raise Failed("insufficient packet fault coverage")

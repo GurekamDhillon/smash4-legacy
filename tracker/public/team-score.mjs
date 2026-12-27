@@ -21,14 +21,17 @@ const devices=new Set('launcher-profiles driver-fixture pad-fixture usb-fixture 
 const initialDone=new Set('update-check disc-stats toolchain source-privacy build-guards handoff-merge base-preflight rpx-analysis dispatch-table startup-guards generated-compile import-coverage storage-fixture service-fixture audio-fixture aperture-fixture video-fixture native-launch build-reuse preview-fixture scanout-fixture te-inventory'.split(' '))
 const initialStarted=new Set('base-content dlc-content global-rules invalid-inputs strict-floats menu-boot repeat-match vulkan-output main-menu fighter-select stage-select'.split(' '))
 export function afterHandoff(checks,signals,base,reported){
-  if(reported!==44)return Math.max(base,(reported||0)/2)
+  const floor=Math.max(base,(reported||0)/2)
+  // A later report can include the same work. Keep the gain measured from
+  // the original 44% snapshot and take the higher estimate, never their sum.
+  if(reported==null||reported<44)return floor
   let left=0,gain=0
   for(const c of checks){
     const old=initialDone.has(c.id)?100:initialStarted.has(c.id)?25:0
     left+=100-old
     gain+=Math.max(0,checkShare(c,signals?.[c.id])-old)
   }
-  return Math.max(base,22+(left?14*gain/left:0))
+  return Math.max(floor,22+(left?14*gain/left:0))
 }
 // Keep the highest supported stage. Duplicate pushes, hosts and test reports
 // must never add a second copy of work already represented in the estimate.
@@ -41,30 +44,32 @@ export function checkShare(check,signal){
 }
 export function teamScore(board,signals={},reported=null){
   const open=new Map(board.checks.map(c=>[c.id,c]))
-  function group(weight,checks){
+  const assignments={Hero:[],Seimy:[],Peace:[],T26:[]}
+  function group(owner,weight,checks){
     if(!checks.length)throw Error('Empty project group')
     let earned=0
     for(const c of checks){
       if(!c||!open.delete(c.id))throw Error('Duplicate or unknown project check')
+      assignments[owner].push(c.id)
       earned+=checkShare(c,signals?.[c.id])/100
     }
     return weight*earned/checks.length
   }
-  const named=groups=>groups.reduce((sum,[w,ids])=>sum+group(w,ids.split(' ').map(id=>open.get(id))),0)
-  const p=named(peace), t=named(t26)
-  const h=hero.reduce((sum,[w,stages])=>sum+group(w,[...open.values()].filter(c=>stages.split(' ').includes(c.stage)&&
+  const named=(owner,groups)=>groups.reduce((sum,[w,ids])=>sum+group(owner,w,ids.split(' ').map(id=>open.get(id))),0)
+  const p=named('Peace',peace), t=named('T26',t26)
+  const h=hero.reduce((sum,[w,stages])=>sum+group('Hero',w,[...open.values()].filter(c=>stages.split(' ').includes(c.stage)&&
     (!['match','setup'].includes(c.stage)||devices.has(c.id)))),0)
   const remaining=[...open.values()]
-  const s=group(36,remaining)
+  const s=group('Seimy',36,remaining)
   const claim=Number.isFinite(reported)&&reported>=0&&reported<=72?reported:null
   const credited=afterHandoff(remaining,signals,s,claim)
   const people=[
     ['Hero',36,h,'Gameplay, devices & online'],
     ['Seimy',36,credited,claim===null?'Build & graphics':claim+'% reported on original 50'+
-      (claim===44?' · +'+(Math.floor((credited-22)*10+1e-7)/10).toFixed(1)+' tracked':'')],
+      (claim>=44 && credited>claim/2?' · +'+(Math.floor((credited-claim/2)*10+1e-7)/10).toFixed(1)+' tracked':'')],
     ['Peace',13,p,'Menus, outfits & access'],
     ['T26',15,t,'Stages, offline & compatibility']
   ].map(([name,cap,value,detail])=>({name,cap,detail,raw:value,points:Math.floor(value*10+1e-7)/10}))
   const sum=Math.round(people.reduce((a,m)=>a+m.points,0)*10)/10
-  return {people,percent:board.checks.every(c=>c.state==='pass')?100:Math.min(99.9,sum)}
+  return {people,assignments,percent:board.checks.every(c=>c.state==='pass')?100:Math.min(99.9,sum)}
 }

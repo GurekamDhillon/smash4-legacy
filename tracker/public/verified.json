@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T04:14:46.100Z",
+  "updated": "2026-12-27T04:44:01.583Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -539,12 +539,12 @@
       "state": "blocked"
     },
     "rollback-budget": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "On partial data, the FULL diagnostic including checkpoint and hash work rose from 671.61 to 996.56 ms median for seven frames. The separate restore-plus-replay test still misses 12 ms. These timings exclude live network and display.",
       "state": "active",
+      "at": "2026-12-27T04:41:37.736Z",
+      "revision": "68c55b3f3d9ddecc32a3108616b30b070f85b64e",
+      "proof": "tests/rollback/correction_cost.cpp",
       "milestone": "partial",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/rollback/PROFILING.md"
+      "note": "Across the same partial-title route, the median seven-frame correction including captures and checks fell from 851.98 ms to 163.12 ms with Windows write tracking. All 96 corrected points matched in each mode. Even the fastest WATCH sample took 128.15 ms. Every sample missed 12 ms. Complete-match testing over 10,000 windows remains open."
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -753,12 +753,12 @@
       "proof": "tests/session/defense_rewind.cpp"
     },
     "manual-l-cancel": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The session carries a per-player setting. Confirm the landing hook and display in a visible match.",
       "state": "active",
+      "at": "2026-12-27T04:41:37.736Z",
+      "revision": "76dd3a19dc970bebe1c2024ae1f6277e9cd92f47",
+      "proof": "tests/session/landing_feedback.cpp",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/pair.py"
+      "note": "Both controller slots passed 10,768 checks for ordered landing feedback across 32 synthetic seven-frame corrections. The test rejects duplicate playback and discarded predictions. Live fighter events and visible green success or red miss flashes are still unverified."
     },
     "auto-l-cancel": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -2459,6 +2459,30 @@
       "author": "Seimy",
       "source": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
       "at": "2026-12-27T04:14:46.100Z"
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Seven-frame corrections ran 5.2× faster on the partial route",
+      "note": "The median time to check memory fell from 736.59 to 34.34 ms. Simulation alone still took 114.36 ms at the median. FULL remains the default and all 12 WATCH samples missed budget.",
+      "author": "Hero",
+      "source": "68c55b3f3d9ddecc32a3108616b30b070f85b64e",
+      "at": "2026-12-27T04:41:37.736Z"
+    },
+    {
+      "id": "manual-l-cancel",
+      "name": "Both players kept the correct landing feedback after rewinds",
+      "note": "The host test rejected stale flashes and delivered confirmed results in order. Retail fighter hooks and screen output remain open.",
+      "author": "Hero",
+      "source": "76dd3a19dc970bebe1c2024ae1f6277e9cd92f47",
+      "at": "2026-12-27T04:41:37.736Z"
+    },
+    {
+      "id": "live-subframe",
+      "name": "Twelve local network trials matched the reference",
+      "note": "Both early input settings matched 864 synthetic peer rows across six schedules. Partial-title trials at 0 and 40 ms matched 288 rows. At 40 ms early inputs added nine rewinds and five replayed frames across the two peers. This was a one-PC UDP loopback relay. Internet play remains open.",
+      "author": "Hero",
+      "source": "76dd3a19dc970bebe1c2024ae1f6277e9cd92f47",
+      "at": "2026-12-27T04:44:01.583Z"
     }
   ]
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run all three modes and both negative controls with python tests/sched/hash_checks.py.
+// Run all digest modes and negative controls with python tests/sched/hash_checks.py.
 // Standalone differential test. Link runtime/state/save.cpp and runtime/ppc/dispatch.cpp.
 // Use -Iruntime/ppc -std=c++20. Build all translation units with the same flags.
 // Default: full scan. --bench compares sparse writes against a reference scan.
@@ -27,13 +27,17 @@ void check(bool ok) { if (!ok) { std::fputs("hash_memory check failed\n",stderr)
 int allocation, fail_at;
 }
 
-// Reserve the guest layout but touch only the first 16 MiB and final locked cache page.
+// Reserve the guest layout but commit only the test range and segment edges.
 namespace platform {
 void* map_pages(size_t bytes) {
   if (++allocation == fail_at) return nullptr;
 #ifdef _WIN32
   auto* p = static_cast<uint8_t*>(VirtualAlloc(nullptr,bytes,MEM_RESERVE,PAGE_READWRITE));
   check(p && VirtualAlloc(p,pages*page,MEM_COMMIT,PAGE_READWRITE));
+  constexpr auto bucket = ppc::RAM_SIZE + ppc::MEM1_SIZE;
+  constexpr auto caches = bucket + ppc::BUCKET_SIZE;
+  for (auto edge : {ppc::RAM_SIZE,bucket,caches,caches+ppc::LC_SIZE,caches+2*ppc::LC_SIZE})
+    check(VirtualAlloc(p+edge-page,2*page,MEM_COMMIT,PAGE_READWRITE));
   check(VirtualAlloc(p+bytes-page,page,MEM_COMMIT,PAGE_READWRITE));
 #else
   auto* p = mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
@@ -100,7 +104,10 @@ int missed_write(bool empty) {
   *retained=91; // deliberately reuse a pointer after capture without a new mark
   check(!ppc::g_dirty[9]);
   const bool stale=state::hash_memory()!=reference(130);
-#if defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_WATCH_PAGE_DIGESTS)
+  check(!stale);
+  std::puts("PASS write watch saw unmarked write to a used page");
+#elif defined(S4_VERIFY_PAGE_DIGESTS)
   std::fputs("FAIL: verifier did not stop on the missed write\n",stderr);
   return 1;
 #elif defined(S4_CACHE_PAGE_DIGESTS)
@@ -156,7 +163,7 @@ void differential() {
   check(state::hash_memory()==0);
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
-#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
 void unmarked_roundtrip() {
   check(state::init());
   state::keep(2);
@@ -176,7 +183,7 @@ void unmarked_roundtrip() {
       check(!ppc::g_dirty[64]);
     }
   }
-  std::puts("PASS FULL unmarked changes before and after the first hash");
+  std::puts("PASS unmarked changes before and after the first hash");
 }
 #endif
 // Compare against the pre-rewind snapshots as well as the current memory.
@@ -209,6 +216,63 @@ void distinct_restore() {
   check(reference(130)==0 && state::hash_memory()==0);
   std::puts("PASS single copy per restored page, including a dirty tail and unsaved head");
 }
+void restored_ranges() {
+  struct Range {
+    uint32_t at, bytes;
+    bool operator==(const Range&) const = default;
+  };
+  struct Log {
+    std::array<Range,16> runs{};
+    size_t count = 0;
+  } log;
+  const auto collect = [](void* ctx, uint32_t at, uint32_t bytes) noexcept {
+    auto& out = *static_cast<Log*>(ctx);
+    check(out.count < out.runs.size());
+    out.runs[out.count++] = {at,bytes};
+  };
+  constexpr auto mem = ppc::MEM1_BASE, bucket = ppc::BUCKET_BASE;
+  constexpr auto lc = ppc::LC_BASE, step = ppc::LC_STEP;
+  constexpr Range expected[] = {
+    {3*page,3*page},{8*page,page},{ppc::RAM_SIZE-page,page},
+    {mem,page},{mem+ppc::MEM1_SIZE-page,page},
+    {bucket,page},{bucket+ppc::BUCKET_SIZE-page,page},
+    {lc,page},{lc+ppc::LC_SIZE-page,page},
+    {lc+step,page},{lc+step+ppc::LC_SIZE-page,page},
+    {lc+2*step,page},{lc+2*step+ppc::LC_SIZE-page,page}
+  };
+  check(state::init());
+  ppc::Context c{};
+  state::keep(8);
+  state::save(0);
+  for (unsigned i=0;i<7;++i) {
+    for (const auto& run : expected) {
+      if (run.at==8*page) continue;
+      // Write a different member of the contiguous run each frame.
+      const auto at=run.at+(i*page)%run.bytes;
+      ppc::st8(c,ppc::g_memory,at+page-1,20+i);
+    }
+    state::save(i+1);
+  }
+  ppc::st8(c,ppc::g_memory,8*page,0); // dirty head, unchanged bytes
+  ppc::st8(c,ppc::g_memory,lc+step,1); // overlaps earlier deltas
+  const auto dirty_hash=state::hash_memory();
+  check(dirty_hash!=0 && !state::load(8,collect,&log) && !log.count);
+  check(state::hash_memory()==dirty_hash);
+  check(state::load(0,collect,&log) && log.count==std::size(expected));
+  check(std::equal(std::begin(expected),std::end(expected),log.runs.begin()));
+  check(state::stats.pages_loaded==std::size(expected)+2 && !state::hash_memory());
+  for (const auto& r : expected) {
+    auto* data=ppc::span(r.at,r.bytes,false);
+    check(data && std::all_of(data,data+r.bytes,[](uint8_t x){ return !x; }));
+  }
+  log.count=0;
+  check(!state::load(1,collect,&log) && !log.count);
+  check(state::load(0,collect,&log) && !log.count && !state::stats.pages_loaded);
+  ppc::st8(c,ppc::g_memory,mem,33);
+  check(state::load(0,nullptr,nullptr) && state::stats.pages_loaded==1 && !state::hash_memory());
+  std::puts("PASS coalesced guest restore ranges, six mappings, seven deltas, dirty head and failed restores");
+}
+
 void rollback_chain() {
   ppc::Context c{};
   for (unsigned game=1;game<=2;++game) {
@@ -280,17 +344,40 @@ void bench(bool dense) {
 #endif
 }
 int main(int argc,char** argv) {
+#ifdef S4_WATCH_PAGE_DIGESTS
+  if (argc==2 && !std::strcmp(argv[1],"--unwatched")) {
+    // A pre-existing allocation cannot acquire tracking after reservation.
+    ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+    check(state::init() && state::stats.digest_fallback);
+    ppc::Context c{};
+    ppc::st8(c,ppc::g_memory,page,17);
+    state::save(1);
+    verify();
+    ppc::g_memory[page] = 38;
+    verify();
+    std::puts("PASS untracked mapping forced a full scan");
+    return 0;
+  }
+#endif
   if (argc==2 && !std::strcmp(argv[1],"--missed-write")) return missed_write(false);
   if (argc==2 && !std::strcmp(argv[1],"--missed-zero-write")) return missed_write(true);
   fail_at=1;
   check(!state::init() && !ppc::g_memory);
+#ifndef S4_WATCH_PAGE_DIGESTS
   fail_at=3;
   check(!state::init() && !ppc::g_memory);
+#endif
   fail_at=0;
+#ifdef S4_WATCH_PAGE_DIGESTS
+  // The watched guest has a separate allocation. Only shadow is mocked.
+  check(state::init() && allocation==2);
+#else
   check(state::init() && allocation==4);
+#endif
   differential();
   distinct_restore();
-#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+  restored_ranges();
+#if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
   unmarked_roundtrip();
 #endif
   rollback_chain();

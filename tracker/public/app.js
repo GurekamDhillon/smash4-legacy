@@ -72,10 +72,10 @@ function comparison(){
 function overview(){
   comparison()
   const {totals:t,checks}=board
-  const {people,percent}=teamScore(board,signals,latest.seimyOriginalPercent)
+  const {people,percent,assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
-  const tasks=['Optimize real corrections','Sustain visible Vulkan frames','Verify menu layers in game','Test seed restore across processes']
+  const focus=['rollback-budget','vulkan-output','menu-navigation','legal-stages']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)
     const history=hourly.get(work.name), volume=history.reduce((n,v)=>n+v,0)
@@ -89,7 +89,13 @@ function overview(){
     const newest=work.commit&&(!work.latest||Date.parse(work.commit.at)>Date.parse(work.latest.date))
     const action=newest?link('commit/'+work.commit.sha,work.commit.title.slice(0,62)):
       work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
-    el.insertAdjacentHTML('beforeend','<div class="assignment"><em>Next</em> '+tasks[i]+'</div><span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
+    const checks=assignments[work.name].map(find)
+    const count=state=>checks.filter(c=>c.state===state).length
+    const next=checks.find(c=>c.id===focus[i]&&c.state!=='pass')||checks.find(c=>c.state==='active')||checks.find(c=>c.state!=='pass')
+    const tally=count('pass')+' / '+checks.length+' passed · '+count('active')+' active'+(count('blocked')?' · '+count('blocked')+' blocked':'')
+    const scope='#tests?owner='+work.name
+    el.insertAdjacentHTML('beforeend','<a class="crew-checks" href="'+scope+'" aria-label="'+work.name+' checks, '+tally+'">'+tally+icon('arrow')+'</a>'+
+      (next?'<div class="assignment"><em>Next</em> <a href="'+scope+'&amp;check='+next.id+'">'+escape(next.name)+'</a></div>':'')+'<span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
       (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
   }
   $('#hero').style.setProperty('--point',percent+'%')
@@ -118,8 +124,11 @@ function overview(){
 }
 function tests(){
   const query=filters.q.value.toLowerCase().trim().split(/\s+/)
-  const hits=board.checks.filter(c=>(!filters.stage.value||filters.stage.value===c.stage)&&(!filters.status.value||filters.status.value===c.state)&&query.every(q=>[c.id,c.name,c.test,c.group,kinds[c.kind]].join(' ').toLowerCase().includes(q)))
-  $('#found').textContent=hits.length+' of '+board.checks.length+' checks'
+  const owner=new URLSearchParams(location.hash.split('?')[1]).get('owner')
+  const {assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
+  const group=Object.hasOwn(assignments,owner)?new Set(assignments[owner]):null
+  const hits=board.checks.filter(c=>(!group||group.has(c.id))&&(!filters.stage.value||filters.stage.value===c.stage)&&(!filters.status.value||filters.status.value===c.state)&&query.every(q=>[c.id,c.name,c.test,c.group,kinds[c.kind]].join(' ').toLowerCase().includes(q)))
+  $('#found').textContent=(group?owner+' · ':'')+hits.length+' of '+(group?.size||board.checks.length)+' checks'
   $('#rows').innerHTML=board.stages.map((s,i)=>{
     const rows=hits.filter(c=>c.stage===s.id)
     if(!rows.length)return ''
@@ -285,6 +294,8 @@ function init(){
   for(const [k,label] of Object.entries(labels))$('#status').add(new Option(label,k))
   for(const el of Object.values(filters))el.oninput=()=>{
     const args=new URLSearchParams()
+    const owner=new URLSearchParams(location.hash.split('?')[1]).get('owner')
+    if(owner)args.set('owner',owner)
     for(const [k,f] of Object.entries(filters))if(f.value)args.set(k,f.value)
     history.replaceState(null,'',shareURL('tests',args))
     tests()

@@ -59,6 +59,13 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
 #crew a.action{display:block;white-space:normal;text-align:left}
 #crew a.action svg{width:14px;vertical-align:middle}
 #crew a,.allocation a{color:var(--ink,#7fe8ff);text-decoration:underline;text-underline-offset:3px}
+#crew a.crew-checks{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:42px;padding:5px 9px;border-left:3px solid var(--ink);background:color-mix(in srgb,var(--ink) 9%,transparent);font-weight:800;text-decoration:none}
+#crew a.crew-checks svg{width:16px;flex:none}
+#crew a.crew-checks:is(:hover,:focus-visible){color:#051523;background:var(--ink)}
+@media(prefers-reduced-motion:no-preference){
+ #crew a.crew-checks svg{transition:transform .18s ease-out}
+ #crew a.crew-checks:is(:hover,:focus-visible) svg{transform:translateX(3px)}
+}
 .allocation{font-size:12px;line-height:1.8;color:#becfe6;padding:10px 0}
 .allocation a{margin-left:8px;white-space:nowrap}
 #team-live{margin-bottom:26px}

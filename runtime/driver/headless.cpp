@@ -12,6 +12,7 @@
 // the game's own messages go to stderr. Exit: 0 all frames done, 1 the game stopped or a check failed, 2 wrong use.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
+#include "../state/save.h"
 #include "graphics_probe.h"
 #include "pictures.h"
 #include "../gfx/draw_probe.h"
@@ -178,6 +179,11 @@ int main(int argc, char** argv) {
     }
   }
   if (every) std::fprintf(log, "restores %llu different %llu\n", (unsigned long long)restores, (unsigned long long)different);
+  if (state::stats.digest_fallback) {
+    std::fputs("configured digest mode unavailable\n", log);
+    std::fclose(log);
+    return 87;
+  }
   std::fputs("complete\n", log);
   const bool written = !std::ferror(log);
   if (std::fclose(log) || !written) { std::fputs("the log could not be written\n", stderr); return 1; }
