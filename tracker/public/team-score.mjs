@@ -1,3 +1,4 @@
+import {milestones} from './rules.mjs'
 // Scope weights represent the four workstreams, independent of commit authors.
 // Only unfinished work moved to Peace and T26. Seimy reported against her original 50.
 const peace=[
@@ -14,6 +15,14 @@ const hero=[
   [4,'match setup']
 ]
 const devices=new Set('launcher-profiles driver-fixture pad-fixture usb-fixture pcm-fixture response-fixture match-input gamecube-pad standard-pad audio-output input-latency driver-traces vanilla-match legacy-match'.split(' '))
+// Keep the highest supported stage. Duplicate pushes, hosts and test reports
+// must never add a second copy of work already represented in the estimate.
+export function checkShare(check,signal){
+  if(check.state==='pass')return 100
+  if(check.state!=='active')return 0
+  const reviewed=milestones[check.evidence?.milestone]?.share||25
+  return Math.max(reviewed,Number.isInteger(signal)&&signal>=25&&signal<=70?signal:25)
+}
 export function teamScore(board,signals={},reported=null){
   const open=new Map(board.checks.map(c=>[c.id,c]))
   function group(weight,checks){
@@ -21,8 +30,7 @@ export function teamScore(board,signals={},reported=null){
     let earned=0
     for(const c of checks){
       if(!c||!open.delete(c.id))throw Error('Duplicate or unknown project check')
-      const value=signals?.[c.id]
-      earned+=c.state==='pass'?1:c.state==='active'?(Number.isInteger(value)&&value>=25&&value<=70?value:25)/100:0
+      earned+=checkShare(c,signals?.[c.id])/100
     }
     return weight*earned/checks.length
   }

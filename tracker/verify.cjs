@@ -114,6 +114,15 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     console.log('PASS local score animation and crew layout',w)
     continue
    }
+   await page.locator('a[href="#activity?feed=hero"]').click()
+   await page.locator('#feeds [data-view="hero"][aria-pressed="true"]').waitFor()
+   assert.match(await page.locator('#history').innerText(),/Hero tested 24 uneven network schedules/)
+   await fit()
+   await page.locator('#history a[href*="check=live-subframe"]').first().click()
+   await page.locator('#details[open]').waitFor()
+   assert.match(await page.locator('#body').innerText(),/Integrated simulation/)
+   await page.locator('dialog .close').click()
+   await page.locator('nav a[href="#overview"]').click()
    assert.equal(await page.locator('#map a').count(),10)
    assert.equal(await page.locator('#summary .pass strong').textContent(),String(expected))
    assert.equal(await page.locator('#notice').isVisible(),false)

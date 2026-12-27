@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T02:02:19.285Z",
+  "updated": "2026-12-27T02:32:15.107Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -539,24 +539,36 @@
       "state": "blocked"
     },
     "rollback-budget": {
-      "at": "2026-12-27T01:22:53.563Z",
-      "note": "Optimized partial-title diagnostic matched 120 of 120 endpoints. Median 99.258 ms, p95 258.065 ms, worst 497.137 ms. Every correction exceeded 12 ms. The full title is still required.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "On partial data, the FULL diagnostic including checkpoint and hash work rose from 671.61 to 996.56 ms median for seven frames. The separate restore-plus-replay test still misses 12 ms. These timings exclude live network and display.",
+      "state": "active",
+      "milestone": "partial",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/rollback/PROFILING.md"
     },
     "input-buffer": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The host implementation and synthetic boundary tests pass. Player-specific settings still need live input verification.",
       "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The host implementation and synthetic boundary tests pass. Player-specific settings still need live input verification."
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/menu_bridge.cpp"
     },
     "gesture-fixture": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Motion helpers and scripted inputs are present. Confirm independent switch behavior and every gesture window.",
       "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "Motion helpers and scripted inputs are present. Confirm independent switch behavior and every gesture window."
+      "milestone": "code",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "game/techniques.h"
     },
     "rule-fixture": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The parameter tests run independently of the fighter state machine. Per-veteran action frame rounding still needs proof.",
       "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The parameter tests run independently of the fighter state machine. Per-veteran action frame rounding still needs proof."
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/rollback/parameter_contract.cpp"
     },
     "mechanic-coverage": {
       "state": "active",
@@ -699,34 +711,52 @@
       "note": "The local TE 2.5 archive had 42 costume tables, 623 entries, 222 stage packages and 659 portraits. Seven inventory tests passed. Nothing here counts as an imported outfit or stage."
     },
     "directional-influence": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "An isolated helper models the signed 18-degree turn for eligible damage. Compare real light hits and tumble with Melee.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.682Z",
-      "note": "An isolated helper models the signed 18-degree turn for eligible damage. Compare real light hits and tumble with Melee."
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/defense_rewind.cpp"
     },
     "crouch-cancel": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Pre-hit crouching and late down input are separate in standalone tests. Match reactions still require verification.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.682Z",
-      "note": "Pre-hit crouching and late down input are separate in standalone tests. Match reactions still require verification."
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/defense_rewind.cpp"
     },
     "smash-di": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Timed stick pulses and stale input rejection passed a software test. Match displacement and collision remain open.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.682Z",
-      "note": "Timed stick pulses and stale input rejection passed a software test. Match displacement and collision remain open."
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/defense_rewind.cpp"
     },
     "automatic-di": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "C-stick priority and a single exit shift passed isolated checks. Check platform and grounded behavior on the target.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.683Z",
-      "note": "C-stick priority and a single exit shift passed isolated checks. Check platform and grounded behavior on the target."
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/defense_rewind.cpp"
     },
     "manual-l-cancel": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The session carries a per-player setting. Confirm the landing hook and display in a visible match.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.683Z",
-      "note": "The session carries a per-player setting. Confirm the landing hook and display in a visible match."
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/pair.py"
     },
     "auto-l-cancel": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Automatic is the default. Test a fresh profile in a match, including autocancel and stock resets.",
       "state": "active",
-      "at": "2026-12-26T06:35:55.683Z",
-      "note": "Automatic is the default. Test a fresh profile in a match, including autocancel and stock resets."
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/pair.py"
     },
     "launcher-profiles": {
       "state": "pass",
@@ -789,89 +819,204 @@
       "state": "active"
     },
     "rewind-match": {
-      "at": "2026-12-27T00:32:21.359Z",
-      "note": "On partial game data, two separate processes matched 126 rows each. All 120 corrected endpoints agreed across 840 predicted steps. Forty-six changed the draw stream. The unoptimized build missed 12 ms in all 120 windows. Optimized timing and full-match approval remain open.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Restoring each page once reduced median copies from 9,290.5 to 1,472. Median restore time in FULL mode fell from 9.74 to 2.53 ms. All 96 corrected and forward comparisons agreed per run on partial title data.",
+      "state": "active",
+      "milestone": "partial",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/rollback/PROFILING.md"
     },
     "costume-selection": {
-      "at": "2026-12-27T00:25:42.337Z",
-      "note": "Two-player selection, mirrored picks, missing files and restoration passed synthetic Windows checks. Host integration and visual confirmation remain open.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Peace’s simulated host preserved tags and outfits across controller swaps. Hero checked two distinct player selections. The full roster and visible costume layers still need review.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/session.cpp"
     },
     "te-outfits": {
-      "at": "2026-12-27T00:25:43.337Z",
-      "note": "The selection model covers alternate costumes and team display. Verify every approved fighter and costume with its matching visual assets.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Peace’s simulated host preserved tags and outfits across controller swaps. Hero checked two distinct player selections. The full roster and visible costume layers still need review.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/session.cpp"
     },
     "te-stages": {
-      "at": "2026-12-27T00:25:44.337Z",
-      "note": "Peace built the stage picker. T26 owns cross-process deterministic playback and integration. The earlier test found a catalog-order dependency.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Peace’s simulated session checks alternate stage selection and rejected entries. T26’s deterministic cross-process playback and actual stage loads are still open.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/session.cpp"
     },
     "stage-collision": {
-      "at": "2026-12-27T00:25:45.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "A geometry reader and comparison tests exist. Runtime contact and moving-stage checks remain open.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/stage_files.cpp"
     },
     "stage-camera": {
-      "at": "2026-12-27T00:25:46.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Stage files expose camera fields to the comparison model. Live camera behavior still needs to be measured.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/stage_files.cpp"
     },
     "stage-blast-zones": {
-      "at": "2026-12-27T00:25:47.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "The geometry tool compares exported boundaries. Runtime blast limits and validation across all forms remain open.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/stage_files.cpp"
     },
     "content-audit": {
-      "at": "2026-12-27T00:25:48.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Hero reran all 14 roster audit tests successfully. A complete manifest with ten reviewed outfits per fighter is still required.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/test_roster.py"
     },
     "code-menu": {
-      "at": "2026-12-27T00:25:49.337Z",
-      "note": "The menu logic includes remapping, scrolling and resets. Rendering, persistence and game bindings remain open.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Menu, remapping, persistence and failed saves have isolated test coverage. Game bindings, display and physical controls remain open.",
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/options.cpp"
     },
     "te-access": {
-      "at": "2026-12-27T00:25:50.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Windows fixtures exercised remapping, rumble, saved options and failure handling. Real devices and menu access still need testing.",
-      "state": "active"
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/menu_bridge.cpp"
     },
     "te-friendlies": {
-      "at": "2026-12-27T00:25:51.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Peace’s fixtures tested rotations, rematches and controller loss. T26 owns connecting this flow to deterministic mode rules.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/friendlies.cpp"
     },
     "te-training": {
-      "at": "2026-12-27T00:25:52.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Practice controls, frame stepping and saved positions passed synthetic checks. T26 owns the integration tests. A real practice session is still open.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/practice.cpp"
     },
     "te-replays": {
-      "at": "2026-12-27T00:25:53.337Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Peace added replay controls and compatibility checks. T26 owns the cross-process playback checks and host integration tests.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/replays.cpp"
     },
     "menu-navigation": {
-      "at": "2026-12-27T00:25:54.337Z",
-      "note": "Hero ran the eight C++ presentation programs on Windows with Peace’s stack through #9. All eight passed. Live controller navigation and artwork are still open.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The native host accepted Peace’s preview, per-player controls and confirmed selections. The two-player and reconnect cases passed with simulated devices. Live screen navigation still needs review.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/menu_bridge.cpp"
     },
     "portrait-art": {
-      "at": "2026-12-27T00:42:30.688Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "All 15 roster tests passed on Windows before merging at e282865. The manifest check now requires four portrait views. Reviewing actual portraits, stock icons and every costume is still open.",
-      "state": "active"
+      "state": "active",
+      "milestone": "fixture",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/presentation/test_roster.py"
     },
     "defense-rollback": {
-      "at": "2026-12-27T00:42:31.688Z",
+      "at": "2026-12-27T02:32:15.107Z",
       "note": "Eight synthetic cases passed for both ports with early input on and off. SDI, ASDI, crouch state and DI matched the reference after seven-frame corrections. Live clients, landing, tint and tech outcomes remain open.",
-      "state": "active"
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/defense_rewind.cpp"
     },
     "live-subframe": {
-      "at": "2026-12-27T01:22:55.563Z",
-      "note": "Bound controller reports to actual commits and tested revisions, releases, reconnects and 10,000 uneven poll intervals. Local UDP tests with a synthetic guest found more correct predictions and more replay work overall. Physical controllers and cross-machine play remain open.",
-      "state": "active"
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Both synthetic peers matched over 28,800 endpoint frames with uneven delays, clock drift and all four early-input settings. The 40/120 ms path exposed a prediction stall. Two physical PCs and real match response remain open.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/netplay/link_matrix.cpp"
+    },
+    "standard-pad": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The Windows session reads each player separately, clears stale input on disconnect and requires a neutral commit on fast reconnect. An isolated substitute exercised the controller path. Physical pads still need a live match.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/session_fake.py"
+    },
+    "match-input": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The host tests covered player assignment, changing input before commit, release and reconnect. They used simulated reports. Individual fighter reactions in a playable match remain unverified.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/menu_bridge.cpp"
+    },
+    "live-rematch": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Two local peers ran a game and rematch in Legacy and Vanilla with simulated XInput. Committed inputs, state and output matched. Mismatched providers were rejected. Real matches on separate PCs are still required.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/session_fake.py"
+    },
+    "vanilla-direct": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Local Vanilla sessions agreed after a simulated game and rematch with revised controller input. Separate hosts, a playable game and retail stock parity still need verification.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/session_fake.py"
+    },
+    "legacy-direct": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Local Legacy sessions agreed after a simulated game and rematch including changed early inputs. The direct path still needs two independent machines with the actual game.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/host/session_fake.py"
+    },
+    "live-rollback": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The two-process loopback harness exercises late corrections with provisional input disabled. Real online play and an independent replay of the match are still required.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/pair.py"
+    },
+    "disconnect-recovery": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The session tests reject stalled or exited guests without reporting a win or rematch. Real in-match disconnects and a successful reconnect still need verification.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/direct_session.py"
+    },
+    "l-cancel-feedback": {
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "The UDP fixture checked the green and red fade and silence in automatic mode across 300 synthetic landings. The actual fighter effect and timing still need review.",
+      "state": "active",
+      "milestone": "integration",
+      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "proof": "tests/session/pair.py"
     }
   },
   "events": [
@@ -1360,6 +1505,69 @@
       "name": "Fixed a setup race exposed by a 500 ms pause",
       "at": "2026-12-27T02:02:19.285Z",
       "note": "When both peers had matched the same invalid test image, one could report a connection failure after its peer left. Both now report the correct refusal. Four delayed and 24 ordinary pairs passed without a success receipt."
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Hero measured all seven corrected frames and the next step",
+      "at": "2026-12-27T02:32:07.107Z",
+      "note": "The new cost probe separates restore, replay, checkpoint capture and hashing. On partial title data, the separate 30-sample timing run had a 99.872 ms median. All 30 missed the 12 ms target.",
+      "author": "Hero"
+    },
+    {
+      "id": "rewind-match",
+      "name": "Hero cut page copies by 84% during restore",
+      "at": "2026-12-27T02:32:08.107Z",
+      "note": "Restoring each page once reduced median copies from 9,290.5 to 1,472. Median restore time in FULL mode fell from 9.74 to 2.53 ms. All 96 corrected and forward comparisons agreed per run on partial title data.",
+      "author": "Hero"
+    },
+    {
+      "id": "rollback-budget",
+      "name": "Hero isolated a remaining rollback slowdown",
+      "at": "2026-12-27T02:32:09.107Z",
+      "note": "On partial data, the FULL diagnostic including checkpoint and hash work rose from 671.61 to 996.56 ms median for seven frames. The separate restore-plus-replay test still misses 12 ms. These timings exclude live network and display.",
+      "author": "Hero"
+    },
+    {
+      "id": "rewind-match",
+      "name": "Hero tested three memory check modes",
+      "at": "2026-12-27T02:32:10.107Z",
+      "note": "FULL, VERIFY and CACHED each passed 797 differential states. Six deliberate missing-write controls showed why FULL stays the default. VERIFY caught stale cached data. The cached seven-frame diagnostic also slowed from 129.99 to 224.36 ms.",
+      "author": "Hero"
+    },
+    {
+      "id": "live-subframe",
+      "name": "Hero fixed stale early input after switching it off",
+      "at": "2026-12-27T02:32:11.107Z",
+      "note": "Both players can opt out mid-game. Previously seen delayed duplicates stay rejected after re-enabling. An unseen packet still in flight at the switch may need a protocol change.",
+      "author": "Hero"
+    },
+    {
+      "id": "live-subframe",
+      "name": "Hero tested 24 uneven network schedules",
+      "at": "2026-12-27T02:32:12.107Z",
+      "note": "Both synthetic peers matched over 28,800 endpoint frames with uneven delays, clock drift and all four early-input settings. The 40/120 ms path exposed a prediction stall. Two physical PCs and real match response remain open.",
+      "author": "Hero"
+    },
+    {
+      "id": "standard-pad",
+      "name": "Hero connected timestamped controller input",
+      "at": "2026-12-27T02:32:13.107Z",
+      "note": "The Windows session reads each player separately, clears stale input on disconnect and requires a neutral commit on fast reconnect. An isolated substitute exercised the controller path. Physical pads still need a live match.",
+      "author": "Hero"
+    },
+    {
+      "id": "match-input",
+      "name": "Hero checked both players and controller reconnects",
+      "at": "2026-12-27T02:32:14.107Z",
+      "note": "The host tests covered player assignment, changing input before commit, release and reconnect. They used simulated reports. Individual fighter reactions in a playable match remain unverified.",
+      "author": "Hero"
+    },
+    {
+      "id": "live-rematch",
+      "name": "Hero completed simulated rematches in both profiles",
+      "at": "2026-12-27T02:32:15.107Z",
+      "note": "Two local peers ran a game and rematch in Legacy and Vanilla with simulated XInput. Committed inputs, state and output matched. Mismatched providers were rejected. Real matches on separate PCs are still required.",
+      "author": "Hero"
     }
   ]
 }
