@@ -1278,7 +1278,11 @@ private:
         slice.layer = face;
         const aperture::Addressing layout(slice);
         const auto* bytes = l.bytes + face * l.slice.size();
-        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, bytes + layout.offset(x, y), each);
+        if (each == 4 && slice.bytes == 4 && slice.mode >= 2) {
+          auto copy = [&](size_t n, uint32_t at) { std::memcpy(p + n * 4, bytes + at, 4); };
+          if (slice.depth) layout.words<true>(columns, rows, copy);
+          else layout.words<false>(columns, rows, copy);
+        } else for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, bytes + layout.offset(x, y), each);
       }
       copy_in(t, at, 0, m, aspect, std::max(width >> m, 1u), std::max(height >> m, 1u), face);
     }
