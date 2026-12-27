@@ -56,7 +56,10 @@ public:
     return next != wanted_.end() && *next - frame <= 2;
   }
   void before(uint64_t frame) { if (sides_) sides_->begin(frame, wanted_.count(frame)); }
+  // false: a frame that nobody wants to see. Its commands are looked at for the state they leave.
+  bool drawing = true;
   void command(const uint32_t* words, size_t count) {
+    if (!drawing) { bridge_->learn(words, count); return; }
     const auto start = std::chrono::steady_clock::now();
     bridge_->submit(words, count);
     spent_ += std::chrono::steady_clock::now() - start;

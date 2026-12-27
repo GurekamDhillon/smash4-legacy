@@ -45,6 +45,14 @@ public:
   Moment moment() { return {bindings_, scan_.moment()}; }
   void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { bindings_ = m.bindings; scan_.back_to(m.scan, changed, count); }
   void back_to(const Moment& m) { const Scanout::Range everything{0, 0xFFFFFFFF}; back_to(m, &everything, 1); }
+  // For runs that only draw some frames: takes over the state that the commands of the others leave, and draws nothing.
+  // Surfaces and memory stay as they were.
+  bool learn(const uint32_t* words, size_t count) {
+    learning_ = true;
+    const bool ok = submit(words, count);
+    learning_ = false;
+    return ok;
+  }
   bool follow(const uint32_t* words, size_t count) {
     following_ = true;
     const bool ok = submit(words, count);
@@ -77,7 +85,7 @@ private:
   decltype(sink) previous_ = nullptr;
   Observer report_;
   void* data_;
-  bool inspect_only_, following_ = false;
+  bool inspect_only_, following_ = false, learning_ = false;
   DrawBridge* twin_ = nullptr;
   void (*then_)(void*, uint32_t) = nullptr;
   void* then_data_ = nullptr;
@@ -136,6 +144,12 @@ private:
     if ((words[0] & 0xFF000000) != MARK || n + 1 != count) return reject("invalid GX2 packet header");
     const uint32_t* w = words + 1;
     if (op == CALL) return n == 2 ? list(w[0], w[1], depth) : reject("invalid display list call");
+    if (twin_ && learning_) {
+      twin_->learning_ = true;
+      const bool ok = one(op, words, count) & twin_->one(op, words, count);
+      twin_->learning_ = false;
+      return ok;
+    }
     if (twin_) {
       const bool ok = one(op, words, count) & twin_->one(op, words, count);
       if (then_) then_(then_data_, op);
@@ -146,7 +160,8 @@ private:
   bool one(uint32_t op, const uint32_t* words, size_t count) {
     const auto* w = words + 1;
     const auto n = uint32_t(count - 1);
-    if (!bind(op, w, n)) {
+    if (const bool known = bind(op, w, n); learning_) return true;
+    else if (!known) {
       if (!scan_.keep_going) return reject("unsupported packet size, stage or binding slot");
       char text[96];
       std::snprintf(text, sizeof text, "unsupported packet size, stage or binding slot: command %u, %u words, first %X", op, n, n ? w[0] : 0);

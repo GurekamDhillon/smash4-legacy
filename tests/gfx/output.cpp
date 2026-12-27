@@ -2025,6 +2025,7 @@ void going_back() {
   check(careless, "and it does need it");
   check(silent == 9, "without telling the bridge the pictures are wrong");
 }
+gfx::DrawBridge* learner = nullptr;
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -2038,6 +2039,15 @@ void starting_state() {
     call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH});
     call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
     s.full(RED); s.refused("state left from another context"); }
+  { Stage s; const auto drawn = s.bridge.draws();                    // some frames are not drawn, but their state counts for the next one
+    const auto before = std::exchange(gfx::sink, [](const uint32_t* w, size_t n) { learner->learn(w, n); });
+    learner = &s.bridge;
+    call("GX2SetContextState", {BASE + 0x4000}); call("GX2SetDefaultState", {}); call("GX2ClearColor", {COLOR}, {0, 1, 0, 1}); call("GX2SetColorBuffer", {SECOND, 0}); s.full(GREEN);
+    gfx::sink = before;
+    call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
+    call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
+    call("GX2SetDepthOnlyControl", {0, 0, 7}); s.left(RED);
+    s.expect(R, K, "frames that were only looked at leave their state and no picture"); check(s.bridge.draws() == drawn + 1, "and count no draws"); }
 }
 }  // namespace
 
