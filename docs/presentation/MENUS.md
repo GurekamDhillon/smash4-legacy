@@ -55,7 +55,7 @@ The v9 layers are not approved yet, so nothing is tied to them. This is how they
 
 Fighter select is laid out for two players in [fighter_screen.h](../../game/presentation/fighter_screen.h). Player two's
 `panel-p2-empty`, `cell-selected-p2` and `token-p2` are still to be drawn. So are the
-team marks and glows. The title, results, options and replay screens have no layers yet.
+team marks and glows. [SCREENS.md](SCREENS.md) has the other screens, and the layers they still need.
 
 ## Checks
 

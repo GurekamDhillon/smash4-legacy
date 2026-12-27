@@ -47,7 +47,9 @@ struct Preview {
     StagePanel stage;
     std::optional<Match> match;                     // during a game or practice, and at the results
     std::optional<Score> score;                     // at the results
+    std::optional<Outcome> outcome;                 // of the game before the results
     std::array<OptionView, PORTS> options;          // each player's cursor on the options screen
+    std::array<std::array<int, OPTIONS>, PORTS> values{};   // and all values of each, in the order of presentation::options
     std::vector<ReplayRow> replays;                 // on the replay screen
     int replay = 0;                                 // the row under the cursor
     bool operator==(const Preview&) const = default;
@@ -80,12 +82,20 @@ inline Preview preview(const Menus& menus) {
         out.stage.state = out.stage.pick.stage.empty() ? StagePanel::AnyStage :
                           out.stage.pick.variant.empty() ? StagePanel::AnyLook : StagePanel::Look;
         break;
-    case Place::Options: for (int i = 0; i < PORTS; ++i) out.options[i] = menus.options().view(i); break;
+    case Place::Options:
+        for (int i = 0; i < PORTS; ++i) {
+            out.options[i] = menus.options().view(i);
+            for (int o = 0; o < OPTIONS; ++o) out.values[i][o] = *menus.options().value(i, options[o].id);
+        }
+        break;
     case Place::Replays:
         for (const auto& e : menus.replays().list()) out.replays.push_back({e.id, e.state, e.frames});
         out.replay = menus.replays().focus();
         break;
-    case Place::Results: out.score = menus.after_game().score(); break;
+    case Place::Results:
+        out.score = menus.after_game().score();
+        out.outcome = menus.outcome();
+        break;
     default: break;
     }
     if (out.place == Place::Results || (out.place == Place::Play && out.playing != Go::Replay)) {

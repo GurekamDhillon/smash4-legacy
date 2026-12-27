@@ -45,6 +45,7 @@ class Menus {
     MainEntry entry = MainEntry::Versus;
     bool stages_open = false, replaying = false, practicing = false;
     Matchup launched;
+    Outcome result = Outcome::NoContest;                    // of the last versus game
 
     // Keep the panels connected on every screen without interpreting menu
     // presses as outfit changes. Fighter select consumes its own input once.
@@ -179,6 +180,7 @@ public:
         if (std::exchange(replaying, false)) return to(Place::Replays);
         if (practicing) return to(Place::Fighters);
         recordings.finished(std::move(recording));
+        result = outcome;
         return follow(friendlies.finished(outcome, input));
     }
 
@@ -194,6 +196,7 @@ public:
     OptionsMenu& options() { return settings; }
     Replays& replays() { return recordings; }
     const Friendlies& after_game() const { return friendlies; }
+    Outcome outcome() const { return result; }              // for the results. NoContest before the first game
     // The same, only to look at. preview.h needs nothing else.
     const OutfitSelect& fighters() const { return outfits; }
     const StageSelect& stage_screen() const { return stages; }

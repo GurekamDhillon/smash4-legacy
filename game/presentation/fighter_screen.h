@@ -9,8 +9,8 @@ namespace presentation {
 // stand in for a player's.
 // In drawing order, in the 1456 by 819 units of mod/menus/layers/layout.json.
 struct Sprite {
-    enum Kind { Layer, Portrait, Stock, Text } kind;
-    std::string id;                                 // the layer, a catalog file, or the words
+    enum Kind { Layer, Portrait, Stock, Text, Picture } kind;
+    std::string id;                                 // the layer, a catalog file, the words, or a stage's preview
     float x = 0, y = 0, w = 0, h = 0;               // text is centered in it
     int port = -1;                                  // whose it is, for its color
 };
