@@ -1310,7 +1310,51 @@ void pieces() {
   bad({surface::D2, 16, 1, 2, 2, 0, 0, 0}, 2, 0, "copy of a surface without this mipmap or slice");
   bad({surface::D2, 16, 1, 2, 2, 0, 0, 0}, 1, 1, "copy of a surface without this mipmap or slice");
   bad({surface::D2, 32, 1, 2, 2, 0, 0, 0}, 1, 0, "copy between two sizes");
-  bad({surface::D3, 8, 4, 1, 3, 0, 0, 0}, 0, 1, "copy of a surface with thick tiles");
+  { Stage s; Whole b{surface::D3, 8, 4, 1, 3, 0, THERE, 0}; whole_at(TO, b, 2, 0, 1); call("GX2ClearColor", {TO}, {1, 0, 0, 1}); s.refused("clear of a surface with thick tiles"); }
+  // Blocks: compressed pictures, formats that nobody draws into, thick tiles. Each block has bytes of its own.
+  struct Blocks { uint32_t format, bytes, block; };
+  struct Form { uint32_t dim, depth, mode, swizzle; };
+  const Blocks formats[] = {{0x31, 8, 4}, {0x33, 16, 4}, {0x35, 16, 4}, {8, 2, 1}, {0x1A, 4, 1}, {0x20, 8, 1}};
+  const Form forms[] = {{surface::D2, 1, 4, 3}, {surface::D3, 8, 3, 0}, {surface::D3, 8, 7, 2}, {surface::D2_ARRAY, 6, 2, 0}, {surface::D2_ARRAY, 8, 13, 1}, {surface::D2, 1, 1, 0}};
+  for (const auto& f : formats) for (const auto& one : forms) for (const auto& two : forms) {
+    if (f.bytes == 16 && (one.mode == 3 || one.mode == 7 || one.mode == 13 || two.mode == 3 || two.mode == 7 || two.mode == 13)) continue;       // GX2 has none
+    constexpr uint32_t WIDE = 60, HIGH = 36, LEVELS = 3;
+    auto make = [&](uint32_t at, const Form& form, uint32_t image, uint32_t use) {
+      for (uint32_t i = 0; i < 0x100; i += 4) wr32(at + i, 0);
+      set(at, {form.dim, WIDE, HIGH, form.depth, LEVELS, f.format, 0, use, 0, 0, 0, 0, form.mode, form.swizzle << 8});
+      call("GX2CalcSurfaceSizeAndAlignment", {at}); wr32(at + 36, image); wr32(at + 44, image + 0x60000);
+      check(os::rd32(at + 32) <= 0x60000 && os::rd32(at + 40) <= 0x20000, "room for blocks");
+    };
+    auto place = [&](uint32_t at, const Form& form, uint32_t mip, uint32_t slice, uint32_t x, uint32_t y) {
+      const auto l = surface::level({form.dim, WIDE, HIGH, form.depth, f.format, 0, os::rd32(at + 48), false, false}, mip);
+      const uint32_t swizzle = os::rd32(at + 52), start = !mip ? os::rd32(at + 36) : os::rd32(at + 44) + (mip > 1 ? os::rd32(at + 60 + 4 * mip) : 0);
+      const gfx::aperture::Slice plane{l.pitch, l.height, f.bytes, l.mode, slice, surface::macro_tiled(l.mode) && mip < (swizzle >> 16 & 255) ? swizzle >> 8 & 7 : 0, 0, 0};
+      const uint32_t thick = plane.thickness();
+      return start + slice / thick * thick * uint32_t(plane.size()) + gfx::aperture::Addressing(plane).offset(x, y);
+    };
+    make(FROM, one, HERE, 1); make(TO, two, THERE, 1); fill(HERE, 0x12345678); fill(THERE, 0x5A5A5A5A);
+    std::vector<uint32_t> want(ROOM / 4);
+    std::vector<bool> written(ROOM / 4);
+    for (uint32_t i = 0; i < ROOM / 4; ++i) want[i] = os::rd32(THERE + i * 4);
+    auto byte = [&](uint32_t at) { return os::rd32(at & ~3u) >> (24 - 8 * (at & 3)) & 255; };
+    Stage s;
+    for (uint32_t m = 0; m < LEVELS; ++m) {
+      const uint32_t from = one.dim == surface::D3 ? std::max(one.depth >> m, 1u) - 1 : one.depth - 1, to = two.dim == surface::D3 ? std::max(two.depth >> m, 1u) / 2 : two.depth / 2;
+      call("GX2CopySurface", {FROM, m, from, TO, m, to});
+      for (uint32_t y = 0; y < ((HIGH >> m) + f.block - 1) / f.block; ++y) for (uint32_t x = 0; x < ((WIDE >> m) + f.block - 1) / f.block; ++x) {
+        const uint32_t a = place(FROM, one, m, from, x, y), b = place(TO, two, m, to, x, y);
+        for (uint32_t i = 0; i < f.bytes; ++i) { auto& w = want[(b + i - THERE) / 4]; const uint32_t at = 24 - 8 * ((b + i) & 3); w = (w & ~(255u << at)) | byte(a + i) << at; written[(b + i - THERE) / 4] = true; }
+      }
+    }
+    const auto name = "blocks of format " + std::to_string(f.format) + ", tiles " + std::to_string(one.mode) + " into " + std::to_string(two.mode);
+    if (s.bridge.render_error()) { check(false, name + ": " + s.bridge.render_error()); continue; }
+    const auto now = bytes(s, THERE);
+    size_t wrong = 0;
+    // Formats that can be drawn into go through a picture where no tile is thick, and that takes the padding along.
+    const bool loose = f.format == 0x1A || f.format == 0x20;
+    for (size_t i = 0; i < now.size(); ++i) wrong += now[i] != ppc::swapped(want[i]) && (!loose || written[i]);
+    check(!wrong, name + ", " + std::to_string(wrong) + " wrong");
+  }
   { Stage s; Whole b{surface::D2_ARRAY, 8, 3, 1, 2, 0, THERE, 0}; whole_at(TO, b, 2, 0, 2, 2); call("GX2ClearColor", {TO}, {1, 0, 0, 1}); s.refused("clear of a surface without this mipmap or slice"); }
   { Stage s; Whole b{surface::D2, 16, 1, 2, 2, 0, THERE, 0}; whole_at(TO, b, 2); call("GX2CopySurface", {COLOR, 0, 0, TO, 1, 0}); s.refused("copy into a surface without memory"); }
   for (uint32_t i = 0; i < 2 * ROOM; i += 4) wr32(HERE + i, 0);

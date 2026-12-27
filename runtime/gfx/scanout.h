@@ -878,8 +878,10 @@ private:
     return describe(s, read(d + 36), read(d + 4), read(d + 8), read(d + 60), read(d + 48), read(d + 52), read(d + 20)) && read(d + 32) >= s.bytes();
   }
   // One level and one slice of a GX2Surface as a picture of its own, the same one that a draw into it uses.
-  struct Piece { Surface s; uint32_t width = 0, height = 0; const char* fault = nullptr; };
-  static bool piece(Piece& p, uint32_t address, uint32_t bytes, uint32_t level, uint32_t slice) {
+  // plane, place, much: the same as blocks in memory. That is all there is (`only_blocks`) for compressed pictures, for
+  // formats that nobody draws into, and for thick tiles, where the pixels of four slices lie side by side.
+  struct Piece { Surface s; uint32_t width = 0, height = 0; const char* fault = nullptr; aperture::Slice plane{}; uint32_t place = 0, much = 0; bool only_blocks = false; };
+  static bool piece(Piece& p, uint32_t address, uint32_t bytes, uint32_t level, uint32_t slice, bool blocks_too = false) {
     p = {};
     auto stop = [&](const char* why) { p.fault = why; return false; };
     const auto* d = address ? ppc::span(address, bytes, false) : nullptr;
@@ -891,16 +893,22 @@ private:
     const uint32_t image = read(d + (level ? 44 : 36)), room = read(d + (level ? 40 : 32));
     if (!image) return stop("without memory");
     const surface::Shape shape{dim, width, height, depth, format, 0, mode, false, false};
-    if (!width || !height || width > 8192 || height > 8192 || depth > 8192 || !mode || mode > 16 || !color::bytes(format)) return stop("of this format or layout");
+    if (!width || !height || width > 8192 || height > 8192 || depth > 8192 || !mode || mode > 16) return stop("of this format or layout");
+    const bool drawn = color::bytes(format), moved = surface::compressed(format) || (color::only_read(format) && format != color::D24S8 && format != color::D32FS8);
+    if (!drawn && !(blocks_too && moved)) return stop("of this format or layout");
     const auto l = surface::level(shape, level);
     const uint32_t offset = level > 1 ? read(d + 64 + 4 * (level - 1)) : 0;
     const bool macro = surface::macro_tiled(l.mode);
     p.s = {image + offset, l.pitch, l.height, l.mode, macro && surface::macro_tiled(mode) && level < (swizzle >> 16 & 255) ? swizzle >> 8 & 7 : 0, format};
     p.width = std::max(width >> level, 1u); p.height = std::max(height >> level, 1u);
-    // In thick tiles the pixels of four slices lie side by side.
-    if (p.s.slice().thickness() > 1 && slices > 1) return stop("with thick tiles");
-    if ((!level && read(d + 60) != l.pitch) || l.height < p.height || (macro && (p.s.address & 2047)) || !p.s.bytes() ||
-        uint64_t(offset) + uint64_t(slice + 1) * p.s.bytes() > room || uint64_t(image) + room > UINT32_MAX) return stop("of this format or layout");
+    p.plane = {l.pitch, l.height, l.bits / 8, l.mode, slice, p.s.swizzle, 0, 0};
+    const uint32_t thick = p.plane.thickness(), block = surface::compressed(format) ? 4 : 1;
+    const uint64_t each = p.plane.size() * thick;                    // of the slices that share their tiles
+    if ((!level && read(d + 60) != l.pitch) || l.height * block < p.height || l.pitch * block < p.width || (macro && (p.s.address & 2047)) || !each || !p.plane.valid(false) ||
+        uint64_t(offset) + (slice / thick + 1) * each > room || uint64_t(image) + room > UINT32_MAX) return stop("of this format or layout");
+    p.place = p.s.address + uint32_t(slice / thick * each); p.much = uint32_t(each);
+    p.only_blocks = !drawn || (thick > 1 && slices > 1);
+    if (p.only_blocks) return blocks_too ? ppc::span(p.place, p.much, false) || stop("without memory") : stop("with thick tiles");
     if (macro) p.s.swizzle = (p.s.swizzle + slice * (l.mode < 12 ? 2 : 1)) & 7;
     p.s.address += slice * p.s.bytes();
     return sensible(p.s) || stop("of this format or layout");
@@ -972,13 +980,14 @@ private:
   // layouts may differ.
   bool copy(uint32_t source, uint32_t source_level, uint32_t source_slice, uint32_t destination, uint32_t level, uint32_t slice) {
     Piece from, to;
-    if (!piece(from, source, 0x74, source_level, source_slice)) return because("copy of", from);
-    if (!piece(to, destination, 0x74, level, slice)) return because("copy into", to);
+    if (!piece(from, source, 0x74, source_level, source_slice, true)) return because("copy of", from);
+    if (!piece(to, destination, 0x74, level, slice, true)) return because("copy into", to);
     const Surface a = from.s, b = to.s;
     if (from.width != to.width || from.height != to.height || a.format != b.format) {
       error_ = a.format != b.format ? "copy between two formats" : "copy between two sizes";
       return false;
     }
+    if (from.only_blocks || to.only_blocks) return copy_blocks(from, to);
     if (touches(a.address, a.bytes(), b.address, b.bytes())) return a == b || (error_ = "copy between overlapping surfaces", false);
     ++clock_;
     meet();
@@ -1026,6 +1035,22 @@ private:
   Color* held(const Surface& s) { for (auto& c : colors_) if (c.s == s) return &c; return nullptr; }
   // What a surface holds now, without making it a target.
   // width, height: how much of it matters, if not all.
+  // The blocks of one piece of memory into another, whatever is in them.
+  bool copy_blocks(const Piece& from, const Piece& to) {
+    ++clock_;
+    meet();
+    const uint32_t block = surface::compressed(from.s.format) ? 4 : 1, each = from.plane.bytes;
+    std::vector<uint8_t> old, now;                                    // reading may move what was read before
+    const auto* p = release(from.place, from.much, false) ? memory_.read(from.place, from.much, old) : nullptr;
+    if (!p) { error_ = "copy source is not readable"; return false; }
+    if (p != old.data()) old.assign(p, p + from.much);
+    const auto* q = release(to.place, to.much) ? memory_.read(to.place, to.much, now) : nullptr;
+    if (!q) { error_ = "copy destination is not readable"; return false; }
+    if (q != now.data()) now.assign(q, q + to.much);
+    const aperture::Addressing a(from.plane), b(to.plane);
+    for (uint32_t y = 0; y < (from.height + block - 1) / block; ++y) for (uint32_t x = 0; x < (from.width + block - 1) / block; ++x) std::memcpy(&now[b.offset(x, y)], &old[a.offset(x, y)], each);
+    return into_memory(to.place, now.data(), to.much);
+  }
   bool contents(const Surface& s, std::vector<uint64_t>& pixels, uint32_t width = ~0u, uint32_t height = ~0u) {
     if (auto* c = held(s)) { if (!whole(*c, width, height) || !sync(*c, "looking at a whole picture")) return false; pixels = c->pixels; return true; }
     return release(s.address, s.bytes(), false) && load(s, pixels);
