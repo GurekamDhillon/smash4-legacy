@@ -303,6 +303,27 @@ void cpu_scanout() {
     copy[index] = saved;
   }
 }
+void tiled_words() {
+  using namespace gfx::aperture;
+  for (uint32_t mode = 2; mode <= 15; ++mode)
+    for (uint32_t depth : {0u, 1u})
+      for (uint32_t layer : {0u, 3u, 5u}) {
+        const Slice s{256, 128, 4, mode, layer, 5, depth, 0};
+        check(s.valid(), "tiled word test shape");
+        const Addressing layout(s);
+        for (uint32_t width : {3u, 251u, 256u}) {
+          const uint32_t height = width == 256 ? 128 : 71;
+          std::vector<uint8_t> seen(width * height);
+          bool equal = true;
+          auto compare = [&](size_t n, uint32_t at) {
+            if (n >= seen.size() || seen[n]++ || at != layout.offset(n % width, n / width)) equal = false;
+          };
+          if (depth) layout.words<true>(width, height, compare);
+          else layout.words<false>(width, height, compare);
+          check(equal && std::find(seen.begin(), seen.end(), 0) == seen.end(), "tiled word offsets and coverage");
+        }
+      }
+}
 void addresses() {
   using namespace gfx::aperture;
   unsigned shapes = 0;
@@ -336,6 +357,7 @@ void addresses() {
 }
 }  // namespace
 int main() {
+  tiled_words();
   addresses();
   check(state::init(), "guest memory");
   layout();

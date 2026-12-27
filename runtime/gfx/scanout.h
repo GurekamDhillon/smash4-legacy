@@ -503,7 +503,12 @@ private:
     const aperture::Slice slice = c.s.slice();
     const aperture::Addressing layout(slice);
     tiled_.resize(slice.size());
-    for (uint32_t y = 0; y < c.s.rows; ++y) for (uint32_t x = 0; x < c.s.pitch; ++x) {
+    if (slice.bytes == 4 && slice.mode >= 2 && !slice.depth && std::endian::native == std::endian::little) {
+      layout.words<false>(c.s.pitch, c.s.rows, [&](size_t n, uint32_t at) {
+        const uint32_t v = uint32_t(c.pixels[n]);
+        std::memcpy(tiled_.data() + at, &v, 4);
+      });
+    } else for (uint32_t y = 0; y < c.s.rows; ++y) for (uint32_t x = 0; x < c.s.pitch; ++x) {
       const uint64_t v = c.pixels[size_t(y) * c.s.pitch + x];
       const uint32_t at = layout.offset(x, y);
       for (uint32_t i = 0; i < slice.bytes; ++i) tiled_[at + i] = uint8_t(v >> (8 * i));
@@ -523,7 +528,12 @@ private:
     if (!slice.valid()) return memory_.lose(d.address, d.bytes);
     const aperture::Addressing layout(slice);
     tiled_.resize(slice.size());
-    for (uint32_t y = 0; y < p.height; ++y) for (uint32_t x = 0; x < p.width; ++x) {
+    if (slice.bytes == 4 && slice.mode >= 2 && std::endian::native == std::endian::little) {
+      layout.words<true>(p.width, p.height, [&](size_t n, uint32_t at) {
+        const uint32_t v = p.depth[n] | (p.stencil.empty() ? 0u : uint32_t(p.stencil[n]) << 24);
+        std::memcpy(tiled_.data() + at, &v, 4);
+      });
+    } else for (uint32_t y = 0; y < p.height; ++y) for (uint32_t x = 0; x < p.width; ++x) {
       const size_t n = size_t(y) * p.width + x;
       const uint32_t at = layout.offset(x, y);
       const uint64_t mark = p.stencil.empty() ? 0 : p.stencil[n], v = p.depth[n] | (p.kind == 7 ? mark << 32 : mark << 24);
@@ -565,7 +575,13 @@ private:
     const aperture::Slice slice = s.slice();
     const aperture::Addressing layout(slice);
     pixels.resize(size_t(s.pitch) * s.rows);
-    for (uint32_t y = 0; y < s.rows; ++y) for (uint32_t x = 0; x < s.pitch; ++x) {
+    if (slice.bytes == 4 && slice.mode >= 2 && !slice.depth && std::endian::native == std::endian::little) {
+      layout.words<false>(s.pitch, s.rows, [&](size_t n, uint32_t at) {
+        uint32_t v;
+        std::memcpy(&v, bytes + at, 4);
+        pixels[n] = v;
+      });
+    } else for (uint32_t y = 0; y < s.rows; ++y) for (uint32_t x = 0; x < s.pitch; ++x) {
       const uint32_t at = layout.offset(x, y);
       uint64_t v = 0;
       for (uint32_t i = 0; i < slice.bytes; ++i) v |= uint64_t(bytes[at + i]) << (8 * i);

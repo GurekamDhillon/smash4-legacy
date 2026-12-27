@@ -77,6 +77,27 @@ struct Addressing {
     return (channelByte & 255) + (channel << 8) + ((channelByte >> 8) << 11);
   }
 
+  // A tiled 32-bit surface fits each 8x8 block in one 256-byte channel.
+  // Resolve bank, pipe and layer once per block. Preserve cropped edges.
+  template<bool Depth, typename F>
+  void words(uint32_t columns, uint32_t rows, F visit) const {
+    const Slice word{8, 8, 4, 2, 0, 0, Depth, 0};
+    for (uint32_t y = 0; y < rows; y += 8) {
+      uint32_t x = 0;
+      for (; x + 8 <= columns && y + 8 <= rows; x += 8) {
+        const uint32_t base = offset(x, y);
+        for (unsigned j = 0; j < 8; ++j) {
+          const size_t n = size_t(y + j) * columns + x;
+          for (unsigned i = 0; i < 8; ++i)
+            visit(n + i, base + 4 * within(word, i, j));
+        }
+      }
+      for (uint32_t j = y; j < std::min(rows, y + 8); ++j)
+        for (uint32_t i = x; i < columns; ++i)
+          visit(size_t(j) * columns + i, offset(i, j));
+    }
+  }
+
   // Transfer every complete block, including row padding. The native byte
   // order is unchanged unless the caller asks to reverse 16/32-bit units.
   void transfer(uint8_t* linear, uint8_t* tiled, bool writeback) const {
