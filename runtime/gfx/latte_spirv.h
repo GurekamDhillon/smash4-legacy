@@ -19,7 +19,8 @@ enum Table : unsigned {                         // word offsets in the table
   ALPHA_REFERENCE = 50,
   // For streamed vertices: the corners in order as words (or 0 when they simply count up), the first one, how many in an
   // instance and in all, and where each stream buffer starts, in words
-  STREAM_CORNERS = 51, STREAM_FIRST = 52, STREAM_COUNT = 53, STREAM_TOTAL = 54, STREAM_BUFFERS = 55, TABLE_WORDS = 60
+  STREAM_CORNERS = 51, STREAM_FIRST = 52, STREAM_COUNT = 53, STREAM_TOTAL = 54, STREAM_BUFFERS = 55,
+  POINT_SIZE = 60, TABLE_WORDS = 61
 };
 constexpr unsigned STREAM_GROUP = 64;           // vertices a compute group works out
 struct PixelInputs {                            // how the two shaders are joined
@@ -44,6 +45,7 @@ class Translator {
 public:
   bool assume = false;                           // see Shader::assume
   unsigned coarse = 0;                           // targets with signs in 10, 10, 10 and 2 bits that are drawn in a wider format
+  bool points = false;                           // for a vertex shader: it draws points
   explicit Translator(const DrawPacket& packet, unsigned stage)
       : packet_(packet), stage_(stage), program_(packet.draw.shaders[stage].program) {}
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
@@ -918,6 +920,11 @@ private:
         v = make(82, vector_(4), {make(133, float_(), {make(129, float_(), {z, w}), f(.5f)}), v, 2});
       }
       store(to, v);
+      if (points) {
+        const Id size = global(3, float_());
+        decorate(size, {11, 1});
+        store(size, as_float(start_of(latte::POINT_SIZE)));
+      }
       for (unsigned j = 0; j < parameters_.size(); ++j) for (unsigned i = 0; i < inputs_.count; ++i) if (inputs_.parameter[i] == j) {
         const Id p = global(3, vector_(4));
         decorate(p, {30, i});

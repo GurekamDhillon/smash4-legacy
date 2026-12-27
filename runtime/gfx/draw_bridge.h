@@ -146,7 +146,13 @@ private:
   bool one(uint32_t op, const uint32_t* words, size_t count) {
     const auto* w = words + 1;
     const auto n = uint32_t(count - 1);
-    if (!bind(op, w, n)) return reject("unsupported packet size, stage or binding slot");
+    if (!bind(op, w, n)) {
+      if (!scan_.keep_going) return reject("unsupported packet size, stage or binding slot");
+      char text[96];
+      std::snprintf(text, sizeof text, "unsupported packet size, stage or binding slot: command %u, %u words, first %X", op, n, n ? w[0] : 0);
+      scan_.leave_out(text);
+      return true;
+    }
     if (following_) {
       if (op != DRAW && op != DRAW_INDEXED) { if (scan_valid_ && !scan_.follow(words, count)) scan_valid_ = false; return true; }
       scan_.follow(bindings_);
@@ -182,6 +188,7 @@ private:
     b.blend.fill(4 | 5u << 8 | 4u << 16 | 5u << 24 | 1u << 29);
     b.blend_color_set = true;
     b.clip = 1u << 24;
+    b.point_size = 8 | 8u << 16; b.line_width = 8;
   }
   bool bind(uint32_t op, const uint32_t* w, uint32_t n) {
     // Fixed word counts come from the matching emitters in os/gx2.cpp.
@@ -211,6 +218,8 @@ private:
       case POLYGON: b.polygon = w[0]; break;
       case POLYGON_OFFSET: std::copy_n(w, 5, b.polygon_offset.begin()); break;
       case CLIP: b.clip = w[0]; break;
+      case POINT_SIZE: b.point_size = w[0]; break;
+      case LINE_WIDTH: b.line_width = w[0]; break;
       case STREAM_ENABLE: b.stream_out = w[0]; break;
       case SPECIAL: if (w[1]) b.special = true; break;
       case DEPTH_STENCIL: b.depth_control = w[0]; break;

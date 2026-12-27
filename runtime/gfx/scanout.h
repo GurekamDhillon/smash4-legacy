@@ -682,7 +682,10 @@ private:
     if (d.count < 3 || d.count > 6 || d.instances != 1 || (b.channel_masks >> (4 * target) & 15) != 15 || (b.color_control >> (8 + target) & 1) ||
         (b.color_control >> 16 & 255) != 0xCC || (b.alpha_test & 8) || b.alpha_to_mask || b.special || b.mode > 1 || !(b.scissor[0] >> 31) || (b.scissor[0] & 0x7FFF7FFF) ||
         (b.depth_control & 1) || ((b.depth_control & 2) && (b.depth_control >> 4 & 7) != 7) || (b.polygon >> 3 & 3)) return false;
-    if (d.shape != 4 && d.shape != 5 && d.shape != 6 && d.shape != 19) return false;
+    if (Primitives::corners(d.shape) != 3) return false;
+    std::vector<unsigned> t;                     // the corners of its triangles
+    Primitives shape(d.shape);
+    for (unsigned i = 0; i < d.count; ++i) shape.add(i, [&](unsigned i, unsigned j, unsigned k) { t.insert(t.end(), {i, j, k}); return true; });
     width = std::min(s.pitch, b.scissor[1] & 32767); height = std::min(s.rows, b.scissor[1] >> 16 & 32767);
     if (!width || !height || !sensible(s)) return false;
     const latte::PixelEnd end(latte::Program(d.shaders[1].program));
@@ -724,11 +727,8 @@ private:
         if (turn(i, j, px, py) * sign <= 0 || turn(j, k, px, py) * sign <= 0 || turn(k, i, px, py) * sign <= 0) return false;
       return true;
     };
-    if (one(0, 1, 2)) return true;
-    std::array<unsigned, 6> t{0, 1, 2, 2, 1, 3};
-    if (d.shape == 4 && d.count == 6) t = {0, 1, 2, 3, 4, 5};
-    else if (d.count != 4) return false;
-    else if (d.shape != 6) t = {0, 1, 2, 0, 2, 3};
+    if (t.size() >= 3 && one(t[0], t[1], t[2])) return true;
+    if (t.size() != 6) return false;
     const double left = *std::min_element(x, x + d.count), far = *std::max_element(x, x + d.count), top = *std::min_element(y, y + d.count), low = *std::max_element(y, y + d.count);
     if (left >= .5 || far <= right || top >= .5 || low <= bottom) return false;
     unsigned corners[2]{};                       // which of the four each triangle has

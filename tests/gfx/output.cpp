@@ -712,6 +712,66 @@ void missing_vertices() {
     check(taken.size() == 1 && taken.begin()->second == 2, "and that is written down"); }
   wr32(VS + 0x48, 1);
 }
+// Every way to put vertices together. Places are in pixels from the upper left corner.
+void shapes() {
+  struct Place { float x, y; Color c; };
+  auto put = [](std::initializer_list<Place> places, float z = 0) { uint32_t at = VERTS; for (const auto& p : places) { floats(at, {p.x / 4 - 1, 1 - p.y / 4, z, 1, p.c.r, p.c.g, p.c.b, p.c.a}); at += 32; } };
+  auto shown = [](Stage& s, const std::string& what, std::initializer_list<const char*> rows, uint32_t tint = R) {
+    const auto* p = s.screen();
+    if (!p) return check(false, what + ": " + (s.bridge.render_error() ? s.bridge.render_error() : "no picture"));
+    bool ok = true;
+    uint32_t y = 0;
+    for (const char* row : rows) { for (uint32_t x = 0; x < SIDE; ++x) ok &= same((*p)[y * SIDE + x], row[x] == '#' ? tint : K); ++y; }
+    if (!ok) for (uint32_t i = 0; i < SIDE; ++i) { for (uint32_t x = 0; x < SIDE; ++x) std::fprintf(stderr, "%08X ", (*p)[i * SIDE + x]); std::fputc('\n', stderr); }
+    check(ok, what);
+  };
+  constexpr const char *none = "........", *all = "########", *half = "####....";
+  auto draw = [](uint32_t shape, uint32_t count) { call("GX2DrawEx", {shape, count, 0, 1}); };
+  // Four corners one after another around the left half, and from side to side
+  for (const uint32_t shape : {5u, 19u, 21u}) { Stage s; put({{0, 0, RED}, {0, 8, RED}, {4, 8, RED}, {4, 0, RED}}); draw(shape, 4); shown(s, "corners in a circle, shape " + std::to_string(shape), {half, half, half, half, half, half, half, half}); }
+  for (const uint32_t shape : {6u, 20u}) { Stage s; put({{0, 0, RED}, {0, 8, RED}, {4, 0, RED}, {4, 8, RED}}); draw(shape, 4); shown(s, "corners from side to side, shape " + std::to_string(shape), {half, half, half, half, half, half, half, half}); }
+  for (const bool front : {false, true}) {                           // all of a strip of squares looks the same way
+    Stage s; put({{0, 0, RED}, {0, 8, RED}, {3, 0, RED}, {3, 8, RED}, {8, 0, RED}, {8, 8, RED}, {8, 0, GREEN}});
+    call("GX2SetPolygonControl", {0, front, !front, 0, 0, 0, 0, 0, 0}); draw(20, 7);
+    const char* row = front ? none : all;
+    shown(s, front ? "a strip of squares without its front" : "a strip of squares without its back", {row, row, row, row, row, row, row, row}); }
+  { Stage s; put({{0, 0, RED}, {0, 8, RED}, {2, 0, RED}, {2, 8, RED}, {6, 0, RED}, {6, 8, RED}, {8, 0, RED}, {8, 8, RED}});
+    call("GX2SetAttribBuffer", {0, 32 * 8, 32, VERTS}); call("GX2SetPrimitiveRestartIndex", {0xFFFF});
+    set(STREAM + 0x40, {0x00000001, 0x00020003, 0xFFFF0004, 0x00050006, 0x00070000}); call("GX2DrawIndexedEx", {20, 9, 4, STREAM + 0x40, 0, 1});
+    const char* row = "##....##"; shown(s, "two strips of squares", {row, row, row, row, row, row, row, row}); }
+  // Points
+  { Stage s; call("GX2SetPointSize", {}, {1, 1}); put({{1.5f, 2.5f, RED}, {6.4f, 5.6f, RED}, {9, 1, RED}}); draw(1, 3); shown(s, "points of one pixel", {none, none, ".#......", none, none, "......#.", none, none}); }
+  { Stage s; call("GX2SetPointSize", {}, {3, 3}); put({{2.5f, 2.5f, RED}, {7.5f, 7.5f, RED}}); draw(1, 2); shown(s, "points of three pixels", {none, ".###....", ".###....", ".###....", none, none, "......##", "......##"}); }
+  { Stage s; call("GX2SetPointSize", {}, {2, 2}); put({{4, 4, RED}}); draw(1, 1); shown(s, "a point of two pixels", {none, none, none, "...##...", "...##...", none, none, none}); }
+  { Stage s; depth_buffer(0x80E, 0, 3, .5); call("GX2SetDepthStencilControlReg", {0}); call("GX2SetDepthOnlyControl", {1, 1, 1}); call("GX2SetPointSize", {}, {1, 1});
+    put({{1.5f, 2.5f, RED}}, .5f); draw(1, 1); put({{3.5f, 2.5f, RED}}, -.5f); draw(1, 1); put({{5.5f, 2.5f, RED}}, -1.5f); draw(1, 1);
+    shown(s, "points behind, before and too near", {none, none, "...#....", none, none, none, none, none}); }
+  // Lines. A line has a pixel in each column, or in each row when it is steep.
+  auto lines = [&](Stage& s, float width) { call("GX2SetLineWidth", {}, {width}); (void)s; };
+  { Stage s; lines(s, 1); put({{1.25f, 2.5f, RED}, {6.25f, 2.5f, RED}, {3.5f, 4.25f, RED}, {3.5f, 7.25f, RED}}); draw(2, 4); shown(s, "separate lines", {none, none, ".#####..", none, "...#....", "...#....", "...#....", none}); }
+  { Stage s; lines(s, 1); put({{1.25f, 1.25f, RED}, {6.25f, 6.25f, RED}}); draw(3, 2); shown(s, "a slanted line", {none, ".#......", "..#.....", "...#....", "....#...", ".....#..", none, none}); }
+  { Stage s; lines(s, 3); put({{1.25f, 3.5f, RED}, {6.25f, 3.5f, RED}}); draw(3, 2);
+    if (card && !s.screen()) s.refused("lines of this width on this graphics card"); else shown(s, "a line of three pixels", {none, none, ".#####..", ".#####..", ".#####..", none, none, none}); }
+  for (const bool closed : {false, true}) {
+    Stage s; lines(s, 1); put({{1.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {1.25f, 1.5f, RED}});
+    put({{1.5f, 1.25f, RED}, {1.5f, 6.25f, RED}, {5.75f, 6.5f, RED}}); draw(closed ? 18 : 3, 3);
+    const auto* p = s.screen();
+    unsigned upper = 0;                                              // the way back goes through the middle of the picture
+    for (uint32_t y = 0; p && y < SIDE; ++y) for (uint32_t x = 2; x < SIDE; ++x) upper += y < 6 && same((*p)[y * SIDE + x], R);
+    check(p && same((*p)[1 * SIDE + 1], R) && same((*p)[4 * SIDE + 1], R) && same((*p)[6 * SIDE + 3], R) && (closed ? upper >= 3 : !upper), closed ? "a loop of lines goes back to its start" : "a strip of lines does not"); }
+  { Stage s; lines(s, 1); put({{0, 3.5f, {0, 0, 0, 1}}, {8, 3.5f, {1, 0, 0, 1}}}); draw(2, 2);
+    const auto* p = s.screen(); bool ok = p;
+    for (uint32_t x = 1; ok && x < 7; ++x) ok = std::abs(int((*p)[3 * SIDE + x] >> 24) - int((x + .5f) / 8 * 255 + .5f)) <= 2;
+    check(ok, "colors along a line"); }
+  { Stage s; lines(s, 1); uint32_t at = VERTS; for (const float z : {-3.f, 1.f}) { floats(at, {z < 0 ? -1.f : 1.f, .125f, z, 1, 1, 0, 0, 1}); at += 32; }           // visible from z = -1: the right half
+    draw(2, 2); shown(s, "a line that comes from before the near limit", {none, none, none, "....####", none, none, none, none}); }
+  { Stage s; put({{1, 1, RED}}); draw(1, 1); s.refused("size of points never set"); }
+  { Stage s; put({{1, 1, RED}, {5, 1, RED}}); draw(2, 2); s.refused("width of lines never set"); }
+  { Stage s; call("GX2SetPointSize", {}, {1, 2}); put({{1, 1, RED}}); draw(1, 1); s.refused("points that are not square"); }
+  { Stage s; call("GX2SetPointSize", {}, {1, 1}); wr32(VS + 0x38, 1u << 16); put({{1, 1, RED}}); draw(1, 1); s.refused("points whose size the vertex program gives"); wr32(VS + 0x38, 0); }
+  { Stage s; lines(s, 1); put({{1, 1, RED}, {5, 1, RED}, {5, 1, RED}}); draw(2, 3); s.refused("invalid or oversized primitive batch"); }
+  { Stage s; draw(17, 3); s.refused("unsupported primitive type 17"); }
+}
 // Uniform blocks and vertex buffers that the programs name and the game did not bind, or not in full. Without all
 // their bytes a draw is refused. With pictures that may be wrong what they lack is zero, never what lies behind them.
 void missing_buffers() {
@@ -1709,7 +1769,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"missing buffers", missing_buffers}, {"pieces", pieces},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();

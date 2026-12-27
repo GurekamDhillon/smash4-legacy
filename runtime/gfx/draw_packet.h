@@ -78,6 +78,7 @@ struct DrawPacket {
     uint32_t alpha_test, alpha_to_mask, polygon, clip, stream_out;
     uint32_t alpha_reference;                    // float bits
     std::array<uint32_t, 4> blend_color;         // float bits
+    uint32_t point_size, line_width;             // half of it in sixteenths of a pixel; points: height, then width
     std::array<uint32_t, 5> polygon_offset;      // float bits: slope in sixteenths and constant for the front, both for the back, limit
     std::array<uint32_t, 2> stencil_masks;       // front, back: reference, then test mask << 8 and write mask << 16
     bool blend_color_set, stencil_masks_set;

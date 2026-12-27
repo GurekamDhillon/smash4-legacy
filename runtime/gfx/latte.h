@@ -2,7 +2,7 @@
 // Descriptors are PowerPC byte order. Instruction bytes are GPU byte order.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "draw_packet.h"
+#include "primitives.h"
 #include <bit>
 #include <span>
 

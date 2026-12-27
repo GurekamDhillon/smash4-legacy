@@ -32,7 +32,7 @@ constexpr bool accepted(VkResult r) { return r == VK_SUCCESS || r == VK_SUBOPTIM
 static_assert(accepted(VK_SUCCESS) && accepted(VK_SUBOPTIMAL_KHR) &&
               !accepted(VK_ERROR_OUT_OF_DATE_KHR) && !accepted(VK_ERROR_DEVICE_LOST));
 
-#define S4_VK_INSTANCE(X) X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures2) \
+#define S4_VK_INSTANCE(X) X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkEnumerateDeviceExtensionProperties) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures2) \
   X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define S4_VK_DEVICE(X) X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences) \
   X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) X(vkResetCommandPool) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) \
@@ -116,7 +116,23 @@ public:
     want.features.robustBufferAccess = have.features.robustBufferAccess;
     want.features.samplerAnisotropy = anisotropy_ = have.features.samplerAnisotropy;
     want.features.depthBiasClamp = limits_offset_ = have.features.depthBiasClamp;
+    want.features.largePoints = have.features.largePoints; thick_[0] = have.features.largePoints;
+    want.features.wideLines = have.features.wideLines; thick_[1] = have.features.wideLines;
     mirror_once_ = have12.samplerMirrorClampToEdge;
+    std::vector<const char*> extensions;
+    if (for_window) extensions.push_back("VK_KHR_swapchain");
+    VkPhysicalDeviceLineRasterizationFeaturesEXT lines{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
+    vkEnumerateDeviceExtensionProperties(physical_, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> known(n);
+    vkEnumerateDeviceExtensionProperties(physical_, nullptr, &n, known.data());
+    if (std::any_of(known.begin(), known.end(), [](const auto& e) { return !std::strcmp(e.extensionName, VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); })) {
+      VkPhysicalDeviceFeatures2 ask{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &lines};
+      vkGetPhysicalDeviceFeatures2(physical_, &ask);
+      plain_lines_ = lines.bresenhamLines;
+      lines = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
+      lines.bresenhamLines = VK_TRUE;
+      if (plain_lines_) { extensions.push_back(VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); want13.pNext = &lines; }
+    }
 
     vkGetPhysicalDeviceQueueFamilyProperties(physical_, &n, nullptr);
     std::vector<VkQueueFamilyProperties> families(n);
@@ -129,8 +145,7 @@ public:
     queue.queueFamilyIndex = family_; queue.queueCount = 1; queue.pQueuePriorities = &priority;
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &want};
     device.queueCreateInfoCount = 1; device.pQueueCreateInfos = &queue;
-    const char* show = "VK_KHR_swapchain";
-    if (for_window) { device.enabledExtensionCount = 1; device.ppEnabledExtensionNames = &show; }
+    device.enabledExtensionCount = (uint32_t)extensions.size(); device.ppEnabledExtensionNames = extensions.data();
     if (vkCreateDevice(physical_, &device, nullptr, &device_) != VK_SUCCESS) { why = "the graphics card could not be opened"; return false; }
 #define X(name) if (!(name = (PFN_##name)vkGetDeviceProcAddr(device_, #name))) { why = "missing " #name; return false; }
     S4_VK_DEVICE(X)
@@ -205,8 +220,11 @@ public:
     ++serial_;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
+    const unsigned corners = Primitives::corners(d.shape);
+    if (!corners) return fail(latte::primitive(d.shape));
+    if (!wide_enough(packet, corners)) return false;
     float bias[3]{};
-    if (!offset(packet, to.depth, bias)) return false;
+    if (corners == 3 && !offset(packet, to.depth, bias)) return false;
     assume_ = to.assume;
 
     // Shaders
@@ -226,8 +244,8 @@ public:
     // Anything the game can see that is still on the card comes back now, because that ends the batch.
     // Streamed vertices this draw takes whole stay there.
 
-    // Indices, always as separate triangles with the first corner first
-    if (!triangles(packet)) return false;
+    // Indices, always as separate triangles, lines or points with the first corner first
+    if (!list_corners(packet, corners)) return false;
     if (indices_.empty()) return true;
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
@@ -846,7 +864,9 @@ private:
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
   unsigned coarse_ = 0;                          // for the shader being looked up: Translator::coarse
-  bool assume_ = false, limits_offset_ = false;
+  bool assume_ = false, limits_offset_ = false, plain_lines_ = false;
+  bool thick_[2]{};                              // points and lines wider than one pixel
+  float size_ = 1;                               // of the points or lines of this draw
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
@@ -1826,7 +1846,7 @@ private:
       const uint32_t input = word(p + 0x14 + i * 4);
       if (input & ~0x1FFFu) return fail("unsupported interpolation mode");
       to.how[i] = input >> 10 & 1 ? 1 : input >> 12 & 1 ? 2 : 0;
-      if (to.how[i] == 1 && packet.draw.shape != 4 && packet.draw.shape != 6) return fail("flat color in fans or quads");
+      if (to.how[i] == 1 && !Primitives::flat(packet.draw.shape)) return fail("flat color in fans or quads");
       bool matched = false;
       for (unsigned j = 0; j < std::min(16u, outputs * 4) && !matched; ++j)
         if ((input & 255) == (word(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8) & 255)) { to.parameter[i] = uint8_t(j); matched = true; }
@@ -1854,7 +1874,7 @@ private:
     else {
       const auto* d = ppc::span(packet.bindings.stages[0].descriptor, 0x134, false);
       if (!d) { fail("unmapped vertex shader descriptor"); return nullptr; }
-      const uint8_t how[] = {half, uint8_t(packet.draw.unbound && assume_)};
+      const uint8_t how[] = {half, uint8_t(packet.draw.unbound && assume_), uint8_t(packet.draw.shape == POINTS)};
       key = mix(mix(mix(key, d + 0x40, 0x84), d + 0x38, 4), how, sizeof how);
       for (const auto& a : packet.draw.inputs) if (a.bytes) { key = mix(key, &a, sizeof a); key = mix(key, &packet.bindings.buffers[a.slot].stride, 4); }
     }
@@ -1862,7 +1882,7 @@ private:
     if (!s.id) {
       s.id = next_id_++;
       latte::Translator t(packet, stage);
-      t.assume = assume_; t.coarse = coarse_;
+      t.assume = assume_; t.coarse = coarse_; t.points = !stage && !strides && packet.draw.shape == POINTS;
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }
@@ -1892,7 +1912,7 @@ private:
     const auto& b = packet.bindings;
     struct Key {
       uint64_t vertex, pixel;
-      uint32_t formats[8], depth, control, polygon, clamp, coverage, blend[8], masks, offset;
+      uint32_t formats[8], depth, control, polygon, clamp, coverage, blend[8], masks, offset, corners, width;
     } key;
     std::memset(static_cast<void*>(&key), 0, sizeof key);
     key.vertex = vertex.id; key.pixel = pixel.id;
@@ -1913,8 +1933,9 @@ private:
     // CB_SHADER_MASK: a target that the program has no color for keeps what it has
     key.masks = b.channel_masks;
     for (unsigned i = 0; i < 8; ++i) if (!(pixel.from.exported >> i & 1)) key.masks &= ~(15u << 4 * i);
-    key.offset = b.polygon >> 11 & 3 ? 1 : 0;
-    key.polygon = b.polygon & 7;
+    key.corners = Primitives::corners(packet.draw.shape);
+    if (key.corners == 3) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = b.polygon & 7; }
+    if (key.corners == 2) key.width = std::bit_cast<uint32_t>(size_);
     if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
     key.coverage = b.alpha_to_mask;
     key.clamp = b.clip >> 26 & 1;
@@ -1927,13 +1948,17 @@ private:
     stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, pixel.module, "main", nullptr};
     VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    assembly.topology = key.corners == 1 ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : key.corners == 2 ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo view{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     view.viewportCount = view.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    raster.depthClampEnable = key.clamp; raster.lineWidth = 1; raster.depthBiasEnable = key.offset;
+    raster.depthClampEnable = key.clamp; raster.lineWidth = key.corners == 2 ? size_ : 1; raster.depthBiasEnable = key.offset;
     raster.cullMode = (key.polygon & 1 ? VK_CULL_MODE_FRONT_BIT : 0u) | (key.polygon & 2 ? VK_CULL_MODE_BACK_BIT : 0u);
     raster.frontFace = key.polygon & 4 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    // One pixel in each column or row, as the chip does it. Without the extension it is up to the card.
+    VkPipelineRasterizationLineStateCreateInfoEXT lines{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT};
+    lines.lineRasterizationMode = VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT;
+    if (key.corners == 2 && plain_lines_) raster.pNext = &lines;
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.alphaToCoverageEnable = key.coverage;
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -1986,18 +2011,21 @@ private:
   }
 
   // ---- one draw's data ----
-  bool triangles(const DrawPacket& packet) {
+  bool list_corners(const DrawPacket& packet, unsigned each) {
     const auto& d = packet.draw;
     const auto& b = packet.bindings;
     indices_.clear();
-    if (d.shape != 4 && d.shape != 5 && d.shape != 6 && d.shape != 19) return fail(latte::primitive(d.shape));
-    if (d.count < 3 || (d.shape == 4 && d.count % 3) || (d.shape == 19 && d.count % 4) || d.count > 4194304) return fail("invalid or oversized primitive batch");
+    const unsigned group = Primitives::group(d.shape);
+    if (d.count < Primitives::least(d.shape) || (group && d.count % group) || d.count > 4194304) return fail("invalid or oversized primitive batch");
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
     if (d.indexed && !(p = ppc::span(d.indices, d.count * width, false))) return fail("unmapped index");
-    uint32_t v[4];
-    unsigned used = 0;
-    bool odd = false;
+    Primitives shape(d.shape);
+    auto put = [&](uint32_t i, uint32_t j, uint32_t k) {
+      const uint32_t all[] = {i, j, k};
+      indices_.insert(indices_.end(), all, all + each);
+      return true;
+    };
     indices_.reserve(size_t(d.count) * 3);
     for (uint32_t i = 0; i < d.count; ++i) {
       uint32_t id = d.first + i;
@@ -2005,20 +2033,15 @@ private:
         uint32_t index = 0;
         for (unsigned j = 0; j < width; ++j) index = index << 8 | p[i * width + (d.index_format < 2 ? width - 1 - j : j)];
         if (packet.restarts(index)) {
-          if (d.shape == 4 || d.shape == 19) return fail("restart inside primitive list");
-          used = 0; odd = false;
+          if (group) return fail("restart inside primitive list");
+          shape.end(put);
           continue;
         }
         id = index + d.first;
       }
-      v[used++] = id;
-      if (used < (d.shape == 19 ? 4u : 3u)) continue;
-      const bool turned = d.shape == 6 && odd;
-      indices_.insert(indices_.end(), {v[0], turned ? v[2] : v[1], turned ? v[1] : v[2]});
-      if (d.shape == 19) indices_.insert(indices_.end(), {v[0], v[2], v[3]});
-      if (d.shape == 4 || d.shape == 19) used = 0;
-      else { if (d.shape == 6) { v[0] = v[1]; odd = !odd; } v[1] = v[2]; used = 2; }
+      shape.add(id, put);
     }
+    shape.end(put);
     return true;
   }
   // How much of a uniform block a shader can reach
@@ -2042,6 +2065,15 @@ private:
     uint64_t to = packet.bindings.buffers[slot].bytes;
     for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) to = std::max(to, end_of(packet, a));
     return to;
+  }
+  // Points and lines have a width instead of sides.
+  bool wide_enough(const DrawPacket& packet, unsigned corners) {
+    size_ = 1;
+    if (corners == 3) return true;
+    if (const char* why = thickness(packet, corners, size_)) return fail(why);
+    const float* range = corners == 1 ? limits_.pointSizeRange : limits_.lineWidthRange;
+    if (size_ != 1 && (!thick_[corners - 1] || size_ < range[0] || size_ > range[1])) return fail(corners == 1 ? "points of this size on this graphics card" : "lines of this width on this graphics card");
+    return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,
   // Vulkan one for both.
@@ -2139,6 +2171,7 @@ private:
       }
     }
     table[latte::ALPHA_REFERENCE] = b.alpha_reference;
+    table[latte::POINT_SIZE] = std::bit_cast<uint32_t>(size_);
     return true;
   }
   bool dynamic(const DrawPacket& packet, uint32_t width, uint32_t height) {
