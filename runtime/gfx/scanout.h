@@ -152,7 +152,7 @@ public:
   Scanout() = default;
   Scanout(const Scanout&) = delete;
   Scanout& operator=(const Scanout&) = delete;
-  ~Scanout() { for (auto& k : kept_) if (card && k.card) card->drop_screen(k.card); for (auto* set : {&pending_, &front_}) for (auto& s : *set) forget(s); for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
+  ~Scanout() { for (auto& k : kept_) if (card && k.card) card->drop_screen(k.card); for (auto* set : {&pending_, &front_}) for (auto& s : *set) forget(s); for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); if (card && card->chip == &memory_) card->chip = nullptr; }
   // Visible source pixels before screen scaling, packed as 0xRRGGBBAA.
   struct Image { uint32_t width = 0, height = 0; std::vector<uint32_t> rgba; };
 

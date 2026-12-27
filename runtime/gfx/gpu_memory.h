@@ -15,6 +15,7 @@
 #include "../ppc/ppc.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstdint>
 #include <cstring>
@@ -32,6 +33,7 @@ namespace gfx {
 class GuestPages {
 public:
   uint64_t looked = 0;                           // bytes read for this
+  uint64_t notes = 0;                            // grows whenever a page may have another sum than before
   uint64_t of(uint32_t page) {
     auto& group = groups_[page >> 8];
     if (!group) group = std::make_unique<Group>();
@@ -54,13 +56,14 @@ public:
   }
   void touched(uint32_t at, uint32_t count) {
     if (!count) return;
+    ++notes;
     if (count >= 1u << 26) { ++round_; return; }
     const uint32_t last = uint32_t(std::min<uint64_t>(uint64_t(at) + count - 1, 0xFFFFFFFF) >> 12);
     for (uint32_t page = at >> 12; page <= last; ++page) {
       if (auto& group = groups_[page >> 8]) (*group)[page & 255].sure = 0; else page |= 255;
     }
   }
-  void next_frame() { ++frame_; }
+  void next_frame() { ++frame_; ++notes; }
   static uint64_t sum(const uint8_t* p, uint32_t n) {
     uint64_t h[4] = {n, 2, 3, 4};
     for (; n >= 32; p += 32, n -= 32) for (unsigned k = 0; k < 4; ++k) { uint64_t v; std::memcpy(&v, p + 8 * k, 8); h[k] = (h[k] ^ v) * 0x9E3779B97F4A7C15ull; h[k] ^= h[k] >> 32; }
@@ -85,6 +88,7 @@ public:
   Fetch fetch_copy = nullptr;
   void* card = nullptr;
   mutable GuestPages guest;
+  const uint64_t id = ++ids_;                    // no other memory ever has this number
   uint64_t settled() const { return settled_; }  // how often held bytes had to come back
   uint64_t copies_back() const { return copies_back_; }
   // What for. Whoever is about to read says so in `reason`.
@@ -150,7 +154,10 @@ public:
     }
     return true;
   }
-  // Changes whenever something in this range does, from whichever side.
+  // While both numbers stay the same, so does every stamp.
+  std::pair<uint64_t, uint64_t> changes() const { return {stamps_, guest.notes}; }
+  // Changes whenever something in this range does, from whichever side. No two memories give the same for what a card has
+  // in its copy: it outlives them.
   uint64_t stamp(uint32_t at, uint32_t count) const {
     uint64_t h = count;
     const uint32_t last = (at + count - 1) >> 12;
@@ -269,7 +276,8 @@ private:
   // Reading may turn held bytes into ordinary ones. What the chip sees does not change by that.
   mutable Pages pages_;
   mutable std::vector<Held> held_;
-  mutable uint64_t settled_ = 0, copies_back_ = 0, stamps_ = 0;
+  mutable uint64_t settled_ = 0, copies_back_ = 0;
+  inline static std::atomic<uint64_t> stamps_{0}, ids_{0};
   mutable std::map<std::string, uint64_t> why_back_;
   mutable bool any_ = false;                     // some page has pieces on the card
   mutable std::vector<uint8_t> back_, stretch_;

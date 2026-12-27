@@ -1068,6 +1068,14 @@ void memory_as_textures() {
       sampling(0x19060000, 0x19, mode); textured_full(s);            // red 768, green 63 and blue 1008 of 1023, alpha 3 of 3
       s.expect(0xBF10FBFF, 0xBF10FBFF, "bytes as ten bits" + name); }
   }
+  // The same commands for one renderer after another on the same card, and only the color is another one
+  for (const auto& [tint, seen] : {std::pair{RED, 0xFFFF0000u}, std::pair{GREEN, 0xFFFFu}, std::pair{BLUE, 0xFFu}}) {
+    Stage s; draw_at(s, {0x19060000, SIDE, SIDE, 0x1A, 2, 0}, tint); sampling(0x19060000, 0x1A, 1); textured_full(s);
+    const auto* p = s.screen();
+    check(p && same((*p)[0], seen >> 16 ? 0xFF0000FF : seen >> 8 ? 0x00FF00FF : 0x0000FFFF), "nothing is left of an earlier renderer"); }
+  { Stage s; draw_at(s, {0x19060000, SIDE, SIDE, 0x1A, 2, 0}, GREEN); sampling(0x19060000, 0x1A, 1); textured_full(s); const auto* p = s.screen(); check(p && same((*p)[0], G), "bytes that only one renderer has"); }
+  for (uint32_t i = 0; i < 0x400; i += 4) wr32(0x19060000 + i, 0xFF0000FF);
+  { Stage s; sampling(0x19060000, 0x1A, 1); textured_full(s); const auto* p = s.screen(); check(p && same((*p)[0], R), "are not there for the next one"); }
   // A depth buffer in memory: seen by a texture that is taller, so that it cannot be the buffer itself
   for (uint32_t format : {5u, 0x11u, 0x80Eu, 0x81Cu}) {
     const auto name = ", format " + std::to_string(format);

@@ -759,6 +759,8 @@ private:
     bool drawn = false;                          // drawn to since the last barrier
     bool stand_in = false;                       // numbers with a sign in a wider format, because the card cannot draw the real one
     uint64_t serial = 0;                         // the draw that used it last
+    std::pair<uint64_t, uint64_t> checked{};     // GpuMemory::changes when its bytes were compared last
+    uint64_t checked_in = 0;                     // and which memory that was
     uint64_t used = 0, version = 1, copied = 0, bytes = 0;            // version: changes with the contents. copied: the version this one was made from
     std::map<uint32_t, VkImageView> views;       // other channel orders
   };
@@ -834,7 +836,7 @@ private:
   VkPipelineLayout tile_layout_ = VK_NULL_HANDLE;
   std::array<VkPipeline, retile::KINDS> tile_programs_{};
   Buffer rows_, turned_, table_;                 // rows of pixels on their way, a picture in tiles for a moment, and the lists
-  uint64_t table_used_ = 0, versions_ = 1;
+  uint64_t table_used_ = 0, versions_ = 1, met_ = 0;
   std::vector<Area> areas_;
   std::map<std::array<uint32_t, 7>, Lists> lists_;
   std::vector<Image> spare_;                     // targets nobody has now
@@ -1508,6 +1510,10 @@ private:
   bool texture_there(const latte::Sampler& s, uint64_t name, VkFormat format, bool wider, VkImageAspectFlags aspect, Image*& image, bool& done) {
     done = false;
     if (!tiles_ || !chip) return true;
+    if (const auto it = textures_.find(mix(7, &name, sizeof name)); it != textures_.end() && it->second.image && it->second.checked_in == chip->id && it->second.checked == chip->changes()) {
+      image = &it->second;
+      return done = true;
+    }
     const uint32_t levels = std::min<uint32_t>(s.count_, (uint32_t)std::bit_width(std::max(s.levels_[0].width, s.levels_[0].height)));
     auto whole = [&](unsigned m) { return (uint32_t(s.levels_[m].slice.size()) * s.faces_ + GpuMemory::piece - 1) & ~(GpuMemory::piece - 1); };
     bool any = false;
@@ -1530,7 +1536,7 @@ private:
     auto& t = textures_[mix(7, &name, sizeof name)];
     image = &t;
     const uint32_t width = s.levels_[0].width, height = s.levels_[0].height;
-    if (t.image && t.copied == now) return true;
+    if (t.image && t.copied == now) { t.checked = chip->changes(); t.checked_in = chip->id; return true; }
     if (!usable(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return fail("texture format this graphics card cannot read");
     if (!t.image) {
       if (!make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.faces_)) return false;
@@ -1550,7 +1556,7 @@ private:
       }
     }
     ++count_.taken;
-    t.copied = now;
+    t.copied = now; t.checked = chip->changes(); t.checked_in = chip->id;
     return true;
   }
   // Names a texture form that arrange() does not know, for the report. The text outlives everybody who has it.
@@ -1565,6 +1571,10 @@ private:
   bool upload_texture(latte::Sampler& s, const std::array<uint32_t, 7>& words, const GpuMemory* memory, VkFormat format, bool wider, VkImageAspectFlags aspect, Image*& image) {
     // Its registers say where it is and how it is laid out. The sum of its bytes says which picture that is.
     const uint32_t how[] = {uint32_t(format), wider, aspect};
+    if (chip && chip->id != met_) {                                    // another renderer: what was known is about the memory of the last one
+      for (auto& [key, k] : known_) k.sure = false;
+      met_ = chip->id;
+    }
     const uint64_t name = mix(mix(mix(2, words.data(), sizeof words), how, sizeof how), &s.count_, sizeof s.count_);
     bool done = false;
     if (!texture_there(s, name, format, wider, aspect, image, done)) return false;

@@ -6,6 +6,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "aperture.h"
+#include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <initializer_list>
 #include <map>
