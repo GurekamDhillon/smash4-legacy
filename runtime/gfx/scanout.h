@@ -10,6 +10,7 @@
 #include "aperture.h"
 #include "commands.h"
 #include "latte_raster.h"
+#include "presentation.h"
 #include "scan.h"
 #include "surface.h"
 #include "../ppc/ppc.h"
@@ -38,12 +39,14 @@ struct CardCopy { uint64_t id = 0; bool stale = true, newer = false; };       //
 struct ColorSurface {
   Surface s;
   uint64_t used = 0;
-  bool dirty = false;
+  bool dirty = false, other = false;             // other: drawn in frames that the game took back since
+  bool lasting = false;                          // a later frame than the one it was drawn in used it
+  uint64_t written = 0, frame = 0;
   std::vector<uint64_t> pixels;
   CardCopy card;
   std::vector<uint64_t> seen;                    // a sum of the game's own bytes for each page, from when we took over
 };
-struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0, swizzle = 0; uint64_t used = 0; bool dirty = false; latte::DepthTarget pixels; CardCopy card; };
+struct DepthSurface { uint32_t address = 0, bytes = 0, size = 0, mode = 0, swizzle = 0; uint64_t used = 0, written = 0; bool dirty = false, other = false; latte::DepthTarget pixels; CardCopy card; };
 constexpr size_t color_surfaces = 20, depth_surfaces = 8;
 struct CardDraw {
   std::array<ColorSurface*, 8> color{};
@@ -86,12 +89,23 @@ public:
   // A finished picture for the screen. It stays on the card until somebody wants to look at it here. 0: cannot.
   virtual uint64_t keep_screen(ColorSurface&, uint32_t, uint32_t) { return 0; }
   virtual bool read_screen(uint64_t, std::vector<uint32_t>&) { return false; }
+  virtual bool put_back(uint64_t, ColorSurface&) { return false; }   // what `keep_screen` kept, into the surface it came from
   virtual void drop_screen(uint64_t) {}
-  // Kept screens in a window. The handles are the system's; `resize` after the window changed.
+  // Kept screens in a window. HOST.md says what the program with the window can count on. False: `fault` says why, and
+  // the window has to be closed here. A picture that could not be shown for a passing reason is counted, not a failure.
   virtual bool window(void*, void*, uint32_t, uint32_t) { return false; }
   virtual bool resize(uint32_t, uint32_t) { return false; }
-  virtual bool present(uint64_t) { return false; }
-  virtual uint64_t presented() const { return 0; }
+  virtual bool present(uint64_t screen, uint64_t number) { (void)screen; (void)number; return false; }
+  bool present(uint64_t screen) { return present(screen, ++numbered_); }              // the pictures count themselves
+  uint64_t presented() const { return presents().shown() + presents().count(PresentLog::Again); }                 // that the window took
+  virtual void close_window() {}
+  virtual const PresentLog& presents() const { static const PresentLog none; return none; }
+  virtual void pretend(int acquire, int present) { (void)acquire; (void)present; }    // for tests: how the window answers next, as VkResult
+  // Seconds this thread waited for the card, and spent on pixels coming back besides. What the card itself took for each
+  // frame, in milliseconds: empty when it cannot tell.
+  struct Spent { double waited = 0, back = 0; };
+  virtual Spent spent() const { return {}; }
+  virtual const std::vector<float>& card_times() const { static const std::vector<float> none; return none; }
   // Takes a look at a kept screen without waiting. `watched` hands over the looks that are ready, or all of them.
   virtual bool watch(uint64_t, uint64_t) { return false; }
   virtual std::vector<Look> watched(bool) { return {}; }
@@ -99,6 +113,9 @@ public:
   virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
   virtual void next_frame() {}
   virtual std::string report() const { return {}; }
+
+private:
+  uint64_t numbered_ = 0;
 };
 
 class Scanout {
@@ -112,7 +129,7 @@ public:
   Scanout() = default;
   Scanout(const Scanout&) = delete;
   Scanout& operator=(const Scanout&) = delete;
-  ~Scanout() { for (auto* set : {&pending_, &front_}) for (auto& s : *set) forget(s); for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
+  ~Scanout() { for (auto& k : kept_) if (card && k.card) card->drop_screen(k.card); for (auto* set : {&pending_, &front_}) for (auto& s : *set) forget(s); for (auto& c : colors_) let_go(c); for (auto& d : depths_) let_go(d); }
   // Visible source pixels before screen scaling, packed as 0xRRGGBBAA.
   struct Image { uint32_t width = 0, height = 0; std::vector<uint32_t> rgba; };
 
@@ -170,6 +187,68 @@ public:
         if (op <= TESS_MAX || (op >= COLOR_BUFFER && op <= STREAM_ENABLE)) return true;
         return reject();
     }
+  }
+
+  // ---- going back in time ----
+  // The game can go back some frames and play them again with other input. What the commands left set is part of that.
+  struct Range { uint32_t at, bytes; };
+  struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
+  struct Moment { std::array<Stream, 4> streams; std::map<uint32_t, uint32_t> saved; uint64_t clock; };
+  Moment moment() { rewinds_ = true; return {streams_, saved_, ++clock_}; }
+  // Guest memory is as it was then. ranges: where it is not as it was a moment ago. Pictures drawn since then stay as they
+  // are until the game draws them again; see carried(). One that lasted over several frames before is put back.
+  void back_to(const Moment& m, const Range* ranges, size_t count) {
+    streams_ = m.streams; saved_ = m.saved;
+    for (auto& s : pending_) forget(s);
+    pending_ = {};
+    for (auto& c : colors_) if (c.s.address && c.written >= m.clock) {
+      c.other = true;
+      for (auto& k : kept_) if (k.s == c.s && k.written < m.clock && k.until >= m.clock) {
+        if (k.card ? card->put_back(k.card, c) : !k.pixels.empty()) {
+          if (k.card) on_the_card(c); else { c.pixels = k.pixels; changed(c); }
+          c.written = k.written; c.lasting = true;
+        }
+        break;
+      }
+    }
+    for (auto& d : depths_) d.other |= d.address && d.written >= m.clock;
+    for (size_t i = 0; i < count; ++i) {
+      if (card) card->touched(ranges[i].at, ranges[i].bytes);
+      for (auto& c : colors_) if (c.s.address && touches(ranges[i].at, ranges[i].bytes, c.s.address, c.s.bytes())) look(c);
+    }
+  }
+  // A command of a frame that is played again and not shown. Nothing is drawn, but what it says about memory counts.
+  bool follow(const uint32_t* words, size_t count) {
+    if (!valid_ || !words || !count) return reject();
+    const uint32_t op = words[0] >> 12 & 4095;
+    auto structure = [&](uint32_t at) { if (const auto* d = at ? ppc::span(at, 40, false) : nullptr) outdated(read(d + 36)); };
+    switch (op) {
+      case INVALIDATE: case STREAM_BUFFER: case STREAM_CONTEXT: case STREAM_SAVE: return submit(words, count);
+      case CLEAR_COLOR: case CLEAR_DEPTH: if (count > 1) structure(words[1]); return true;
+      case CLEAR_BOTH: if (count > 2) { structure(words[1]); structure(words[2]); } return true;
+      case COPY_SURFACE: if (count > 4) structure(words[4]); return true;
+      case RESOLVE: case DEPTH_TO_TEXTURE: if (count > 2) structure(words[2]); return true;
+      default: return true;
+    }
+  }
+  // Bent characters are worked out even then: the next frame may draw them.
+  void follow(const DrawPacket::Bindings& b) {
+    if (b.clip >> 22 & 1) return;
+    for (unsigned i = 0; i < 8; ++i) if (b.color[i].address && b.channel_masks >> (4 * i) & 15) outdated(b.color[i].address);
+    if (b.depth_control & 3) outdated(b.depth.address);
+  }
+  bool follow(const DrawPacket& packet) {
+    if (!valid_) return false;
+    error_ = nullptr;
+    return packet.draw.issue == DrawIssue::ShaderExecution ? stream(packet) : block(explain(packet.draw.issue));
+  }
+  // How often a picture from frames that were taken back was used before the game drew it again. When it grows, the frame
+  // may differ from a run without going back: go back once more, one frame further, and draw all of them.
+  uint64_t carried() const { return carried_; }
+  // For comparing two ways of drawing: the color surface held at this address.
+  bool held_pixels(uint32_t address, Surface& s, std::vector<uint64_t>& pixels) {
+    for (auto& c : colors_) if (c.s.address && (c.s.address == address || c.s.address == (address & ~2047u))) { s = c.s; return contents(s, pixels); }
+    return false;
   }
 
   const Image* presented(uint32_t target) const {
@@ -242,6 +321,7 @@ private:
       if (!color::bytes(format) || (t.info >> 16 & 15) || (!sign && number != (color::is_float(format) ? 7u : number == 6 ? 6u : 0u)))
         return block("unsupported color target");
       if (!(color[i] = target(from_registers(t.address, t.size, mode, format, slice)))) return block("color target layout or memory");
+      keep(*color[i]);
       targets.color[i] = {&color[i]->pixels, color[i]->s.pitch, color[i]->s.rows, format, number == 6, sign};
     }
     Depth* depth = nullptr;
@@ -279,14 +359,14 @@ private:
       CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_};
       for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
       if (!card->draw(packet, to)) return block(card->fault());
-      for (auto* c : color) if (c) { c->dirty = true; c->card.newer = true; c->card.stale = false; }
-      if (depth && changes) { depth->dirty = true; depth->card.newer = true; depth->card.stale = false; }
+      for (auto* c : color) if (c) on_the_card(*c);
+      if (depth && changes) on_the_card(*depth);
       return true;
     }
     latte::Raster raster(packet);
     if (!raster.submit(targets)) return block(raster.fault);
-    for (auto* c : color) if (c) c->dirty = true;
-    if (depth) depth->dirty = true;
+    for (auto* c : color) if (c) { c->dirty = true; wrote(*c); }
+    if (depth) { depth->dirty = true; if (changes) wrote(*depth); }
     fragments_ += raster.fragments;
     approximate_ += raster.approximate();
     return true;
@@ -294,7 +374,10 @@ private:
 
   using Color = ColorSurface;
   using Depth = DepthSurface;
-  struct Stream { uint32_t address = 0, bytes = 0, offset = 0; bool known = false; };
+  void outdated(uint32_t address) {
+    for (auto& c : colors_) c.other |= c.s.address && (c.s.address == address || c.s.address == (address & ~2047u));
+    for (auto& d : depths_) d.other |= d.address && d.address == address;
+  }
   static constexpr size_t colors = color_surfaces, depths = depth_surfaces;
   struct Shown { Image image; uint64_t card = 0; };                    // card: it is still there, under this number
   std::array<Color, colors> colors_{};
@@ -310,7 +393,7 @@ private:
   const char* error_ = nullptr;
   uint32_t command_ = 0;
   std::map<std::string, uint64_t> left_out_, streams_here_;
-  uint64_t draws_left_out_ = 0, fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0;
+  uint64_t draws_left_out_ = 0, fragments_ = 0, clock_ = 0, approximate_ = 0, streamed_ = 0, carried_ = 0;
   std::vector<uint8_t> scratch_, tiled_;
 
   bool block(const char* reason) { error_ = reason; return reject(); }
@@ -368,7 +451,24 @@ private:
     t.card.newer = false; t.card.stale = false;
     return true;
   }
-  template <typename T> void changed(T& t) { t.dirty = true; t.card.stale = true; t.card.newer = false; }
+  void wrote(Depth& d) { d.written = clock_; d.other = false; }
+  void wrote(Color& c) { c.written = clock_; c.frame = swaps_; c.other = c.lasting = false; }
+  // Before something new is drawn into a surface. A picture that already lasted, like the scene behind a pause, may be
+  // wanted again when the game goes back. Others are drawn anew in every frame, and keeping those would cost too much.
+  struct Kept { Surface s; uint64_t written = 0, until = 0, card = 0; std::vector<uint64_t> pixels; };
+  std::array<Kept, 4> kept_;
+  bool rewinds_ = false;                         // somebody asked for a moment
+  void keep(Color& c) {
+    if (!rewinds_ || !c.lasting || c.other) return;
+    auto& k = *std::min_element(kept_.begin(), kept_.end(), [](auto& a, auto& b) { return a.until < b.until; });
+    if (card && k.card) card->drop_screen(k.card);
+    k = {c.s, c.written, clock_, 0, {}};
+    if (card && c.card.newer) k.card = card->keep_screen(c, c.s.pitch, c.s.rows);
+    else k.pixels = c.pixels;
+    c.lasting = false;
+  }
+  template <typename T> void changed(T& t) { t.dirty = true; t.card.stale = true; t.card.newer = false; wrote(t); }
+  template <typename T> void on_the_card(T& t) { t.dirty = true; t.card.newer = true; t.card.stale = false; wrote(t); }
   bool into_memory(uint32_t at, const uint8_t* bytes, uint32_t count) {
     if (card) card->touched(at, count);
     return memory_.write(at, bytes, count);
@@ -505,6 +605,8 @@ private:
     for (const auto& [at, size] : {std::pair<uint32_t, uint64_t>{macro ? t[2] & ~2047u : t[2], top.size}, {last ? t[3] & (macro ? ~2047u : ~0u) : 0u, all.mip_size}}) {
       const uint32_t bytes = (uint32_t)std::min<uint64_t>(size, 1u << 28);
       if (!at || !bytes) continue;
+      for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }
+      for (const auto& d : depths_) carried_ += d.other && d.address && touches(at, bytes, d.address, d.bytes);
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes()) &&
           !(plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.format == format && c.s.mode == mode)) store(c);
       for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) {
@@ -549,8 +651,9 @@ private:
     ++clock_;
     Color* c = target(s, false);
     if (!c) return false;
+    keep(*c);
     const uint64_t bits = color::pack(s.format, value, sign);
-    if (card && card->clear(*c, bits, sign)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+    if (card && card->clear(*c, bits, sign)) { on_the_card(*c); return true; }
     std::fill(c->pixels.begin(), c->pixels.end(), bits);
     changed(*c);
     return true;
@@ -575,7 +678,7 @@ private:
     if (!slot) return true;
     // The card needs a buffer that already has what this leaves alone
     if (card && ((which & 1 && (which & 2 || !slot->pixels.has_stencil())) || slot->card.newer) && card->clear(*slot, which, z, (uint8_t)stencil)) {
-      slot->dirty = true; slot->card.newer = true; slot->card.stale = false;
+      on_the_card(*slot);
       return true;
     }
     const size_t n = size_t(l.pitch) * l.height;
@@ -598,12 +701,14 @@ private:
     if (card) for (auto& from : colors_) if (from.s == a) {
       Color* c = target(b);
       auto* again = c ? held(a) : nullptr;                             // making room may have put the source aside
-      if (again && card->copy(*again, *c, width, height)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+      if (again) keep(*c);
+      if (again && card->copy(*again, *c, width, height)) { on_the_card(*c); return true; }
       break;
     }
     if (!contents(a, pixels)) { error_ = "copy source is not readable"; return false; }
     Color* c = target(b);
     if (!c || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
+    keep(*c);
     for (uint32_t y = 0; y < height; ++y) std::copy_n(&pixels[size_t(y) * a.pitch], width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
     return true;
@@ -620,9 +725,11 @@ private:
     Depth* d = depth_target(read(from + 36), size_word(l.pitch, l.height), shape.mode, b.format == color::R16 ? 1 : 6);
     if (!d || touches(d->address, d->bytes, b.address, b.bytes())) { error_ = "depth copy source"; return false; }
     Color* c = target(b);
-    if (c && card && card->copy(*d, *c, shape.width, shape.height)) { c->dirty = true; c->card.newer = true; c->card.stale = false; return true; }
+    if (c) keep(*c);
+    if (c && card && card->copy(*d, *c, shape.width, shape.height)) { on_the_card(*c); return true; }
     if (!sync(*d, "copying a depth buffer")) { error_ = "depth copy source"; return false; }
     if (!c || !sync(*c, "copying into part of a picture")) { error_ = "copy destination layout or memory"; return false; }
+    keep(*c);
     for (uint32_t y = 0; y < shape.height; ++y) std::copy_n(&d->pixels.depth[size_t(y) * d->pixels.width], shape.width, &c->pixels[size_t(y) * b.pitch]);
     changed(*c);
     return true;
@@ -650,6 +757,7 @@ private:
     forget(shown);
     auto& out = shown.image;
     out.width = w[1]; out.height = w[2];
+    if (auto* c = held(s)) { carried_ += c->other; c->lasting |= c->frame != swaps_; }
     if (auto* c = held(s); c && card && c->card.newer && (shown.card = card->keep_screen(*c, w[1], w[2]))) return true;
     std::vector<uint64_t> pixels;
     if (!contents(s, pixels)) return false;

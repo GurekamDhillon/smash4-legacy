@@ -39,6 +39,21 @@ public:
     if (!words || !count || count > 1026) return reject("invalid sink packet size");
     return packet(words, count, 0);
   }
+  // Going back in time: take a moment at the start of a frame, together with the game's own state. After going back, give
+  // the commands of the frames that are played again and not shown to `follow`, and the one that is shown to `submit`.
+  struct Moment { DrawPacket::Bindings bindings; Scanout::Moment scan; };
+  Moment moment() { return {bindings_, scan_.moment()}; }
+  void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { bindings_ = m.bindings; scan_.back_to(m.scan, changed, count); }
+  void back_to(const Moment& m) { const Scanout::Range everything{0, 0xFFFFFFFF}; back_to(m, &everything, 1); }
+  bool follow(const uint32_t* words, size_t count) {
+    following_ = true;
+    const bool ok = submit(words, count);
+    following_ = false;
+    return ok;
+  }
+  // Another bridge gets every command right after this one, with display lists taken apart, and `then` is told.
+  void follow_with(DrawBridge* twin, void (*then)(void*, uint32_t op), void* data) { twin_ = twin; then_ = then; then_data_ = data; }
+  Scanout& surfaces() { return scan_; }            // for comparing two ways of drawing
   const DrawPacket* last() const { return draws_ ? &last_ : nullptr; }
   const Scanout::Image* presented(uint32_t screen) const { return scan_valid_ ? scan_.presented(screen) : nullptr; }
   uint64_t draws() const { return draws_; }
@@ -62,7 +77,10 @@ private:
   decltype(sink) previous_ = nullptr;
   Observer report_;
   void* data_;
-  bool inspect_only_;
+  bool inspect_only_, following_ = false;
+  DrawBridge* twin_ = nullptr;
+  void (*then_)(void*, uint32_t) = nullptr;
+  void* then_data_ = nullptr;
   DrawPacket::Bindings bindings_{};
   DrawPacket last_{};
   Scanout scan_;
@@ -118,7 +136,25 @@ private:
     if ((words[0] & 0xFF000000) != MARK || n + 1 != count) return reject("invalid GX2 packet header");
     const uint32_t* w = words + 1;
     if (op == CALL) return n == 2 ? list(w[0], w[1], depth) : reject("invalid display list call");
+    if (twin_) {
+      const bool ok = one(op, words, count) & twin_->one(op, words, count);
+      if (then_) then_(then_data_, op);
+      return ok;
+    }
+    return one(op, words, count);
+  }
+  bool one(uint32_t op, const uint32_t* words, size_t count) {
+    const auto* w = words + 1;
+    const auto n = uint32_t(count - 1);
     if (!bind(op, w, n)) return reject("unsupported packet size, stage or binding slot");
+    if (following_) {
+      if (op != DRAW && op != DRAW_INDEXED) { if (scan_valid_ && !scan_.follow(words, count)) scan_valid_ = false; return true; }
+      scan_.follow(bindings_);
+      if (!bindings_.stream_out) return true;
+      last_.collect(bindings_, draws_, op == DRAW_INDEXED, w, failed_ != nullptr);
+      if (scan_valid_ && !scan_.follow(last_)) scan_valid_ = false;
+      return true;
+    }
     if (op == DRAW || op == DRAW_INDEXED) {
       last_.collect(bindings_, ++draws_, op == DRAW_INDEXED, w, failed_ != nullptr);
       if (scan_valid_) {

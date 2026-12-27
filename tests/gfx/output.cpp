@@ -13,6 +13,8 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace {
 using gfx::DrawIssue;
@@ -727,27 +729,52 @@ void picture_files() {
 // The picture on its way to a window. Here nobody sees it, but the card goes through every step.
 void in_a_window() {
   if (!card) return;
+  constexpr int LOST_PICTURE = -1000001004, FITS_BADLY = 1000001003, TOO_LATE = 2, LOST_WINDOW = -1000000000;   // VkResult
   std::string why;
   std::unique_ptr<gfx::Card> shown(gfx::open_vulkan(why, true, true));
   if (!shown) { std::printf("no window on this card: %s\n", why.c_str()); return; }
 #ifndef _WIN32
   gfx::Card* const other = card;
   card = shown.get();
-  check(!shown->present(1), "nothing to show without a window");
+  check(!shown->present(1, 1), "nothing to show without a window");
+  check(shown->presents().report().find("not measured") != std::string::npos, "no numbers without a window");
   check(shown->window(nullptr, nullptr, 640, 480), std::string("a window: ") + shown->fault());
+  check(!shown->window(nullptr, nullptr, 640, 480), "one window at a time");
   { Stage s;
     for (int i = 0; i < 9; ++i) {                                    // more than the card has pictures and batches
       s.left(i % 2 ? RED : GREEN); call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
       const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
       s.bridge.submit(swap, 1);
       const uint64_t id = s.bridge.scan().on_card(1);
-      check(id && shown->present(id), std::string("picture ") + std::to_string(i) + " in the window: " + shown->fault());
+      check(id && shown->present(id, 10 + i), std::string("picture ") + std::to_string(i) + " in the window: " + shown->fault());
       if (i == 4) check(shown->resize(320, 700), "the window changes its size");
-      if (i == 6) check(shown->resize(0, 0) || true, "and is minimized");
     }
-    check(shown->presented() == 9, "nine pictures shown");
+    using Log = gfx::PresentLog;
+    const auto& log = shown->presents();
+    check(log.shown() == 9 && log.last() == 18 && !log.skipped(), "nine pictures shown");
+    const uint64_t id = s.bridge.scan().on_card(1);
+    auto next = [&](uint64_t number, bool good, Log::Outcome o, uint64_t times, const char* what) {
+      check(shown->present(id, number) == good && log.count(o) == times, std::string(what) + ": " + log.report());
+    };
+    next(18, true, Log::Again, 1, "the same picture again is not a new one");
+    next(12, true, Log::Backwards, 1, "an older picture is not shown");
+    shown->pretend(LOST_PICTURE, 0); next(19, true, Log::Out_of_date, 1, "lost before it was drawn, because the window changed");
+    shown->pretend(0, LOST_PICTURE); next(20, true, Log::Out_of_date, 2, "lost when it was handed over");
+    shown->pretend(TOO_LATE, 0); next(21, true, Log::Busy, 1, "no room for it in time");
+    shown->pretend(0, FITS_BADLY); next(22, true, Log::Shown, 10, "shown, although the window would like others");
+    check(log.skipped() == 3, "three lost ones in between");
+    check(shown->resize(0, 0), "minimized"); next(23, true, Log::Hidden, 1, "nothing shown while hidden"); next(24, true, Log::Hidden, 2, "still hidden");
+    check(shown->resize(500, 400), "back again"); next(25, true, Log::Shown, 11, "shown again");
+    shown->pretend(0, LOST_WINDOW); next(26, false, Log::Failed, 1, "a window that is gone is a failure");
+    check(shown->presented() == log.shown() + 1 && shown->present(id) && log.count(Log::Backwards) == 2, "the host may leave the counting to the card, but not mix both");
+    shown->close_window(); check(!shown->present(id, 27), "closed");
+    check(shown->window(nullptr, nullptr, 200, 200), std::string("a new window for the same card: ") + shown->fault());
+    next(28, true, Log::Shown, 12, "and pictures in it");
+    s.full(BLUE); check(!s.bridge.render_error(), "drawing goes on");
+    check(!shown->card_times().empty() && shown->spent().waited >= 0, "the card's own times");
+    s.left(GREEN); call("GX2CopyColorBufferToScanBuffer", {COLOR, 1}); { const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)}; s.bridge.submit(swap, 1); }
     const auto* p = s.bridge.presented(1);
-    check(p && same(p->rgba[0], G) && same(p->rgba[7], K), "and the last one can still be read here"); }
+    check(p && same(p->rgba[0], G) && same(p->rgba[7], B), "and the last one can still be read here"); }
   card = other;
 #endif
 }
@@ -791,6 +818,177 @@ void a_long_match() {
   check(!moved, "the picture stands still during the pause: " + std::to_string(moved) + " differ");
   if (card) check(card->texture_bytes() <= 20 * 256, "pictures nobody uses leave the card: " + std::to_string(card->texture_bytes()) + " bytes left");
 }
+// What run_watch.h writes down about the frames of a run, and side_by_side.h about two ways of drawing.
+void accounts() {
+  const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+  using Watch = driver::RunWatch;
+  { Stage s; Watch watch;
+    uint64_t f = 0;
+    auto tv = [] { call("GX2CopyColorBufferToScanBuffer", {COLOR, 1}); };
+    auto pad = [] { call("GX2CopyColorBufferToScanBuffer", {COLOR, 4}); };
+    auto end = [&] { watch.after(f++, s.bridge, card, {}); };
+    s.full(RED); tv(); pad(); s.bridge.submit(swap, 1); end();        // 0: both
+    end();                                                            // 1: the game shows nothing new
+    tv(); s.bridge.submit(swap, 1); end();                            // 2: the same picture, and only for the TV
+    s.full(GREEN); tv(); s.bridge.submit(swap, 1); s.full(BLUE); tv(); pad(); s.bridge.submit(swap, 1); end();   // 3: two, one is lost
+    s.bridge.submit(swap, 1); end();                                  // 4: a swap without a picture
+    s.full({0, 0, 0, 1}); tv(); pad(); s.bridge.submit(swap, 1); end();                                         // 5: black
+    watch.report(card, nullptr);
+    const auto& r = watch.rows();
+    auto is = [&](uint64_t n, unsigned swaps, Watch::State a, Watch::State b) { return r.at(n).swaps == swaps && r.at(n).screen[0].state == a && r.at(n).screen[1].state == b; };
+    check(r.size() == 6 && is(0, 1, Watch::New, Watch::New) && is(1, 0, Watch::Old, Watch::Old) && is(2, 1, Watch::New, Watch::Empty) &&
+          is(3, 2, Watch::New, Watch::New) && is(4, 1, Watch::Empty, Watch::Empty) && is(5, 1, Watch::New, Watch::New), "what each screen got in each frame");
+    check(r.at(0).screen[0].look.sum == r.at(2).screen[0].look.sum && r.at(0).screen[0].look.sum != r.at(3).screen[0].look.sum && r.at(3).screen[0].look.sum == r.at(3).screen[1].look.sum, "the same picture is known again");
+    check(!r.at(3).screen[0].look.dark() && r.at(5).screen[0].look.dark() && r.at(5).screen[1].look.dark(), "and a black one"); }
+  gfx::DrawBridge other;                                              // the CPU, next to whatever this test runs on
+  { Stage s; driver::SideBySide sides(s.bridge, other, "one", "the other");
+    color_at(COLOR, IMAGE); call("GX2ClearColor", {COLOR}, {0, 0, 0, 1});
+    call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE}); call("GX2SetColorControl", {0xCC, 0, 0, 1});
+    call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
+    sides.begin(7, true);
+    s.full(RED); s.left(GREEN);
+    call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE); textured_full(s); Stage::plain();
+    check(sides.compared == 3 && !sides.found, "the same draws give the same pictures: " + sides.first);
+    const uint32_t kill[] = {gfx::head(gfx::ALPHA_TEST, 2), 8, 0};    // only the other one lets nothing through
+    other.submit(kill, 3);
+    s.left(BLUE);
+    check(sides.found == 1 && sides.first.find("target 0 at 19010000") == 0 && sides.first.find("50.00% of it differs") != std::string::npos, "the first draw that does not: " + sides.first);
+    s.full(RED);
+    check(sides.found == 1, "one for each frame");
+    sides.begin(8, true); call("GX2SetColorBuffer", {COLOR, 0}); sampling(IMAGE2); textured_full(s); Stage::plain();
+    check(sides.found == 2, "a difference that comes from a texture"); }
+}
+// The numbers of presentation.h with made-up times.
+void presentation() {
+  using Log = gfx::PresentLog;
+  Log log;
+  const auto zero = Log::Clock::time_point{} + std::chrono::hours(1);
+  double now = 0;
+  auto at = [&](double ms) { now += ms; return zero + std::chrono::duration_cast<Log::Clock::duration>(std::chrono::duration<double, std::milli>(now)); };
+  uint64_t n = 1;
+  log.add(n++, Log::Shown, at(0), 1, .1);
+  for (int i = 0; i < 100; ++i) log.add(n++, Log::Shown, at(Log::tick), 1, .1);
+  check(log.shown() == 101 && !log.missed() && !log.skipped() && std::abs(log.apart().p99 - Log::tick) < .01, "an even run");
+  log.add(n++, Log::Shown, at(2 * Log::tick)); log.add(n++, Log::Shown, at(3 * Log::tick)); log.add(n++, Log::Shown, at(Log::tick));
+  check(log.missed() == 3 && log.longest_streak() == 2, "two late ones in a row, three ticks without a picture");
+  log.add(n++, Log::Out_of_date, {}); log.add(n++, Log::Busy, {}); log.add(n++, Log::Shown, at(3 * Log::tick));
+  check(log.shown() == 105 && log.skipped() == 2 && log.missed() == 5 && log.longest_streak() == 2, "lost pictures are not shown ones");
+  log.add(n - 1, Log::Again, at(1)); log.add(3, Log::Backwards, {});
+  check(log.shown() == 105 && log.last() == n - 1 && log.count(Log::Again) == 1 && log.count(Log::Backwards) == 1, "nor is the same one again");
+  std::vector<float> v; for (int i = 100; i; --i) v.push_back(float(i));
+  const auto s = gfx::Spread::of(v);
+  check(s.p50 == 50 && s.p95 == 95 && s.p99 == 99 && s.max == 100 && gfx::Spread::of({}).text() == "not measured", "percentiles");
+}
+// A small game that goes back seven frames when an input was guessed wrong, the way online play does. The pictures after
+// that must be the ones of a run that never guessed wrong.
+struct SmallGame {
+  static constexpr uint32_t WRITER = BASE + 0x1000, STREAM_INFO = BASE + 0x1200, OUT = 0x19080000, PAPER = 0x19090000, SCENE = 0x190A0000, KEPT = BASE + 0x1700, LAST_FRAME = 90;
+  enum { Dim = 1, Paper = 2, Paused = 4 };                           // the input
+  Stage s;
+  inline static Stage* follower = nullptr;
+  static uint32_t input(uint32_t n) { return (n / 9 % 2 ? Dim : 0) | (n / 13 % 2 ? Paper : 0) | (n >= 45 && n < 70 ? Paused : 0); }
+  SmallGame() {
+    for (uint32_t i = 0; i < 0x134; i += 4) wr32(WRITER + i, os::rd32(VS + i));
+    set(WRITER + 0xD0, {32, PROG + 384 * 8, 0}); set(WRITER + 0x110, {1, 32, 0, 0, 0});
+    code(384, 0, 19u << 23); code(385, 1u << 15 | 3u << 30, 32u << 23 | 1u << 17 | 15u << 12 | 7); code(386, 60 | 1u << 13 | 1u << 15, DONE | END | XYZW);
+    wr32(KEPT, 0); wr32(KEPT + 4, 0); wr32(KEPT + 8, 0); paper(0); call("GX2Invalidate", {0x42, PAPER, 256});
+  }
+  void paper(uint32_t which) { for (uint32_t i = 0; i < 64; ++i) wr32(PAPER + i * 4, ppc::swapped(which ? 0xFFFF0000u : 0xFF0000FFu)); }
+  // Draws into a scene of its own, then shows it. Some state is only set when it changes. Characters are bent one frame
+  // ahead, each time a bit further on in the same buffer. A pause shows the last scene without drawing it again.
+  void frame(uint32_t n, uint32_t pad) {
+    if ((pad & Dim) != os::rd32(KEPT)) { wr32(KEPT, pad & Dim); call("GX2SetTargetChannelMasks", {pad & Dim ? 9u : 15u, 0, 0, 0, 0, 0, 0, 0}); }
+    if ((pad & Paper) != os::rd32(KEPT + 4)) { wr32(KEPT + 4, pad & Paper); paper(pad & Paper); call("GX2Invalidate", {0x42, PAPER, 256}); }
+    if (!(pad & Paused)) {
+      const uint32_t count = os::rd32(KEPT + 8);                     // of the frames that were played
+      wr32(KEPT + 8, count + 1);
+      const float edge = float((count + (pad & Dim)) % 4) / 2 - 1;   // this frame's character, for the next one
+      uint32_t at = VERTS;
+      for (const auto& [x, y] : std::initializer_list<std::pair<float, float>>{{edge, 1}, {edge, -1}, {edge + .5f, 1}, {edge + .5f, -1}}) { floats(at, {x, y, 0, 1, 1, 1, float(count % 3) / 2, 1}); at += 32; }
+      call("GX2SetVertexShader", {WRITER}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 128, 32, VERTS});
+      if (count % 16 == 0) { set(STREAM_INFO, {128 * 16, OUT, 32, 0, 0, 0, 0, BASE + 0x1300}); call("GX2SetStreamOutBuffer", {0, STREAM_INFO}); call("GX2SetStreamOutContext", {0, STREAM_INFO, 1}); }
+      call("GX2SetStreamOutEnable", {1}); call("GX2SetRasterizerClipControl", {0, 1});
+      call("GX2DrawEx", {1, 4, 0, 1});
+      call("GX2SetStreamOutEnable", {0}); call("GX2SetRasterizerClipControl", {1, 1}); call("GX2SetVertexShader", {VS});
+      color_at(SECOND, SCENE); call("GX2ClearColor", {SECOND}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+      sampling(PAPER); textured_full(s); Stage::plain();
+      if (count) { call("GX2SetFetchShader", {FETCH + 0x40}); call("GX2SetAttribBuffer", {0, 128, 32, OUT + (count - 1) % 16 * 128}); call("GX2DrawEx", {6, 4, 0, 1}); }
+      call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
+    }
+    call("GX2SetColorBuffer", {COLOR, 0}); call("GX2ClearColor", {COLOR}, {0, 0, 0, 1}); sampling(SCENE); textured_full(s);
+    call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
+    const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+    gfx::sink(swap, 1);
+  }
+  std::vector<uint32_t> picture() { const auto* p = s.bridge.presented(1); return p ? p->rgba : std::vector<uint32_t>{}; }
+};
+void going_back() {
+  constexpr uint32_t LAST = SmallGame::LAST_FRAME;
+  std::vector<std::vector<uint32_t>> straight;
+  { SmallGame g; for (uint32_t n = 0; n < LAST; ++n) { g.frame(n, SmallGame::input(n)); straight.push_back(g.picture()); }
+    check(!g.s.bridge.render_error() && !g.s.bridge.scan().carried(), std::string("a straight run: ") + (g.s.bridge.render_error() ? g.s.bridge.render_error() : "")); }
+  unsigned kinds = 0; for (uint32_t n = 1; n < LAST; ++n) kinds += straight[n] != straight[n - 1];
+  check(kinds > 30, "whose pictures move: " + std::to_string(kinds));
+  // wrong: what was guessed instead. phase: which frames the guesses begin in. A careful host looks whether an outdated
+  // picture was used and then goes back once more, one frame further, and draws everything.
+  enum Host { Careful, Careless, Silent };                            // Silent: does not tell the bridge anything
+  struct Result { uint32_t bad = 0, first = 0, again = 0; uint64_t carried = 0; std::string error; };
+  auto corrected = [&](auto wrong, uint32_t phase, Host host) {
+    SmallGame g;
+    auto& bridge = g.s.bridge;
+    state::forget();
+    std::array<gfx::DrawBridge::Moment, 8> moments;
+    Result r;
+    auto start = [&](uint32_t n) { state::save(n); moments[n % 8] = bridge.moment(); };
+    auto back = [&](uint32_t n) { check(state::load(n), "the game goes back"); if (host != Silent) bridge.back_to(moments[n % 8]); };
+    for (uint32_t n = 0; n < LAST; ++n) {
+      if (n >= 5 && n + 7 < LAST && n % 9 == phase) {
+        for (uint32_t k = 0; k < 7; ++k) { start(n + k); g.frame(n + k, wrong(n + k)); }
+        back(n);
+        SmallGame::follower = &g.s;
+        const auto drawing = gfx::sink;
+        const uint64_t before = bridge.scan().carried();
+        if (host != Silent) gfx::sink = [](const uint32_t* w, size_t c) { SmallGame::follower->bridge.follow(w, c); };
+        else gfx::sink = [](const uint32_t*, size_t) {};
+        const uint32_t from = n;
+        for (uint32_t k = 0; k < 6; ++k, ++n) { start(n); g.frame(n, SmallGame::input(n)); }
+        gfx::sink = drawing;
+        start(n); g.frame(n, SmallGame::input(n));
+        if (host == Careful && bridge.scan().carried() != before) {
+          ++r.again;
+          back(from - 1);
+          for (uint32_t k = from - 1; k <= n; ++k) { start(k); g.frame(k, SmallGame::input(k)); }
+        }
+      } else { start(n); g.frame(n, SmallGame::input(n)); }
+      const auto p = g.picture();
+      if (p.size() != straight[n].size() || !std::equal(p.begin(), p.end(), straight[n].begin(), same)) { if (!r.bad++) r.first = n; }
+    }
+    r.carried = bridge.scan().carried();
+    if (bridge.render_error()) r.error = bridge.render_error();
+    state::forget();
+    return r;
+  };
+  auto buttons = [](uint32_t n) { return SmallGame::input(n) ^ (SmallGame::Dim | SmallGame::Paper); };
+  auto no_pause = [](uint32_t n) { return SmallGame::input(n) & ~SmallGame::Paused; };
+  auto pause = [](uint32_t n) { return SmallGame::input(n) | SmallGame::Paused; };
+  auto all = [](uint32_t n) { return SmallGame::input(n) ^ 7; };
+  uint32_t again = 0, silent = 0, careless = 0;
+  for (uint32_t phase = 0; phase < 9; ++phase) {
+    unsigned which = 0;
+    auto good = [&](auto wrong) {
+      const auto r = corrected(wrong, phase, Careful);
+      again += r.again; ++which;
+      check(!r.bad && r.error.empty(), "guess " + std::to_string(which) + " from " + std::to_string(phase) + ": every picture is the one of a straight run. " + std::to_string(r.bad) + " differ, first " + std::to_string(r.first) + " " + r.error);
+    };
+    good(buttons); good(no_pause); good(pause); good(all);
+    const auto r = corrected(no_pause, phase, Careless);
+    careless += r.bad; if (r.bad) check(r.carried > 0, "an outdated picture is counted when it is used");
+    silent += corrected(buttons, phase, Silent).bad || !corrected(buttons, phase, Silent).error.empty();
+  }
+  check(again && again < 40, "only a pause needs to go back twice: " + std::to_string(again) + " times in 36 runs");
+  check(careless, "and it does need it");
+  check(silent == 9, "without telling the bridge the pictures are wrong");
+}
 void starting_state() {
   { Stage s; call("GX2SetDefaultState");
     call("GX2SetColorBuffer", {COLOR, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
@@ -827,7 +1025,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"extended inputs", extended_inputs},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"small formats", small_formats}, {"cubes", cubes}, {"several targets", several_targets},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"keep going", keep_going}, {"picture files", picture_files}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

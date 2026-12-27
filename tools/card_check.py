@@ -6,8 +6,16 @@ Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio
 plays GamePad-Pro.txt once and lists what was drawn, what was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
 earlier frames.txt with --before to check that.
 
-It also looks at a small copy of every screen shown: PAUSED and PLAYING say whether any was black in those parts of the
-match (frames 3230 and 3520 are paused ones), SCREENS lists every black stretch, PACE has speed and memory every 600 frames.
+It accounts for every frame drawn. SCREENS says which got a new picture on the TV and the GamePad, and which were black.
+PAUSED and PLAYING judge the parts of the match that the inputs make: frames 3230 and 3520 are paused ones. SINCE names what
+was left out and the first frame with it. TIME, PACE and PRESENT say where the time went. RESULT sums it up in one line.
+
+--before takes the frames.txt of another run of the same route. The whole log must agree, field by field. --same-as takes the
+folder of one, and its pictures must agree too. --shares-start-with only compares the frames that both logs have, for scripts
+that part later or shorter runs, and says how many. --with both draws on the CPU too and
+names the first draw that comes out differently in each frame asked for: use it with --sample-only, it is slow.
+
+Exit code: 0 all good, 1 not yet, 3 no usable graphics card.
 
 --fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
 plan reckons with a bit over two hours of one core, shared between the ones it may use (--jobs). It runs at low priority,
@@ -25,6 +33,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import run_evidence as evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMES = 3530
@@ -59,100 +69,6 @@ def timed_inputs():
         pad(frame, "a")
         pad(frame + 10, "none")
     return "\n".join(lines) + "\n"
-
-
-def judge(folder, timed, samples_only, count=None, requested=None):
-    """Require complete evidence for the scripted stretches, or explicitly requested sparse samples."""
-    count = count if count is not None else (12101 if timed else FRAMES)
-    try:
-        lines = (folder / "screens.txt").read_text(encoding="ascii").splitlines()
-    except (OSError, UnicodeError):
-        return False
-    if len(lines) < 2 or lines[0] != "frame lit_per_1000 changed":
-        return False
-    shown = {}
-    previous = -1
-    for line in lines[1:]:
-        if not re.fullmatch(r"[0-9]{1,9} (?:-1|[0-9]{1,4}) [01]", line):
-            return False
-        frame, lit, changed = map(int, line.split())
-        if not previous < frame < count or lit > 1000:
-            return False
-        shown[frame] = lit, changed
-        previous = frame
-
-    wanted = set(requested if requested is not None else map(int, (MATCH_SAMPLES if timed else SHOWN).split(",")))
-    wanted = {f for f in wanted if 0 <= f < count}
-    if samples_only:
-        # A captured BMP alone can be an old screen after a missed swap.
-        if not wanted or not wanted.issubset(shown):
-            print("Missing requested screen observations")
-            return False
-    elif count <= (10499 if timed else 3520):
-        print("Script ended before all required gameplay and pause checks")
-        return False
-    paused = [(3210, 3399), (3480, 3649)]
-    playing = [(2940, 3189), (3420, 3459)] + ([(3680, 10499)] if timed else [])
-    if not samples_only and any(not any(f in shown for f in range(at - 2, at + 1))
-                                for at in (3230, 3520)):
-        print("Missing paused observations")
-        return False
-    good, inspected = True, False
-    for kind, stretches in (("PAUSED", paused), ("PLAYING", playing)):
-        for first, end in stretches:
-            last = min(end, count - 1)
-            targets = [f for f in wanted if first <= f <= last]
-            if samples_only and not targets:
-                continue
-            seen = [f for f in range(first, last + 1) if f in shown]
-            if not seen:
-                print(f"{kind} {first}-{last}: missing screen observations")
-                good = False
-                continue
-            inspected = True
-            black = [f for f in seen if shown[f][0] < 5]
-            gaps = 0 if samples_only else max(b - a for a, b in zip([first - 1, *seen], [*seen, last + 1])) - 1
-            # RunWatch counts its first screen as changed even when all later ones are frozen.
-            changes = sum(shown[f][1] for f in seen[1:])
-            motion = kind == "PLAYING" and (not samples_only or len(targets) > 1)
-            print(f"{kind} {first}-{last}: {len(seen)} screens, {len(black)} black{' at ' + str(black[:5]) if black else ''}, {changes} changed"
-                  + (f", {gaps} frames in a row without a new one" if gaps > 2 else ""))
-            good = good and not black and gaps < 60 and (not motion or changes > 0)
-    return good and inspected
-
-
-def frame_log(path, count):
-    """Read a complete, ordinary headless run, never the partial boot probe."""
-    lines = path.read_text(encoding="ascii").splitlines()
-    if len(lines) != count + 12 or lines[-1] != "complete":
-        raise ValueError("wrong trace length or incomplete run")
-    patterns = ["s4 frame log 1", "revision .+", "build .+", "platform .+", "start_memory [0-9A-F]{16}",
-                "script [0-9A-F]{16}", "start_time [0-9]{1,20}", "from 0", f"frames {count}",
-                "system_functions_missing 0", "frame pictures memory threads drawn heard"]
-    if not all(re.fullmatch(pattern, line) for pattern, line in zip(patterns, lines)):
-        raise ValueError("invalid trace header or missing services")
-    rows = lines[11:-1]
-    for i, line in enumerate(rows):
-        if not re.fullmatch(r"[0-9]{1,9} [0-9]{1,20}(?: [0-9A-F]{16}){4}", line) or not line.startswith(f"{i} "):
-            raise ValueError(f"invalid frame {i}")
-    return lines[3:10], rows
-
-
-def compare_runs(current, before, count):
-    try:
-        identity, rows = frame_log(current, count)
-        if before is not None:
-            previous, old = frame_log(before, count)
-            if identity != previous:
-                raise ValueError("starting conditions, script, platform or range differs")
-            for frame, (a, b) in enumerate(zip(rows, old)):
-                if a != b:
-                    raise ValueError(f"first difference at frame {frame}")
-            print(f"All {count} frames match the earlier run")
-    except (OSError, ValueError) as error:
-        print(f"Frame check failed: {error}")
-        return False
-    return True
 
 
 def text(path):
@@ -252,18 +168,103 @@ def build(folder, out, jobs=2, target="headless"):
     return folder / (target + "-card" + end)
 
 
+def span(value):
+    found = re.fullmatch(r"(\d{1,9})(?:-(\d{1,9}))?", value)
+    if not found or int(found[2] or found[1]) < int(found[1]):
+        raise argparse.ArgumentTypeError("use frame numbers, like 3230 or 3210-3399")
+    return int(found[1]), int(found[2] or found[1])
+
+
+def look_at_samples(out, samples, screens, black):
+    """The files of the pictures asked for: there, whole and not blank. Returns [(frame, what is wrong)]."""
+    bad = []
+    for frame in samples:
+        for screen in screens:
+            path = out / "pictures" / f"{frame}-{screen}.bmp"
+            try:
+                blank = evidence.is_blank(evidence.read_picture(path)[2])
+            except FileNotFoundError:
+                bad.append((frame, f"no {screen} picture"))
+                continue
+            except (OSError, ValueError) as error:
+                bad.append((frame, f"{screen}: {error}"))
+                continue
+            if blank and not any(a <= frame <= b for a, b in black):
+                bad.append((frame, f"{screen} picture is blank"))
+    return bad
+
+
+def verdict(out, args, code, script, samples, console):
+    """Everything the run left behind. Prints it, ends with RESULT and returns the exit code."""
+    def last(prefix):
+        return next((line for line in reversed(console) if line.startswith(prefix)), "")
+
+    log = evidence.Log(out / "frames.txt")
+    bad = [(-1, p) for p in log.problems]                       # -1: of the whole run
+    if log.header.get("frames") not in (None, str(args.frames)):
+        bad.append((-1, f"asked for {args.frames} frames, the log is for {log.header['frames']}"))
+    if log.header.get("system_functions_missing", "0") != "0":
+        bad.append((-1, f"{log.header['system_functions_missing']} system functions are missing in this build"))
+    if code:
+        bad.append((-1, f"the program ended with {code}"))
+    rows = evidence.read_screens(out)
+    if rows is None:
+        bad.append((-1, "no usable screens.txt"))
+    elif not args.fixture:
+        enough = 10500 if args.timed_match else 3521
+        if args.script_is_known and not args.sample_only and args.frames < enough:
+            bad.append((-1, f"the run ends before both pauses and the play after them were seen: it needs {enough} frames"))
+        parts = evidence.stretches(script, 2940, min(args.frames - 1, 10499)) if args.frames > 2940 and args.script_is_known else []
+        _, lines, first = evidence.judge(rows, parts, samples, args.gamepad, args.sample_only, args.static)
+        print("\n".join(lines))
+        bad += [first] if first else []
+        bad += look_at_samples(out, samples, ("tv", "gamepad") if args.gamepad else ("tv",), args.black)
+    for reference, whole in ((args.before, True), (args.shares_start_with, False)):
+        if reference:
+            same, lines, first = evidence.compare_logs(log, evidence.Log(reference), whole)
+            print("\n".join(("BEFORE " if whole else "SHARED START ") + line for line in lines))
+            bad += [] if same else [(-1 if first is None else first, "not as in the earlier run")]
+    if args.same_as:
+        same, lines, first = evidence.compare_logs(log, evidence.Log(args.same_as / "frames.txt"))
+        print("\n".join("SAME AS, log: " + line for line in lines))
+        bad += [] if same else [(-1 if first is None else first, "the log is not the one of the reference")]
+        if samples:
+            same, lines, first = evidence.compare_folders(out, args.same_as)
+            print("\n".join("SAME AS, picture " + line for line in lines))
+            bad += [] if same else [(first[0] if first else -1, "a picture is not the one of the reference")]
+    device = last("drawing on ").removeprefix("drawing on ") or "none"
+    numbers = re.match(r"DRAWN (\d+) of (\d+) draws", last("DRAWN "))
+    drawn, asked = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
+    near = re.match(r"APPROXIMATE (\d+)", last("APPROXIMATE "))
+    since = min((int(m[1]) for m in (re.match(r"SINCE frame (\d+)", line) for line in console) if m), default=None)
+    bad.sort(key=lambda b: b[0])
+    print(f"RESULT {args.where}, device: {device}. {drawn} draws made, {near[1] if near else 0} of them approximate, {asked - drawn} left out"
+          + (f" since frame {since}" if since is not None else "") + ". "
+          + (f"First failure: {'the run' if bad[0][0] < 0 else 'frame ' + str(bad[0][0])}: {bad[0][1]}" + (f", and {len(bad) - 1} more" if len(bad) > 1 else "") if bad else "No failure found"))
+    if last("NO GRAPHICS CARD"):
+        print("UNAVAILABLE -", last("NO GRAPHICS CARD"))
+        return 3
+    print("NOT YET" if bad else "PASS", "- inspect the images separately for visual correctness")
+    return 1 if bad else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Draw the scripted match with the new renderer and save pictures.")
     parser.add_argument("build", type=Path)
     parser.add_argument("game", type=Path, nargs="?")
-    parser.add_argument("--with", dest="where", choices=("card", "cpu"), default="card")
+    parser.add_argument("--with", dest="where", choices=("card", "cpu", "both"), default="card")
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--script", type=Path)
     inputs.add_argument("--timed-match", action="store_true", help="resume after both pauses and play through the timer")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
-    parser.add_argument("--before", type=Path, help="frames.txt of an earlier run of the same script")
+    parser.add_argument("--before", type=Path, help="frames.txt of an earlier run of the same script. All of it must agree")
+    parser.add_argument("--same-as", type=Path, help="folder of another run of the same script. Its log and its pictures must agree")
+    parser.add_argument("--shares-start-with", type=Path, metavar="LOG", help="frames.txt of a run whose first inputs are the same. Only the frames in both are compared")
+    parser.add_argument("--gamepad", action="store_true", help="the GamePad must have good pictures too")
+    parser.add_argument("--static", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to stand still")
+    parser.add_argument("--black", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to be black")
     parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
@@ -274,6 +275,8 @@ def main():
         args.frames = 12101 if args.timed_match else FRAMES
     if args.pictures is None:
         args.pictures = MATCH_SAMPLES if args.timed_match else SHOWN
+    known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
+    args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
     if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
         parser.error("use a positive frame count and comma-separated picture numbers")
     samples = [int(f) for f in args.pictures.split(",") if int(f) < args.frames]
@@ -318,26 +321,17 @@ def main():
     seconds = time.monotonic() - started
     console = text(out / "console.txt").splitlines()
     for line in console:
-        if line.startswith(("drawing on", "PICTURE")):
+        if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ")):
             print(line)
     last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
     for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT", "SCREENS", "PACE")):
+        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT", "SCREENS", "SINCE", "PACE", "TIME", "PRESENT", "COMPARED")):
             break
         print(line)
     print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")
-    good = code == 0 and compare_runs(out / "frames.txt", args.before, args.frames)
-    if not args.fixture:
-        missing = [f for f in samples if not (out / "pictures" / f"{f}-tv.bmp").is_file()]
-        if missing:
-            print("Missing TV images:", missing)
-            good = False
-        if not args.script:
-            good = judge(out, args.timed_match, args.sample_only, args.frames, samples) and good
     if code:
         print("\n".join(console[-6:]))
-    print("PASS" if good else "NOT YET", "- inspect the images separately for visual correctness")
-    return 0 if good else 1
+    return verdict(out, args, code, script.read_text(encoding="utf8"), samples, console)
 
 
 if __name__ == "__main__":

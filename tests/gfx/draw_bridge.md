@@ -188,22 +188,32 @@ sound. `--fast` compiles the game's code with optimization first. `--measure N`
 prints frame times without waiting for the clock. The Windows parts have not
 been compiled or run yet.
 
-## Paused frames and long runs
+## Accounts of a run
 
-The first match preview had two empty pictures, frames 3230 and 3520. Both are
-paused. `headless --draw` now looks at a small copy of every screen it shows,
-some frames later, so that nothing waits. `card_check.py` prints:
+`headless --draw` accounts for every frame it draws, and `card_check.py` judges it:
 
-- `PAUSED` and `PLAYING`: screens in those parts of the scripted match, and how
-  many were black. One black screen there means `NOT YET`.
-- `SCREENS`: every black stretch of the run, and the longest without a change.
-- `PACE`: speed, longest frame, draws left out and memory every 600 frames.
+- `SCREENS`: which frames gave the TV and the GamePad a new picture, which were
+  black, the same as before, or got nothing. `screens.txt` has a line for each.
+- `PAUSED` and `PLAYING`: the parts of the match that the inputs make. The first
+  match preview had two empty pictures, frames 3230 and 3520. Both are paused.
+- `SINCE`: what was left out, and the first frame with it.
+- `TIME`, `PACE`: the game, our side, waiting and the card apart from each other,
+  and speed and memory every 600 frames. `PRESENT`: only with a window.
+- `RESULT`: the card, the counts and the first failure, in one line.
 
-`screens.txt` has a line for each screen. `play.py --measure N` prints the same
-and `PACING`, the time between two pictures in the window.
+`--before LOG` wants all of another run's log to agree, `--same-as FOLDER` its
+pictures too. `--shares-start-with LOG` compares only the frames both have, and
+says how many. `tools/run_evidence.py A B --until 3190` does that for two scripts
+that part at some frame.
+
+`--with both --sample-only` draws on the card and the CPU at once and names the
+first draw in each sample after which their targets differ, with its programs,
+state and textures, and which of those were already different (`DIFFER`).
 
 `output.cpp` plays a made-up match of 2,400 frames with a pause of 800, a black
-transition and new textures. The real frames have not been checked this way yet.
+transition and new textures, and a small game that guesses its inputs wrong in 36
+ways, goes back seven frames each time and has to end up with the pictures of a
+straight run. The real game has not been judged this way yet.
 
 ## Windows match diagnostics
 
@@ -212,15 +222,17 @@ build and the path to your own archive in WUA, run either command.
 
 ```powershell
 python tools/card_check.py private/complete "$env:WUA" --frames 3650 --pictures 1500,1900,2760,2940,3000,3050,3100,3160,3230,3435,3520,3649
-python tools/card_check.py private/complete "$env:WUA" --timed-match --sample-only
+python tools/card_check.py private/complete "$env:WUA" --timed-match
+python tools/card_check.py private/complete "$env:WUA" --with both --sample-only
 ```
 
-The first draws every frame from boot. The second simulates 12,101 frames
-with the same inputs through frame 3649, resumes after the second pause and
-adds controller inputs for both players. It draws only each requested frame
-and the two immediately preceding frames. Intermediate graphics state can
-be missing. Omit `--sample-only` to draw continuously. The diagnostic uses
-4 MiB host stacks and does not open a window or read input devices.
+The first draws every frame from boot. The second does the same for 12,101
+frames: the same inputs through frame 3649, then it resumes after the second
+pause and both players move. The third compares the card with the CPU, draw by
+draw, in the default samples. `--sample-only` draws each requested frame and the
+two before it, so earlier graphics state can be missing: use it to narrow a fault
+down. The diagnostic uses 4 MiB host stacks and does not open a window or read
+input devices.
 
 Review the private images. In particular check the selection grid, both
 fighters, the platform edges and the camera after unpausing. A matching

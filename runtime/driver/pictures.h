@@ -5,6 +5,7 @@
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
 #include "run_watch.h"
+#include "side_by_side.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -17,13 +18,14 @@ namespace driver {
 class Pictures {
 public:
   uint64_t saved = 0, unwritten = 0;
-  // where: "card" or "cpu". frames: numbers with commas between them.
+  // where: "card", "cpu", or "both" to compare them draw by draw in the frames asked for, which are the card's then.
+  // frames: numbers with commas between them.
   bool open(const std::string& where, const std::string& frames, std::string& why) {
-    if (where == "card") {
+    if (where == "card" || where == "both") {
       card_.reset(gfx::open_vulkan(why));
-      if (!card_) return false;
+      if (!card_) { why = "NO GRAPHICS CARD: " + why; return false; }
       std::fprintf(stderr, "drawing on %s\n", card_->fault());
-    } else if (where != "cpu") { why = "--draw takes card or cpu"; return false; }
+    } else if (where != "cpu") { why = "--draw takes card, cpu or both"; return false; }
     for (size_t at = 0; at < frames.size();) {
       const size_t end = std::min(frames.find(',', at), frames.size());
       const std::string one = frames.substr(at, end - at);
@@ -34,6 +36,11 @@ public:
     bridge_ = std::make_unique<gfx::DrawBridge>();
     bridge_->use(card_.get());
     bridge_->keep_going();
+    if (where == "both") {
+      other_ = std::make_unique<gfx::DrawBridge>();
+      other_->keep_going();
+      sides_ = std::make_unique<SideBySide>(*bridge_, *other_, "the card", "the CPU");
+    }
     if (!wanted_.empty()) std::filesystem::create_directories("pictures");
     return true;
   }
@@ -41,25 +48,34 @@ public:
     const auto next = wanted_.lower_bound(frame);
     return next != wanted_.end() && *next - frame <= 2;
   }
+  void before(uint64_t frame) { if (sides_) sides_->begin(frame, wanted_.count(frame)); }
   void command(const uint32_t* words, size_t count) {
     const auto start = std::chrono::steady_clock::now();
     bridge_->submit(words, count);
     spent_ += std::chrono::steady_clock::now() - start;
   }
   void after(uint64_t frame) {
-    watch_.after(frame, *bridge_, card_.get());
+    auto seconds = [](std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); };
+    watch_.after(frame, *bridge_, card_.get(), {seconds(spent_), seconds(written_)});
     if (!wanted_.count(frame)) return;
+    const auto start = std::chrono::steady_clock::now();
+    const auto& row = watch_.rows().at(frame);
     for (const uint32_t screen : {1u, 4u}) {
       const auto* image = bridge_->presented(screen);
+      const bool fresh = row.screen[screen == 4].state != RunWatch::Old;
       const std::string name = "pictures/" + std::to_string(frame) + (screen == 1 ? "-tv.bmp" : "-gamepad.bmp");
       size_t lit = 0;
       if (image) for (const uint32_t c : image->rgba) lit += (c >> 8) != 0;
-      std::fprintf(stderr, "PICTURE %llu %s: %s, %zu lit pixels\n", (unsigned long long)frame, screen == 1 ? "TV" : "GamePad", image ? "drawn" : "nothing shown yet", lit);
+      std::fprintf(stderr, "PICTURE %llu %s: %s, %zu lit pixels\n", (unsigned long long)frame, screen == 1 ? "TV" : "GamePad", image ? fresh ? "drawn" : "of an earlier frame" : "nothing", lit);
       if (image) { if (save(name, *image)) ++saved; else ++unwritten; }
     }
+    written_ += std::chrono::steady_clock::now() - start;
   }
   void skipped() { watch_.skipped(); }
-  void finish() { watch_.report(card_.get(), "screens.txt"); }
+  void finish() {
+    watch_.report(card_.get(), "screens.txt");
+    if (sides_) std::fprintf(stderr, "COMPARED %llu draws on the card and the CPU, %llu differences\n", (unsigned long long)sides_->compared, (unsigned long long)sides_->found);
+  }
   uint64_t drawn() const { return bridge_->rendered() - bridge_->draws_left_out(); }
   uint64_t left_out() const { return bridge_->draws_left_out(); }
   void report() const {
@@ -76,10 +92,11 @@ public:
 
 private:
   std::unique_ptr<gfx::Card> card_;              // goes after the bridge that uses it
-  std::unique_ptr<gfx::DrawBridge> bridge_;
+  std::unique_ptr<gfx::DrawBridge> bridge_, other_;
+  std::unique_ptr<SideBySide> sides_;            // goes before both
   std::set<uint64_t> wanted_;
   RunWatch watch_;
-  std::chrono::steady_clock::duration spent_{};
+  std::chrono::steady_clock::duration spent_{}, written_{};
   static bool save(const std::string& name, const gfx::Scanout::Image& image) {
     FILE* f = std::fopen(name.c_str(), "wb");
     if (!f) return false;
