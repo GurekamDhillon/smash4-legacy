@@ -12,6 +12,12 @@ For a previously validated partial-title diagnostic, add `--game UPDATE_PARENT`
 and `--partial-archives LOOSE_DIR`. The linear oracle and both peer processes
 use the same scope. The report stays diagnostic and cannot approve task 10.
 
+Hero's host can add `--record-progress` to that partial-title matrix command.
+After all six pairs, the runner checks the deltas against the directional
+receipts and updates the active subframe estimate and timeline in the
+local tracker. Repeated evidence for the same revision is a no-op. Keep
+raw reports private. Review and test the tracker diff before pushing.
+
 Each pair repeats one script and impairment schedule with early reports off,
 then on. In `one_way_ms`, element zero describes packets from P1 to P2 and
 element one describes packets from P2 to P1. The corresponding `scheduled_ticks`
