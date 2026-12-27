@@ -18,6 +18,7 @@ if (now != last) draw(now);               // two equal snapshots look the same
 | `place` | Always | The screen. `Closed` in Vanilla, with everything else empty |
 | `players` | Every screen | Both panels, by port, updated from the most recent menu or end-of-game pads |
 | `entry` | Main menu | The lit entry |
+| `practice_available` | Main menu | Show Practice only when the menu offers it. Competitive sessions skip it. |
 | `stage` | Stage select | Where the cursor is |
 | `match` | Game, practice and results | What was confirmed |
 | `playing` | `Place::Play` | `Game`, `Practice` or `Replay` |

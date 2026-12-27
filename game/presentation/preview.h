@@ -52,6 +52,7 @@ struct Preview {
     std::array<std::array<int, OPTIONS>, PORTS> values{};   // and all values of each, in the order of presentation::options
     std::vector<ReplayRow> replays;                 // on the replay screen
     int replay = 0;                                 // the row under the cursor
+    bool practice_available = false;                // uses the same rule as main menu navigation
     bool operator==(const Preview&) const = default;
 };
 
@@ -76,7 +77,10 @@ inline Preview preview(const Menus& menus) {
     for (int i = 0; i < PORTS; ++i) out.players[i] = player_panel(i, menus.fighters().view(i));
     out.playing = menus.playing();
     switch (out.place) {
-    case Place::Main: out.entry = menus.focus(); break;
+    case Place::Main:
+        out.entry = menus.focus();
+        out.practice_available = menus.practice_available();
+        break;
     case Place::Stages:
         out.stage.pick = menus.stage_screen().view();
         out.stage.state = out.stage.pick.stage.empty() ? StagePanel::AnyStage :
