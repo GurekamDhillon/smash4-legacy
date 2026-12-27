@@ -122,7 +122,9 @@ class InputTransport {
   // Early inputs (revision 2). A SAMPLE never moves remote_latest(): only a COMMIT confirms a frame.
   // The samples kept are the peer's early pads for frames after remote_latest(), for prediction.
   void build_sample(int32_t target, const uint8_t pad[kPadWireSize], std::vector<uint8_t>& out);
-  void set_accept_samples(bool on) { accept_samples_ = on; }   // off: every SAMPLE is counted and dropped
+  // Match-owner thread, between ticks. Disabling retires pending predictions
+  // without resetting the peer's trust record or any committed input.
+  void set_accept_samples(bool on);
   bool accept_samples() const { return accept_samples_; }
   const host::early_input::Buffer& samples() const { return samples_; }
   void drop_samples_through(int32_t latest) { samples_.drop_through(latest); }
@@ -183,6 +185,8 @@ class InputTransport {
   TransportStats stats_;
   bool accept_samples_ = false;
   host::early_input::Buffer samples_;
+  int32_t retired_target_ = 0;       // legacy reports lack a revision, so retire the whole target
+  uint32_t retired_revision_ = 0;    // newest valid revision seen while disabled
   uint32_t sample_revision_ = 0;   // never starts over: a sample of an earlier game is older than any of this one
 };
 

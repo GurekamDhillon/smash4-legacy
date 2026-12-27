@@ -118,7 +118,7 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
 .who svg{color:inherit}
 .entry>div p{margin-top:3px;font-size:13px}
 .entry .meta{margin-top:0}
-.tabs{display:flex;align-items:center;gap:6px;margin-bottom:18px}
+.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:18px}
 .tabs button{padding:8px 16px;border-radius:22px;font-size:14px;color:var(--sub);background:#15243e}
 .tabs button[aria-pressed=true]{color:#101931;background:var(--aqua)}
 #connect{display:grid;gap:10px}

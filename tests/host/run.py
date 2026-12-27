@@ -32,6 +32,12 @@ def main():
                     "-I", ROOT / "runtime/ppc", "-I", mono, ROOT / "tests/host/menu_bridge.cpp",
                     ROOT / "net/session_types.cpp", obj, "-o", exe], cwd=OUT, env=env, check=True)
     subprocess.run([exe], cwd=OUT, env=env, check=True, timeout=30)
+    if os.name == "nt":
+        native = OUT / "xinput_provider.exe"
+        subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                        "-I", ROOT / "runtime/ppc", ROOT / "tests/host/xinput_provider.cpp",
+                        "-o", native], cwd=OUT, env=env, check=True)
+        subprocess.run([native], cwd=OUT, env=env, check=True, timeout=30)
 
 
 if __name__ == "__main__":

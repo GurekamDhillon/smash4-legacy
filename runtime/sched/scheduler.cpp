@@ -5,6 +5,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <type_traits>
+#ifdef S4_PROFILE_SLICES
+#include "slice_profile.h"
+#include <chrono>
+#endif
 
 extern "C" void s4_fiber_switch(void** save_sp, void* load_sp);
 
@@ -153,7 +157,16 @@ Ran run(uint64_t until) {
     t.c.core = (uint32_t)core;
     t.c.reserve = 0;                               // another thread may have written there
     current = next;
+#ifdef S4_PROFILE_SLICES
+    const auto begin = profile::observe ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+#endif
     s4_fiber_switch(&host_sp, reinterpret_cast<void*>((uintptr_t)t.host_sp));
+#ifdef S4_PROFILE_SLICES
+    if (profile::observe) {
+      const auto elapsed = std::chrono::steady_clock::now() - begin;
+      profile::observe(next, t.entry, t.c.lr, std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+    }
+#endif
   }
 }
 

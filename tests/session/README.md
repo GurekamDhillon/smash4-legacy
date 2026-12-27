@@ -33,6 +33,35 @@ with exit 4. Two identical non-fixture images must both fail validation
 with exit 5, including when the peer has left while setup ACKs drain.
 Neither failure may produce a success receipt.
 
+### Local input and asymmetric links
+
+On Windows the native fixture executable accepts exactly one source per
+peer. In place of `--script FILE` or `--synthetic-pads`, both participants
+can explicitly choose `--xinput-port N` with a local port number from 1
+through 4. This requires `--loopback` and a valid setup. The port number
+stays local. A poll records host read completion, not a hardware timestamp.
+Disconnect and expiry force one neutral commit even if the controller has
+already reconnected. The scripted test guest remains the only supported
+image. This switch does not launch a real game.
+
+For automated checks use the fake target only. Both targets link the same
+launcher objects. The fake supplies a test reader and the Python harness
+checks the import tables with llvm-readobj before launching paired tests.
+
+```powershell
+cmake --build build/session --target s4_direct_session s4_session_fake headless
+python -B tests/host/run.py --dependencies $dependencies
+python -B tests/host/session_fake.py
+```
+
+The link matrix also compares six directional delay and clock configurations
+with four combinations of peer opt-in. It checks the timing and contents of
+commits and ACKs separately from optional predictions. A round-trip estimate
+cannot identify the true one-way split. Treat any apparent clock offset on
+asymmetric links as a diagnostic. Disabling sample acceptance retires cached
+predictions between ticks, without dropping committed input. A previously
+unseen in-flight packet carries no indication of a local toggle.
+
 Use fresh report paths for every run. Compare the same profiles, scripts and
 landings with and without early updates. Separate late host ticks and stalled
 peer ticks from prediction accuracy. For deterministic packet schedules,

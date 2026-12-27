@@ -64,7 +64,8 @@ public:
     int commits = 0, early = 0, revisions = 0, revised_changes = 0, final_changes = 0;
     explicit Sampler(InputProvider& source) : source(source) {}
     bool poll(int target, Phase phase, os::Pad& result) {
-        if (target != commits || (phase == Phase::Early && previous != Phase::Commit) ||
+        if ((phase != Phase::Early && phase != Phase::Revised && phase != Phase::Commit) ||
+            target != commits || (phase == Phase::Early && previous != Phase::Commit) ||
             (phase == Phase::Revised && previous != Phase::Early)) return false;
         os::Pad raw{};
         host::pad_wire::Bytes packed{};

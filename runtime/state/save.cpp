@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <new>
 #include <optional>
 #include <unordered_set>
 #include <vector>
@@ -61,12 +62,14 @@ template <bool hashing, typename F> static void visit_pages(F f) {
 template <typename F> static void each_dirty(F f) { visit_pages<false>(f); }
 
 bool init() {
-  if (!ppc::g_memory) {
-    ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
-    shadow = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
-    used = new uint8_t[ppc::PAGE_COUNT]();
-    if (!ppc::g_memory || !shadow) return false;
-  }
+  // Keep partial allocations for a retry. Never expose the guest block
+  // before its shadow and dirty-page metadata have both been allocated.
+  if (!used) used = new (std::nothrow) uint8_t[ppc::PAGE_COUNT]();
+  if (!used) return false;
+  if (!shadow) shadow = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+  if (!shadow) return false;
+  if (!ppc::g_memory) ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+  if (!ppc::g_memory) return false;
   each_dirty([](uint32_t p) { used[p] = Unhashed; });
   for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p)
     if (used[p]) { std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = Unused; }
@@ -145,26 +148,35 @@ void save(uint64_t frame) {
 }
 
 bool load(uint64_t frame) {
-  bool found = false;
-  for (const Save& s : saves) found |= s.frame == frame;
-  if (!found) return false;
+  size_t first = 0;
+  while (first < saves.size() && saves[first].frame != frame) ++first;
+  if (first == saves.size()) return false;
   stats.pages_loaded = 0;
-  each_dirty([&](uint32_t p) {                     // back to the newest save...
-    std::memcpy(ppc::g_memory + (size_t)p * PAGE, shadow + (size_t)p * PAGE, PAGE);
+  // A delta holds the value BEFORE the first write after its checkpoint.
+  // Visit deltas oldest first. The first occurrence is exactly the wanted
+  // version, even if later frames and the unsaved head touched the same page.
+  // 2 is private to this synchronous restore. each_dirty clears every marker
+  // before any guest work resumes. No extra page map or counter rollover.
+  constexpr uint8_t restored = 2;
+  for (size_t i = first; i+1 < saves.size(); ++i) {
+    const Save& s = saves[i];
+    for (size_t k = 0; k < s.pages.size(); ++k) {
+      const uint32_t p = s.pages[k];
+      if (ppc::g_dirty[p] == restored) continue;
+      const size_t at = (size_t)p * PAGE;
+      std::memcpy(shadow + at, s.old.data() + k * PAGE, PAGE);
+      ppc::g_dirty[p] = restored;
+    }
+  }
+  each_dirty([&](uint32_t p) {
+    const size_t at = (size_t)p * PAGE;
+    std::memcpy(ppc::g_memory + at, shadow + at, PAGE);
     used[p] = Unhashed;
     ++stats.pages_loaded;
   });
-  while (saves.back().frame != frame) {            // ...then one save at a time
+  while (saves.size() > first+1) {
     spare.push_back(std::move(saves.back()));
     saves.pop_back();
-    const Save& s = saves.back();
-    for (size_t k = 0; k < s.pages.size(); ++k) {
-      const size_t at = (size_t)s.pages[k] * PAGE;
-      std::memcpy(shadow + at, s.old.data() + k * PAGE, PAGE);
-      std::memcpy(ppc::g_memory + at, s.old.data() + k * PAGE, PAGE);
-      used[s.pages[k]] = Unhashed;
-      ++stats.pages_loaded;
-    }
   }
   load_threads(saves.back().threads);
   return true;

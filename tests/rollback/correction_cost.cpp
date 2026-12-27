@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A driver workload matching the checkpoint and digest order in DriverPeer.
+// Diagnostics only. No networking, presentation, sound device, or approval.
+#include "../../runtime/driver/script.h"
+#include "../../runtime/state/save.h"
+#include "../../runtime/sched/scheduler.h"
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+#ifdef S4_PROFILE_SLICES
+#include "../../runtime/sched/slice_profile.h"
+#include <map>
+#include <vector>
+#endif
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using Time = Clock::time_point;
+constexpr size_t depth = 7, count = depth + 1;
+static_assert(driver::MOST_CAPTURES >= count && driver::PLAYERS == 2);
+uint64_t duration(Time start, Time end) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+}
+[[noreturn]] void stop(const char* why) {
+    std::fprintf(stderr, "FAIL frame=%llu field=%s\n", (unsigned long long)driver::frame(), why);
+    std::exit(1);
+}
+#ifdef S4_PROFILE_SLICES
+struct Bucket { uint64_t ns = 0, calls = 0; };
+using Key = std::array<uint32_t,3>;
+std::map<Key, Bucket> buckets;
+void observe(int index, uint32_t entry, uint32_t lr, uint64_t ns) {
+    auto& b = buckets[{uint32_t(index), entry, lr}];
+    b.ns += ns;
+    ++b.calls;
+}
+void summary() {
+    std::vector<std::pair<Key, Bucket>> sorted(buckets.begin(), buckets.end());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b){ return a.second.ns > b.second.ns; });
+    uint64_t total = 0, calls = 0;
+    for (const auto& [k,b] : sorted) { total += b.ns; calls += b.calls; }
+    std::printf("slices %llu %llu\n", (unsigned long long)calls, (unsigned long long)total);
+    for (size_t i = 0; i < std::min<size_t>(40, sorted.size()); ++i) {
+        const auto& [k,b] = sorted[i];
+        std::printf("bucket %u %08X %08X %llu %llu\n", k[0], k[1], k[2],
+                    (unsigned long long)b.calls, (unsigned long long)b.ns);
+    }
+}
+#endif
+
+void checked_step(const driver::Pads& pads) {
+    if (driver::step(pads) != driver::Step::Done) stop("step");
+}
+void load(uint64_t f) {
+    if (!driver::restore(f) || driver::frame() != f) stop("restore");
+}
+struct Point {
+    driver::Hashes hashes;
+    uint32_t swaps;
+    uint64_t frame;
+    bool operator==(const Point&) const = default;
+};
+Point read_point() {
+    return {driver::hashes(), driver::pictures(), driver::frame()};
+}
+struct Cost {
+    uint64_t restore = 0, capture = 0, hash = 0, steps = 0, saved = 0, loaded = 0, switches = 0;
+    uint64_t seven = 0, full = 0;
+};
+void window(const driver::Script& script, unsigned repeats) {
+    const uint64_t first = driver::frame();
+    std::array<driver::Pads,count> pads;
+    std::array<Point,count> oracle;
+    driver::capture();
+    for (size_t n = 0; n < count; ++n) {
+        pads[n] = script.at(first+n);
+        checked_step(pads[n]);
+        oracle[n] = read_point();
+        const auto& h = oracle[n].hashes;
+        std::printf("reference %llu %u %016llX %016llX %016llX %016llX\n",
+                    (unsigned long long)(first+n), oracle[n].swaps, (unsigned long long)h.memory,
+                    (unsigned long long)h.threads, (unsigned long long)h.drawn, (unsigned long long)h.heard);
+    }
+    for (unsigned trial = 0; trial <= repeats; ++trial) for (int port = 0; port < 2; ++port) {
+        load(first);
+        bool changed = false;
+        for (size_t n = 0; n < depth; ++n) {
+            auto input = pads[n];
+            auto& p = input.player[port];
+            if (p.kind == os::PadKind::None) stop("missing-pad");
+            p.left_x = p.left_x >= 0 ? -1.f : 1.f;
+            if (n) driver::capture();
+            checked_step(input);
+            const auto predicted = read_point();
+            changed |= predicted.hashes.memory != oracle[n].hashes.memory ||
+                       predicted.hashes.drawn != oracle[n].hashes.drawn;
+        }
+        std::array<Point,count> actual;
+        Cost t;
+        const auto begin = Clock::now();
+        load(first);
+        const auto loaded = Clock::now();
+        t.loaded = state::stats.pages_loaded;
+        t.restore = duration(begin, loaded);
+        const auto switches = sched::state().switches;
+        for (size_t n = 0; n < count; ++n) {
+            const auto before = Clock::now();
+            if (n) driver::capture();
+            const auto captured = Clock::now();
+#ifdef S4_PROFILE_SLICES
+            if (trial && n < depth) sched::profile::observe = observe;
+#endif
+            checked_step(pads[n]);
+#ifdef S4_PROFILE_SLICES
+            sched::profile::observe = nullptr;
+#endif
+            const auto stepped = Clock::now();
+            actual[n] = read_point();
+            const auto hashed = Clock::now();
+            if (n < depth) {
+                if (n) { t.capture += duration(before,captured); t.saved += state::stats.pages_saved; }
+                t.steps += duration(captured,stepped);
+                t.hash += duration(stepped,hashed);
+            }
+            if (n+1 == depth) {
+                t.seven = duration(begin,hashed);
+                t.switches = sched::state().switches - switches;
+            }
+            if (n+1 == count) t.full = duration(begin,hashed);
+        }
+        for (size_t n = 0; n < count; ++n) {
+            if (actual[n] != oracle[n]) {
+                std::fprintf(stderr,"first differing correction %llu\n",(unsigned long long)(first+n));
+                stop("intermediate");
+            }
+        }
+        if (!trial) continue;
+        std::printf("cost %llu %d %u %d", (unsigned long long)first, port+1, trial, int(changed));
+        for (auto v : {t.restore,t.capture,t.steps,t.hash,t.seven,t.full,t.loaded,t.saved,t.switches})
+            std::printf(" %llu", (unsigned long long)v);
+        std::putchar('\n');
+        std::fflush(stdout);
+    }
+}
+bool number(const char* arg, unsigned& n) {
+    const std::string_view v(arg);
+    auto result = std::from_chars(v.data(), v.data()+v.size(), n);
+    return result.ec == std::errc{} && result.ptr == v.data()+v.size();
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    unsigned first = 0, windows = 0, stride = 0, repeats = 0;
+    if ((argc != 7 && argc != 8 && argc != 9) || !number(argv[3],first) || !number(argv[4],windows) ||
+        !number(argv[5],stride) || !number(argv[6],repeats) || stride < count || !windows || !repeats ||
+        windows > 10000 || repeats > 1000 || windows*repeats > 10000 ||
+        first + uint64_t(windows-1)*stride + count > 100000000) {
+        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]]\n",stderr);
+        return 2;
+    }
+    driver::Script script;
+    std::string why;
+    if (!script.read(argv[2],why)) return 2;
+    os::Options opts{};
+    if (argc >= 8) opts.game = argv[7];
+    if (argc == 9) {
+        opts.probe_update_only = true;
+        opts.partial_archives = argv[8];
+        std::puts("diagnostic incomplete base title");
+    }
+    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns\n", S4_REVISION, S4_COST_DIGEST_MODE,
+#ifdef S4_PROFILE_SLICES
+                1);
+#else
+                0);
+#endif
+    std::fflush(stdout);
+    if (!driver::start(argv[1],opts)) return 1;
+    for (unsigned i = 0; i < windows; ++i) {
+        const uint64_t f = first + uint64_t(i)*stride;
+        while (driver::frame() < f) checked_step(script.at(driver::frame()));
+        if (driver::frame() != f) stop("range");
+        window(script,repeats);
+    }
+#ifdef S4_PROFILE_SLICES
+    summary();
+#endif
+    std::puts("complete diagnostic only");
+    return 0;
+}

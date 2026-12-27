@@ -2,6 +2,7 @@
 // The actual host port allocator, menus, option mapper and wire serializer.
 // Only device reports, content IDs and storage are synthetic.
 #include "../../host/menu_bridge.h"
+#include "../../host/controller_input.h"
 #include "../../host/driver_pad.h"
 #include "../../runtime/driver/play_pads.h"
 #include "../presentation/caller.h"
@@ -216,6 +217,85 @@ void settings() {
     CHECK(before == h.data.all_calls());
 }
 
+uint64_t elapsed;
+uint64_t clock_us() { return elapsed; }
+
+void reports() {
+    using launcher::io::Phase;
+    using State = host::ControllerInput::State;
+    elapsed = 100;
+    host::ControllerInput source(clock_us), other(clock_us);
+    launcher::io::Sampler sampler(source), spectator(other);
+    Pad p;
+    CHECK(!sampler.poll(0, Phase::Commit, p));
+    CHECK(!source.bind(4, PadKind::GameCube, 20000));
+    CHECK(!source.bind(0, PadKind::None, 20000));
+    CHECK(!source.bind(0, PadKind::Pro, 0));
+    CHECK(source.bind(2, PadKind::GameCube, 20000));
+    CHECK(!source.bind(1, PadKind::GameCube, 20000));
+    CHECK(other.bind(0, PadKind::GameCube, 20000));
+    CHECK(sampler.poll(0, Phase::Commit, p) && p.kind == PadKind::None);
+    CHECK(source.last_poll().state == State::Waiting);
+    constexpr host::AdapterCalibration cal{
+        {128,128,128,128,0,0}, {100,100,100,100}, {100,100,100,100,100,100}};
+    std::array<uint8_t,37> data{0x21, 0x10, 2, 0, 128,128,128,128};
+    auto* port = data.data() + 19;
+    port[0] = 0x10;
+    port[1] = 1;
+    port[2] = 2;
+    port[3] = 178;
+    port[4] = 78;
+    port[5] = port[6] = 128;
+    port[7] = 75;
+    elapsed = 6683;
+    CHECK(!source.adapter(1, 99, data, cal));
+    CHECK(!source.adapter(1, 6684, data, cal));
+    CHECK(!source.adapter(1, 6600, {}, cal));
+    CHECK(source.adapter(1, 6600, data, cal));
+    CHECK(other.adapter(1, 6600, data, cal));
+    CHECK(spectator.poll(0, Phase::Commit, p) && p.buttons == PAD_B);
+    CHECK(!sampler.poll(1, Phase::Revised, p));
+    CHECK(!sampler.poll(1, Phase(42), p));
+    CHECK(sampler.poll(1, Phase::Early, p) && p.buttons == (PAD_A | PAD_ZR));
+    CHECK(p.left_x == .5f && p.left_y == -.5f && p.left_trigger == .75f);
+    CHECK(source.last_poll().capture_us == 6600 && source.last_poll().poll_us == 6683);
+    elapsed = 12683;
+    port[1] = port[2] = 0;
+    CHECK(!source.adapter(1, 12600, data, cal));
+    CHECK(!source.adapter(2, 6599, data, cal));
+    CHECK(source.adapter(2, 12600, data, cal));
+    CHECK(sampler.poll(1, Phase::Revised, p) && p.kind == PadKind::GameCube && !p.buttons);
+    CHECK(source.last_poll().poll_us == 12683 && source.last_poll().phase == Phase::Revised);
+    elapsed = 16683;
+    port[1] = 4;
+    CHECK(source.adapter(3, 16680, data, cal));
+    CHECK(sampler.poll(1, Phase::Commit, p) && p.buttons == PAD_X);
+    CHECK(source.last_poll().poll_us == 16683 && source.last_poll().serial == 3);
+    CHECK(sampler.revised_changes == 1 && sampler.final_changes == 1);
+    CHECK(!sampler.poll(1, Phase::Commit, p));
+    port[0] = 0;
+    CHECK(source.adapter(4, elapsed, data, cal));
+    port[0] = 0x10;
+    CHECK(source.adapter(5, elapsed, data, cal));
+    CHECK(sampler.poll(2, Phase::Early, p) && p.kind == PadKind::None);
+    CHECK(sampler.poll(2, Phase::Commit, p) && p.kind == PadKind::None && !p.buttons);
+    CHECK(source.last_poll().state == State::Disconnected);
+    CHECK(sampler.poll(3, Phase::Commit, p) && p.buttons == PAD_X);
+    elapsed += 20000;
+    CHECK(sampler.poll(4, Phase::Early, p) && p.buttons == PAD_X);
+    ++elapsed;
+    CHECK(sampler.poll(4, Phase::Commit, p) && p.kind == PadKind::None);
+    CHECK(source.last_poll().state == State::Expired);
+    CHECK(!source.adapter(6, 16683, data, cal));
+    CHECK(source.adapter(6, elapsed, data, cal));
+    CHECK(sampler.poll(5, Phase::Commit, p) && p.buttons == PAD_X);
+    elapsed += 30000;
+    CHECK(source.adapter(7, elapsed, data, cal));
+    CHECK(sampler.poll(6, Phase::Commit, p) && p.kind == PadKind::None);
+    CHECK(source.last_poll().state == State::Expired);
+    CHECK(sampler.poll(7, Phase::Commit, p) && p.buttons == PAD_X);
+}
+
 void session() {
     // Use the upstream example caller, without treating its empty descriptor
     // as a negotiated session. Inject a separately prepared host baseline.
@@ -263,6 +343,23 @@ void session() {
             }
         }
         CHECK(sampler.early == change + 2 && sampler.revisions == change + 2 && sampler.commits == change + 2);
+        host::ControllerInput live(clock_us), vanilla(clock_us);
+        host::menu::MappedDevice remapped(h.menus, live, i);
+        launcher::io::Sampler legacy_poll(remapped), vanilla_poll(vanilla);
+        const unsigned port = 3 - i;
+        const Pad pro{PadKind::Pro, PAD_A, .417f};
+        CHECK(live.bind(port, PadKind::Pro, 20000) && vanilla.bind(port, PadKind::Pro, 20000));
+        CHECK(!live.report(0, 1, elapsed, pro) && !live.report(port, 1, elapsed, a));
+        CHECK(!live.report(port, 1, elapsed, {PadKind::Pro, PAD_A, 2.f}));
+        CHECK(live.report(port, 1, elapsed, pro) && vanilla.report(port, 1, elapsed, pro));
+        for (auto phase : {Phase::Early, Phase::Revised, Phase::Commit}) {
+            CHECK(legacy_poll.poll(0, phase, decoded) && decoded.buttons == (i ? PAD_A : PAD_B));
+            CHECK(decoded.left_x == .42f);
+            CHECK(vanilla_poll.poll(0, phase, decoded) && decoded.buttons == PAD_A);
+        }
+        CHECK(!live.disconnect(0, 2, elapsed) && live.disconnect(port, 2, elapsed));
+        CHECK(legacy_poll.poll(1, Phase::Commit, decoded) && decoded.kind == PadKind::None);
+        CHECK(vanilla_poll.poll(1, Phase::Commit, decoded) && decoded.buttons == PAD_A);
     }
     launcher::io::SyntheticInput device(0);
     host::menu::MappedDevice local(h.menus, device, 0);
@@ -339,6 +436,7 @@ void seeded() {
 int main() {
     return run_cases("host menu", {{"two ports, readiness and ID binding", players},
         {"P2 disconnect and conflicting inputs", second_port},
+        {"timestamped reports, timeout and reconnect", reports},
         {"preview caller, rematch and replay isolation", session},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});
 }

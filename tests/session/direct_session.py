@@ -190,6 +190,35 @@ class Trial:
             reject(base)
         print("PASS 15 invalid arguments, image and script cases", flush=True)
 
+    def native_args(self):
+        base = self.commands()[0]
+        pos = base.index("--script")
+        bare = base[:pos] + base[pos + 2:]
+        native = bare + ["--xinput-port", "1"]
+        def parse(command, valid=False):
+            # No invitation, so even valid switches must exit before network
+            # setup or any device query. Check the precise rejection stage.
+            result = subprocess.run(command, input="", capture_output=True, text=True,
+                                    timeout=10, creationflags=FLAGS)
+            check(result.returncode == 2 and not result.stdout and
+                  ("invitation" if valid else "Usage:") in result.stderr,
+                  "Unexpected XInput parser result: " + result.stderr)
+        for value in ("", "0", "-1", "01", "5", "65536", "1.0", "2x"):
+            parse(bare + ["--xinput-port", value])
+        parse(bare + ["--xinput-port"])
+        parse(native + ["--xinput-port", "2"])
+        parse(native + ["--synthetic-pads"])
+        parse(base + ["--xinput-port", "2"])
+        direct = native.copy()
+        direct[direct.index("--peer") + 1] = "192.0.2.1:40000"
+        parse(direct)
+        direct[direct.index("--loopback")] = "--direct"
+        parse(direct)
+        parse(native + ["--direct"])
+        for port in range(1, 5):
+            parse(bare + ["--xinput-port", str(port)], valid=sys.platform == "win32")
+        print("PASS XInput parser and loopback restrictions without hardware", flush=True)
+
     def guest_failure(self):
         # Start waits forever, Start+A exits. Trigger after normal frames
         # to check that a successful prefix is never reported as a game.
@@ -224,6 +253,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         run = Trial(args.bin_dir.resolve(), Path(tmp))
         run.invalid()
+        run.native_args()
         run.success("legacy", True)
         run.success("vanilla", False)
         run.success("legacy", True, True)
