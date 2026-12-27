@@ -854,7 +854,16 @@ void depth_offset() {
     s.expect(tint, tint, "a slope of " + std::to_string(slope) + ", not more than " + std::to_string(limit));
   }
   { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); control(1, 0); offset(-16, 0); s.left(GREEN, .5f);
-    if (card) s.refused("polygon offset that is not the same on both sides"); else s.expect(G, R, "only the front moves"); }
+    s.expect(G, R, "only the front moves"); }
+  for (const bool turned : {false, true}) {                          // a front and a back at the same place, both a little farther than the red
+    Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); call("GX2SetPolygonControl", {turned, 0, 0, 0, 2, 2, 1, 1, 0});
+    call("GX2SetPolygonOffset", {}, {-32, 0, -8, 0, 0});              // only the front moves enough
+    const float z = 24 / 16777216.f;                                 // 12 steps
+    s.strip({{-1, 1, z, 1}, {-1, -1, z, 1}, {0, 1, z, 1}, {0, -1, z, 1}}, GREEN); s.strip({{0, -1, z, 1}, {0, 1, z, 1}, {1, -1, z, 1}, {1, 1, z, 1}}, BLUE);
+    s.expect(turned ? R : G, turned ? B : R, turned ? "each side moves by its own numbers, clockwise in front" : "each side moves by its own numbers"); }
+  { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); control(1, 0); offset(-16, 0);
+    call("GX2SetBlendControl", {0, 4, 5, 0, 0, 0, 0, 0}); call("GX2SetColorControl", {0xCC, 1, 0, 1}); s.left(GREEN, .5f);
+    if (card) s.refused("polygon offset that is not the same on both sides"); else s.expect(G, R, "with blending the order counts"); }
   { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED, .5f); call("GX2SetPolygonControl", {0, 0, 1, 0, 2, 2, 1, 0, 0}); offset(-16, 0); s.left(GREEN, .5f);
     s.expect(G, R, "the front moves and the back is not drawn"); }
 }

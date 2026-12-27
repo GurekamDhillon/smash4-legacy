@@ -225,8 +225,9 @@ public:
     const unsigned corners = Primitives::corners(d.shape);
     if (!corners) return fail(latte::primitive(d.shape));
     if (!wide_enough(packet, corners)) return false;
-    float bias[3]{};
-    if (corners == 3 && !offset(packet, to.depth, bias)) return false;
+    float bias[2][3]{};
+    unsigned passes = 1;                                               // 2: the front of all triangles, then the back
+    if (corners == 3 && !offset(packet, to.depth, bias, passes)) return false;
     assume_ = to.assume;
 
     // Shaders
@@ -283,8 +284,8 @@ public:
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
-    const VkPipeline pipeline = make_pipeline(packet, *vertex, *pixel, to, color, depth);
-    if (!pipeline) return false;
+    VkPipeline pipeline[2]{};
+    for (unsigned i = 0; i < passes; ++i) if (!(pipeline[i] = make_pipeline(packet, *vertex, *pixel, to, color, depth, passes == 1 ? 0 : i ? 1 : 2))) return false;
 
     // Pictures drawn and vertices streamed since the last barrier are finished before they are read
     bool wait = from_card && streaming_, looks = false;
@@ -317,13 +318,15 @@ public:
 
     VkDescriptorSet set;
     if (!describe(pixel, views, set)) return false;
-    vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
-    vkCmdSetDepthBias(command_, bias[0], bias[1], bias[2]);
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
+    for (unsigned i = 0; i < passes; ++i) {
+      vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline[i]);
+      vkCmdSetDepthBias(command_, bias[i][0], bias[i][1], bias[i][2]);
+      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
+    }
     for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
       c->drawn = true; c->version = ++versions_;
       if (c->stand_in && to.color[i]->s.format == color::RGB10A2 && (b.color_control >> (8 + i) & 1) && (b.channel_masks >> (4 * i) & 8)) c->rough = true;
@@ -1910,7 +1913,8 @@ private:
     if (f <= 10) return all[f];
     return f == 13 ? VK_BLEND_FACTOR_CONSTANT_COLOR : f == 14 ? VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR : f == 19 ? VK_BLEND_FACTOR_CONSTANT_ALPHA : f == 20 ? VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA : VK_BLEND_FACTOR_MAX_ENUM;
   }
-  VkPipeline make_pipeline(const DrawPacket& packet, const Shader& vertex, const Shader& pixel, const CardDraw& to, const std::array<Image*, 8>& color, const Image* depth) {
+  // hide: sides that this pass leaves out, besides those the game does not want
+  VkPipeline make_pipeline(const DrawPacket& packet, const Shader& vertex, const Shader& pixel, const CardDraw& to, const std::array<Image*, 8>& color, const Image* depth, uint32_t hide) {
     const auto& b = packet.bindings;
     struct Key {
       uint64_t vertex, pixel;
@@ -1936,7 +1940,7 @@ private:
     key.masks = b.channel_masks;
     for (unsigned i = 0; i < 8; ++i) if (!(pixel.from.exported >> i & 1)) key.masks &= ~(15u << 4 * i);
     key.corners = Primitives::corners(packet.draw.shape);
-    if (key.corners == 3) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = b.polygon & 7; }
+    if (key.corners == 3) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
     if (key.corners == 2) key.width = std::bit_cast<uint32_t>(size_);
     if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
     key.coverage = b.alpha_to_mask;
@@ -2078,8 +2082,9 @@ private:
     return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,
-  // Vulkan one for both.
-  bool offset(const DrawPacket& packet, const DepthSurface* depth, float (&bias)[3]) {
+  // Vulkan one for both: when they differ, first all of the front and then all of the back is drawn. That is the same
+  // picture as long as the nearest triangle wins and nothing shines through.
+  bool offset(const DrawPacket& packet, const DepthSurface* depth, float (&bias)[2][3], unsigned& passes) {
     const auto& b = packet.bindings;
     const uint32_t on = b.polygon >> 11 & 3, hidden = b.polygon & 3;
     if (!on || !depth || !(b.depth_control & 2)) return true;
@@ -2087,12 +2092,18 @@ private:
     if (!seen) return true;
     if (!b.written[POLYGON_OFFSET]) return fail("polygon offset never set");
     auto side = [&](unsigned k) { return on >> k & 1 ? std::array<uint32_t, 2>{b.polygon_offset[2 * k], b.polygon_offset[2 * k + 1]} : std::array<uint32_t, 2>{}; };
-    if (seen == 3 && side(0) != side(1)) return fail("polygon offset that is not the same on both sides");
-    const auto s = side(seen & 1 ? 0 : 1);
-    // PA_SU_POLY_OFFSET: slopes in sixteenths of a pixel, constants in steps of the depth buffer
-    bias[0] = std::bit_cast<float>(s[1]); bias[1] = std::bit_cast<float>(b.polygon_offset[4]); bias[2] = std::bit_cast<float>(s[0]) / 16;
-    if (bias[1] != 0 && !limits_offset_) return fail("a limit for polygon offset on this graphics card");
-    for (const float v : bias) if (!std::isfinite(v)) return fail("invalid polygon offset");
+    if (seen == 3 && side(0) != side(1)) {
+      const uint32_t how = b.depth_control >> 4 & 7;
+      if ((b.depth_control & 7) != 6 || !(how == 1 || how == 3 || how == 4 || how == 6) || (b.color_control >> 8 & 255)) return fail("polygon offset that is not the same on both sides");
+      passes = 2;
+    }
+    for (unsigned i = 0; i < passes; ++i) {
+      const auto s = side(passes == 2 ? i : seen & 1 ? 0 : 1);
+      // PA_SU_POLY_OFFSET: slopes in sixteenths of a pixel, constants in steps of the depth buffer
+      bias[i][0] = std::bit_cast<float>(s[1]); bias[i][1] = std::bit_cast<float>(b.polygon_offset[4]); bias[i][2] = std::bit_cast<float>(s[0]) / 16;
+      if (bias[i][1] != 0 && !limits_offset_) return fail("a limit for polygon offset on this graphics card");
+      for (const float v : bias[i]) if (!std::isfinite(v)) return fail("invalid polygon offset");
+    }
     return true;
   }
   // Only the vertices the draw uses, from the first to the last
