@@ -70,7 +70,18 @@ def coverage(console, screens, samples=SAMPLES):
         if len(approximated) != 1 or not match or int(match[1]) > total:
             raise Failed("invalid approximation count")
         approx = int(match[1])
+    # One draw may require multiple assumptions. Keep these occurrences
+    # separate from omitted calls and anisotropic-filter approximations.
+    assumptions = {}
+    for line in console[final:]:
+        if not line.startswith("TAKEN AS"):
+            continue
+        match = re.fullmatch(r"TAKEN AS ([0-9]{1,20}) draws: (.+)", line)
+        if not match or match[2] in assumptions or int(match[1]) > total:
+            raise Failed("invalid assumption count")
+        assumptions[match[2]] = int(match[1])
     return dict(sample_draws=total, sample_draws_omitted=total-drawn,
+                assumption_occurrences=sum(assumptions.values()),
                 sample_draws_approximate=approx, stale_screens=stale)
 
 
@@ -83,7 +94,8 @@ def review(out, report, renderer):
     print(json.dumps(report))
     if bad:
         raise Failed(f"review {len(bad)} missing or blank images starting at frame {bad[0][0]}")
-    if counts["stale_screens"] or counts["sample_draws_omitted"] or counts["sample_draws_approximate"]:
+    if any(counts[key] for key in ("stale_screens", "sample_draws_omitted", "sample_draws_approximate",
+                                   "assumption_occurrences")):
         raise Failed("incomplete renderer coverage, review the private diagnostic")
     print("Inspect samples privately. Output changes alone do not identify fighters, results or rematch.")
 

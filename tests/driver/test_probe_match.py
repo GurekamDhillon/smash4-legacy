@@ -68,13 +68,24 @@ class MatchProbe(unittest.TestCase):
                 "APPROXIMATE 1 draws with an anisotropic filter"]
         result = probe.coverage(logs, rows, [1])
         self.assertEqual(result, dict(sample_draws=5, sample_draws_omitted=2,
-                                      sample_draws_approximate=1, stale_screens=1))
+                                      sample_draws_approximate=1, stale_screens=1, assumption_occurrences=0))
         for bad in ([], ["DRAWN 0 of 0 draws, ..."], ["DRAWN 6 of 5 draws, ..."],
                     logs + ["DRAWN invalid"], logs + ["APPROXIMATE malformed"]):
             with self.assertRaises(probe.Failed):
                 probe.coverage(bad, rows, [1])
         with self.assertRaises(probe.Failed):
             probe.coverage(logs, rows, [1, 2])
+
+    def test_assumptions_are_cumulative_by_reason(self):
+        rows = {1: {"tv": ("new", 10, 1), "gamepad": ("new", 10, 1)}}
+        logs = ["DRAWN 1 of 1 draws, ...", "TAKEN AS 1 draws: zero",
+                "DRAWN 3 of 3 draws, ...", "TAKEN AS 2 draws: zero", "TAKEN AS 2 draws: strip"]
+        counts = probe.coverage(logs, rows, [1])
+        self.assertEqual(counts["assumption_occurrences"], 4)
+        self.assertEqual(counts["sample_draws_omitted"], 0)
+        for line in (logs[-1], "TAKEN AS invalid", "TAKEN AS 4 draws: other"):
+            with self.assertRaises(probe.Failed):
+                probe.coverage(logs + [line], rows, [1])
 
     def test_sample_timeline(self):
         self.assertEqual(sorted(set(probe.SAMPLES)), list(probe.SAMPLES))
