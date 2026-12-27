@@ -4,6 +4,7 @@
 #pragma once
 #include "techniques.h"
 #include "influence.h"
+#include "shield.h"
 #include "../net/session_types.h"
 #include <optional>
 
@@ -49,6 +50,8 @@ struct FighterEvents {
     // DodgeTick::Replace supplies a script override. DamageTick::Release
     // supplies the resolved pre-DI velocity, independently of impact KB.
     influence::Velocity velocity{};
+    // Separate callbacks for a blocked hit. can_sdi gates frozen ticks only.
+    shield::Event guard{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -66,6 +69,7 @@ struct FighterEffects {
     std::optional<Impact> impact{};
     crouch::Stick shift{};
     std::optional<influence::Velocity> launch{};
+    shield::Result guard{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -78,6 +82,7 @@ class RuntimeAdapter {
         Dacus dacus{};
         AirDodgeSlide dodge{};
         influence::Reaction reaction{};
+        shield::Reaction guard{};
     };
     struct State {
         uint64_t frame = 0; // completed driver frames, zero before the first tick
@@ -98,6 +103,8 @@ class RuntimeAdapter {
         if (!std::isfinite(e.speed) || !std::isfinite(e.velocity.x) || !std::isfinite(e.velocity.y))
             return false;
         if (e.landing && (*e.landing < Aerial::Neutral || *e.landing > Aerial::Down)) return false;
+        if (!shield::valid(e.guard) || (e.guard.tick != shield::Tick::None &&
+            e.damage != DamageTick::None && e.damage != DamageTick::Interrupt)) return false;
         if (e.damage == DamageTick::Impact && (!(e.base_knockback >= 0) || !std::isfinite(e.base_knockback) ||
             e.damage_points < 0 || !(e.hitlag_multiplier >= 0) || !std::isfinite(e.hitlag_multiplier) ||
             !(e.minimum_hitlag >= 0) || !std::isfinite(e.minimum_hitlag))) return false;
@@ -124,7 +131,9 @@ class RuntimeAdapter {
 
         const bool damage = e.damage == DamageTick::Impact || e.damage == DamageTick::Frozen ||
                             e.damage == DamageTick::Release;
-        if (damage) f.dodge.interrupt();
+        const bool guarding = e.guard.tick != shield::Tick::None;
+        if (damage || guarding) f.dodge.interrupt();
+        out.guard = f.guard.step(e.guard, main.x, e.can_sdi);
         switch (e.damage) {
         case DamageTick::Impact:
             out.impact = {crouch::knockback(e.pre_hit, e.base_knockback),
@@ -147,7 +156,7 @@ class RuntimeAdapter {
         case DamageTick::Interrupt: f.reaction.reset(); break;
         }
 
-        bool busy = damage || e.hitlag;
+        bool busy = damage || guarding || e.hitlag;
         if (!busy) {
             switch (e.dodge) {
             case DodgeTick::Begin:
