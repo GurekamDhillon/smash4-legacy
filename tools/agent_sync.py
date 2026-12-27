@@ -200,7 +200,20 @@ def revision(value):
     return value[:12] if isinstance(value, str) and re.fullmatch("[a-f0-9]{40}", value) else None
 
 
-def summarize(data, role):
+def review_notice(directory, number, sha):
+    """A host-local hint is valid only while that exact public revision is active."""
+    if directory is None or not revision(sha):
+        return False
+    try:
+        with (directory / f"{number}-{sha}.json").open("rb") as f:
+            receipt = json.loads(f.read(512))
+        return (isinstance(receipt, dict) and type(receipt.get("number")) is int
+                and receipt["number"] == number and receipt.get("head") == sha)
+    except ERRORS:
+        return False
+
+
+def summarize(data, role, review_dir=None):
     if role == "shared":
         assignment = "Shared overview. No individual role selected."
         action = "Confirm ownership before editing. Use --role hero, seimy, peace or t26."
@@ -228,6 +241,8 @@ def summarize(data, role):
         if landed:
             merged.append(item)
             continue
+        if role == "hero" and review_notice(review_dir, number, p.get("head")):
+            item["reviewRequested"] = True
         active.append(item)
         for area in areas:
             target = TOPICS[area][0]
@@ -260,7 +275,7 @@ def markdown(result):
     r = result["relayActivity"]
     lines = [f"# Smash 4 Legacy | {result['role'].upper()} ({result.get('selection', 'explicit')})", result["assignment"], result["guide"],
              result["next_action"], result["dependencies"],
-             "Public snapshot only. Check the linked diffs before editing. Topic matches are provisional.",
+             "Public snapshot with optional host review markers. Check linked diffs before editing. Topic matches are provisional.",
              "Unavailable or unknown at snapshot time: " +
              (", ".join(k for k, v in result["sources"].items() if not v) or "none"),
              f"Relay | {r['commits']} local commits and {r['updates']} updates in {r['minutes']} reported minute buckets. "
@@ -270,7 +285,8 @@ def markdown(result):
         lines.append("## " + key.capitalize() + " PRs")
         for p in result[key]:
             when = ("merged " + (p["merged"] or "unknown")) if key == "merged" else "updated " + (p["updated"] or "unknown")
-            lines.append(f"- [#{p['id']}]({p['url']}) {p['owner']} · {p['status']} · "
+            notice = " · Walter queued review" if p.get("reviewRequested") else ""
+            lines.append(f"- [#{p['id']}]({p['url']}) {p['owner']} · {p['status']}{notice} · "
                          f"{', '.join(p['topics']) or 'review diff'} · {p['head'] or 'unknown head'} · "
                          f"received {p['received'] or 'unknown'} · {when}")
         if not result[key]:
@@ -304,7 +320,8 @@ def main(argv=None):
     try:
         role, selection = detect_role(args.role)
         data = load(args.from_file)
-        result = summarize(data, role)
+        inbox = Path.home() / ".relay-duo" / "smash-review" if role == "hero" and not args.from_file else None
+        result = summarize(data, role, inbox)
         result["selection"] = selection
         result["source"] = "offline" if args.from_file else URL
         if not args.from_file and data.get("githubFallback") is True:
