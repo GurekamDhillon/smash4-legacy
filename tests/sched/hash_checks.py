@@ -23,7 +23,7 @@ MODES = {
 
 
 def run(command, expected, *markers):
-    result = subprocess.run(command, cwd=OUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    result = subprocess.run(command, cwd=command[0].parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=180, text=True)
     print(result.stdout, end="", flush=True)
     if result.returncode != expected or any(m not in result.stdout for m in markers):
@@ -37,21 +37,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default=compiler, help="C++20 compiler using GCC-style options")
     parser.add_argument("--bench", action="store_true")
+    parser.add_argument("--out", type=Path, default=OUT, help="isolated build directory")
     args = parser.parse_args()
     if not args.cxx:
         parser.error("provide --cxx")
     cxx = shutil.which(args.cxx)
     if not cxx:
         parser.error(f"compiler not found: {args.cxx}")
-    OUT.mkdir(parents=True, exist_ok=True)
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
     for mode, (flags, marker) in MODES.items():
         print(f"Checking {mode}", flush=True)
-        exe = OUT / ("hash_" + mode.lower() + (".exe" if sys.platform == "win32" else ""))
+        exe = out / ("hash_" + mode.lower() + (".exe" if sys.platform == "win32" else ""))
         subprocess.run([str(Path(cxx).absolute()), "-std=c++20", "-O3", "-DNDEBUG", "-fno-strict-aliasing",
                         "-ffp-contract=off", *flags, "-I", ROOT / "runtime/ppc",
                         ROOT / "tests/sched/hash_memory.cpp", ROOT / "runtime/state/save.cpp",
-                        ROOT / "runtime/ppc/dispatch.cpp", "-o", exe], cwd=OUT, check=True, timeout=180)
-        bench = ["--bench"] if args.bench and mode == "CACHED" else []
+                        ROOT / "runtime/ppc/dispatch.cpp", "-o", exe], cwd=out, check=True, timeout=180)
+        bench = ["--bench"] if args.bench and mode != "VERIFY" else []
         run([exe, *bench], 0, "differential states", "PASS sparse depth-7 rollback")
         for fault in ("--missed-write", "--missed-zero-write"):
             print(f"{mode} {fault} (intentional)", flush=True)
