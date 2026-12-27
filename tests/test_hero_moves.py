@@ -1,0 +1,100 @@
+"""Private input-free checks for tools/hero_moves.py."""
+from pathlib import Path
+import struct
+import sys
+import unittest
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import hero_moves as moves
+
+
+def words(*values):
+    return struct.pack(f">{len(values)}I", *values)
+
+
+class Fixture:
+    def __init__(self, actor):
+        self.actor = actor
+        self.body = f"fighter/{actor}/script/animcmd/body/"
+        self.pack = f"fighter/{actor}/motion/body/main.pac"
+        self.params = f"param/fighter/fighter_param_vl_{actor}.bin"
+        labels = [kind + "air" + side for kind in ("attack", "landing") for side in moves.SIDES]
+        ids = [zlib.crc32(label.encode()) for label in labels]
+        names = bytearray()
+        offsets = []
+        for label in labels:
+            offsets.append(136 + len(names))
+            names.extend(f"Fit{actor}BodyMainC05{label}.omo\0".encode())
+        assets = [136+len(names)+4*i for i in range(10)]
+        script = words(*moves.SET, *moves.CLEAR, moves.END)
+        index = b"".join(words(key, 56+i*len(script)) for i, key in enumerate(ids[:5]))
+        self.data = {
+            self.pack: b"KCAP" + words(0, 10, 0, *offsets, *assets, *([4]*10)) + names + b"OMO "*10,
+            self.body+"motion.mtable": words(*ids),
+            self.body+"game.bin": b"ACMD"+words(2, 5, 0)+index+script*5,
+            self.params: b"\xff\xff"+bytes(6)+b"\x20"+words(10)+(b"\2\1"*6)*10,
+        }
+
+    @property
+    def files(self):
+        return {k: (0, len(v), len(v), 0) for k, v in self.data.items()}
+
+    def read(self, path):
+        return self.data[path]
+
+    def inspect(self, lags=(4, 5, 6, 7, 8)):
+        refs = {"Mario": {"landingair"+k+"_lag": 5 for k in moves.SIDES}}
+        return moves.audit_fighter(self, self.actor, refs, (3, lags), None)
+
+
+class TestMoves(unittest.TestCase):
+    def test_linkage_and_optional_landings(self):
+        v = moves.summarize([Fixture("mario").inspect()])
+        self.assertEqual((v["linked"], v["landing_scripts"], v["signature_review"]), (5, 0, 0))
+        self.assertEqual((v["native_longer"], v["native_shorter"], v["native_equals_melee"]), (3, 1, 1))
+        o = moves.summarize([Fixture("kamui").inspect()])
+        self.assertEqual((o["linked"], o["veteran_comparisons"], o["native_equals_melee"]), (5, 0, 0))
+
+    def test_one_bad_row(self):
+        f = Fixture("mario")
+        row = f.inspect((1, 1, float("nan"), 1, 1))
+        self.assertEqual(moves.summarize([row])["missing_links"], 1)
+        self.assertIn("error", row["moves"][2])
+
+    def test_duplicate_crc(self):
+        f = Fixture("mario")
+        t = f.body+"motion.mtable"
+        f.data[t] = f.data[t][:4] + f.data[t][:4] + f.data[t][8:]
+        self.assertEqual(moves.summarize([f.inspect()])["missing_links"], 2)
+
+    def test_corrupt_animation_and_script(self):
+        f = Fixture("mario")
+        f.data[f.pack] = f.data[f.pack][:-4]+b"BAD "
+        g = f.body+"game.bin"
+        f.data[g] = f.data[g][:72]+words(0)+f.data[g][76:]
+        self.assertEqual(moves.summarize([f.inspect()])["missing_links"], 2)
+
+    def test_missing_clear_is_review_only(self):
+        f = Fixture("mario")
+        g = f.body+"game.bin"
+        f.data[g] = f.data[g].replace(words(*moves.CLEAR), words(1, 2), 1)
+        checks = moves.summarize([f.inspect()])
+        self.assertEqual((checks["signature_review"], checks["linked"]), (1, 5))
+
+    def test_bad_group_disqualifies_all(self):
+        f = Fixture("mario")
+        f.data[f.params] = f.data[f.params][:-1]
+        self.assertEqual(moves.summarize([f.inspect()])["missing_links"], 5)
+
+    def test_negative_controls(self):
+        with self.assertRaises(ValueError):
+            moves.landing_rows(b"other", {"source": {"decoded_sha256": "stale"}})
+        with self.assertRaises(ValueError):
+            moves.scripts(b"ACMD"+words(2, 1, 0, 42, 4, moves.END))
+        with self.assertRaises(ValueError):
+            moves.probe(words(moves.END))
+
+
+if __name__ == "__main__":
+    unittest.main()

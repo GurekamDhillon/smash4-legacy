@@ -22,9 +22,11 @@ struct Counters {
     int rescued = 0, introduced = 0, both_missed = 0;
 };
 
+enum class LateHints { Immediate, CoalesceLeftStick };
 class DriverPeer {
 public:
-    explicit DriverPeer(int slot, uint64_t start_frame = 0) : local(slot), origin(start_frame) {}
+    explicit DriverPeer(int slot, uint64_t start_frame = 0, LateHints policy = LateHints::Immediate)
+        : local(slot), origin(start_frame), hints(policy) {}
     int confirmed() const { return final; }
     const Counters& counts() const { return stats; }
 
@@ -39,10 +41,20 @@ public:
             link.stats().conflicts || link.stats().gaps) return false;
 
         int first = final + 1;
+        int deferred = 0;
         for (; first <= head; ++first) {
             Bytes remote;
             if (!prediction(link, first, remote)) return false;
-            if (remote != used[first % used.size()]) break;
+            const auto& previous = used[first % used.size()];
+            if (remote == previous) continue;
+            if (hints == LateHints::CoalesceLeftStick && first > link.remote_latest() &&
+                can_defer(link, first, previous, remote)) {
+                if (!deferred) deferred = first;
+                continue;
+            }
+            // Replay all outstanding differences when any correction is due.
+            if (deferred) first = deferred;
+            break;
         }
         const int depth = head + 1 - first;
         if (depth) {
@@ -68,6 +80,8 @@ public:
                 if (link.remote_latest()) link.remote_pad(link.remote_latest(), sample.repeat.data());
             }
             used[n % used.size()] = remote;
+            if (hints == LateHints::CoalesceLeftStick)
+                used_exact[n % used.size()] = early && link.samples().best(n,link.remote_latest())->target == n;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
             begin(n, pads);
@@ -101,6 +115,24 @@ public:
     }
 
 private:
+    // Experiment only: avoid undoing several ticks for a speculative stick
+    // position alone. Never defer a correction to an already applied exact hint,
+    // an edge on another channel, a withdrawal, or an authoritative change.
+    bool can_defer(const mu_net::InputTransport& link, int n, const Bytes& before, const Bytes& after) const {
+        const auto* hint = link.samples().best(n, link.remote_latest());
+        Bytes held{};
+        if (!hint || used_exact[n % used.size()] ||
+            !link.remote_pad(link.remote_latest(),held.data()) || before != held) return false;
+        host::pad_wire::Values a{}, b{};
+        if (!host::pad_wire::decode(before.data(), a) || !host::pad_wire::decode(after.data(), b)) return false;
+        // Full-scale changes on a reliable stream remain immediate. One
+        // quantization step of stick drift alone need not trigger a rollback.
+        if (!link.samples().recent_harm() &&
+            (std::abs(a.axes[0]-b.axes[0]) > 1 || std::abs(a.axes[1]-b.axes[1]) > 1)) return false;
+        a.axes[0] = b.axes[0];
+        a.axes[1] = b.axes[1];
+        return a == b;
+    }
     static bool prediction(const mu_net::InputTransport& link, int n, Bytes& pad, bool* early = nullptr) {
         const auto latest = link.remote_latest();
         if (n <= latest) return link.remote_pad(n, pad.data());
@@ -115,9 +147,11 @@ private:
     }
     int local, head = 0, final = 0;
     uint64_t origin;
+    LateHints hints;
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};
+    std::array<bool, horizon + 1> used_exact{};
     Counters stats{};
 };
 } // namespace s4net

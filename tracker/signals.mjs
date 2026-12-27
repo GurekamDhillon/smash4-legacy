@@ -2,6 +2,12 @@
 // identify a task. File lists take precedence over titles when available.
 export const members=[0,1,2,3]
 const phrases={
+  'graphics-fixture':/\bgraphics comparison\b/,
+  'sixty-fps':/\bframe pacing benchmark\b/,
+  'high-refresh':/\bhigh refresh presentation\b/,
+  'shield-sdi':/\bshield sdi\b/,
+  'roster-catalog':/\bfighter source audit\b/,
+  'live-rollback':/\bpeer correction trial\b/,
   'base-content':/\bbase (?:game|content|dump|archives?)\b/,
   'dlc-content':/\bdlc (?:files|dump|archives?|content)\b/,
   'global-rules':/\b(?:shared values|global rules)\b/,
@@ -18,7 +24,7 @@ const phrases={
   'input-buffer':/\b(?:(?:action|input) buffer(?:ing|s)?|per player action windows?)\b/,
   'rule-fixture':/\brule calculations?\b/,
   'directional-influence':/\b(?:directional influence|di angle|launch di|signed launch steering)\b/,
-  'smash-di':/\b(?:smash di|sdi)\b/,
+  'smash-di':/\b(?:smash di|(?<!shield )sdi)\b/,
   'automatic-di':/\b(?:automatic sdi|asdi)\b/,
   'crouch-cancel':/\bcrouch cancel\w*\b/,
   'auto-l-cancel':/\b(?:auto(?:matic)? l cancel\w*|default to automatic landings)\b/,
@@ -43,6 +49,19 @@ const phrases={
   'content-audit':/\b(?:content inventory|roster audit|outfit inventory|ten whole outfits|outfit export paths)\b/
 }
 const paths=[
+  [/^(?:game|tests\/game)\/shield\.(?:h|cpp)$/, 'shield-sdi'],
+  [/^tools\/hero_moves\.py$/, 'roster-catalog'],
+  [/^tests\/gfx\/(?:compare|latte|reference)\.(?:cpp|h)$/, 'graphics-fixture'],
+  [/^tests\/gfx\/present_pacing\.cpp$/, 'high-refresh'],
+  [/^tests\/gfx\/speed\.cpp$/, 'sixty-fps'],
+  [/^(?:tests\/driver\/test_card_check|tools\/card_check)\.py$/, 'vulkan-output'],
+  [/^runtime\/gfx\/(?:vulkan[^/]*|shaders?)\.(?:cpp|h)$/, 'vulkan-output'],
+  [/^tests\/game\/gesture_fixture\.cpp$/, 'gesture-fixture'],
+  [/^(?:tests\/game\/rule_fixture\.cpp|game\/rule_binding\.h)$/, 'rule-fixture'],
+  [/^tools\/hero_roster\.py$/, 'roster-catalog'],
+  [/^(?:launcher\/outfit_pack\.py|runtime\/files\/outfits\.h)$/, 'costume-selection'],
+  [/^tests\/rollback\/checkpoint_pair\.py$/, 'live-rollback'],
+  [/^(?:host\/confirmed_audio\.h|tests\/session\/session_io\.cpp)$/, 'rewind-output'],
   [/^(?:game|tests)\/presentation\/(?:menus?|menu_pads)\.(?:h|cpp)$/, 'menu-navigation'],
   [/^(?:game|tests)\/presentation\/options\.(?:h|cpp)$/, 'te-access'],
   [/^(?:game|tests|tools)\/presentation\/(?:fighter_screen|screen)\.(?:h|cpp|py)$/, 'fighter-select'],
@@ -74,6 +93,7 @@ function named(title){
   return Object.keys(phrases).filter(id=>phrases[id].test(text) && !(id==='smash-di' && /\bautomatic sdi\b/.test(text)))
 }
 function targets(item){
+  if(item.removedOnly)return []
   if(!item.files?.length)return named(item.title)
   const ids=new Set()
   for(const file of item.files){
@@ -88,7 +108,7 @@ export function pullEvidence(pulls,items){
   return pulls.map(p=>{
     const source=items.find(r=>r?.pr===true&&r.id===p.id&&Array.isArray(r.files)&&r.files.length&&
       (r.head&&p.head?r.head===p.head:Date.parse(r.date)===Date.parse(p.date)))
-    return {...p,files:source?.files}
+    return {...p,files:source?.implemented??source?.files,removedOnly:source?.implemented?.length===0}
   })
 }
 export function localRows(people,activity,now){
@@ -112,8 +132,14 @@ export function localRows(people,activity,now){
 }
 export function estimate(course,report,commits,rows,now,signals={},pulls=[]){
   const published=new Map(), machines=new Map()
+  // Specific implementation files can identify work before the first
+  // reviewed receipt. A title alone cannot start an unreviewed check.
+  const emerging=new Map()
   const credit=(item,points)=>{
-    for(const id of targets(item))published.set(id,Math.max(points,published.get(id)||0))
+    for(const id of targets(item)){
+      published.set(id,Math.max(points,published.get(id)||0))
+      if(item.files?.length&&item.head)emerging.set(id,Math.max(points+5,emerging.get(id)||0))
+    }
   }
   // The caller passes the deduplicated public PRs, including merged work.
   const heads=new Set()
@@ -137,7 +163,13 @@ export function estimate(course,report,commits,rows,now,signals={},pulls=[]){
   let units=0
   for(const s of course.stages)for(const check of s.checks){
     const id=check.id
-    if(report.results?.[id]?.state!=='active')continue
+    const state=report.results?.[id]?.state||'pending'
+    if(state==='pending'&&check.kind!=='approval'){
+      const value=emerging.get(id)||(machines.has(id)?10:0)
+      if(value){signals[id]=value;units+=value}
+      continue
+    }
+    if(state!=='active')continue
     signals[id]=25+(published.get(id)||0)+Math.min(3,machines.get(id)?.size||0)*10
     units+=signals[id]
   }

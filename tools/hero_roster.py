@@ -72,7 +72,7 @@ def legacy_row(code, name, tables, members):
             "without_pac_entry": [s for s in slots if f"{prefix}{s:02}.pac" not in members]}
 
 
-def melee_refs(path):
+def melee_refs(path, *, include_parameters=False):
     # Same FST / DAT layout as melee_stats.py. Read only the required ranges.
     with path.open("rb") as disc:
         size = path.stat().st_size
@@ -120,7 +120,7 @@ def melee_refs(path):
         fox = rows["Fox"]
         require((fox["dash_max_velocity"], fox["gravity"], fox["weight"]) == (2.2, .23, 75.))
         list(prepare.encode({"rules": attrs("Co", prepare.RULES), "fighters": rows}))
-        return set(rows)
+        return rows if include_parameters else set(rows)
 
 
 def aligned_params(blob, motion):

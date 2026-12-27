@@ -137,6 +137,11 @@ Delays are simulated in whole ticks on local UDP. Early samples use scripted
 future inputs with deliberate errors. This cannot measure physical latency,
 confirm a complete match, or authorize online play. Keep logs private.
 
+For an independent experimental arm repeat the same inputs with
+`--ms 80 --coalesce-late-stick` and a separate report. Compare rewinds and
+replayed ticks at the same delay. This policy can wait longer to apply
+late speculative analog motion. The default remains immediate correction.
+
 ## Later private run
 
 Wait for a real matched build and a demonstrated controllable two-player

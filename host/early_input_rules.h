@@ -95,6 +95,9 @@ class Buffer {
     return true;
   }
   bool ignored() const { return ignored_; }
+  // Unlike worse(), this decays with confirmed frames, so one bad sample
+  // cannot permanently change an experimental replay policy.
+  bool recent_harm() const { return bucket_ != 0; }
   // Early pads judged so far, how many were the pad that came, and how many were worse than repeating the one before.
   uint32_t judged() const { return judged_; }
   uint32_t exact() const { return exact_; }

@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--partial-archives", type=Path)
     ap.add_argument("--ms", type=int, nargs="+", default=[80])
     ap.add_argument("--no-early", action="store_true")
+    ap.add_argument("--coalesce-late-stick", action="store_true",
+                    help="experimental replay policy, never changes authoritative corrections")
     ap.add_argument("--compare", action="store_true", help="also repeat 80 ms without samples and with faults")
     args = ap.parse_args()
     if args.partial_archives and not args.game:
@@ -73,6 +75,8 @@ def main():
         ap.error("use 0/40/80/120 ms one-way")
     if args.compare and (args.no_early or 80 not in args.ms):
         ap.error("--compare requires 80 ms and samples")
+    if args.coalesce_late_stick and (args.no_early or args.compare):
+        ap.error("test the experimental arm separately with early samples on")
     if args.report.exists():
         ap.error("use a new report path")
     partial = bool(args.partial_archives)
@@ -90,6 +94,8 @@ def main():
         if partial:
             checkpoint.append(args.partial_archives)
             cmd.extend(["--probe-update-only", "--probe-base-files", args.partial_archives])
+        if args.coalesce_late_stick:
+            checkpoint.append("--coalesce-late-stick")
         subprocess.run(cmd, check=True, timeout=900)
         meta, expected = read_trace(log, args.origin, end, 0, partial=partial)
         print(f"Reference ready at {args.origin}, {len(expected)} consecutive swaps", flush=True)
@@ -105,6 +111,7 @@ def main():
                   f"2 x {args.frames} confirmed, zero differing rows", flush=True)
         scope = "partial-title" if partial else ("external" if args.game else "synthetic")
         report = {"scope": scope + " checkpoint diagnostic, UDP loopback, simulated delay",
+                  "late_stick": "coalesce" if args.coalesce_late_stick else "immediate",
                   "task10_accepted": False, "reference": meta, "runs": runs}
         with args.report.open("x", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2)

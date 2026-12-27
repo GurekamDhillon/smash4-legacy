@@ -30,6 +30,8 @@ void emit(const Packet& p) {
 }
 
 int main(int argc, char** argv) {
+    const bool coalesce = argc > 6 && std::string(argv[argc-1]) == "--coalesce-late-stick";
+    if (coalesce) --argc;
     if (argc != 6 && (argc < 9 || argc > 11 || std::string(argv[6]) != "--from-checkpoint")) return 2;
     const int slot = std::atoi(argv[3]), end = std::atoi(argv[4]), early = std::atoi(argv[5]);
     if (slot < 0 || slot > 1 || end < 1 || end > 100000 || early < 0 || early > 1) return 2;
@@ -61,7 +63,8 @@ int main(int argc, char** argv) {
     check(audio.install(), "audio sink");
     int blocks[2] = {};
     auto begin = [&](int n, const driver::Pads&) { check(audio.begin(n), "audio staging"); };
-    s4net::DriverPeer peer(slot, origin);
+    s4net::DriverPeer peer(slot, origin, coalesce ? s4net::LateHints::CoalesceLeftStick
+                                                 : s4net::LateHints::Immediate);
     mu_net::InputTransport link;
     link.reset(16683);
     link.set_accept_samples(early != 0);
