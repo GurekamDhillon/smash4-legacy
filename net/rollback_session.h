@@ -172,6 +172,7 @@ class RollbackSession {
   uint16_t local_port() const;
   Bytes32 descriptor_digest() const;          // meaningful from Verifying on
   SessionDescriptor descriptor() const;       // with the handshake's keys filled in
+  int local_slot() const;                     // player seat, independent of who dialed
   // The record of the game for result_outbox. False before a game was played.
   bool result(GameResult& out) const;
   // Convenience: result() then write_result() with the session's identity.

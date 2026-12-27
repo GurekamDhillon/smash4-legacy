@@ -1,5 +1,5 @@
 // Dependencies are grouped around player outcomes. Their tests retain
-// individual evidence states, including the one formal first-match blocker.
+// individual evidence states, including external dependencies.
 const groups=[
   ['01','Complete base title','base-content',['update-check','base-content','dlc-content'],
    'The Rivals 2 extract supplied dt00, dt01, ls and resource. The US v304 update supplies the executable. The loader still needs a matching base title and its original media.',
@@ -12,7 +12,10 @@ const groups=[
    'Reduce restore and replay time, then repeat in a full match on two independent machines with early input on and off. Every correction must match and finish under 12 ms.'],
   ['04','Legacy and Vanilla','vanilla-match',['launcher-profiles','profile-sync','direct-handshake','vanilla-match','legacy-match','vanilla-direct','legacy-direct'],
    'Legacy is the default. Two local peers using simulated XInput completed a game and rematch in each profile. Confirmed state, output and inputs agreed. Retail fighter bindings and two separate PCs still need testing.',
-   'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.']
+   'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.'],
+  ['05','4Glory crossplay','live-crossplay',['live-crossplay'],
+   'A real match must stay synchronized between this client and both 4Glory backends. The speed comparison and our local two-player tests cannot establish this.',
+   'Confirm the US update checksum and use authorized peers. Swap sides, force rollback, rematch, compare replays and refuse mismatched mods before play.']
 ]
 const get=id=>document.getElementById(id)
 export function blockers(board,labels,icon){
@@ -30,6 +33,7 @@ export function blockers(board,labels,icon){
     detail.innerHTML='<summary><b>'+n+'</b><strong>'+title+'</strong><span class="tag '+state+'">'+(blocked?'Blocked':state==='active'?'In progress':'To test')+'</span>'+icon('right')+'</summary><div><p></p><p></p><div></div></div>'
     const [why,step]=detail.querySelectorAll('p')
     why.textContent=context
+    if(key==='live-crossplay')why.id='glory-status'
     step.textContent=next
     for(const c of open){
       const a=document.createElement('a')

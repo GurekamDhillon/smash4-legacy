@@ -29,6 +29,7 @@ struct Completed {
 
 class DriverMatch {
     mu_net::RollbackSession& session;
+    const int seat;
     DriverPeer peer;
     host::subframe::Stream subframes;
     std::optional<host::subframe::InputEvents> device;
@@ -49,9 +50,11 @@ class DriverMatch {
     int submitted = 0, advertised = 0;
     bool ready = false;
 public:
-    DriverMatch(mu_net::RollbackSession& session, int local_slot) : session(session), peer(local_slot) {}
+    DriverMatch(mu_net::RollbackSession& session, int local_slot)
+        : session(session), seat(local_slot), peer(local_slot) {}
     bool start() {
-        if (ready || session.state() != mu_net::SessionState::Ready || driver::frame()) return false;
+        if (ready || session.state() != mu_net::SessionState::Ready ||
+            seat != session.local_slot() || driver::frame()) return false;
         const auto& d = session.descriptor();
         game = session.game_index();
         if (!mu_net::validate(d, nullptr) || d.input_delay != 0 || !audio.install()) return false;

@@ -89,7 +89,7 @@ class PredictionTest(unittest.TestCase):
                 for mode, peer in (("play", self.peer), ("noearly", self.off)):
                     peers = [dict(peer, manual_mask=mask) for _ in range(2)]
                     runs.append(dict(test=mode, one_way_ms=ms, game=game, manual_mask=mask, profile="legacy",
-                                     script_sha256=["a", "b"], actions_sha256="actions", peers=peers,
+                                     listener=0, script_sha256=["a", "b"], actions_sha256="actions", peers=peers,
                                      summary=summary(peers)))
         result = compare_runs(runs)
         self.assertEqual(len(result), 5)
@@ -99,7 +99,7 @@ class PredictionTest(unittest.TestCase):
         for bad in (runs[:-1], runs[:-2], runs + [runs[0]]):
             with self.assertRaises(Failed):
                 compare_runs(bad)
-        for key in ("profile", "manual_mask", "script_sha256", "actions_sha256"):
+        for key in ("profile", "listener", "manual_mask", "script_sha256", "actions_sha256"):
             with self.subTest(key=key), self.assertRaises(Failed):
                 compare_runs([dict(runs[0], **{key: "changed"})] + runs[1:])
         with self.assertRaises(Failed):

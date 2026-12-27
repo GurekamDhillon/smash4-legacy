@@ -16,6 +16,28 @@ The launcher is a development build. It can test native boot, run a local rollba
 cmake --build build/session --target session_trial headless s4_direct s4_direct_session s4_session_io_test --parallel 1
 ```
 
+## Check local Vanilla files for 4Glory
+
+Run this offline check with the parent of the extracted USA title folders.
+
+```text
+python -B -m launcher.client --profile vanilla --4glory-check "<title parent>"
+```
+
+The [4Glory setup guide](https://4glory.gg/setup/) specifies USA base
+`0005000010144F00`, update `0005000E10144F00` v304 and optional DLC
+`0005000C10144F00`. Use a regular local parent with one directory per title
+and `code/`, `content/`, `meta/` inside each. The check reads title metadata,
+checks the project's expected paths and computes CRC32 over the entire update
+`code/cross_f.rpx` against the published `0x63FAA900`. The separate
+`legacy_update_matches` flag reports the Legacy target digest for comparison.
+It cannot substitute for 4Glory's check. A null digest result means untested.
+
+Exit 0 means the shallow path, identity, version and CRC checks passed.
+Exit 1 means a setup issue. This cannot verify all payloads, detect every mod,
+authenticate a client or establish crossplay. The check ignores saved settings
+and uses no overlay, profile writes, executable launch or network connection.
+
 ## Check a private Legacy outfit overlay
 
 For an offline 60-frame startup diagnostic, pass a complete US title and a separate staging directory. Rebuild the native headless target with overlay support first.

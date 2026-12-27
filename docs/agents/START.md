@@ -24,6 +24,10 @@ The starting PC runtime uses static recompilation of the owner's Smash 4 executa
 3. Check the files changed in active branches. If a path already has an owner, build the consumer or test against a small interface. Leave the provider a precise request in your PR. Keep the next independent task moving. Do not reimplement working controls or undo someone else's local changes.
 4. Run your role's first reproducible failing case. Work through the whole queue, making small tested commits and updating the same draft PR using your authorized fork workflow. Prefix the title with your role in brackets, especially `[T26]`. Use the same fork account on later commits. Public PRs and merged changes are read automatically. Local events are available only after the owner opts in to Relay on that machine. Cloud agents never need a private Relay key.
 
+## Crossplay dependency
+
+Hero owns the [4Glory connection](../ONLINE-COMPATIBILITY.md). T26 maintains paired input, replay and version-mismatch evidence. Peace labels the connection separately from the For Glory rules. Seimy verifies visible output. Retain ordinary cross-platform matches and the independent speed comparison. Neither establishes 4Glory support.
+
 ## Assignments
 
 Each person starts with four work items. The project score records the scope of the original deliverables. Item count does not measure time or personal productivity.

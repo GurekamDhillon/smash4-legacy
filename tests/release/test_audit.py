@@ -9,9 +9,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import audit
 from test_shootout import receipt
+from test_crossplay import interop, RELEASE
 
 REV = "a" * 40
 OTHER = "b" * 40
@@ -80,6 +82,7 @@ def materialize(root):
     write(root / "platforms.json", results())
     write(root / "reviews.json", records())
     write(root / "shootout.json", receipt(REV))
+    write(root / "crossplay.json", interop(REV, audit.PLATFORMS))
     for platform in audit.PLATFORMS:
         folder = root / "traces" / platform
         folder.mkdir(parents=True)
@@ -157,6 +160,11 @@ class Matrix(unittest.TestCase):
 
 
 class PrivateFolder(unittest.TestCase):
+    def setUp(self):
+        mock = patch.object(audit.crossplay, "release_bytes", return_value=json.dumps(RELEASE).encode())
+        self.live = mock.start()
+        self.addCleanup(mock.stop)
+
     @classmethod
     def setUpClass(cls):
         temp = tempfile.TemporaryDirectory()
@@ -203,9 +211,30 @@ class PrivateFolder(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse(result["release_authorized"])
         self.assertNotIn("sha256", str(result))
+        self.live.assert_called_once_with()
+        self.assertEqual(result["counts"].pop("crossplay")["games"], 96)
         self.assertEqual(result["counts"], {"pilots": 6, "veterans": 23, "newcomers": 1, "costumes": 240,
                                             "alternates": 1, "legal_stages": 1, "moves": 48,
+                                            "platformPairs": 6, "bothRoles": True,
                                             "tested_platforms": 4, "untested_platforms": 0, "compared_frames": 168})
+
+    def test_release_refresh_precedes_approval(self):
+        with patch.object(audit, "decisions") as decisions:
+            for data in (b"{}", b"bad", json.dumps({**RELEASE, "latestVersion": "0.3.19"}).encode()):
+                self.live.return_value = data
+                self.assertEqual(self.cli()[0], 1)
+            self.live.side_effect = ValueError("4Glory release check unavailable")
+            self.assertEqual(self.cli()[0], 1)
+            decisions.assert_not_called()
+
+    def test_receipt_is_bound_to_approval_and_executable(self):
+        path = self.root / "crossplay.json"
+        self.replace(path, path.read_bytes() + b"\n")
+        self.assertIn("stale", self.cli()[1]["error"])
+        data = interop(REV, audit.PLATFORMS)
+        data["builds"]["windows-x64"] = "d"*64
+        write(path, data)
+        self.assertIn("benchmark candidate", self.cli("--measure")[1]["error"])
 
     def test_repeated_difference_and_platform_difference(self):
         folder = self.root / "traces/windows-x64"
@@ -228,6 +257,7 @@ class PrivateFolder(unittest.TestCase):
     def test_measure_cannot_approve(self):
         self.replace(self.root / "decisions.json", b"{}")
         code, result = self.cli("--measure")
+        self.live.assert_not_called()
         self.assertEqual((code, result["status"], result["identity"]), (0, "identity_only", self.identity))
         self.assertFalse(result["release_authorized"])
         self.assertEqual(self.cli()[0], 1)

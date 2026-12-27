@@ -39,6 +39,8 @@ endif()
 add_library(zstd_reader STATIC third_party/zstd/zstddeclib.c)
 add_library(content STATIC "${rt}/files/content.cpp")
 target_link_libraries(content PUBLIC zstd_reader)
+# This shared runtime unit sits outside the generated-game target loop.
+target_compile_options(content PRIVATE -ffp-contract=off)
 add_executable(wua_get tools/wua_get.cpp)
 target_link_libraries(wua_get PRIVATE content)
 if(WIN32)

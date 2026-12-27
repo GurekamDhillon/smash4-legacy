@@ -533,8 +533,8 @@
         },
         {
           "id": "live-crossplay",
-          "name": "Cross-platform matches",
-          "test": "Pair supported platforms in both player roles on separate devices. Compare confirmed state and results under the same settings for each supported pairing.",
+          "name": "Cross-platform matches and 4Glory rollback",
+          "test": "Pair supported platforms in both player roles on separate devices. Compare confirmed state and results under the same settings for each supported pairing. Also require real matches with current 4Glory native and Cemu-Poyo peers, both roles, stock and matching mod profiles, rematches and confirmed rollback parity. Keep waiting if the external client is unavailable.",
           "kind": "network"
         },
         {

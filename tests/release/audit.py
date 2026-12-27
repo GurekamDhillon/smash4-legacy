@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests/rollback")]
 from melee_stats import FILES
 import verify as replay
 import shootout
+import crossplay
 
 VETERANS = frozenset(FILES.values())
 PILOTS = {FILES[n] for n in ("Fox", "Falco", "Marth", "Sheik", "Captain Falcon", "Mario")}
@@ -301,6 +302,12 @@ def inspect(root, catalog_path, revision):
     except ValueError as exc:
         raise Invalid("shootout.json", str(exc)) from None
     need(result["target_met"], "shootout.json", "PC benchmark target missed")
+    platforms_run = sorted(k for k, v in matrix.items() if v["status"] == "passed")
+    interop = strict(read("crossplay.json"), "crossplay.json")
+    try:
+        paired = crossplay.grade(interop, revision, comparison["candidate"], platforms_run)
+    except ValueError as exc:
+        raise Invalid("crossplay.json", str(exc)) from None
     for name in ("CREDITS.md", "LICENSE", "NOTES.md"):
         body = read(name).decode("utf-8")
         need(text(body), name, "empty release document")
@@ -310,7 +317,8 @@ def inspect(root, catalog_path, revision):
     tree, counts = content(root, doc)
     counts.update(pilots=len(PILOTS), veterans=len(VETERANS), newcomers=len(doc["fighters"]) - len(VETERANS),
                   moves=total, legal_stages=len(doc["stages"]), tested_platforms=tested,
-                  untested_platforms=len(PLATFORMS) - tested, compared_frames=frames)
+                  untested_platforms=len(PLATFORMS) - tested, compared_frames=frames,
+                  platformPairs=tested * (tested - 1) // 2, bothRoles=True, crossplay=paired)
     return counts, {"revision": revision, "catalog_sha256": fingerprint,
                     "content_sha256": tree, "evidence_sha256": evidence.hexdigest()}
 
@@ -353,6 +361,11 @@ def main(argv=None):
         if args.measure:
             result.update(status="identity_only", identity=identity)
         else:
+            try:
+                live = strict(crossplay.release_bytes(), "4Glory public release feed")
+                crossplay.require_current(counts["crossplay"]["version"], live)
+            except ValueError as exc:
+                raise Invalid("4Glory public release feed", str(exc)) from None
             decisions(args.candidate, identity)
             result.update(status="records_consistent", revision=args.revision)
     except Invalid as exc:
