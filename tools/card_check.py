@@ -2,9 +2,13 @@
 
     python tools/card_check.py private/complete "<your .wua>"
 
-Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. Brings it up to date, plays GamePad-Pro.txt once and lists what was drawn, what
-was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
+Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. Brings it up to date,
+plays GamePad-Pro.txt once and lists what was drawn, what was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
 earlier frames.txt with --before to check that.
+
+--fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
+plan reckons with a bit over two hours of one core, shared between the ones it may use (--jobs). It runs at low priority,
+can be stopped and goes on where it was. The build given is only read. The game must play exactly as in the other one.
 
 The boot build has no optimization and its functions need a lot of stack, so this program gets 4 MiB for each game thread
 instead of 512 KiB, in a private copy of scheduler.cpp. The normal program keeps its size.
@@ -17,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMES = 3530
@@ -58,7 +63,28 @@ def text(path):
     return data.decode("utf-16" if data[:2] == b"\xff\xfe" else "utf8", errors="replace")
 
 
-def build(folder, out):
+QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+
+
+def optimized(folder, fast):
+    """A second build of the same generated code, with optimization. Returns its folder."""
+    new = fast / "build/game"
+    if (new / "build.ninja").is_file():
+        return new
+    kept = {}
+    for line in (folder / "CMakeCache.txt").read_text(encoding="utf8", errors="replace").splitlines():
+        found = re.match(r"([A-Za-z0-9_]+):[A-Z]+=(.*)$", line)
+        if found and found[1] in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "S4_GENERATED", "S4_REVISION", "S4_SOURCE_SLOTS"):
+            kept[found[1]] = found[2]
+    if not kept.get("S4_GENERATED"):
+        sys.exit("this build does not say where its generated code is")
+    new.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["cmake", "-S", str(ROOT), "-B", str(new), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DS4_BOOT_BUILD=OFF", "-DS4_CHECK_RETURNS=OFF",
+                    *(f"-D{k}={v}" for k, v in kept.items() if v)], check=True, stdout=subprocess.DEVNULL, creationflags=QUIET)
+    return new
+
+
+def build(folder, out, jobs=2):
     """Links headless-card next to headless, with its own scheduler. Returns the program."""
     subprocess.run(["cmake", str(folder)], check=True, stdout=subprocess.DEVNULL)
     source = (ROOT / "runtime/sched/scheduler.cpp").read_text(encoding="utf8")
@@ -70,7 +96,7 @@ def build(folder, out):
     source, found = re.subn(r"\bHOST_STACK\b", "(4u * 1024 * 1024)", source)
     if found < 4:
         sys.exit("scheduler.cpp changed: this tool needs a look")
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     copy = out / "scheduler.cpp"
     if not copy.is_file() or copy.read_text(encoding="utf8") != source:
         copy.write_text(source, encoding="utf8", newline="\n")
@@ -85,7 +111,10 @@ def build(folder, out):
     for name in ("headless.exe", "headless.pdb", "headless.lib") if end else ("headless",):
         ninja = re.sub(r"(?<![\w./-])" + re.escape(name) + r"(?![\w./-])", name.replace("headless", "headless-card"), ninja)
     (folder / "card.ninja").write_text(ninja, encoding="utf8")
-    subprocess.run(["ninja", "-f", "card.ninja", "-j2", "headless-card" + end], cwd=folder, check=True, stdout=subprocess.DEVNULL)
+    with (out / "build-log.txt").open("wb") as log:
+        code = subprocess.run(["ninja", "-f", "card.ninja", f"-j{jobs}", "headless-card" + end], cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET).returncode
+    if code:
+        sys.exit("the build failed. The end of its log:\n" + "\n".join(text(out / "build-log.txt").splitlines()[-15:]))
     return folder / ("headless-card" + end)
 
 
@@ -101,6 +130,8 @@ def main():
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
     parser.add_argument("--before", type=Path, help="frames.txt of an earlier run of the same script")
+    parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
+    parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args()
     if args.timed_match and args.fixture:
@@ -127,7 +158,13 @@ def main():
             parser.error("the .wua was not found")
     if not (folder / "build.ninja").is_file() or not image.is_file():
         parser.error("this folder has no build")
-    program = build(folder, work / "card-src")
+    if args.fast:
+        fast = private / "fast"
+        folder = optimized(folder, fast)
+        print(f"Compiling with optimization, {args.jobs} files at once. Progress: {(fast / 'card-src/build-log.txt').relative_to(private.parent)}", flush=True)
+        program = build(folder, fast / "card-src", args.jobs)
+    else:
+        program = build(folder, work / "card-src", args.jobs)
     out = Path(tempfile.mkdtemp(prefix="card-check-", dir=private))
     script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
     if args.timed_match:
@@ -141,22 +178,23 @@ def main():
     if not args.fixture:
         command += ["--game", str(game)]
     print(f"Playing {args.frames} frames in the background. Results: {out.name}", flush=True)
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    started = time.monotonic()
     with (out / "console.txt").open("wb") as log:
-        code = subprocess.run(command, cwd=out, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=flags, env=dict(os.environ)).returncode
+        code = subprocess.run(command, cwd=out, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET, env=dict(os.environ)).returncode
+    seconds = time.monotonic() - started
     console = text(out / "console.txt").splitlines()
     for line in console:
         if line.startswith(("drawing on", "PICTURE")):
             print(line)
     last = max((i for i, line in enumerate(console) if line.startswith("DRAWN")), default=None)   # the totals of the last report
     for line in console[last:] if last is not None else []:
-        if not line.startswith(("DRAWN", "APPROXIMATE", "LEFT OUT")):
+        if not line.startswith(("DRAWN", "APPROXIMATE", "CARD", "BACK", "BY HAND", "LEFT OUT")):
             break
         print(line)
     lines = (out / "frames.txt").read_text().splitlines() if (out / "frames.txt").is_file() else []
     records = [line for line in lines if line[:1].isdigit()]
     frames = {int(line.split()[0]): line for line in records if len(line.split()) == 6 and line.split()[0].isdigit()}
-    print(f"exit {code}, {len(frames)} of {args.frames} frames")
+    print(f"exit {code}, {len(frames)} of {args.frames} frames in {seconds:.0f} s: {len(frames) / max(seconds, 1e-3):.1f} a second, loading included")
     good = (code == 0 and lines[-1:] == ["complete"] and len(records) == len(frames) == args.frames
             and all(i == frame for i, frame in enumerate(frames)))
     if not args.fixture:

@@ -62,6 +62,11 @@ public:
     std::fprintf(stderr, "DRAWN %llu of %llu draws, %llu streamed vertices, %.1f s spent drawing\n", (unsigned long long)drawn(),
                  (unsigned long long)bridge_->draws(), (unsigned long long)bridge_->streamed(), std::chrono::duration<double>(spent_).count());
     if (bridge_->approximate_draws()) std::fprintf(stderr, "APPROXIMATE %llu draws with an anisotropic filter\n", (unsigned long long)bridge_->approximate_draws());
+    // Where the time goes, for the next thing to make faster
+    if (card_) std::fprintf(stderr, "%s\n", card_->report().c_str());
+    for (const auto& [why, n] : bridge_->scan().read_back()) std::fprintf(stderr, "BACK %llu times: %s\n", (unsigned long long)n, why.c_str());
+    if (bridge_->scan().vertices_back()) std::fprintf(stderr, "BACK %llu times: streamed vertices\n", (unsigned long long)bridge_->scan().vertices_back());
+    for (const auto& [why, n] : bridge_->scan().streams_here()) std::fprintf(stderr, "BY HAND %llu streams, the card could not: %s\n", (unsigned long long)n, why.c_str());
     for (const auto& [why, n] : bridge_->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, why.c_str());
   }
 
