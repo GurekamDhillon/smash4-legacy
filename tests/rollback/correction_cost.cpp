@@ -189,6 +189,7 @@ int main(int argc, char** argv) {
 #ifdef S4_PROFILE_SLICES
     summary();
 #endif
+    if (state::stats.digest_fallback) stop("digest-fallback");
     std::puts("complete diagnostic only");
     return 0;
 }

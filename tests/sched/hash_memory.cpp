@@ -100,7 +100,10 @@ int missed_write(bool empty) {
   *retained=91; // deliberately reuse a pointer after capture without a new mark
   check(!ppc::g_dirty[9]);
   const bool stale=state::hash_memory()!=reference(130);
-#if defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_WATCH_PAGE_DIGESTS)
+  check(!stale);
+  std::puts("PASS write watch saw unmarked write to a used page");
+#elif defined(S4_VERIFY_PAGE_DIGESTS)
   std::fputs("FAIL: verifier did not stop on the missed write\n",stderr);
   return 1;
 #elif defined(S4_CACHE_PAGE_DIGESTS)
@@ -156,7 +159,7 @@ void differential() {
   check(state::hash_memory()==0);
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
-#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
 void unmarked_roundtrip() {
   check(state::init());
   state::keep(2);
@@ -176,7 +179,7 @@ void unmarked_roundtrip() {
       check(!ppc::g_dirty[64]);
     }
   }
-  std::puts("PASS FULL unmarked changes before and after the first hash");
+  std::puts("PASS unmarked changes before and after the first hash");
 }
 #endif
 // Compare against the pre-rewind snapshots as well as the current memory.
@@ -280,17 +283,39 @@ void bench(bool dense) {
 #endif
 }
 int main(int argc,char** argv) {
+#ifdef S4_WATCH_PAGE_DIGESTS
+  if (argc==2 && !std::strcmp(argv[1],"--unwatched")) {
+    // A pre-existing allocation cannot acquire tracking after reservation.
+    ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
+    check(state::init() && state::stats.digest_fallback);
+    ppc::Context c{};
+    ppc::st8(c,ppc::g_memory,page,17);
+    state::save(1);
+    verify();
+    ppc::g_memory[page] = 38;
+    verify();
+    std::puts("PASS untracked mapping forced a full scan");
+    return 0;
+  }
+#endif
   if (argc==2 && !std::strcmp(argv[1],"--missed-write")) return missed_write(false);
   if (argc==2 && !std::strcmp(argv[1],"--missed-zero-write")) return missed_write(true);
   fail_at=1;
   check(!state::init() && !ppc::g_memory);
+#ifndef S4_WATCH_PAGE_DIGESTS
   fail_at=3;
   check(!state::init() && !ppc::g_memory);
+#endif
   fail_at=0;
+#ifdef S4_WATCH_PAGE_DIGESTS
+  // The watched guest has a separate allocation. Only shadow is mocked.
+  check(state::init() && allocation==2);
+#else
   check(state::init() && allocation==4);
+#endif
   differential();
   distinct_restore();
-#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
   unmarked_roundtrip();
 #endif
   rollback_chain();

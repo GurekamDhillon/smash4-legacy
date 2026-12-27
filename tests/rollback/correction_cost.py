@@ -41,7 +41,7 @@ def analyze(lines, reference, first, windows, stride, repeats):
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED) slices=([01]) ns",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns",
                          lines[0])
     require(match, "unknown diagnostic header")
     revision, mode, slices = match.groups()
@@ -78,6 +78,8 @@ def analyze(lines, reference, first, windows, stride, repeats):
                 and sum(t for _, t in buckets) <= totals[1], "inconsistent slice counters")
     summary = dict(revision=revision, mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
                    changed=responses, reference_frames=len(frames), corrected_points=len(samples)*8)
+    for key in ("seven", "full"):
+        summary[key + "_at_or_over_12_ms"] = sum(ns >= 12_000_000 for ns in values[key])
     for name, numbers in values.items():
         scale = 1_000_000 if name in FIELDS[:6] else 1
         summary[name + ("_ms" if scale > 1 else "")] = [round(x/scale,4) for x in (min(numbers),median(numbers),max(numbers))]

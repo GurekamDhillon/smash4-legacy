@@ -38,6 +38,20 @@ class CorrectionTests(unittest.TestCase):
         self.assertFalse(self.read()["instrumented"])
         self.assertEqual(self.read()["mode"],"CACHED")
 
+    def test_threshold_uses_integer_times(self):
+        self.log[10] = self.log[10].replace("410 505", "11999999 12000000")
+        self.log[11] = self.log[11].replace("410 505", "12000000 12000001")
+        for mode in ("WATCH", "WATCH_VERIFY"):
+            self.log[1] = f"correction diagnostic revision=aabbcc0 mode={mode} slices=1 ns"
+            s = self.read()
+            self.assertEqual(s["seven_ms"][0], 12.0)
+            self.assertEqual(s["seven_at_or_over_12_ms"], 1)
+            self.assertEqual(s["full_at_or_over_12_ms"], 2)
+            self.assertEqual(s["mode"], mode)
+        self.log[-1] = "FAIL frame=3008 field=digest-fallback"
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_rejects_incomplete_logs(self):
         for seq, i in [(self.trace,0),(self.log,0),(self.trace,-1),(self.log,-1),(self.log,-3),
                        (self.log,10),(self.log,11),(self.log,5),(self.trace,13)]:

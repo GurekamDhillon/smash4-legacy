@@ -228,7 +228,7 @@ def main():
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
     ap.add_argument("--source-slots", action="store_true", help="check and enable the native numeric slot pilot")
-    ap.add_argument("--page-digests", choices=("full","verify","cached"), default="full",
+    ap.add_argument("--page-digests", choices=("full","verify","cached","watch","watch_verify"), default="full",
                     help="scan all used memory (default), compare both paths, or reuse unchanged page hashes")
     ap.add_argument("--regenerate", action="store_true", help="ignore the private generation receipt and regenerate C++")
     ap.add_argument("--script", type=pathlib.Path, help="what the players press; without it, nothing")

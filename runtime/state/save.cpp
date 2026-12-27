@@ -9,6 +9,9 @@
 #include <optional>
 #include <unordered_set>
 #include <vector>
+#ifdef S4_WATCH_PAGE_DIGESTS
+#include "../platform/page_watch.h"
+#endif
 
 namespace state {
 constexpr uint32_t PAGE = 1u << ppc::PAGE_SHIFT;
@@ -19,7 +22,20 @@ static uint8_t* shadow;                            // guest memory as it was at 
 // just as for rollback. Undo copies below bypass the guest store helpers.
 enum PageState : uint8_t { Unused, Unhashed, Empty, HasDigest };
 static uint8_t* used;                              // any nonzero state counts as used
-#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
+#ifdef S4_WATCH_PAGE_DIGESTS
+static uint8_t* watched;
+static void* written[ppc::PAGE_COUNT];
+static void disable_watch() {
+  watched = nullptr;
+  stats.digest_fallback = true;
+  std::fputs("Guest write tracking unavailable, using full memory scans.\n", stderr);
+#ifdef S4_VERIFY_PAGE_DIGESTS
+  std::fflush(stderr);
+  std::_Exit(87); // a full scan alone cannot verify the write-tracked path
+#endif
+}
+#endif
+#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS) || defined(S4_WATCH_PAGE_DIGESTS)
 struct Digest { uint64_t lane[4]; };
 static Digest digests[ppc::PAGE_COUNT];
 #endif
@@ -68,6 +84,13 @@ bool init() {
   if (!used) return false;
   if (!shadow) shadow = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
   if (!shadow) return false;
+#ifdef S4_WATCH_PAGE_DIGESTS
+  if (!ppc::g_memory) {
+    watched = static_cast<uint8_t*>(platform::map_watched_pages(ppc::BACKING_SIZE));
+    ppc::g_memory = watched;
+  }
+  if (!watched || ppc::g_memory != watched) disable_watch();
+#endif
   if (!ppc::g_memory) ppc::g_memory = static_cast<uint8_t*>(platform::map_pages(ppc::BACKING_SIZE));
   if (!ppc::g_memory) return false;
   each_dirty([](uint32_t p) { used[p] = Unhashed; });
@@ -182,7 +205,7 @@ bool load(uint64_t frame) {
   return true;
 }
 
-#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
+#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS) || defined(S4_WATCH_PAGE_DIGESTS)
 static uint64_t hash_cached() {
   uint64_t h = 0;
   visit_pages<true>([&](uint32_t p) {
@@ -246,6 +269,15 @@ static uint64_t hash_full() {
 #endif
 
 uint64_t hash_memory() {
+#ifdef S4_WATCH_PAGE_DIGESTS
+  // Keep the same set of used/dirty pages as FULL. The OS only
+  // invalidates cached digests. It never clears rollback's dirty bitmap.
+  if (watched && (watched != ppc::g_memory ||
+      !platform::consume_writes<PAGE>(watched, written, [](uint32_t p) {
+        if (used[p] != Unused) used[p] = Unhashed;
+      }))) disable_watch();
+  if (!watched) return hash_full();
+#endif
 #if defined(S4_VERIFY_PAGE_DIGESTS)
   const auto full = hash_full();
   if (full != hash_cached()) {
@@ -254,7 +286,7 @@ uint64_t hash_memory() {
     std::_Exit(86); // fail closed even with NDEBUG, without producing a crash dump
   }
   return full;
-#elif defined(S4_CACHE_PAGE_DIGESTS)
+#elif defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_WATCH_PAGE_DIGESTS)
   return hash_cached();
 #else
   return hash_full();
