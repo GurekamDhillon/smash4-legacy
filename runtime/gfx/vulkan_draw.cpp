@@ -128,7 +128,13 @@ public:
     if (std::any_of(known.begin(), known.end(), [](const auto& e) { return !std::strcmp(e.extensionName, VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); })) {
       VkPhysicalDeviceFeatures2 ask{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &lines};
       vkGetPhysicalDeviceFeatures2(physical_, &ask);
-      plain_lines_ = lines.bresenhamLines;
+      // UHD 630 on this Windows driver includes both terminal pixels in
+      // the separate-lines probe. Default rasterization matches the CPU.
+      VkPhysicalDeviceProperties device{};
+      vkGetPhysicalDeviceProperties(physical_, &device);
+      const bool extra_endpoints = device.vendorID == 0x8086 && device.deviceID == 0x9BC8 &&
+                                   device.driverVersion == 0x194861;
+      plain_lines_ = lines.bresenhamLines && !extra_endpoints;
       lines = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
       lines.bresenhamLines = VK_TRUE;
       if (plain_lines_) { extensions.push_back(VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME); want13.pNext = &lines; }
