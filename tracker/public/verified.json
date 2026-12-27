@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea",
-  "updated": "2026-12-27T05:27:35.564Z",
+  "updated": "2026-12-27T05:45:25.643Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -519,9 +519,20 @@
       }
     },
     "strict-floats": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The generated build disables implicit contraction and strict aliasing. The reference estimate table comparison is still open."
+      "state": "pass",
+      "kind": "source",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3ffb7ace797dc99b2939a7ff8ff14455e206442d",
+      "proof": "tests/oracle/strict_floats.py",
+      "review": "Checked both Release manifests and local reference coefficients",
+      "environment": "local",
+      "metrics": {
+        "generated": 1525,
+        "runtime": 25,
+        "referencePairs": 64,
+        "missing": 0
+      },
+      "note": "After fixing content.cpp, all 1,525 generated files and 25 runtime files in both Release manifests explicitly disabled implicit contraction. All 64 estimate pairs matched the local Dolphin reference. This checks compiler settings and tables only."
     },
     "native-launch": {
       "state": "pass",
@@ -627,18 +638,27 @@
     },
     "main-menu": {
       "state": "active",
-      "at": "2026-12-26T06:09:22.849Z",
-      "note": "The public v9 design is available in Screenshots. It has not been demonstrated inside the game."
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "proof": "tests/presentation/screens.cpp",
+      "milestone": "fixture",
+      "note": "On the separate PR #26 branch, menu drawing tests verified cursor movement, page text and the hidden practice option under competition rules. The original and revised screens still need paired captures."
     },
     "fighter-select": {
       "state": "active",
-      "at": "2026-12-26T06:09:22.849Z",
-      "note": "The v9 design includes player and CPU states. The in-game selection flow has not been verified."
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "proof": "tests/presentation/preview.cpp",
+      "milestone": "fixture",
+      "note": "PR #26 companion tests covered independent player panels, reconnects, team layers, slot ordering and missing portraits. In-game fighter selection and visual comparison still need verification."
     },
     "stage-select": {
       "state": "active",
-      "at": "2026-12-26T06:09:22.849Z",
-      "note": "A v9 design is available. The actual game still needs to select and load the correct stage."
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "proof": "tests/presentation/screens.cpp",
+      "milestone": "fixture",
+      "note": "PR #26 companion tests exercised the 45-entry grid, focus, hidden stages and preview changes. Stage loading and visual comparisons remain open."
     },
     "driver-traces": {
       "state": "pass",
@@ -896,12 +916,12 @@
       "proof": "tests/presentation/test_roster.py"
     },
     "code-menu": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Menu, remapping, persistence and failed saves have isolated test coverage. Game bindings, display and physical controls remain open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/options.cpp"
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/host/menu_bridge.cpp",
+      "milestone": "integration",
+      "note": "The host simulation changed each player’s buffer and the second player’s manual landing option, reopened the profile and checked the session settings. Persistent retail settings remain unverified."
     },
     "te-access": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -912,28 +932,28 @@
       "proof": "tests/host/menu_bridge.cpp"
     },
     "te-friendlies": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Peace’s fixtures tested rotations, rematches and controller loss. T26 owns connecting this flow to deterministic mode rules.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/friendlies.cpp"
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/host/menu_bridge.cpp",
+      "milestone": "integration",
+      "note": "The simulated host refused a rematch after controller loss, resumed on reconnect and retained the selected stage alternate. Rotation and results flow passed menu checks. A live game still needs to complete the sequence."
     },
     "te-training": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Practice controls, frame stepping and saved positions passed synthetic checks. T26 owns the integration tests. A real practice session is still open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/practice.cpp"
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/presentation/practice.cpp",
+      "milestone": "integration",
+      "note": "Practice controls ran against a simulated driver and recording host. Both checkpoint and replay restoration paths were exercised. Retail debug overlays, camera and remaining practice tools need live checks."
     },
     "te-replays": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Peace added replay controls and compatibility checks. T26 owns the cross-process playback checks and host integration tests.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/replays.cpp"
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/host/menu_bridge.cpp",
+      "milestone": "integration",
+      "note": "A simulated host saved two games, started playback, isolated live input and returned to the browser. Related tests covered a full store, retry and a 300-frame toy replay. Cross-process retail playback remains open."
     },
     "menu-navigation": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1615,10 +1635,11 @@
     },
     "roster-catalog": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "58 source records inspected, including all seven DLC fighters and three Mii classes. 448 native sets passed file checks. At least 138 more sets, the move list, Mii assembly and playable coverage remain open.",
-      "proof": "tools/hero_roster.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254"
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "ac66fff6be730a2346a2724b8c86b01ed8edc4c9",
+      "proof": "tests/game/roster_landings.py",
+      "milestone": "fixture",
+      "note": "The landing harness linked 58 native fighter records and 23 veteran references to five landing directions each. All 1,215 controller cases passed. Eight fighters still need source review. Only 448 native outfit sets have passed file checks. Move and outfit coverage remains incomplete."
     },
     "online-0ms": {
       "state": "active",
@@ -1686,8 +1707,75 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-27T04:14:46.100Z",
-      "note": "Seimy estimated 2.81 and 3.08 fps in two headless diagnostic runs using capture timestamps over frames 2,940–3,160. These are single runs. The live window still needs full-match frame times and missed deadlines."
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/gfx/present_pacing.cpp",
+      "milestone": "fixture",
+      "note": "A synthetic present sequence verified frame intervals and excluded timeouts, repair attempts and lost-device events. Earlier headless estimates were 2.81 and 3.08 fps. Live 60 fps performance remains unmeasured."
+    },
+    "training-slots": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/rollback/training_contract.cpp",
+      "milestone": "integration",
+      "note": "The synthetic driver restored distinct branches at the same frame, checked held controls and landing feedback, recovered after termination and cleared old slots after restart. Verify damage and position on the full title."
+    },
+    "training-tech": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/rollback/training_contract.cpp",
+      "milestone": "fixture",
+      "note": "The CPU drill repeated its saved random sequence after a restore in a controlled guest. Each tech choice and real fighter response still need in-game verification."
+    },
+    "training-colors": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/rollback/training_contract.cpp",
+      "milestone": "fixture",
+      "note": "A fixture checked hitstun and actionable tint selection and disabled feedback. The timing and actual pixels on retail fighters need testing."
+    },
+    "live-connection": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/session/direct_session.py",
+      "milestone": "integration",
+      "note": "Eight paired games through the local launcher matched 960 player frames, including scripted and polled inputs and mismatch controls. A second physical computer and a real network path are required."
+    },
+    "vanilla-match": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/session/pair.py",
+      "milestone": "fixture",
+      "note": "The synthetic Vanilla runs emitted zero Legacy actions. Retail launcher switching, vanilla replay comparisons, menus and costumes are still unverified."
+    },
+    "legacy-match": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "tests/game/adapter_fixture.py",
+      "milestone": "fixture",
+      "note": "A synthetic guest changed motion under the Legacy adapter and matched 32 corrected frames. The profile tests checked automatic and manual landings. Real boot, menu flow and switching saves still need verification."
+    },
+    "windows": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "proof": "CMakeLists.txt",
+      "milestone": "partial",
+      "note": "Windows x64 linked both host targets with the optimized generated code. A preceding partial-data run reached frame 12,100 on Windows. Physical controls, audio, complete match and release packaging remain open."
+    },
+    "distribution-privacy": {
+      "state": "active",
+      "at": "2026-12-27T05:45:25.643Z",
+      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "proof": "tests/test_no_game_files.py",
+      "milestone": "fixture",
+      "note": "The public history and ignore checks passed before the previous merge. The eventual distribution archive needs its own inspection and final history check."
     }
   },
   "events": [
@@ -2546,6 +2634,54 @@
       "note": "Both outputs produced images before and after the scripted pause. The first sparse sample window drew 466 of 574 calls. Missing uniforms, vertex data and unsupported texture operations still need review. Sparse diagnostics omit intermediate graphics history and cannot certify full rendering.",
       "at": "2026-12-27T05:27:35.564Z",
       "source": "f05a8df08ba12e4fb5ab2336d5b03809bbd349d9",
+      "author": "Hero"
+    },
+    {
+      "id": "main-menu",
+      "name": "Three screen checks now include the companion branch tests",
+      "note": "On the PR #26 draft, 25 cases passed 7,403 checks across screen drawing, previews and the simulated host. These checks preserve evidence from Peace’s work. They do not certify the merged menus or the final game.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "author": "Hero"
+    },
+    {
+      "id": "te-replays",
+      "name": "Settings, friendlies, training and replays reached host tests",
+      "note": "Nine programs passed 18,202 checks across 64 cases. These tests exercise Peace’s implementation and the offline work assigned to T26. The score follows each checkpoint’s scope. It does not assign authorship to T26.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "author": "Hero"
+    },
+    {
+      "id": "live-connection",
+      "name": "Two gameplay profiles matched 12,000 simulated player frames",
+      "note": "Twenty paired games covered 0, 40, 80 and 120 ms with early input on and off. No confirmed states differed. Early input increased stalls from 79 to 108 in Legacy and 71 to 82 in Vanilla. The tests ran on one Windows host. Separate PCs and a retail match remain open.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "author": "Hero"
+    },
+    {
+      "id": "roster-catalog",
+      "name": "Landing policy tested on every roster row",
+      "note": "The landing harness linked 58 native fighter records and 23 veteran references to five landing directions each. All 1,215 controller cases passed. Eight fighters still need source review. Only 448 native outfit sets have passed file checks. Move and outfit coverage remains incomplete.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "ac66fff6be730a2346a2724b8c86b01ed8edc4c9",
+      "author": "Hero"
+    },
+    {
+      "id": "repeat-match",
+      "name": "All 9,161 recorded states matched with sampled rendering",
+      "note": "The two partial-title runs matched through frame 12,100. Sparse rendering omitted 378 of 8,697 draw calls. Both outputs were blank at frame 10,650 and produced images again later. This leaves the visual result and playable rematch unverified.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "f05a8df08ba12e4fb5ab2336d5b03809bbd349d9",
+      "author": "Hero"
+    },
+    {
+      "id": "strict-floats",
+      "name": "Floating-point settings and 64 estimate pairs verified",
+      "note": "After fixing content.cpp, all 1,525 generated files and 25 runtime files in both Release manifests explicitly disabled implicit contraction. All 64 estimate pairs matched the local Dolphin reference. This checks compiler settings and tables only.",
+      "at": "2026-12-27T05:45:25.643Z",
+      "source": "3ffb7ace797dc99b2939a7ff8ff14455e206442d",
       "author": "Hero"
     }
   ]
