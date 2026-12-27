@@ -210,16 +210,35 @@ static uint64_t hash_cached() {
 #endif
 
 #if !defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
-// Independent original scan. In verification builds this checks every used
+// Independent full scan. In verification builds this checks every used
 // or dirty page, including clean pages cached as all zeros.
+static bool all_zero(const uint8_t* at) {
+  // The digest omits zero pages. Test actual bytes every time, including
+  // unmarked writes. Bound the extra scan for pages with nonzero data.
+  static_assert(PAGE % 256 == 0);
+  uint64_t first;
+  std::memcpy(&first, at, 8);
+  if (first) return false;
+  for (uint32_t i = 0; i < PAGE; i += 256) {
+    uint64_t any = 0;
+    for (uint32_t j = 0; j < 256; j += 8) {
+      uint64_t word;
+      std::memcpy(&word, at + i + j, 8);
+      any |= word;
+    }
+    if (any) return false;
+  }
+  return true;
+}
+
 static uint64_t hash_full() {
   uint64_t h = 0;
   visit_pages<true>([&](uint32_t p) {
-    uint64_t v[4] = {1, 2, 3, 4}, any = 0;
+    uint64_t v[4] = {1, 2, 3, 4};
     const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
+    if (all_zero(at)) return;
     for (uint32_t i = 0; i < PAGE; i += 32)
-      for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; v[k] = (v[k] ^ x) * 0xFF51AFD7ED558CCDull; v[k] ^= v[k] >> 32; }
-    if (!any) return;
+      for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); v[k] = (v[k] ^ x) * 0xFF51AFD7ED558CCDull; v[k] ^= v[k] >> 32; }
     for (uint64_t x : v) { h = (h ^ x ^ p) * 0xC4CEB9FE1A85EC53ull; h ^= h >> 29; }
   });
   return h;

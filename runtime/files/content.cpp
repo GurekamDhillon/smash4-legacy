@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "content.h"
 #include "extracted.h"
+#include "outfits.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@ static uint64_t file_size, data_at, clock_, title_;
 static std::vector<uint8_t> records, names, tree;
 static std::vector<Node> nodes;
 static extracted::Paths loose;
+static outfits::Frozen frozen;
 static std::vector<Cached> cache;
 static std::map<uint64_t, size_t> where;
 
@@ -66,6 +68,13 @@ bool read(int i, uint64_t pos, void* to, uint32_t bytes) {
   if ((size_t)i >= nodes.size() || (!to && bytes)) return false;
   const Node& n = nodes[(size_t)i];
   if (n.dir || pos > n.size || bytes > n.size - pos) return false;
+  if (!frozen.empty()) {
+    const auto it = frozen.find((size_t)i);
+    if (it != frozen.end()) {
+      if (bytes) std::memcpy(to, it->second.data() + pos, bytes);
+      return true;
+    }
+  }
   if (!loose.empty()) return extracted::read(loose[(size_t)i], n.size, pos, to, bytes);
   auto* out = static_cast<uint8_t*>(to);
   for (uint64_t at = n.offset + pos; bytes;) {
@@ -134,16 +143,28 @@ void close() {
   if (file) std::fclose(file);
   file = nullptr; title_ = 0; clock_ = 0;
   nodes.clear(); cache.clear(); where.clear(); records.clear();
-  loose.clear(); names.clear(); tree.clear();
+  frozen.clear(); loose.clear(); names.clear(); tree.clear();
 }
-bool open(const char* path, std::string& problem, bool probe_update_only, const char* partial_archives) {
+bool open(const char* path, std::string& problem, bool probe_update_only, const char* partial_archives,
+          const char* legacy_outfits) {
   close();
   problem.clear();
+  if (legacy_outfits && (probe_update_only || partial_archives || !path || !*legacy_outfits)) {
+    problem = "Legacy outfits require a complete game";
+    return false;
+  }
+  auto finish = [&]() {
+    if (!legacy_outfits) return true;
+    if (title_ == outfits::us && outfits::merge(legacy_outfits, nodes, loose, frozen)) return true;
+    problem = "invalid Legacy outfit pack or incompatible title";
+    close();
+    return false;
+  };
   if (partial_archives && !probe_update_only) { problem = "archive probes require an extracted update"; return false; }
   const std::filesystem::path p{std::u8string(reinterpret_cast<const char8_t*>(path))};
   std::error_code ec;
   if (std::filesystem::is_directory(p, ec)) {
-    if (extracted::mount(p, probe_update_only, partial_archives, title_, nodes, loose, problem)) return true;
+    if (extracted::mount(p, probe_update_only, partial_archives, title_, nodes, loose, problem, legacy_outfits != nullptr)) return finish();
     close();
     return false;
   }
@@ -181,13 +202,17 @@ bool open(const char* path, std::string& problem, bool probe_update_only, const 
   std::vector<Raw> from;
   if (update_version >= 0 && game_version < 0) return bad("the .wua has the update but not the game");
   if (update_version >= 0 && (uint32_t)update_id != (uint32_t)game_id) return bad("the update in the .wua is for another game");
+  if (legacy_outfits && (game_id != outfits::us || update_version != 304 ||
+      lower(update.name) != "0005000e10144f00_v304" ||
+      (lower(game.name) != "0005000010144f00_v16" && lower(game.name) != "0005000010144f00_v0")))
+    return bad("Legacy outfits require the US base game and update v304");
   if (update_version >= 0) from.push_back(update);
   if (game_version >= 0) from.push_back(game); else from.push_back(root);
   title_ = game_id;
   if (!join(from)) return bad("the .wua is damaged");
   for (const Node& n : nodes) if (!n.dir && n.size > 0xFFFFFFFFull) return bad("a file in the .wua is too large");
   std::vector<uint8_t>().swap(names); std::vector<uint8_t>().swap(tree);
-  return true;
+  return finish();
 }
 int find(int folder, const std::string& name) {
   if (folder < 0 || (size_t)folder >= nodes.size() || !nodes[(size_t)folder].dir) return -1;

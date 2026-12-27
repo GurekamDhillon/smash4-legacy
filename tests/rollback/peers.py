@@ -78,7 +78,7 @@ def shutdown(peer):
     peer.stdout.close()
 
 
-def match(paths, expected, ms, early, faults):
+def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=()):
     frames = len(expected)
     lag = (ms * 60 + 1000) // 1001
     queued = defaultdict(list)
@@ -114,8 +114,10 @@ def match(paths, expected, ms, early, faults):
             sock.connect(udp[1-i].getsockname())
         peers = []
         for slot, path in enumerate(paths):
-            p = subprocess.Popen([BINS / ("peer_trial" + EXT), IMAGE, path, str(slot),
-                                  str(frames), str(int(early))], stdin=subprocess.PIPE,
+            p = subprocess.Popen([bins / ("peer_trial" + EXT), image, path, str(slot),
+                                  str(frames), str(int(early)), *checkpoint], stdin=subprocess.PIPE,
+                                 creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+                                 if sys.platform == "win32" else 0,
                                  stdout=subprocess.PIPE, text=True, encoding="ascii")
             stack.callback(shutdown, p)
             peers.append(p)

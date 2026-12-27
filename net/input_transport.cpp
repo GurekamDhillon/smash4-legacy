@@ -101,7 +101,23 @@ void InputTransport::build_ping(uint64_t now_us, std::vector<uint8_t>& out) cons
   w.u32((uint32_t)now_us);
 }
 
+// A sender may simulate up to the rollback horizon past our newest pad,
+// commit at frame + delay, then send a SAMPLE for the next frame. Native
+// peers use zero delay. Transport does not know the negotiated delay, so
+// cover every supported value and enforce the same bound on transmission.
+static constexpr int kSampleLead = kRollbackHorizon + kMaxInputDelay + 1;
+
 void InputTransport::set_accept_samples(bool on) {
+  if (on == accept_samples_) return;
+  if (!on) resume_pending_ = true;
+  else if (resume_pending_) {
+    // An unseen datagram may have a NEWER revision than anything received.
+    // At re-enable, even the fastest peer cannot have received a commit
+    // beyond local_latest_. Retire every target it could already have sent.
+    // Do not extend this boundary with each new commit or repeated enable.
+    resume_after_ = local_latest_ + kSampleLead;
+    resume_pending_ = false;
+  }
   if (!on && !samples_.entries().empty()) {
     retired_target_ = std::max(retired_target_, samples_.entries().back().target);
     samples_.drop_through(retired_target_);  // preserve the spent revisions, last real pad and trust
@@ -111,7 +127,8 @@ void InputTransport::set_accept_samples(bool on) {
 
 void InputTransport::build_sample(int32_t target, const uint8_t pad[kPadWireSize], std::vector<uint8_t>& out) {
   out.clear();
-  if (target < 1 || target >= kGameFrameSpan || !host::pad_wire::valid(pad)) return;
+  if (target < 1 || target >= kGameFrameSpan || target > remote_latest_ + kSampleLead ||
+      !host::pad_wire::valid(pad)) return;
   Writer w(out);
   w.u8(kMsgSample);
   w.u8(kSampleVersion);
@@ -307,7 +324,8 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       const int32_t frame = wire - base_;
       if (frame <= remote_latest_ || frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
       if (!host::pad_wire::valid(pad)) break;
-      if (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_) {
+      if (frame <= resume_after_ ||
+          (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_)) {
         ++stats_.samples_ignored;
         return true;
       }

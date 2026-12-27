@@ -2,7 +2,7 @@
 // Run all three modes and both negative controls with python tests/sched/hash_checks.py.
 // Standalone differential test. Link runtime/state/save.cpp and runtime/ppc/dispatch.cpp.
 // Use -Iruntime/ppc -std=c++20. Build all translation units with the same flags.
-// Default: full scan. -DS4_CACHE_PAGE_DIGESTS enables --bench on synthetic sparse writes.
+// Default: full scan. --bench compares sparse writes against a reference scan.
 // -DS4_VERIFY_PAGE_DIGESTS compares both. In that build, --missed-write and
 // --missed-zero-write MUST exit 86. Run each negative control separately.
 #include "../../runtime/state/save.h"
@@ -156,6 +156,29 @@ void differential() {
   check(state::hash_memory()==0);
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
+#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+void unmarked_roundtrip() {
+  check(state::init());
+  state::keep(2);
+  auto* bytes=ppc::span(64*page,page,true);
+  check(bytes!=nullptr);
+  for (uint8_t original : {0,51}) {
+    std::memset(bytes,original,page);
+    ppc::g_dirty[64]=1;
+    state::save(1);
+    // The first unmarked change precedes any hash of the clean snapshot.
+    // Returning to that snapshot must not reuse the temporary digest.
+    for (uint32_t offset : {page-1,0u,page/2}) {
+      bytes[offset]^=0xff;
+      verify();
+      bytes[offset]^=0xff;
+      verify();
+      check(!ppc::g_dirty[64]);
+    }
+  }
+  std::puts("PASS FULL unmarked changes before and after the first hash");
+}
+#endif
 // Compare against the pre-rewind snapshots as well as the current memory.
 // A cache and an undo chain that agree on the wrong state must still fail.
 void distinct_restore() {
@@ -227,15 +250,16 @@ void rollback_chain() {
   check(state::init() && reference(pages)==0 && state::hash_memory()==0);
   std::puts("PASS sparse depth-7 rollback, branch, repeated loads and rematch");
 }
-#if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
-void bench() {
+#if !defined(S4_VERIFY_PAGE_DIGESTS)
+void bench(bool dense) {
   using Clock=std::chrono::steady_clock;
-  std::memset(ppc::span(0,pages*page,true),0x5a,pages*page);
+  check(state::init());
+  std::memset(ppc::span(0,pages*page,true),dense ? 0x5a : 0,pages*page);
   state::keep(1);
   state::save(0);
   check(reference(pages)==state::hash_memory());
   ppc::Context c{};
-  double old[21],cached[21];
+  double old[21],actual[21];
   for (unsigned n=0;n<21;++n) {
     for (unsigned i=0;i<64;++i) ppc::st32(c,ppc::g_memory,((i*61+n)%pages)*page,n+i);
     uint64_t a=0,b=0;
@@ -243,14 +267,15 @@ void bench() {
       bool full=(n+pass)%2;
       auto begin=Clock::now();
       if (full) a=reference(pages); else b=state::hash_memory();
-      (full?old:cached)[n]=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
+      (full?old:actual)[n]=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
     }
     check(a==b);
     state::save(n+1);
   }
   std::sort(old,old+21);
-  std::sort(cached,cached+21);
-  std::printf("21 pairs, 16 MiB, 64 touched pages per frame: median full %.4f ms, cached %.4f ms\n",old[10],cached[10]);
+  std::sort(actual,actual+21);
+  std::printf("21 pairs, 16 MiB initially %s, 64 touched pages per frame: median reference %.4f ms, state %.4f ms\n",
+              dense ? "dense" : "zero",old[10],actual[10]);
 }
 #endif
 }
@@ -265,11 +290,14 @@ int main(int argc,char** argv) {
   check(state::init() && allocation==4);
   differential();
   distinct_restore();
+#if !defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+  unmarked_roundtrip();
+#endif
   rollback_chain();
   if (argc==1) return 0;
-#if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
-  if (argc==2 && !std::strcmp(argv[1],"--bench")) { bench(); return 0; }
+#if !defined(S4_VERIFY_PAGE_DIGESTS)
+  if (argc==2 && !std::strcmp(argv[1],"--bench")) { bench(true); bench(false); return 0; }
 #endif
-  std::fputs("Unknown option or --bench without a cache-only build\n",stderr);
+  std::fputs("Unknown option or --bench in verification mode\n",stderr);
   return 2;
 }

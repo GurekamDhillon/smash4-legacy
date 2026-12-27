@@ -24,15 +24,16 @@ struct Counters {
 
 class DriverPeer {
 public:
-    explicit DriverPeer(int slot) : local(slot) {}
+    explicit DriverPeer(int slot, uint64_t start_frame = 0) : local(slot), origin(start_frame) {}
     int confirmed() const { return final; }
     const Counters& counts() const { return stats; }
 
-    // Wire frame n starts at driver frame n-1. A sample may correct a prediction,
+    // Wire frame n starts at driver frame origin+n-1. A sample may correct a prediction,
     // but cannot release a single frame to the confirmed-output consumer.
     template<class Begin, class Observe, class Confirm>
     bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm) {
-        if ((local != 0 && local != 1) || driver::frame() != uint64_t(head) ||
+        if ((local != 0 && local != 1) || origin > UINT64_MAX - mu_net::kGameFrameSpan ||
+            driver::frame() != origin + head ||
             link.remote_latest() < final || link.local_latest() < head ||
             link.local_latest() - final > mu_net::kMaxCommitHistory ||
             link.stats().conflicts || link.stats().gaps) return false;
@@ -45,7 +46,7 @@ public:
         }
         const int depth = head + 1 - first;
         if (depth) {
-            if (depth > horizon || !driver::restore(first - 1)) return false;
+            if (depth > horizon || !driver::restore(origin + (first - 1))) return false;
             ++stats.rewinds;
             stats.replayed += depth;
             stats.largest = std::max(stats.largest, depth);
@@ -70,7 +71,7 @@ public:
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
             begin(n, pads);
-            if (driver::step(pads) != driver::Step::Done || driver::frame() != uint64_t(n)) return false;
+            if (driver::step(pads) != driver::Step::Done || driver::frame() != origin + n) return false;
             observe(n);
         }
         const int old_head = head;
@@ -113,6 +114,7 @@ private:
         return true;
     }
     int local, head = 0, final = 0;
+    uint64_t origin;
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};

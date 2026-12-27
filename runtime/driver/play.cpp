@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
   uint64_t frames = 0;
   bool free_running = false;
   os::Options options;
+  bool profile_seen = false;
   const auto args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
@@ -49,6 +50,12 @@ int main(int argc, char** argv) {
     if (!ok) {}
     else if (k == "--image") image = v;
     else if (k == "--game") options.game = v;
+    else if (k == "--profile" && !profile_seen) {
+      profile_seen = true;
+      options.legacy_profile = !std::strcmp(v, "legacy");
+      ok = options.legacy_profile || !std::strcmp(v, "vanilla");
+    }
+    else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--saves") options.saves = v;
     else if (k == "--fast-forward") free_running = !std::strcmp(v, "yes");
     else if (k == "--frames") { const auto r = std::from_chars(v, v + std::strlen(v), frames); ok = r.ec == std::errc{} && !*r.ptr; }
@@ -57,6 +64,7 @@ int main(int argc, char** argv) {
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
 
+  if (!options.valid_outfits()) { std::fputs("outfits require --profile legacy and a complete game\n", stderr); return 2; }
   play::Window window;
   if (!window.open()) { std::fputs("no window\n", stderr); return 1; }
   std::string why;

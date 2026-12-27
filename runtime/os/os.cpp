@@ -103,6 +103,7 @@ static void first_thread(Context& c, uint8_t* m) {       // on core 1, as on the
 bool boot(const char* image, const Options& options) {
   if (!state::init()) return false;
   content::close();
+  if (!options.valid_outfits()) { std::fputs("invalid Legacy outfit request\n", stderr); return false; }
   if (const char* wrong = ppc::load_image(image, allowed)) { std::fprintf(stderr, "%s\n", wrong); return false; }
   game::register_functions();
   bind();
@@ -119,7 +120,13 @@ bool boot(const char* image, const Options& options) {
   register_sound_callbacks();
   register_online_callbacks();
   std::string problem;
-  if ((options.game && !content::open(options.game, problem, options.probe_update_only, options.partial_archives)) || (options.saves && !disk::load(host, options.saves, problem))) { std::fprintf(stderr, "%s\n", problem.c_str()); return false; }
+  if ((options.game && !content::open(options.game, problem, options.probe_update_only,
+                                     options.partial_archives, options.legacy_outfits)) ||
+      (options.saves && !disk::load(host, options.saves, problem))) {
+    content::close();
+    std::fprintf(stderr, "%s\n", problem.c_str());
+    return false;
+  }
   const char name[] = "cross_f.rpx";
   wr32(PROGRAM_ARGS, PROGRAM_ARGS + 8);
   for (uint32_t i = 0; i < sizeof name; ++i) ppc::st8(host, ppc::g_memory, PROGRAM_ARGS + 8 + i, (uint8_t)name[i]);
