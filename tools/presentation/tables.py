@@ -148,6 +148,9 @@ def main(argv=None):
         data, texts = dump.read(CHARACTERS), messages(dump.read(MESSAGES), MESSAGES)
         table, names = characters(data), stage_names(dump, texts)
         bodies = outfits.outfits(dump.files)
+        # The inventory skips fighters with no body or stock icon. Check IDs before counting their slots.
+        expected = set(FIGHTERS).difference(recolor.MIIS)
+        need(bodies.keys() == expected, CHARACTERS, "missing or unexpected fighter in the outfit inventory")
         for fighter, (whole, _) in bodies.items():      # the table and the files say the same, or the order above is wrong
             need(table[fighter][COUNT][2] == whole, fighter, "has another number of costumes in the table than in the files")
             need(all(costume_names(table[fighter], fighter, texts)), fighter, "has a costume without a name")

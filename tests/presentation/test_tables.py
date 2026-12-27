@@ -135,6 +135,16 @@ class Tables(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder).resolve() / "tables"
+            missing = {f: counts for f, counts in whole.items() if f != "fox"}
+            for case, inventory in (("empty", {}), ("missing", missing), ("extra", whole | {"unknown": (8, 8)}),
+                                    ("substitute", missing | {"unknown": (8, 8)})):
+                with self.subTest(inventory=case):
+                    rejected = out.parent / case
+                    status, error = run(rejected, count=inventory)
+                    self.assertEqual(status, 2)
+                    self.assertIn("outfit inventory", error)
+                    self.assertFalse((rejected / tables.CHARACTERS).exists())
+                    self.assertFalse((rejected / "stages.txt").exists())
             self.assertEqual(run()[0], 0)
             self.assertEqual(run(out)[0], 0)
             self.assertEqual((out / "stages.txt").read_bytes(), b"s4-names-1\nField\tThe Field\n")
