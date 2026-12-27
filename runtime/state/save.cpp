@@ -2,6 +2,8 @@
 #include "save.h"
 #include "../platform/pages.h"
 #include "../sched/scheduler.h"
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <optional>
 #include <unordered_set>
@@ -11,7 +13,15 @@ namespace state {
 constexpr uint32_t PAGE = 1u << ppc::PAGE_SHIFT;
 Stats stats;
 static uint8_t* shadow;                            // guest memory as it was at the newest save
-static uint8_t* used;                              // pages that ever held something
+// The dirty bitmap stays authoritative until save/load consumes it. Cache
+// only clean pages. Every write to a page with a cached digest must mark it,
+// just as for rollback. Undo copies below bypass the guest store helpers.
+enum PageState : uint8_t { Unused, Unhashed, Empty, HasDigest };
+static uint8_t* used;                              // any nonzero state counts as used
+#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
+struct Digest { uint64_t lane[4]; };
+static Digest digests[ppc::PAGE_COUNT];
+#endif
 struct Save {
   uint64_t frame;
   std::vector<uint8_t> threads;                    // sched::State, then each live stack
@@ -22,15 +32,33 @@ static std::deque<Save> saves;
 static std::vector<Save> spare;                    // their memory is used again
 static int limit = 16;
 
-template <typename F> static void each_dirty(F f) {
-  static_assert(ppc::PAGE_COUNT % 8 == 0);
-  for (uint32_t i = 0; i < ppc::PAGE_COUNT; i += 8) {
-    uint64_t any; std::memcpy(&any, ppc::g_dirty + i, 8);
+// Skip empty cache lines without changing the dirty flags on hash-only reads.
+// The final partial group holds the three small per-core memories.
+template <bool hashing, typename F> static void visit_pages(F f) {
+  constexpr uint32_t width = 64;
+  uint32_t i = 0;
+  for (; i + width <= ppc::PAGE_COUNT; i += width) {
+    uint64_t any = 0;
+    for (uint32_t j = 0; j < width; j += 8) {
+      uint64_t bits;
+      std::memcpy(&bits, ppc::g_dirty + i + j, 8);
+      any |= bits;
+      if constexpr (hashing) {
+        std::memcpy(&bits, used + i + j, 8);
+        any |= bits;
+      }
+    }
     if (!any) continue;
-    for (uint32_t p = i; p < i + 8; ++p) if (ppc::g_dirty[p]) f(p);
-    std::memset(ppc::g_dirty + i, 0, 8);
+    for (uint32_t p = i; p < i + width; ++p)
+      if (ppc::g_dirty[p] || (hashing && used[p])) f(p);
+    if constexpr (!hashing) std::memset(ppc::g_dirty + i, 0, width);
+  }
+  for (; i < ppc::PAGE_COUNT; ++i) {
+    if (ppc::g_dirty[i] || (hashing && used[i])) f(i);
+    if constexpr (!hashing) ppc::g_dirty[i] = 0;
   }
 }
+template <typename F> static void each_dirty(F f) { visit_pages<false>(f); }
 
 bool init() {
   if (!ppc::g_memory) {
@@ -39,9 +67,9 @@ bool init() {
     used = new uint8_t[ppc::PAGE_COUNT]();
     if (!ppc::g_memory || !shadow) return false;
   }
-  each_dirty([](uint32_t p) { used[p] = 1; });
+  each_dirty([](uint32_t p) { used[p] = Unhashed; });
   for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p)
-    if (used[p]) { std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = 0; }
+    if (used[p]) { std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = Unused; }
   forget();
   sched::init();
   return true;
@@ -105,7 +133,7 @@ void save(uint64_t frame) {
       last->old.insert(last->old.end(), shadow + at, shadow + at + PAGE);
     }
     std::memcpy(shadow + at, ppc::g_memory + at, PAGE);
-    used[p] = 1;
+    used[p] = Unhashed;
     ++stats.pages_saved;
   });
   Save s;
@@ -123,7 +151,7 @@ bool load(uint64_t frame) {
   stats.pages_loaded = 0;
   each_dirty([&](uint32_t p) {                     // back to the newest save...
     std::memcpy(ppc::g_memory + (size_t)p * PAGE, shadow + (size_t)p * PAGE, PAGE);
-    used[p] = 1;
+    used[p] = Unhashed;
     ++stats.pages_loaded;
   });
   while (saves.back().frame != frame) {            // ...then one save at a time
@@ -134,6 +162,7 @@ bool load(uint64_t frame) {
       const size_t at = (size_t)s.pages[k] * PAGE;
       std::memcpy(shadow + at, s.old.data() + k * PAGE, PAGE);
       std::memcpy(ppc::g_memory + at, s.old.data() + k * PAGE, PAGE);
+      used[s.pages[k]] = Unhashed;
       ++stats.pages_loaded;
     }
   }
@@ -141,17 +170,63 @@ bool load(uint64_t frame) {
   return true;
 }
 
-uint64_t hash_memory() {
+#if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
+static uint64_t hash_cached() {
   uint64_t h = 0;
-  for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p) {
-    if (!used[p] && !ppc::g_dirty[p]) continue;
+  visit_pages<true>([&](uint32_t p) {
+    const bool dirty = ppc::g_dirty[p] != 0;
+    if (!dirty && used[p] == Empty) return;
+    Digest value;
+    if (!dirty && used[p] == HasDigest) {
+      value = digests[p];
+    } else {
+      value = {{1, 2, 3, 4}};
+      uint64_t any = 0;
+      const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
+      for (uint32_t i = 0; i < PAGE; i += 32)
+        for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; value.lane[k] = (value.lane[k] ^ x) * 0xFF51AFD7ED558CCDull; value.lane[k] ^= value.lane[k] >> 32; }
+      if (!dirty) {
+        used[p] = any ? HasDigest : Empty;
+        if (any) digests[p] = value;
+      }
+      if (!any) return;
+    }
+    for (uint64_t x : value.lane) { h = (h ^ x ^ p) * 0xC4CEB9FE1A85EC53ull; h ^= h >> 29; }
+  });
+  return h;
+}
+#endif
+
+#if !defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS)
+// Independent original scan. In verification builds this checks every used
+// or dirty page, including clean pages cached as all zeros.
+static uint64_t hash_full() {
+  uint64_t h = 0;
+  visit_pages<true>([&](uint32_t p) {
     uint64_t v[4] = {1, 2, 3, 4}, any = 0;
     const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
     for (uint32_t i = 0; i < PAGE; i += 32)
       for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; v[k] = (v[k] ^ x) * 0xFF51AFD7ED558CCDull; v[k] ^= v[k] >> 32; }
-    if (!any) continue;                            // a page of zeros is the same as an untouched one
+    if (!any) return;
     for (uint64_t x : v) { h = (h ^ x ^ p) * 0xC4CEB9FE1A85EC53ull; h ^= h >> 29; }
-  }
+  });
   return h;
+}
+#endif
+
+uint64_t hash_memory() {
+#if defined(S4_VERIFY_PAGE_DIGESTS)
+  const auto full = hash_full();
+  if (full != hash_cached()) {
+    std::fputs("FATAL: cached guest memory digest differs from full scan\n", stderr);
+    std::fflush(stderr);
+    std::_Exit(86); // fail closed even with NDEBUG, without producing a crash dump
+  }
+  return full;
+#elif defined(S4_CACHE_PAGE_DIGESTS)
+  return hash_cached();
+#else
+  return hash_full();
+#endif
 }
 }  // namespace state

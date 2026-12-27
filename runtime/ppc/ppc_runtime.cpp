@@ -30,7 +30,8 @@ void stswi(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t n) {
 // ---- paired-single loads and stores ----
 static float scale(uint32_t s, bool store) {   // 6-bit signed exponent
   const int e = s & 32 ? (int)s - 64 : (int)s;
-  return std::ldexp(1.0f, store ? e : -e);
+  // Signed six-bit exponents and their negatives always give normal binary32 powers of two.
+  return std::bit_cast<float>(uint32_t(127 + (store ? e : -e)) << 23);
 }
 
 void psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint32_t i) {

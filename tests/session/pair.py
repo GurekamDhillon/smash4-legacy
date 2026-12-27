@@ -81,6 +81,27 @@ def open_pair(paths, delay, count, games, mode, revision, bins=OUT, profile="leg
         return [data.splitlines() for data, err in results]
 
 
+def validate_timing(r):
+    """Reject impossible session timing summaries. Stall and rewind costs can overlap."""
+    ticks, stalls, rewinds = r["ticks"], r["stalls"], r["rewinds"]
+    elapsed, advance, peak = r["elapsed_us"], r["advance_us"], r["max_advance_us"]
+    late, late_stalls, max_late = r["late_ticks"], r["late_stalls"], r["max_late_us"]
+    depth, replayed = r["max_depth"], r["replayed"]
+    if (any(type(r[k]) is not int or r[k] < 0 for k in FIELDS)
+            or not r["count"] or r["count"] + stalls > ticks or rewinds > ticks
+            or depth > 7 or bool(rewinds) != bool(depth)
+            or not max(0, depth + rewinds - 1) <= replayed <= depth * rewinds
+            or not peak <= advance <= min(elapsed, ticks * peak)
+            or not max(0, stalls + late - ticks) <= late_stalls <= min(stalls, late)
+            or late > ticks or max_late > elapsed
+            or bool(late) != (max_late * 60 >= 1001000)):
+        raise Failed("invalid timing measurements")
+    for n, cost in ((rewinds, r["rewind_tick_us"]), (stalls, r["stalled_tick_us"])):
+        # A nonempty subset may still round to zero at microsecond resolution.
+        if cost > min(advance, n * peak) or advance - cost > (ticks - n) * peak:
+            raise Failed("invalid timing subset")
+
+
 def verify(lines, expected, games, slot, mode):
     completed = []
     actions = []
@@ -97,12 +118,7 @@ def verify(lines, expected, games, slot, mode):
             position += 1
         elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
             result = dict(zip(FIELDS, map(int, words[1:-2])))
-            if (not result["count"] <= result["ticks"] or not 0 <= result["late_ticks"] <= result["ticks"]
-                    or not 0 <= result["late_stalls"] <= min(result["stalls"], result["late_ticks"])
-                    or not 0 <= result["advance_us"] <= result["elapsed_us"]
-                    or any(not 0 <= result[key] <= result["advance_us"]
-                           for key in ("max_advance_us", "rewind_tick_us", "stalled_tick_us"))):
-                raise Failed("invalid timing measurements")
+            validate_timing(result)
             if (position != len(expected) or result["count"] != position or result["game"] != len(completed) + 1
                     or not 0 <= result["max_depth"] <= 7 or not result["checksums"]
                     or not 5 * position <= result["audio_blocks"] <= 6 * position

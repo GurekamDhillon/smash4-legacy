@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Standalone differential test. Link runtime/state/save.cpp and runtime/ppc/dispatch.cpp.
+// Use -Iruntime/ppc -std=c++20. Build all translation units with the same flags.
+// Default: full scan. -DS4_CACHE_PAGE_DIGESTS enables --bench on synthetic sparse writes.
+// -DS4_VERIFY_PAGE_DIGESTS compares both. In that build, --missed-write and
+// --missed-zero-write MUST exit 86. Run each negative control separately.
+#include "../../runtime/state/save.h"
+#include "../../runtime/sched/scheduler.h"
+#include "../../runtime/platform/pages.h"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
+
+namespace {
+constexpr uint32_t page = 1u << ppc::PAGE_SHIFT, pages = 4096;
+constexpr uint32_t tail = ppc::PAGE_COUNT-1;
+void check(bool ok) { if (!ok) { std::fputs("hash_memory check failed\n",stderr); std::exit(1); } }
+}
+
+// Reserve the guest layout but touch only the first 16 MiB and final locked cache page.
+namespace platform {
+void* map_pages(size_t bytes) {
+#ifdef _WIN32
+  auto* p = static_cast<uint8_t*>(VirtualAlloc(nullptr,bytes,MEM_RESERVE,PAGE_READWRITE));
+  check(p && VirtualAlloc(p,pages*page,MEM_COMMIT,PAGE_READWRITE));
+  check(VirtualAlloc(p+bytes-page,page,MEM_COMMIT,PAGE_READWRITE));
+#else
+  auto* p = mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+  check(p != MAP_FAILED);
+#endif
+  return p;
+}
+}
+namespace sched {
+State& state() { static State s{}; return s; }
+void init() {}
+uint8_t* host_stack_top(int) { std::abort(); }
+}
+namespace ppc {
+alignas(8) uint8_t g_dirty[PAGE_COUNT];
+[[noreturn]] void fatal(Context&,const char*,uint32_t) { std::abort(); }
+}
+
+namespace {
+// Scan every page in the test's address range, independent of dirty flags and cache.
+uint64_t reference(uint32_t count) {
+  uint64_t h = 0;
+  for (uint32_t n=0; n<=count; ++n) {
+    const uint32_t p = n==count ? tail : n;
+    uint64_t v[4] = {1,2,3,4}, any = 0;
+    for (uint32_t i=0;i<page;i+=32) {
+      for (int k=0;k<4;++k) {
+        uint64_t x;
+        std::memcpy(&x,ppc::g_memory+size_t(p)*page+i+k*8,8);
+        any |= x;
+        v[k]=(v[k]^x)*0xFF51AFD7ED558CCDull;
+        v[k]^=v[k]>>32;
+      }
+    }
+    if (any) for (uint64_t x:v) { h=(h^x^p)*0xC4CEB9FE1A85EC53ull; h^=h>>29; }
+  }
+  return h;
+}
+int checked;
+void verify() {
+  const auto expected=reference(130);
+  static std::array<uint8_t,ppc::PAGE_COUNT> flags;
+  static std::array<uint8_t,130*page> ram;
+  static std::array<uint8_t,page> last;
+  std::memcpy(flags.data(),ppc::g_dirty,flags.size());
+  std::memcpy(ram.data(),ppc::g_memory,ram.size());
+  std::memcpy(last.data(),ppc::g_memory+size_t(tail)*page,page);
+  for (int i=0;i<2;++i) {
+    check(state::hash_memory()==expected);
+    check(!std::memcmp(flags.data(),ppc::g_dirty,flags.size()));
+    check(!std::memcmp(ram.data(),ppc::g_memory,ram.size()));
+    check(!std::memcmp(last.data(),ppc::g_memory+size_t(tail)*page,page));
+  }
+  ++checked;
+}
+int missed_write(bool empty) {
+  check(state::init());
+  state::keep(2);
+  auto* retained=ppc::span(9*page+23,1,true);
+  check(retained!=nullptr);
+  *retained=empty ? 0 : 37;
+  state::save(0);
+  verify(); // cache a clean page, including the all-zero fast path
+  *retained=91; // deliberately reuse a pointer after capture without a new mark
+  check(!ppc::g_dirty[9]);
+  const bool stale=state::hash_memory()!=reference(130);
+#if defined(S4_VERIFY_PAGE_DIGESTS)
+  std::fputs("FAIL: verifier did not stop on the missed write\n",stderr);
+  return 1;
+#elif defined(S4_CACHE_PAGE_DIGESTS)
+  check(stale); // prove the cached path actually ran
+  std::puts("PASS negative control: unmarked write reproduced stale cache");
+#else
+  check(!stale);
+  std::puts("PASS full scan saw unmarked write to a used page");
+#endif
+  return 0;
+}
+void differential() {
+  ppc::Context c{};
+  check(state::init());
+  verify();
+  state::keep(8);
+  for (unsigned i=0;i<24;++i) {
+    const auto f=8*i;
+    state::save(f);
+    verify();
+    for (uint32_t k=1;k<8;++k) {
+      ppc::st32(c,ppc::g_memory,64*page-2,k*0x1020304+i);
+      ppc::st8(c,ppc::g_memory,ppc::LC_BASE+2*ppc::LC_STEP+ppc::LC_SIZE-1,k);
+      std::memset(ppc::span((k*17)*page, page,true),k%2 ? i+1 : 0,page);
+      verify();
+      ppc::st8(c,ppc::g_memory,64*page-1,37+k);
+      verify();
+      state::save(f+k);
+      verify();
+      std::memset(ppc::span(k*page,page,true),0,page);
+      state::save(f+k); // replace same-frame capture
+      verify();
+    }
+    ppc::st32(c,ppc::g_memory,17*page,i+3);
+    verify();
+    check(!state::load(f+8));
+    verify();
+    check(state::load(f+7)); // dirty undo
+    verify();
+    check(state::load(f));   // cached clean pages revert through multiple deltas
+    verify();
+    check(state::hash_memory()==0);
+  }
+  ppc::st32(c,ppc::g_memory,0,5);
+  state::save(200);
+  verify();
+  state::forget();
+  verify();
+  ppc::st8(c,ppc::g_memory,100*page,6);
+  verify();
+  check(state::init());
+  verify();
+  check(state::hash_memory()==0);
+  std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
+}
+#if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+void bench() {
+  using Clock=std::chrono::steady_clock;
+  std::memset(ppc::span(0,pages*page,true),0x5a,pages*page);
+  state::keep(1);
+  state::save(0);
+  check(reference(pages)==state::hash_memory());
+  ppc::Context c{};
+  double old[21],cached[21];
+  for (unsigned n=0;n<21;++n) {
+    for (unsigned i=0;i<64;++i) ppc::st32(c,ppc::g_memory,((i*61+n)%pages)*page,n+i);
+    uint64_t a=0,b=0;
+    for (int pass=0;pass<2;++pass) {
+      bool full=(n+pass)%2;
+      auto begin=Clock::now();
+      if (full) a=reference(pages); else b=state::hash_memory();
+      (full?old:cached)[n]=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
+    }
+    check(a==b);
+    state::save(n+1);
+  }
+  std::sort(old,old+21);
+  std::sort(cached,cached+21);
+  std::printf("21 pairs, 16 MiB, 64 touched pages per frame: median full %.4f ms, cached %.4f ms\n",old[10],cached[10]);
+}
+#endif
+}
+int main(int argc,char** argv) {
+  if (argc==2 && !std::strcmp(argv[1],"--missed-write")) return missed_write(false);
+  if (argc==2 && !std::strcmp(argv[1],"--missed-zero-write")) return missed_write(true);
+  differential();
+  if (argc==1) return 0;
+#if defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS)
+  if (argc==2 && !std::strcmp(argv[1],"--bench")) { bench(); return 0; }
+#endif
+  std::fputs("Unknown option or --bench without a cache-only build\n",stderr);
+  return 2;
+}

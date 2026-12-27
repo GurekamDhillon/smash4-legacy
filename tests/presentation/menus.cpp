@@ -144,6 +144,22 @@ void options_and_replays() {
         CHECK(p.go(me, PAD_A, Place::Fighters));
     }
 }
+void disconnect_on_stage_select() {
+    for (int missing : {0, 1}) {
+        Player p;
+        p.to_stages();
+        const auto kind = p.held.player[missing].kind;
+        p.held.player[missing].kind = PadKind::None;
+        CHECK(p.go(1 - missing, PAD_A, Place::Fighters));
+        CHECK(!p.menus.game().players[missing].plugged);
+        CHECK(p.press(1 - missing, PAD_PLUS) == Go::Stay);
+        p.held.player[missing].kind = kind;
+        CHECK(p.menus.frame(p.held) == Go::Stay);
+        CHECK(p.go(missing, PAD_PLUS, Place::Stages));
+        CHECK(p.press(missing, PAD_A) == Go::Game);
+        CHECK(p.end() == Go::Moved && p.menus.place() == Place::Results);
+    }
+}
 void nothing_to_offer() {
     Player p;
     for (auto& s : p.content.list) s.offer = Offer::Disabled;
@@ -160,6 +176,7 @@ void nothing_to_offer() {
     bad = session();
     bad.profile = Profile(2);
     CHECK(!p.menus.open(p.content.sources(), bad));
+    CHECK(!p.menus.open(p.content.sources(), session(Rotation(4))));
     Content empty;
     empty.fighters.list.clear();
     CHECK(!p.menus.open(empty.sources(), session()) && p.menus.place() == Place::Stages);
@@ -208,5 +225,6 @@ void vanilla_bypass() {
 
 int main() {
     return run_cases("menu", {{"title to play and back", there_and_back}, {"friendlies and competition", friendlies_and_competition}, {"practice", practice},
-        {"options and replays", options_and_replays}, {"nothing to offer", nothing_to_offer}, {"random walk", random_walk}, {"Vanilla bypass", vanilla_bypass}});
+        {"options and replays", options_and_replays}, {"nothing to offer", nothing_to_offer},
+        {"unplug during stage select", disconnect_on_stage_select}, {"random walk", random_walk}, {"Vanilla bypass", vanilla_bypass}});
 }

@@ -22,6 +22,20 @@ void advance() {
 void checkpoints(const char* image) {
     constexpr auto limit = MOST_CAPTURES;
     require(start(image, {}), "boot");
+    // Both sides of a 64-flag group and the last word in each of the three
+    // small memories. Hashing must not clear dirty flags before capture.
+    constexpr uint32_t probes[] = {0x1003fffc, 0x10040000, 0xffc07ffc, 0xffc47ffc, 0xffc87ffc};
+    for (auto address : probes) {
+        const auto before = hashes();
+        os::wr32(address, os::rd32(address) ^ 0x13579bdf);
+        const auto after = hashes();
+        require(after.memory != before.memory, "dirty page missing from hash");
+        capture();
+        require(hashes() == after, "capture changed hash");
+        os::wr32(address, os::rd32(address) ^ 0x2468ace0);
+        require(restore(0) && hashes() == after, "dirty page boundary restore");
+    }
+    require(start(image, {}), "restart after boundary probes");
     // Two fixture-only scratch pages. Overwrite one twice, then dirty a
     // different page only on replacement. Both need the original undo data.
     constexpr uint32_t a = 0x10040000, b = 0x10042000;

@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/release"))
@@ -21,6 +23,8 @@ from audit import FILES, PARTS, Invalid, need  # noqa: E402
 
 LEAST = 10
 SOURCES = ("original", "permission", "license", "dump", "unclear")    # nothing unclear is accepted
+VIEWS = ("chr_00", "chr_11", "chr_12", "chr_13")                      # the portraits the game has for every single outfit
+VIEW = re.compile(r"(chrn?_\d\d)\.[A-Za-z0-9]{1,16}")                # some fighters have more, and chrn_ is only the name
 PORTRAITS = ("unchanged", "recolored", "repainted")                   # from the original art, never a new render
 
 
@@ -62,6 +66,27 @@ def manifest(data):
     return doc
 
 
+def portraits(path):
+    """The pictures in a portrait.zip by name, as digests, or what is wrong with the file."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            rows = archive.infolist()
+            names = [m[1] if (m := VIEW.fullmatch(row.filename)) else None for row in rows]
+            if None in names or len(set(names)) != len(names):
+                return {}, "unexpected or repeated picture"
+            if lacking := [view for view in VIEWS if view not in names]:
+                return {}, "no " + ", ".join(lacking)
+            if not all(row.file_size for row in rows):
+                return {}, "empty picture"
+            found = {}
+            for name, row in zip(names, rows):
+                with archive.open(row) as stream:
+                    found[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+            return found, ""
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error):
+        return {}, "not a zip of pictures"
+
+
 def check(doc, catalog, content):
     findings = []
     seen = {}
@@ -95,6 +120,14 @@ def check(doc, catalog, content):
             else:
                 if digest in seen:
                     flag("duplicate", at, "same file as " + seen[digest])
+                elif part == "portrait":
+                    pictures, problem = portraits(path)
+                    if problem:
+                        flag("portrait", at, problem)
+                    for name, picture in pictures.items():
+                        if picture in seen and not name.startswith("chrn"):
+                            flag("duplicate", f"{at}/{name}", "same picture as " + seen[picture])
+                        seen.setdefault(picture, f"{at}/{name}")
                 seen.setdefault(digest, at)
                 if record and record["sha256"] != digest:
                     flag("changed", at, "not the file that was recorded")

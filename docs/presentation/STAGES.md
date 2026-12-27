@@ -50,7 +50,9 @@ Each stage and each alternate is one of these:
 | Hidden | No | No | Yes |
 | Disabled | No | No | No |
 
-A random pick comes from the seed alone. The same seed and presses give the same picks on every machine. Every stage is as
+Random draws use eligible IDs in sorted order, first for the stage and then for its look when enabled.
+The same seed, eligible IDs and sequence of draws agree across catalog orders. Browsing still follows the local menu.
+Every stage is as
 likely as another, however many looks it has. A random stage comes with its legal look unless the setting is Random.
 
 ## Identical geometry
