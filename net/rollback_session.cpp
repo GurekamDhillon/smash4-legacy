@@ -397,6 +397,10 @@ struct RollbackSession::Impl {
     const PlayerSlot& peer = desc.players[remote_slot];
     if (!all_zero(me.identity_key) && me.identity_key != identity.public_key) { fail("The match was set up for another identity than this game's"); return false; }
     if (!all_zero(me.session_key) && !has_secret) { fail("The match names a session key this game was not given"); return false; }
+    if (expected_peer && !all_zero(peer.identity_key) && peer.identity_key != *expected_peer) {
+      fail("The expected peer identity conflicts with the match setup");
+      return false;
+    }
     has_expected = expected_peer != nullptr;
     if (expected_peer) expected = *expected_peer;
     else if (!all_zero(peer.identity_key)) { has_expected = true; expected = peer.identity_key; }
@@ -1286,6 +1290,11 @@ uint16_t RollbackSession::local_port() const {
 Bytes32 RollbackSession::descriptor_digest() const {
   std::lock_guard<std::mutex> lock(impl_->mu);
   return impl_->digest;
+}
+
+int RollbackSession::local_slot() const {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  return impl_->local_slot;
 }
 
 SessionDescriptor RollbackSession::descriptor() const {

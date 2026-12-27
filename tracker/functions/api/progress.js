@@ -1,5 +1,5 @@
 import {publicPulls,relaySummary} from '../../public/pulls.mjs'
-import {score,fingerprint} from '../../public/rules.mjs'
+import {score,fingerprint,gloryRelease} from '../../public/rules.mjs'
 import {compact,evaluate} from '../../live-team.mjs'
 import {timelineCommits} from '../../branch-activity.mjs'
 import {readBuild} from '../../public/build-status.mjs'
@@ -17,9 +17,10 @@ async function branch(name){
   return {commits,result}
 }
 export async function onRequestGet({env}){
-  const [hero,main,relay,rows,buildStatus,livePulls]=await Promise.all([branch('hero/full-build'),branch('main'),
+  const [hero,main,relay,rows,buildStatus,livePulls,glory]=await Promise.all([branch('hero/full-build'),branch('main'),
     read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null),readBuild(env.STATUS),
-    read(pullsURL).catch(()=>null)])
+    read(pullsURL).catch(()=>null),
+    read('https://4glory.gg/v1/releases').then(gloryRelease).catch(()=>null)])
   const prs=Array.isArray(livePulls)?livePulls.map(p=>({
     pr:true,id:p.number,date:p.updated_at,created:p.created_at,mergedAt:p.merged_at,merged:!!p.merged_at,
     title:p.title,user:p.user?.login,head:p.head?.sha,ref:p.head?.ref,base:p.base?.ref,draft:p.draft,closed:p.state==='closed'
@@ -38,7 +39,7 @@ export async function onRequestGet({env}){
   if(!board)return Response.json({error:'No valid test report'},{status:503})
   const totals=evaluate(compact(board,report.seimyOriginalPercent),integrated,items,rows,Date.now(),pulls)
   const commits=timelineCommits(integrated,pulls,items,relay?.data?.pullCommits)
-  return Response.json({buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,...totals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
+  return Response.json({glory,buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,...totals,relay:rows!==null,branchOnline:hero.commits.length>0,feedOnline:!!relay?.data&&!relay.stale,prOnline:Array.isArray(livePulls)||!!relay?.data&&!relay.stale},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
   })
 }

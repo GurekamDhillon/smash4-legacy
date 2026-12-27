@@ -9,6 +9,7 @@ The repository's source audit remains a separate check.
 
 ~~~powershell
 python tests/release/test_audit.py -v
+python tests/release/test_crossplay.py -v
 $rev = git rev-parse HEAD
 $inputs = @('--catalog', 'private/catalog.json', '--candidate', 'private/review', '--revision', $rev)
 python tests/release/audit.py @inputs --measure
@@ -126,6 +127,69 @@ platform against the first, ignoring only compiler and platform labels.
 It also binds the parsed traces into the private identity. Both Apple
 targets identify themselves as `apple arm64` today. Check machine provenance
 and real-match status manually. A trace alone cannot establish either.
+
+## Private crossplay receipts
+
+Add `crossplay.json` to the private candidate folder. Its exact bytes enter
+the evidence digest. `--measure` runs offline. Before checking decisions the
+normal audit reads [the public 4Glory release feed](https://4glory.gg/v1/releases)
+over HTTPS, sending no local fields. The tested version must be the current
+latest and meet the online minimum. The audit stops on stale, invalid or
+unavailable data. A release change requires fresh evidence and review.
+
+Use independent devices and authorized test opponents for every game, including
+ranked queues. Use only supported testing arrangements. Keep a pairing pending
+if a backend, profile, room size, opponent, replay or comparison is unavailable.
+Do not substitute two instances on one host, mocks, a private implementation
+of guessed messages or one project's offline emulator for the other client.
+The test module constructs synthetic receipts to exercise the checker only.
+
+The receipt schema is exact. Digest fields use nonzero 64-character lowercase
+hex SHA-256 values. Keep original logs and the normalization procedure for
+human review. No accounts, IPs, credentials or private file names are needed.
+
+- Root fields are `schema` (`s4-interop-1`), `scope` (`real-4glory`), `revision`
+  (candidate commit), `authorized` (true), `title` (`0005000010144F00`), integer
+  `update` (304), `version` (tested 4Glory x.y.z), `builds`, `profiles`,
+  `sessions` and `refusals`. The build map pins a distinct executable digest
+  for each tested platform and for `native` and `cemu-poyo` from 4Glory.
+  The Windows digest must match `shootout.json`. The profile map pins the
+  independently checked profile digests for `vanilla`, `legacy` and `4xm-1.8.2`.
+- Each session records `candidate` and `peer` build keys, `role` (`host` or
+  `join` for the candidate), `queue`, `profile`, integer `size`, unique
+  `session` log digest, `players` and `games`. Include both roles for every
+  unordered pair of tested ordinary platforms, with keys in lexical order,
+  Vanilla direct and two players. Windows and Linux x64 are required.
+- Additionally pair Windows against each 4Glory backend in both roles.
+  For each combination include two-player `direct` for all three matching
+  profiles, two-player `ranked` and `unranked` for Vanilla, and Vanilla
+  `room` for every size from 2 through 8. This adds 48 sessions, 96 games.
+- Players are ordered by slot. The candidate occupies slot 0 when hosting
+  and slot 1 when joining. All other slots use the specified peer backend.
+  Each player supplies a distinct within-session `machine` digest, `exe`
+  digest, `version` (candidate revision for ordinary builds or tested
+  4Glory version), `profileHash` and `authorized` (true).
+- `games` contains the game and its rematch in that order. Each is an array
+  with one row per slot. Record zero-based `slot`, matching `machine`,
+  distinct raw `trace` and `replayTrace` digests, `finished` (true),
+  integer `frames`, `corrections`, `desyncs` (zero), `played` and `replay`.
+  Require a real correction on the candidate every game. Each comparison
+  object contains `confirmed` (all frames), `inputs` (digest of the complete
+  confirmed input sequence for all slots), `states` (digest of the ordered
+  canonical per-frame state sequence) and `result` (digest of the outcome).
+  All peers and replay runs must agree. Never compare only the last frame.
+- `refusals` contains one negative control for each external `peer`, `role`
+  and `reason` (`profile` or `version`). Include unique `trace`, distinct
+  `candidateMachine` and `peerMachine`, `candidateExe`, `peerExe`,
+  `candidateProfileHash` (Vanilla), peer `profileHash` and peer `version`,
+  `refused` (true) and `frames` (zero). Test Legacy against Vanilla at
+  matching versions, then a different 4Glory release with both Vanilla.
+
+The audit reports aggregate external results in `counts.crossplay`. Ordinary
+platform coverage appears separately in `counts.platformPairs` and
+`counts.bothRoles`. These checks establish consistency of supplied receipts.
+Review original recordings, device independence, permission, profile provenance,
+test settings, real rollback events and the replay comparison before signing.
 
 ## Manual decisions
 

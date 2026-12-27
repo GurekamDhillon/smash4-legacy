@@ -9,6 +9,11 @@ On a Unix host use the same CMake project with Clang, a compatible ENet
 tree containing unix.c, iconv, getentropy and threads. Unix sessions use
 ephemeral identity keys. The persistent Windows file path is disabled there.
 For separate build layouts supply --bin-dir and --headless-dir to pair.py.
+The default listener is P1. Add `--listener 1` to have P2 listen and P1
+dial, preserving each player's own script, landing settings and report order.
+Use distinct report files for each listener. Each synthetic peer checks
+conflicting identity pins before setup and refuses incorrect driver seats
+on both initial play and rematches.
 
 ```powershell
 $revision = git rev-parse HEAD

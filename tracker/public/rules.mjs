@@ -4,7 +4,7 @@ export const kinds = {fixture:'Simulation',source:'Source check',reference:'Refe
 export const stages = ['setup','native','match','rollback','online','motion','combat','roster','style','release']
 export const git = 'https://github.com/seiiimy/smash4-legacy'
 // Re-pin only after reviewing the full roster, mechanics and evidence requirements.
-const reviewedDigest = '052135ef7cf326f426af442f7c1f7c1519b7510957ae76cb67af641e2b6c5fea'
+export const reviewedDigest = '8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48'
 let reviewedText
 const localReferences = new Set(['disc-stats','global-rules','parameter-table'])
 const sha = x => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x)
@@ -47,6 +47,28 @@ export function shootoutPassed(m,revision) {
   }
   return [...controls.values()].every(caches=>caches.size===2)
 }
+// Keep synchronized with tests/release/crossplay.py. These fixed counts are
+// for an independently reviewed matrix, not a total of self-reported games.
+export const reviewed4Glory = '0.3.18'
+export function gloryRelease(raw){
+  const valid=x=>typeof x==='string'&&/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/.test(x)
+  if(raw?.product!=='4Glory'||!valid(raw.latestVersion)||!valid(raw.minOnlineVersion))return null
+  const key=x=>x.split('.').reduce((a,v)=>a*100000+Number(v),0)
+  if(key(raw.latestVersion)<key(raw.minOnlineVersion))return null
+  return {latest:raw.latestVersion,minimum:raw.minOnlineVersion,alpha:raw.installerRequiresAlpha===true}
+}
+function crossplayPassed(m,revision){
+  const g=m.crossplay
+  if(!count(m.platformPairs)||m.bothRoles!==true||m.differences!==0||
+      g?.revision!==revision||g.scope!=='real-4glory'||g.independent!==true||
+      g.version!==reviewed4Glory||g.desyncs!==0||
+      JSON.stringify(g.backends)!=='["native","cemu-poyo"]'||
+      JSON.stringify(g.matchedProfiles)!=='["vanilla","legacy","4xm-1.8.2"]')return false
+  const required={runtimes:2,roles:2,roomSizes:7,roomGames:56,rankedGames:8,
+    unrankedGames:8,directGames:24,games:96,rematches:48,correctedGames:96,
+    matchedReplays:96,profileRefusals:4,versionRefusals:4}
+  return Object.entries(required).every(([k,v])=>g[k]===v)
+}
 function qualifies(c,r) {
   if(r.kind!==c.kind || !sha(r.revision) || !path(r.proof) || !validDate(r.at) || !str(r.note,24) || !str(r.review,8))return false
   const m=r.metrics||{}
@@ -56,6 +78,7 @@ function qualifies(c,r) {
   if(c.kind==='network' && (m.independent!==true || m.players!==2 || !count(m.frames) || m.desyncs!==0))return false
   if(c.id.startsWith('fighter-') && c.id!=='fighter-select' && (m.outfits<10 || !count(m.outfits,10) || m.icons!==m.outfits || m.portraits!==m.outfits || !count(m.moves) || m.failures!==0))return false
   switch(c.id){
+    case 'live-crossplay':return crossplayPassed(m,r.revision)
     case 'candidate-review':return shootoutPassed(m.shootout,r.revision)
     case 'vanilla-match':case 'legacy-match':case 'first-match':case 'match-input':case 'repeat-match':
       return m.playable===true && count(m.inputs) && count(m.frames) && count(m.pictures) && (c.id!=='repeat-match'|| (count(m.runs,2)&&m.differences===0))

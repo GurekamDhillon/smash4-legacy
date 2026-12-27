@@ -1,7 +1,7 @@
 import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
 import {teamScore,checkShare} from './team-score.mjs'
-import {milestones,score,labels,kinds,fingerprint,git} from './rules.mjs'
+import {milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
 import {defense} from './defense.js'
@@ -47,13 +47,21 @@ function scoreChange(){
 for(const event of ['animationend','animationcancel'])$('#major').addEventListener(event,e=>{
   if(e.animationName==='score-rise')$('#hero').classList.remove('gained')
 })
+let glory=null
 function comparison(){
+  const interop=find('live-crossplay')
+  const tested=interop.state==='pass'?interop.evidence.metrics.crossplay.version:null
+  const availability=glory?'Latest '+glory.latest+' · Online minimum '+glory.minimum+(glory.alpha?' · Invite only':''):'Release feed unavailable · Last reviewed '+reviewed4Glory
+  const verdict=glory&&glory.latest!==(tested||reviewed4Glory)?'New build needs review':
+    tested&&glory?'Verified on '+tested:'Crossplay unverified'
+  const status=$('#glory-status')
+  if(status)status.textContent=availability+'. '+verdict+'. Test a real rollback match with both native and Cemu-Poyo clients. Our local tests and PC speed comparison cannot establish this.'
   const review=find('candidate-review')
   const proof=review.state==='pass'?review.evidence.metrics.shootout:null
   const controls=new Map([
     ['smash4pc',['Smash4PC','Startup tested','v0.1.2 · Partial data, no renderer. Two 10-second intervals recorded 42.2 and 58.6 swaps per second.']],
     ['cemu',['Cemu','Runtime located','2.6 · The US update matches. The original base files are incomplete.']],
-    ['4glory-poyo',['4Glory · Cemu-Poyo','Installer verified','0.3.17 · Gameplay and closed-alpha netplay still need testing. Track any separate native release on its own.']],
+    ['4glory-poyo',['4Glory · Cemu-Poyo',verdict,availability+'. Verify the running backend separately from the installer.']],
     ['4glory-4xm',['4Glory + 4xM','Mod identified','1.8.2 · Compare against Legacy as a separate workload. Different rules affect performance.']]
   ])
   for(const row of proof?.results||[])if(!controls.has(row.control))controls.set(row.control,[row.control])
@@ -403,6 +411,7 @@ async function sync() {
     commits=data.commits.filter(c=>/^[a-f0-9]{40}$/.test(c.sha)&&typeof c.title==='string'&&Number.isFinite(Date.parse(c.at)))
     relay=!!data.relay
     branchOnline=!!data.branchOnline
+    glory=data.glory||null
     signals=data.signals||{}
     lastBuild=data.buildStatus
     integration(data)

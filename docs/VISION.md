@@ -2,6 +2,10 @@
 
 Use this with [the handoff plan](PLAN.md). The later decisions here supersede the two original rules for crouch canceling and manual landing timing.
 
+## Cross-client release requirement
+
+Support [4Glory rollback](ONLINE-COMPATIBILITY.md) even when the negotiated session needs a different timing policy. Keep the faster native path independent. Require evidence from real clients before release.
+
 ## Keep
 
 - The [launcher](../launcher/README.md) starts on Legacy. Vanilla is a distinct stock Wii U option with Direct Connect rollback. Share the unmodified source and transport, isolate saves and settings, and reject mixed-mode sessions. Vanilla never loads Legacy gameplay, timing helpers, custom menus or cosmetics. Verify both on real hardware and never treat a local peer test as a match.

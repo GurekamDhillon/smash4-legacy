@@ -278,6 +278,8 @@ def main():
     actions.add_argument("--rollback-check", action="store_true")
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
+    actions.add_argument("--4glory-check", dest="glory_check", type=Path, metavar="DIR",
+                         help="check local extracted files against 4Glory setup for Vanilla only")
     parser.add_argument("--legacy-outfits", type=Path, metavar="DIR",
                         help="stage a private outfit folder for this offline Legacy boot check only")
     actions.add_argument("--connect", metavar="IP:PORT")
@@ -292,6 +294,15 @@ def main():
         parser.error("--legacy-outfits requires --boot-check with the Legacy profile")
     if args.synthetic_pads and args.session is None:
         parser.error("--synthetic-pads requires --session")
+    if args.glory_check is not None:
+        if args.profile != "vanilla":
+            parser.error("--4glory-check requires --profile vanilla")
+        from .glory import inspect
+        report = inspect(args.glory_check)
+        print(json.dumps(report, indent=2))
+        if not report["file_check_passed"]:
+            raise SystemExit(1)
+        return
     client = Profile(args.profile)
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))

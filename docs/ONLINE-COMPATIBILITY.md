@@ -2,6 +2,16 @@
 
 Proposed interface for Hero and T26. Only the existing Legacy and Vanilla development paths are implemented. See the [launcher status](../launcher/README.md) and [T26 assignment](T26-HANDOFF.md).
 
+## 4Glory rollback is required for release
+
+The [4Glory project](https://4glory.gg/#faq) is separate from the original For Glory rules and from the 4XM mod. Hero requires a working connection even if it has a different performance envelope. The [public feed](https://4glory.gg/v1/releases) showed 0.3.18 as the latest and minimum online version on December 26, 2026. The launcher was invite-only. The [setup guide](https://4glory.gg/setup/) documents USA v304, mod checks and a plugin interface. It does not specify a matchmaking or gameplay wire protocol. A plugin or launching their client alone would not establish interoperability.
+
+* Keep profile, rules and connection separate. Offer the stock pairing first. Only offer mod sessions with an identical ordered package and matching profile hash on both endpoints. Never load a peer-provided plugin or silently fall back to a different profile.
+* Use the supported authentication and match flow once available. Map player slots, pad units, frame epoch, rules, input delay, prediction horizon, state checks and rematches to their documented contract. Negotiate early samples only with explicit peer capability. Keep the existing native transport and its own early input policy independent.
+* Run the [local preflight](../launcher/README.md). The known local v304 file matched this project's expected digest, but its whole-file CRC32 differed from the published 4Glory value. Confirm exactly what bytes the partner build checks. Do not alter the executable or waive a failed identity check.
+* Run [paired evidence checks](../tests/release/README.md) on authorized independent devices. Both 4Glory backends, both roles, direct stock and matching Legacy and 4xM profiles, stock public rooms at each advertised player count, ranked and unranked tests, rematches, rollback, replay agreement and version/profile refusals are required. Use partner-approved test environments for ranked tests. Capture real traces with consent, and publish only reviewed aggregates. Keep platform pairings and the [speed comparison](PC-COMPARISON.md) separate.
+* Re-check the release feed at approval. A new upstream version needs a fresh run and reviewed tracker pin. No game assets, credentials, codes, identifiers or capture files go on Relay. No claim of current interoperability.
+
 ## What a player should see
 
 Keep the launcher on **Legacy** by default. **Vanilla** is the second choice. Keep a small **Manage mods** link for local packages. Show a third selectable profile only when a specific version has been validated. Save the last settings independently per profile.
