@@ -223,10 +223,14 @@ Vulkan's Bresenham mode an Intel UHD 630 on Windows also drew the pixel each lin
 ends in, which the console leaves out. So nothing here goes by the name of a card.
 Before the first line of each width the card draws 54 lines whose pixels are known,
 in the Bresenham mode and then in its default one, and the first mode without a
-wrong pixel is used (`line_mode`). If there is none, lines are refused by name. The
+wrong pixel is used (`line_mode`). When both modes disagree at width one,
+the CPU rasterizer draws those lines and the next Vulkan draw picks up its
+color and depth changes. Larger unsupported widths are still refused. The
 report says so once, in a line that begins with `LINES`. A game without lines never
 gets there. For tests `S4_LINES=bresenham` or `default` names the only mode that
-seems right, and with `none` all of them seem wrong.
+seems right. The test setting `cpu` exercises the fallback on any card and
+`none` explicitly exercises refusal. A simulated native mode with incorrect
+physical coverage is reported as simulated and uses the CPU for width one.
 
 Two things are worked out in the shader because cards disagree about them:
 sines, and the upper half of an integer product. An Intel UHD 630 on Windows

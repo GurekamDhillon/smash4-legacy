@@ -945,6 +945,25 @@ void line_modes() {
     if (only == "bresenham") { Stage s; call("GX2SetAlphaToMask", {1, 0}); level_line(2.5f, RED); s.refused("alpha to mask for lines on this graphics card"); }
     card = other;
   }
+  // No native mode fits. Preserve both the previous GPU color and the CPU
+  // line when the next GPU triangle covers only part of the same target.
+  setting("S4_LINES", "cpu");
+  {
+    std::string why;
+    std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
+    card = mine.get();
+    Stage s;
+    s.full(BLUE);
+    level_line(2.5f, RED);
+    s.left(GREEN);
+    const auto* p = s.screen();
+    bool ok = p && p->size() == 64;
+    for (unsigned i = 0; ok && i < 64; ++i)
+      ok = same((*p)[i], i % 8 < 4 ? G : i / 8 == 2 && i % 8 < 6 ? R : B);
+    check(ok && s.bridge.left_out().empty(), "one-pixel CPU line survives the next Vulkan draw");
+    check(mine && mine->report().find("LINES 1 wide: CPU rasterization") != std::string::npos, "CPU fallback reported");
+  }
+  card = other;
   setting("S4_LINES", before.c_str());
 }
 // Uniform blocks and vertex buffers that the programs name and the game did not bind, or not in full. Without all
