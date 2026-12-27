@@ -2090,6 +2090,46 @@ void starting_state() {
     call("GX2SetDepthOnlyControl", {0, 0, 7}); s.left(RED);
     s.expect(R, K, "frames that were only looked at leave their state and no picture"); check(s.bridge.draws() == drawn + 1, "and count no draws"); }
 }
+// Each context keeps its own state, also what only one of them ever set.
+void contexts() {
+  constexpr uint32_t ONE = BASE + 0x8000, TWO = BASE + 0x18000, THREE = BASE + 0x28000;
+  auto bound = [](uint32_t target) {
+    call("GX2SetColorBuffer", {target, 0}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
+    call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
+    call("GX2SetDepthOnlyControl", {0, 0, 7});
+  };
+  auto into = [](uint32_t context) { call("GX2SetContextState", {context}); };
+  auto two = [&] {                                                   // one draws red parts only and the left half, two everything and anywhere
+    call("GX2SetupContextStateEx", {ONE, 1}); bound(COLOR); call("GX2SetTargetChannelMasks", {1, 0, 0, 0, 0, 0, 0, 0}); call("GX2SetScissor", {0, 0, SIDE / 2, SIDE});
+    call("GX2SetupContextStateEx", {TWO, 1}); call("GX2ClearColor", {SECOND}, {0, 0, 0, 1}); bound(SECOND);
+  };
+  { Stage s; two();
+    s.full(GREEN); into(ONE); s.full({1, 1, 1, 1}); into(TWO); s.left(BLUE); into(ONE);
+    s.expect(R, K, "a context is as it was left"); s.expect(B, G, "and so is the other one", SECOND); }
+  for (unsigned missing = 0; missing < 11; ++missing) {              // in one never seen before, nothing that counts may be left to chance
+    Stage s; two(); into(THREE); call("GX2SetColorBuffer", {COLOR, 0});
+    call("GX2SetVertexShader", {VS}); call("GX2SetPixelShader", {PS}); call("GX2SetFetchShader", {FETCH}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS});
+    unsigned k = 0; auto unless = [&](const char* name, std::initializer_list<uint32_t> a) { if (++k != missing) call(name, a); };
+    unless("GX2SetViewportReg", {VIEW}); unless("GX2SetScissor", {0, 0, SIDE, SIDE}); unless("GX2SetDepthOnlyControl", {0, 0, 7}); unless("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0});
+    unless("GX2SetColorControl", {0xCC, 1, 0, 1}); unless("GX2SetBlendControl", {0, 1, 0, 0, 1, 1, 0, 0}); unless("GX2SetRasterizerClipControl", {1, 1});
+    if (++k != missing) call("GX2SetAlphaTest", {0, 1}, {0}); unless("GX2SetAlphaToMask", {0, 0}); unless("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 0});
+    s.full(GREEN);
+    if (missing) s.refused("state left from another context"); else s.expect(G, G, "a context can be filled in by hand");
+  }
+  { Stage s; two(); into(ONE); into(0); s.full({1, 1, 1, 1}); s.expect(R, K, "without a context the state stays"); }
+  { Stage s; two(); into(ONE); into(0); call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); into(ONE);
+    s.full({1, 1, 1, 1}); s.expect(R, K, "and what changes then is not written down"); }
+  { Stage s; two(); call("GX2SetupContextStateEx", {ONE, 1}); bound(COLOR); s.full({1, 1, 1, 1});
+    s.expect(0xFFFFFFFF, 0xFFFFFFFF, "a context set up again starts over"); }
+  { Stage s; two(); const auto before = s.bridge.moment();           // going back also gives back what is in the other contexts
+    into(ONE); call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); into(TWO);
+    s.bridge.back_to(before); into(ONE); s.full({1, 1, 1, 1}); s.expect(R, K, "going back brings the other contexts back"); }
+  { Stage s; call("GX2SetSpecialState", {0, 1}); s.full(RED); s.refused("unsupported raster state"); }
+  { Stage s; call("GX2SetRasterizerClipControl", {0, 1}); call("GX2SetSpecialState", {0, 1}); call("GX2SetSpecialState", {0, 0}); s.full(RED);
+    s.expect(R, R, "the state for clearing ends, and drawing is on"); }
+  { Stage s; call("GX2SetSpecialState", {1, 1}); s.full(RED); s.expect(R, R, "special state 1 sets no register"); }
+  { Stage s; call("GX2SetSpecialState", {5, 1}); s.full(RED); s.refused("unsupported raster state"); }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2112,7 +2152,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

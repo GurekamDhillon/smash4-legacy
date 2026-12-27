@@ -362,6 +362,8 @@ private:
       if (error_) return true;                                        // left out, see keep_going
       if (b.clip >> 22 & 1) return true;                              // only the vertices were wanted
     } else if (b.clip >> 22 & 1) return true;                         // nothing can come out of this
+    if (b.inherited) for (unsigned op : {CLIP, VIEWPORT, SCISSOR, DEPTH_STENCIL, CHANNEL_MASKS, COLOR_CONTROL, BLEND})
+      if (!b.written[op] && (op != BLEND || b.color_control >> 8 & 255)) return block("state left from another context");
     ++clock_;
     // Textures first: a surface that a texture sees in another way goes to memory. The targets of this draw come after,
     // so sampling one of them is refused.

@@ -41,9 +41,10 @@ public:
   }
   // Going back in time: take a moment at the start of a frame, together with the game's own state. After going back, give
   // the commands of the frames that are played again and not shown to `follow`, and the one that is shown to `submit`.
-  struct Moment { DrawPacket::Bindings bindings; Scanout::Moment scan; };
-  Moment moment() { return {bindings_, scan_.moment()}; }
-  void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { bindings_ = m.bindings; scan_.back_to(m.scan, changed, count); }
+  using Contexts = std::map<uint32_t, std::shared_ptr<const DrawPacket::Bindings>>;
+  struct Moment { DrawPacket::Bindings bindings; Contexts contexts; Scanout::Moment scan; };
+  Moment moment() { return {bindings_, contexts_, scan_.moment()}; }
+  void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { bindings_ = m.bindings; contexts_ = m.contexts; scan_.back_to(m.scan, changed, count); }
   void back_to(const Moment& m) { const Scanout::Range everything{0, 0xFFFFFFFF}; back_to(m, &everything, 1); }
   // For runs that only draw some frames: takes over the state that the commands of the others leave, and draws nothing.
   // Surfaces and memory stay as they were.
@@ -90,6 +91,7 @@ private:
   void (*then_)(void*, uint32_t) = nullptr;
   void* then_data_ = nullptr;
   DrawPacket::Bindings bindings_{};
+  Contexts contexts_;                              // what each one was left with, except the one in use
   DrawPacket last_{};
   Scanout scan_;
   bool scan_valid_ = true;
@@ -190,6 +192,20 @@ private:
     }
     return true;
   }
+  // GX2SetContextState. While a context is in use the chip writes its registers down in it, and loads them when the game
+  // comes back to it. Without a context they stay as they are, and nobody writes them down. The first time a context is
+  // seen, what the game does not set has values that we did not see.
+  void change_context(uint32_t to) {
+    auto& b = bindings_;
+    if (b.context == to) return;
+    if (b.context) {
+      if (contexts_.size() >= 64 && !contexts_.contains(b.context)) contexts_.clear();
+      contexts_[b.context] = std::make_shared<const DrawPacket::Bindings>(b);
+    }
+    if (const auto known = contexts_.find(to); known != contexts_.end()) b = *known->second;
+    else if (to) { b = {}; b.inherited = true; }
+    b.context = to;
+  }
   // GX2SetDefaultState. Values from decaf-emu, src/libdecaf/src/cafe/libraries/gx2/gx2_contextstate.cpp. Only the
   // state that drawing reads. Buffers, textures and shaders still have to be bound again.
   static void defaults(DrawPacket::Bindings& b) {
@@ -221,9 +237,7 @@ private:
     if (op <= TESS_MAX) b.written.set(op);
     constexpr auto limit = DrawPacket::slots;
     switch (op) {
-      case CONTEXT:
-        if (b.context != w[0]) { b = {}; b.context = w[0]; b.inherited = true; }
-        break;
+      case CONTEXT: change_context(w[0]); break;
       case DEFAULTS: { const auto id = b.context; b = {}; b.context = id; defaults(b); break; }
       case RESTART_INDEX: b.restart = w[0]; b.restart_set = true; break;
       case ALPHA_TEST: b.alpha_test = w[0]; b.alpha_reference = w[1]; break;
@@ -236,7 +250,12 @@ private:
       case POINT_SIZE: b.point_size = w[0]; break;
       case LINE_WIDTH: b.line_width = w[0]; break;
       case STREAM_ENABLE: b.stream_out = w[0]; break;
-      case SPECIAL: if (w[1]) b.special = true; break;
+      case SPECIAL:                                  // number 0 is for clearing: off sets the usual clipping. Number 1 sets no register
+        if (w[0] > 1 && w[1]) b.special = true;
+        if (w[0]) break;
+        b.special = w[1] != 0;
+        if (!b.special) { b.clip = 1u << 24; b.written.set(CLIP); }
+        break;
       case DEPTH_STENCIL: b.depth_control = w[0]; break;
       case COLOR_CONTROL: b.color_control = w[0]; break;
       case CHANNEL_MASKS: b.channel_masks = w[0]; break;
