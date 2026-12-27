@@ -5,12 +5,19 @@
 #include "cases.h"
 #include <cstdlib>
 #include <random>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <cerrno>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace caller;
 using namespace os;
 namespace {
 namespace fs = std::filesystem;
-std::string self;                                           // this program, to start it again
+fs::path self;                                              // this program, to start it again
 using Lines = std::vector<std::string>;
 
 void whole_way() {
@@ -44,8 +51,6 @@ void whole_way() {
         "Main versus", "Main practice", "Main options",
         "Options: P1 a 0, P2 a 0", "Options: P1 a 0, P2 manual_landing 0", "Options: P1 a 0, P2 buffer 0", "Options: P1 a 0, P2 buffer 1",
         "Main options", "Main practice", "Main versus",
-        // The controllers join on the first frame after the change of screen.
-        "Fighters: P1 AAA absent, P2 BBB absent",
         "Fighters: P1 AAA alpha/c0, P2 BBB alpha/c1", "Fighters: P1 AAA alpha/c2, P2 BBB beta/c0",
         "Fighters: P1 AAA alpha/c2 ready, P2 BBB beta/c0", "Fighters: P1 AAA alpha/c2 ready, P2 BBB beta/c0 ready",
         "Stages: arena/legal", "Stages: harbor/legal", "Stages: harbor/alt1",
@@ -233,12 +238,32 @@ int second_process(const fs::path& folder) {
     Files again(folder, {"BBB", odd});                      // on the other ports, too
     const auto p = preview(again.menus);
     const auto value = [&](int port, const char* id) { return *again.menus.options().value(port, id); };
-    const bool ok = again.opened && value(1, "manual_landing") == 1 && value(0, "manual_landing") == 0 && value(0, "buffer") == 1 && value(1, "buffer") == 0 &&
-                    again.menus.fighters().view(1).preview.id == "c02" && p.players[1].tag == odd;
-    return ok ? 0 : 1;
+    if (!again.opened || value(1, "manual_landing") != 1 || value(0, "manual_landing") != 0 ||
+        value(0, "buffer") != 1 || value(1, "buffer") != 0 || p.players[1].tag != odd) return 1;
+    return again.menus.fighters().view(1).preview.id == "c02" ? 0 : 42;
+}
+// Do not interpret temporary directory names as shell commands. A launch error
+// or crash must never count as detecting the missing outfit preference.
+int restart(const fs::path& folder) {
+#ifdef _WIN32
+    const auto exe = L"\"" + self.wstring() + L"\"";
+    const auto arg = L"\"" + folder.wstring() + L"\"";
+    return int(_wspawnl(_P_WAIT, self.c_str(), exe.c_str(), L"again", arg.c_str(), static_cast<const wchar_t*>(nullptr)));
+#else
+    const auto pid = fork();
+    if (pid < 0) return -1;
+    if (!pid) {
+        execl(self.c_str(), self.c_str(), "again", folder.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
 }
 void second_start() {
     const auto folder = fs::temp_directory_path() / ("s4-session-" + std::to_string(std::random_device{}()));
+    if (!fs::create_directory(folder)) { CHECK(false); return; }
     std::string list = "s4-outfits-1\n";
     for (int i = 0; i < 4; ++i) {
         const auto slot = "c0" + std::to_string(i);
@@ -258,20 +283,16 @@ void second_start() {
         f.tap(PAD_A, 0);
         CHECK(f.menus.fighters().view(0).preview.id == "c02" && !f.fighters.failed);
     }
-    std::string command = "\"" + self + "\" again \"" + folder.string() + "\"";
-#ifdef _WIN32
-    command = "\"" + command + "\"";                        // cmd takes the outer pair away
-#endif
-    CHECK(std::system(command.c_str()) == 0);
-    fs::remove(folder / "legacy" / "tags" / files::safe(odd));
-    CHECK(std::system(command.c_str()) != 0);               // it does look
+    CHECK(restart(folder) == 0);
+    CHECK(fs::remove(folder / "legacy" / "tags" / files::safe(odd)));
+    CHECK(restart(folder) == 42);                           // missing outfit only
     fs::remove_all(folder);
 }
 } // namespace
 
 int main(int count, char** words) {
     if (count == 3 && std::string(words[1]) == "again") return second_process(words[2]);
-    self = fs::absolute(words[0]).string();
+    self = fs::absolute(words[0]);
     return run_cases("session", {{"the whole way, as drawn", whole_way}, {"one step per press", one_step_per_press},
         {"controller gone at confirm", controller_gone_at_confirm}, {"what the game gets", what_the_game_gets},
         {"what cannot be used", what_cannot_be_used}, {"full disk", full_disk}, {"Vanilla", vanilla}, {"second start", second_start}});

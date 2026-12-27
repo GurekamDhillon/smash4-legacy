@@ -5,6 +5,7 @@
 #include "../../game/presentation/menus.h"
 #include "cases.h"
 #include <random>
+#include <stdexcept>
 
 using namespace presentation;
 using namespace os;
@@ -20,6 +21,7 @@ struct Folder {
     fs::path path = fs::temp_directory_path() / ("s4-host-" + std::to_string(std::random_device{}()));
     fs::path profile = path / "legacy", list = path / "outfits.txt";
     Folder() {
+        if (!fs::create_directory(path)) throw std::runtime_error("test directory already exists");
         std::string text = "s4-outfits-1\n";
         for (const std::string who : {"Fx\tFox", "Fc\tFalco", "sonic\tSonic"}) for (int i = 0; i < 10; ++i) {
             const auto slot = "c0" + std::to_string(i);

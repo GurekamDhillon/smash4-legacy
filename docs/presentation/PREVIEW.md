@@ -1,7 +1,7 @@
 # What to draw
 
-`preview(menus)` gives one menu frame as a value: the screen, both player panels, the stage cursor and the match. It is all a
-renderer needs, and it never needs the menus themselves. Legacy only.
+`preview(menus)` gives the example renderer the screen, both player panels, the stage cursor and the match in one value.
+A full renderer also needs the roster, layout, option definitions and art. Legacy only.
 
 **Simulation only.** A made-up renderer draws from it. No real one does yet.
 
@@ -15,7 +15,7 @@ if (now != last) draw(now);               // two equal snapshots look the same
 | Field | When | What it is |
 |---|---|---|
 | `place` | Always | The screen. `Closed` in Vanilla, with everything else empty |
-| `players` | Every screen | Both panels, by port |
+| `players` | Every screen | Both panels, by port, updated from the most recent menu or end-of-game pads |
 | `entry` | Main menu | The lit entry |
 | `stage` | Stage select | Where the cursor is |
 | `match` | Game, practice and results | What was confirmed |
@@ -45,7 +45,9 @@ the snapshot is what the player has. A tag can have any length and any text.
 | `AnyStage` | The random entry. All three are empty |
 
 The cursor is not what gets played. **Use `match` for that**, also after a random stage. It stays the same until the results are
-left. A replay has no match, because the players in fighter select are not the ones in it.
+left. Unplugging a controller on the results screen clears its live panel and preserves the finished match.
+A direct rematch keeps those confirmed players and takes the stage from the rotation. A replay has no match,
+because the players in fighter select are not the ones in it.
 
 ## Who takes which ID
 

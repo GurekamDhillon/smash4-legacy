@@ -25,11 +25,15 @@ Menus menus;
 menus.open({fighters, stages, options, replays}, setup);
 
 const Go go = menus.frame(pads);              // every menu frame, not during a game
-draw(preview(menus));                         // Seimy's renderer. See PREVIEW.md
+draw(preview(menus));                         // example renderer. See PREVIEW.md
 if (go == Go::Game) start(menus.game());      // also Go::Practice and Go::Replay
 
 menus.ended(outcome, pads, recording);        // once, when it is over. Follow its answer the same way
 ```
+
+The player panels reflect the controllers present on each menu frame and at the end of play.
+`game()` keeps the players and stage confirmed at launch through the results screen. A rematch
+uses the same picks with the next stage. Edits made during play apply at the next fighter selection.
 
 `fighters()`, `stage_screen()`, `options()`, `replays()` and `after_game()` give the single screens. Their own documents have the
 calls that only the host can trigger, such as a new tag, a team, `remap` or `rumble`.

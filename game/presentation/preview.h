@@ -71,8 +71,7 @@ inline Preview preview(const Menus& menus) {
     Preview out;
     out.place = menus.place();
     if (out.place == Place::Closed) return out;
-    const auto game = menus.game();
-    for (int i = 0; i < PORTS; ++i) out.players[i] = player_panel(i, game.players[i]);
+    for (int i = 0; i < PORTS; ++i) out.players[i] = player_panel(i, menus.fighters().view(i));
     out.playing = menus.playing();
     switch (out.place) {
     case Place::Main: out.entry = menus.focus(); break;
@@ -89,8 +88,12 @@ inline Preview preview(const Menus& menus) {
     case Place::Results: out.score = menus.after_game().score(); break;
     default: break;
     }
-    if (out.place == Place::Results || (out.place == Place::Play && out.playing != Go::Replay))
-        out.match = Match{out.players, game.stage};
+    if (out.place == Place::Results || (out.place == Place::Play && out.playing != Go::Replay)) {
+        const auto game = menus.game();
+        out.match.emplace();
+        out.match->stage = game.stage;
+        for (int i = 0; i < PORTS; ++i) out.match->players[i] = player_panel(i, game.players[i]);
+    }
     return out;
 }
 } // namespace presentation

@@ -52,6 +52,47 @@ void absent_and_back() {
         CHECK(now(h) == before);
     }
 }
+void connection_and_match_lifetime() {
+    Content content;
+    auto setup = Host::named();
+    setup.friendlies.rotation = Rotation::Same;
+    Host h(content, setup);
+    auto reconnect = [&](Place place) {
+        CHECK(now(h).place == place && now(h).players[1].state == PlayerPanel::Choosing);
+        h.held.player[1].kind = PadKind::None;
+        h.step();
+        CHECK(now(h).players[1].state == PlayerPanel::Absent && now(h).players[1].outfit == Outfit{});
+        h.held.player[1].kind = PadKind::Pro;
+        h.step();
+        CHECK(now(h).players[1].state == PlayerPanel::Choosing);
+    };
+    reconnect(Place::Title);
+    h.tap(PAD_A, 0);
+    reconnect(Place::Main);
+    h.tap(PAD_UP, 0);
+    h.tap(PAD_A, 0);
+    reconnect(Place::Replays);
+    h.tap(PAD_B, 0);
+    h.tap(PAD_UP, 0);
+    h.tap(PAD_A, 0);
+    reconnect(Place::Options);
+    for (uint32_t b : {PAD_B, PAD_UP, PAD_UP, PAD_A}) h.tap(b, 0);
+    h.tap(PAD_A, PAD_A);
+    h.tap(PAD_PLUS, 0);
+    CHECK(h.tap(PAD_A, 0) == Go::Game);
+    const auto pick = now(h).match;
+    CHECK(pick && pick->players[1].state == PlayerPanel::Ready);
+    CHECK(h.menus.fighters().set_tag(1, "NEXT"));
+    CHECK(now(h).match == pick && h.menus.game().players[1].tag == "BBB");
+    h.held.player[1].kind = PadKind::None;
+    CHECK(h.finish(Outcome::Tie) == Go::Moved && now(h).place == Place::Results);
+    CHECK(now(h).players[1].state == PlayerPanel::Absent && now(h).match == pick);
+    CHECK(h.tap(PAD_A, 0) == Go::Stay);
+    h.held.player[1].kind = PadKind::Pro;
+    h.step();
+    CHECK(now(h).players[1].tag == "NEXT" && now(h).players[1].state == PlayerPanel::Ready);
+    CHECK(h.tap(PAD_A, 0) == Go::Game && now(h).match == pick);
+}
 void teams_and_tags() {
     Content content;
     Host h(content);
@@ -215,5 +256,5 @@ void vanilla() {
 int main() {
     return run_cases("preview", {{"both panels", both_panels}, {"absent and back", absent_and_back}, {"teams and tags", teams_and_tags},
         {"stage cursor and match", stage_cursor_and_match}, {"other screens", other_screens}, {"solo practice", solo_practice}, {"missing pictures", missing_pictures},
-        {"looking changes nothing", looking_changes_nothing}, {"Vanilla", vanilla}});
+        {"connection and match lifetime", connection_and_match_lifetime}, {"looking changes nothing", looking_changes_nothing}, {"Vanilla", vanilla}});
 }
