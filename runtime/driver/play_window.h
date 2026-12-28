@@ -47,10 +47,10 @@ public:
   void pump() { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } }
   void title(const std::string& text) { SetWindowTextW(window_, std::wstring(text.begin(), text.end()).c_str()); }   // plain letters only
   // The first two controllers play. Without one, the keyboard is player 1. Only while the window is in front.
-  driver::Pads pads() {
+  driver::Pads pads(InputTiming::Frame* timing = nullptr) {
     return slots_.poll(GetForegroundWindow() == window_, Clock::now(),
                        [](unsigned port, os::Pad& p) { return host::windows::read_pad(port, p) == ERROR_SUCCESS; },
-                       keyboard);
+                       keyboard, timing);
   }
 
 private:
@@ -108,7 +108,7 @@ public:
   void* handle() const { return nullptr; }
   void pump() {}
   void title(const std::string&) {}
-  driver::Pads pads() { driver::Pads p; p.player[0].kind = os::PadKind::Pro; return p; }
+  driver::Pads pads(InputTiming::Frame* = nullptr) { driver::Pads p; p.player[0].kind = os::PadKind::Pro; return p; }
 };
 #endif
 

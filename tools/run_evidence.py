@@ -362,8 +362,8 @@ class Small:
 
     def share(self, other, places):
         """How many of these blocks have the same color in both, as a part of 1."""
-        a, b = self.blocks, other.blocks
-        return sum(max(abs(x - y) for x, y in zip(a[i], b[i])) <= 20 for i in places) / len(places)
+        alike = self.alike(other)
+        return sum(map(alike.__getitem__, places)) / len(places)
 
     def alike(self, other, far=20):
         """For each block, whether both pictures have the same color there."""
@@ -405,8 +405,7 @@ def what_it_shows(picture, known):
     best = "something else", 0.0
     for name, (base, places) in known.items():
         if len(places) >= MARKS:
-            alike = base.alike(picture)
-            share = sum(alike[i] for i in places) / len(places)
+            share = base.share(picture, places)
             if share >= ENOUGH[name] and share > best[1]:
                 best = name, share
     return best

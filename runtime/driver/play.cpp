@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
   sound::sink = listen;
 
   const auto period = std::chrono::duration_cast<play::Clock::duration>(std::chrono::duration<double>(1001. / 60000));
+  play::InputTiming input(frames);
   const auto start = play::Clock::now();
   auto next = start, counted = start;
   uint64_t before = 0, attempted = 0, queued_before = 0;
@@ -97,15 +98,25 @@ int main(int argc, char** argv) {
     window.pump();
     if (window.resized) { window.resized = false; if (!card->resize(window.width, window.height)) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; } }
     const auto began = play::Clock::now();
-    step = driver::step(window.pads());
+    play::InputTiming::Frame markers;
+    const auto pictures = frames ? driver::pictures() : 0;
+    const auto pads = window.pads(frames ? &markers : nullptr);
+    const auto sim = frames ? play::Clock::now() : began;
+    step = driver::step(pads);
+    const auto finished = frames ? play::Clock::now() : began;
     if (step != driver::Step::Done) break;
     if (frames) watch.after(driver::frame() - 1, *bridge, card.get());
     if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != attempted) {
       attempted = driver::pictures();
+      const auto shown = frames ? card->presents().shown() : 0;
       const bool ok = card->present(id);
-      pacing.after(card->presented(), play::Clock::now());
-      if (!ok) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; }
+      const auto returned = play::Clock::now();
+      pacing.after(card->presented(), returned);
+      if (frames) markers.returned(shown, card->presents().shown(), attempted > pictures, returned);
+      if (!ok) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; }
     }
+    if (frames) input.record(markers, sim, finished);
+    if (lost) break;
     const auto now = play::Clock::now();
     if (took.size() < took.capacity()) took.push_back(std::chrono::duration<float, std::milli>(now - began).count());
     if (now - counted >= std::chrono::seconds(1)) {
@@ -142,7 +153,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "PACING between accepted presents (host ms): 1%% under %.2f, half under %.2f, 99%% under %.2f, longest %.2f. %zu of %zu came over half a frame late\n", at(.01), at(.5), at(.99), apart.back(),
                  (size_t)std::count_if(apart.begin(), apart.end(), [](float t) { return t > 1.5f * 16.683f; }), apart.size());
   }
-  if (frames) watch.report(card.get(), nullptr);
+  if (frames) { input.report(); watch.report(card.get(), nullptr); }
   std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
   for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
   bridge.reset(); speakers.reset();

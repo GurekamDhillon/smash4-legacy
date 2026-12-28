@@ -107,11 +107,12 @@ public:
                                         const host::AdapterCalibration& cal) {
         return device ? device->adapter(serial, us, data, count, cal, sender()) : host::subframe::Result::Unavailable;
     }
-    bool latch(os::Pad& pad) {
-        return device && can_sample() && device->latch(submitted + 1, pad);
+    bool latch(os::Pad& pad, host::subframe::Report* capture = nullptr) {
+        return device && can_sample() && device->latch(submitted + 1, pad, capture);
     }
-    bool latch_read(os::Pad& pad, unsigned port, uint64_t serial, uint64_t us) {
-        return device && can_sample() && device->latch_read(submitted + 1, pad, port, serial, us);
+    bool latch_read(os::Pad& pad, unsigned port, uint64_t serial, uint64_t us,
+                    host::subframe::Report* capture = nullptr) {
+        return device && can_sample() && device->latch_read(submitted + 1, pad, port, serial, us, capture);
     }
     // The device producer stamps the game and target at capture. Drain its
     // events on this match's owner thread, between advance calls.
