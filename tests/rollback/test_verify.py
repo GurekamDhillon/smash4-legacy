@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import correction_cost
 import verify
 
 
@@ -218,6 +219,41 @@ class FixtureTests(unittest.TestCase):
                 result = self.trial()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(verify.parse_trial(result.stdout, n)["confirmed"], n)
+
+    def test_sweep_uses_the_verifiers_actual_straight_trace(self):
+        # Exercise the boundary between the two CLIs with the compiled fixture.
+        # A straight run has no restore footer. Never synthesize one.
+        evidence = self.tmp / "fixture"
+        verify_cli = Path(verify.__file__)
+        run = subprocess.run([sys.executable, "-B", verify_cli, "--evidence", evidence,
+                              "--from-frame", "32", "--frames", "64"],
+                             capture_output=True, check=True, text=True, timeout=60)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["scope"], "synthetic")
+        self.assertEqual(result["confirmed"], 64)
+        self.assertFalse(result["task7_accepted"])
+        reference = evidence / "straight-0.txt"
+        self.assertNotIn("restores ", reference.read_text())
+        timing = self.tmp / "sweep.txt"
+        sweep = ["32", "3", "23", "5"]
+        with timing.open("xb") as out:
+            subprocess.run([self.bin / ("correction_cost" + self.ext), self.image,
+                            evidence / "fixture-input.txt", *sweep, "--match-sweep"],
+                           stdout=out, stderr=subprocess.PIPE, check=True, timeout=60)
+        analyze = [sys.executable, "-B", verify_cli.with_name("correction_cost.py"),
+                   timing, reference, *sweep, "--match-sweep"]
+        self.assertNotEqual(subprocess.run(analyze, capture_output=True, timeout=30).returncode, 0)
+        analyze.append("--straight-reference")
+        # The production CLI also checks that the receipt is external.
+        # It must reject this synthetic run even though both logs parse.
+        self.assertNotEqual(subprocess.run(analyze, capture_output=True, timeout=30).returncode, 0)
+        report = correction_cost.analyze_sweep(timing.read_text().splitlines(),
+                                               reference.read_text().splitlines(),
+                                               *map(int, sweep), straight_reference=True)
+        self.assertEqual(report["samples"], 60)
+        self.assertEqual(report["compared_points"], 480)
+        self.assertEqual(report["revision"], result["headless"]["revision"])
+        self.assertFalse(report["cross_revision"])
 
     def test_last_replay_and_first_confirmation_faults(self):
         self.headless(5)

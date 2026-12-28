@@ -53,10 +53,22 @@ def check_case(root, kind, case, anchor):
     require(kind == "fixture", "unknown evidence type")
     folder = root / "tests" if file.startswith("rollback/") else tests
     source = (folder / (file+".cpp")).read_text(encoding="utf8")
+    # Mask comments and ordinary literals BEFORE extracting the function:
+    # an entire /* ... */ fixture could otherwise count as a live test.
+    # This is a source audit, not a preprocessor or an execution receipt.
+    source = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"',
+                    lambda m: " " + "\n"*m[0].count("\n"), source, flags=re.S)
     body = re.search(r"^(?:static )?(?:bool|void|int) "+name+r"\([^{};]*\)\s*\{(.*?)^\}",
                      source, re.M | re.S)
     require(body is not None, "missing fixture "+case)
-    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", body[1], flags=re.S)
+    code = body[1]
+    # A setup value alone cannot prove that its effect was checked.
+    if case == "dash_dance.scenario":
+        require("CHECK(f.turn == want)" in code, "missing dash result assertion")
+    if case == "gesture_fixture.switches":
+        require("e.cancel = actions[j]" in code and
+                "CHECK(bool(f.press.buttons) == bool(mask & (1u<<j)))" in code,
+                "missing cancel switch result assertion")
     require(anchor in code and (re.search(r"\b(?:CHECK|REQUIRE|check)\(", code) or
                                 "if (fx[i].landing_lag != expect) return false;" in code),
             "missing assertion or anchor in "+case)

@@ -105,7 +105,7 @@ def plan(args):
     require(isinstance(r, dict) and r.get("playable") is True and r.get("completeBase") is True
             and r.get("players") == 2 and isinstance(r.get("proof"), str), "independent two-player review required")
     proof = local(r["proof"])
-    require(proof.is_file() and proof.stat().st_size and proof not in (script,image,review,game,*runners),
+    require(proof.is_file() and proof.stat().st_size and not any(proof.samefile(p) for p in (script,image,review,game,*runners)),
             "separate local evidence required")
     keys = ("first","last","sweepFirst","stride")
     require(all(type(r.get(k)) is int for k in keys), "reviewed frame range required")
@@ -136,7 +136,7 @@ def plan(args):
     def cmd(*args, stdout=None):
         return {"argv": list(map(str,args)), **({"stdout": str(stdout)} if stdout else {})}
     return {"scope":"external-unverified","task7_accepted":False,"layout":status,
-            "frames":frames,"short_diagnostic":frames < 10000,
+            "first_confirmed":first,"frames":frames,"short_diagnostic":frames < 10000,
             "warning":"Private plan only. Neither match identity nor timing verified.",
             "commands":[
                 cmd(sys.executable,tools/"verify.py","--bin-dir",folder,"--image",image,
@@ -144,7 +144,7 @@ def plan(args):
                     "--evidence",out),
                 cmd(runners[2],image,script,*params,game,"--match-sweep",stdout=timing),
                 cmd(sys.executable,tools/"correction_cost.py",timing,out/"straight-0.txt",
-                    *params,"--match-sweep",stdout=out/"sweep.json")]}
+                    *params,"--match-sweep","--straight-reference",stdout=out/"sweep.json")]}
 
 
 def execute(args):
@@ -164,6 +164,9 @@ def execute(args):
     launch(verify_cmd, subprocess.DEVNULL)
     result = json.loads((out / "result.json").read_text("utf8"))
     require(result["scope"] == "external-unverified" and result["archive_supplied"] is True
+            and result.get("task7_accepted") is False and "diagnostic" not in result
+            and result.get("first_confirmed") == job["first_confirmed"]
+            and result.get("last_confirmed") == result["first_confirmed"] + job["frames"] - 1
             and result["depth"] == verify.DEPTH and result["straight_processes"] == 2
             and result["differences"] == 0 and result["confirmed"] == job["frames"]
             and result["replayed_endpoints"] == job["frames"], "incomplete trial")
@@ -171,19 +174,22 @@ def execute(args):
         with Path(cmd["stdout"]).open("xb") as stream:
             launch(cmd, stream)
     summary = json.loads((out / "sweep.json").read_text("utf8"))
-    require(summary["partial"] is False and summary["instrumented"] is False
+    require(summary.get("reference_kind") == "straight-no-restores" and summary["partial"] is False and summary["instrumented"] is False
             and summary["revision_identified"] is True and summary["cross_revision"] is False
             and summary["revision"] == result["headless"]["revision"]
             and summary["samples"] == 60 and summary["compared_points"] == 480,
             "incomplete sweep")
+    def public_times(values):
+        return {key: values[key] for key in ("samples","min","p50","p95","p99","max","at_or_over_12")
+                if type(values.get(key)) in (float,int)}
     return dict(scope=job["scope"], short_diagnostic=job["short_diagnostic"],
-                task7_accepted=False, confirmed=result["confirmed"], revision=summary["revision"],
-                changed_draws=result["changed_draws"], trial_ms=result["load_plus_seven_ms"],
-                responsive_sweep=summary["changed"], sweep_ms=summary["load_plus_seven_ms"])
+                reference_kind=summary["reference_kind"], task7_accepted=False, confirmed=result["confirmed"], revision=summary["revision"],
+                changed_draws=result["changed_draws"], trial_ms=public_times(result["load_plus_seven_ms"]),
+                responsive_sweep=summary["changed"], sweep_ms=public_times(summary["load_plus_seven_ms"]))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for key in ("game","image","script","bin-dir","review","out"):
         parser.add_argument("--"+key,required=True)
     parser.add_argument("--diagnostic", action="store_true", help="allow fewer than 10,000 confirmations")

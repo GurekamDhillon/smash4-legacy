@@ -59,7 +59,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(v["argv"][-6:-2],["--from-frame","20","--frames","10000"])
         self.assertEqual(c["argv"][3:],["21","3","23","5",str(self.game),"--match-sweep"])
         self.assertEqual(a["argv"][2],c["stdout"])
-        self.assertEqual(a["argv"][4:],["21","3","23","5","--match-sweep"])
+        self.assertEqual(a["argv"][4:],["21","3","23","5","--match-sweep","--straight-reference"])
         self.assertNotIn("--probe",json.dumps(result))
         self.assertFalse((self.root/self.args.out).exists())
 
@@ -85,10 +85,11 @@ class RouteTests(unittest.TestCase):
         output = self.root / self.args.out
         self.plan()
         report = dict(scope="external-unverified", archive_supplied=True, depth=7,
+                      task7_accepted=False, first_confirmed=20, last_confirmed=10019,
                       straight_processes=2, differences=0, confirmed=10000,
                       replayed_endpoints=10000, headless={"revision":"abc"},
-                      changed_draws=12, load_plus_seven_ms={"max":30})
-        summary = dict(partial=False, instrumented=False, revision_identified=True,
+                      changed_draws=12, load_plus_seven_ms={"max":30,"private":str(self.root)})
+        summary = dict(reference_kind="straight-no-restores", partial=False, instrumented=False, revision_identified=True,
                        cross_revision=False, revision="abc", samples=60, compared_points=480,
                        changed=60, load_plus_seven_ms={"max":20})
 
@@ -108,6 +109,7 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(launched.call_count,3)
             self.assertFalse(result["task7_accepted"])
             self.assertEqual(result["trial_ms"]["max"],30)
+            self.assertEqual(result["reference_kind"],"straight-no-restores")
             self.assertNotIn(str(self.root),json.dumps(result))
             self.args.out = "private/mismatch"
             output = self.root / self.args.out
@@ -120,6 +122,88 @@ class RouteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"incomplete trial"):
                 route.execute(self.args)
             self.assertEqual(launched.call_count,7)
+
+    def test_separate_proof_cannot_alias_input(self):
+        proof = self.root/"private/alias"
+        try:
+            proof.hardlink_to(self.script)
+        except OSError:
+            self.skipTest("filesystem lacks hard links")
+        with self.assertRaisesRegex(ValueError,"separate local evidence"):
+            self.plan(proof="private/alias")
+
+    def test_actual_straight_shape_and_sweep(self):
+        # The real headless footer has only 'complete' when --check-restore
+        # is absent. Exercise both parsers without compiling or running a title.
+        import correction_cost as cost
+        out = self.root/"private"
+        a, b = [out/f"straight-{i}.txt" for i in range(2)]
+        start, last = 20, 74
+        n = last-start+1-6
+        rows = [f"{i} {i+1}"+" 0000000000000000"*4 for i in range(start,last+1)]
+        trace = ["s4 frame log 1", "revision aabbcc0", "build clang", "platform windows",
+                 "start_memory 0000000000000001","script 0000000000000002","start_time 0",
+                 f"from {start}",f"frames {last+1}","system_functions_missing 0",
+                 "frame pictures memory threads drawn heard", *rows,"complete"]
+        def save(path, lines):
+            path.write_bytes(("\r\n".join(lines)+"\r\n").encode("ascii"))
+        save(a,trace)
+        save(b,trace)
+        report = dict(scope="external-unverified", archive_supplied=True, task7_accepted=False,
+                      straight_processes=2, straight_rows_each=len(rows), first_confirmed=start,
+                      last_confirmed=start+n-1,headless=route.verify.read_trace(a,start,last+1,0)[0],
+                      **route.verify.parse_trial(
+                          f"confirmed={n} depth=7 endpoints={n} predicted={n*7} divergent_draws=2 differences=0\n"
+                          f"load_plus_seven_ms n={n} p50=1.0 p95=2.0 p99=3.0 max=3.0 at_or_over_12=0",n))
+        receipt = out/"result.json"
+        receipt.write_text(json.dumps(report))
+        sweep = ["match sweep 1 0000000000000001 0000000000000002"]
+        for i in (21,28,31,36,44,67):
+            sweep.append("correction diagnostic revision=aabbcc0 mode=WATCH slices=0 ns"+
+                         (" prediction=held" if i==31 else ""))
+            sweep.extend("reference "+r for r in rows[i-start:i-start+8])
+            for rep in range(1,6):
+                for side in (1,2):
+                    sweep.append(f"cost {i} {side} {rep} 1 100 100 100 100 410 505 26 20 7")
+            sweep.append("complete diagnostic only")
+        sweep.append("complete match sweep diagnostic only")
+        def read(lines, straight=True):
+            return cost.analyze_sweep(sweep,lines,21,3,23,5,straight_reference=straight)
+        parsed = cost.verified_straight(a)
+        self.assertEqual(parsed,trace)
+        result = read(parsed)
+        self.assertEqual(result["reference_kind"],"straight-no-restores")
+        self.assertEqual((result["samples"],result["compared_points"]),(60,480))
+        import contextlib
+        import io
+        import runpy
+        log = out/"sweep.txt"
+        save(log,sweep)
+        argv = [cost.__file__,str(log),str(a),"21","3","23","5","--match-sweep","--straight-reference"]
+        output = io.StringIO()
+        with patch.object(route.sys,"argv",argv), contextlib.redirect_stdout(output):
+            runpy.run_path(cost.__file__,run_name="__main__")
+        self.assertEqual(json.loads(output.getvalue()),result)
+        with self.assertRaisesRegex(ValueError,"reference restore failure"):
+            read(trace,False)
+        for marker in ("restores 1 different 0","restores 1 different 1","restor"):
+            modified = trace[:-1]+[marker,"complete"]
+            save(a,modified)
+            with self.assertRaises(ValueError):
+                cost.verified_straight(a)
+            with self.assertRaises(ValueError):
+                read(modified)
+        save(a,trace)
+        save(b,trace[:-2]+[trace[-2][:-1]+"1","complete"])
+        with self.assertRaises(ValueError):
+            cost.verified_straight(a)
+        save(b,trace)
+        for changes in (dict(confirmed=42),dict(scope="synthetic"),dict(differences=1),
+                        dict(differences=False),dict(changed_draws=True),dict(straight_processes=2.0),
+                        dict(archive_supplied=False),dict(headless={}),dict(diagnostic="preview")):
+            receipt.write_text(json.dumps({**report,**changes}))
+            with self.assertRaises(ValueError):
+                cost.verified_straight(a)
 
     def test_title_guards(self):
         for raw in [b"garbage",archive(b"0005000e10144f00_v304"),
