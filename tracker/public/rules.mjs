@@ -23,6 +23,24 @@ const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
 const delays = m => Array.isArray(m.delays) && m.delays.every(ms=>count(ms,0)) &&
   [0,40,80,120].every(ms=>m.delays.includes(ms)) && m.players===2 && m.desyncs===0 && count(m.frames)
 const trials = m => count(m.frames,10000) && m.depth===7 && m.restores===m.frames && m.differences===0
+// Keep the raw verifier scope intact. Only the independent match review can
+// establish playability. A matching state hash alone could be a menu or a fixture.
+function matchTrial(m,revision,budget=false){
+  const r=m.receipt, n=m.frames
+  if(!trials(m)||m.scope!=='real-pc-match'||m.playable!==true||m.players!==2||m.completeBase!==true||
+     r?.scope!=='external-unverified'||r.archive_supplied!==true||r.task7_accepted!==false||Object.hasOwn(r,'diagnostic')||
+     r.headless?.revision!==revision||!str(r.headless.build)||r.straight_processes!==2||
+     r.straight_rows_each!==n+6||!count(r.first_confirmed,0)||!count(r.last_confirmed)||
+     r.last_confirmed-r.first_confirmed!==n-1||r.confirmed!==n||r.depth!==7||
+     r.replayed_endpoints!==n||r.predicted_steps!==7*n||r.differences!==0||
+     !count(r.changed_draws)||r.changed_draws>n)return false
+  if(!budget)return true
+  const t=r.load_plus_seven_ms
+  if(t?.samples!==n||t.at_or_over_12!==0||r.all_windows_under_12_ms!==true||
+     m.misses!==0||m.maxMs!==t.max||/generated-code-O0|profiled-slices/.test(r.headless.build))return false
+  return [t.p50,t.p95,t.p99,t.max].every((v,i,a)=>
+    Number.isFinite(v)&&v>0&&v<12&&(i===0||v>=a[i-1]))
+}
 // Match the receipt from tests/release/shootout.py. A launch diagnostic,
 // a single fast cache state or an average across controls cannot pass.
 export function shootoutPassed(m,revision) {
@@ -85,8 +103,9 @@ function qualifies(c,r) {
     case 'generated-compile':return m.linked===true && count(m.files) && m.compiled===m.files && m.errors===0
     case 'import-coverage':return count(m.requested) && m.resolved===m.requested && m.missing===0
     case 'roster-catalog':return m.fighters===58 && count(m.minOutfits,10) && m.missing===0
-    case 'rewind-windows':case 'rewind-linux':case 'rewind-match':return trials(m)
-    case 'rollback-budget':return trials(m) && m.misses===0 && Number.isFinite(m.maxMs) && m.maxMs>0 && m.maxMs<12
+    case 'rewind-windows':case 'rewind-linux':return trials(m)
+    case 'rewind-match':return matchTrial(m,r.revision)
+    case 'rollback-budget':return matchTrial(m,r.revision,true)
     case 'simulated-delay':case 'native-loopback':return delays(m)
     case 'simulated-loss':return count(m.drops) && count(m.duplicates) && count(m.reordered) && m.desyncs===0 && m.players===2 && count(m.frames)
     case 'early-input-off':return m.provisional===0 && count(m.frames) && m.desyncs===0

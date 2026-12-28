@@ -3,6 +3,24 @@
 These tests use Seimy's synthetic two-player driver game. The real match, device
 latency, rendering, live online play and release decisions remain open.
 
+## Real match evidence for the tracker
+
+Build both executables together. The trial checks the trace revision and build
+against its compiled values before any rewind. Keep the private traces for review.
+A complete external archive, a real two-player match and playable frames require
+independent confirmation. Supplying an archive path alone proves none of these.
+
+For the two match gates, preserve the verifier result in metrics.receipt.
+Keep scope external-unverified, archive_supplied true and task7_accepted false.
+Retain only revision and build under headless and omit platform when publishing.
+Never publish paths, scripts, game data or raw traces. A reviewer who verified
+the match separately sets the outer metrics scope to real-pc-match, players to
+2, playable and completeBase to true, frames and restores to confirmed, and
+copies depth and differences. For the deadline copy load_plus_seven_ms.max
+and at_or_over_12 into maxMs and misses. Report every percentile. A rounded
+12.00000 maximum needs a fresh, clearly sub-12 result to pass the tracker.
+Previous summaries without these checks need another run.
+
 ## Reproduce the combined check
 
 Start from the shared handoff at `7967a801452cc517220a06a5849a18e1d5a499a5`.

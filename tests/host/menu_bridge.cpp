@@ -74,7 +74,9 @@ struct Host {
         return event;
     }
     void tap(uint32_t one, uint32_t two = 0) { frame(one, two); frame(); }
-    void select() {
+    void select(bool reversed = false) {
+        // The fixture's button arguments address physical devices.
+        auto tap = [&](uint32_t a, uint32_t b = 0) { this->tap(reversed ? b : a, reversed ? a : b); };
         tap(0, PAD_A);
         tap(PAD_A);
         CHECK(menus.place() == Place::Fighters);
@@ -175,6 +177,60 @@ void second_port() {
     CHECK(h.frame(PAD_A) == Go::Game);
     const auto match = h.launch();
     CHECK(match && match->stage == 511 && match->alt_stage == 0);
+}
+
+void arrival_order() {
+    std::vector<uint8_t> canonical;
+    for (int first : {0, 1}) {
+        for (int lost : {0, 1}) {
+            Host h;
+            h.connected[1 - first] = false;
+            h.open();
+            h.connected[1 - first] = true;
+            h.now += 2s;
+            h.frame();
+            const PadKind kinds[] = {PadKind::GameCube, PadKind::Pro};
+            CHECK(h.raw.player[0].kind == kinds[first] && h.raw.player[1].kind == kinds[1 - first]);
+            h.select(first != 0);
+            const int device = first ^ lost;
+            h.connected[device] = false;
+            h.frame(PAD_A, PAD_A);
+            CHECK(h.menus.place() == Place::Fighters && !h.launch());
+            CHECK(h.raw.player[lost].kind == PadKind::None && h.raw.player[1 - lost].kind == kinds[1 - device]);
+            CHECK(h.renderer.last->players[lost].state == PlayerPanel::Absent);
+            CHECK(h.renderer.last->players[1 - lost].state == PlayerPanel::Ready);
+            // Replay from inside the reconnect cooldown, before any launch or storage writes.
+            const auto menus = h.menus;
+            const auto ports = h.ports;
+            const auto now = h.now;
+            h.connected[device] = true;
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                if (repeat) {
+                    h.menus = menus;
+                    h.ports = ports;
+                    h.now = now;
+                }
+                h.now += 2s - 32ms;
+                auto held = [&] { h.frame(device ? 0 : PAD_PLUS, device ? PAD_PLUS : 0); };
+                held(); // 16 ms before the next probe
+                CHECK(h.raw.player[lost].kind == PadKind::None && !h.launch());
+                held(); // exactly at the next probe, held Start is not a press
+                CHECK(h.raw.player[0].kind == kinds[first] && h.raw.player[1].kind == kinds[1 - first]);
+                CHECK(h.menus.place() == Place::Fighters && !h.launch());
+                h.frame();
+                h.tap(device ? 0 : PAD_PLUS, device ? PAD_PLUS : 0);
+                CHECK(h.menus.place() == Place::Stages);
+                CHECK(h.frame(device ? PAD_A : 0, device ? 0 : PAD_A) == Go::Game);
+                const auto match = h.launch();
+                CHECK(match.has_value());
+                if (!match) return;
+                CHECK(match->players[0].character == 71 && match->players[0].color == 41);
+                CHECK(match->players[1].character == 13 && match->players[1].color == 40);
+                if (canonical.empty()) canonical = bytes(*match);
+                CHECK(bytes(*match) == canonical);
+            }
+        }
+    }
 }
 
 void settings() {
@@ -436,6 +492,7 @@ void seeded() {
 int main() {
     return run_cases("host menu", {{"two ports, readiness and ID binding", players},
         {"P2 disconnect and conflicting inputs", second_port},
+        {"both device orders, reconnect deadline and restore", arrival_order},
         {"timestamped reports, timeout and reconnect", reports},
         {"preview caller, rematch and replay isolation", session},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});

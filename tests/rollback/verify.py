@@ -133,7 +133,7 @@ def validate_timings(stats, n):
     for p, key in ((50, "p50"), (95, "p95"), (99, "p99"), (100, "max")):
         rank = (n * p + 99) // 100
         value = stats[key]
-        if (type(value) not in (int, float) or not 0 <= value <= sys.float_info.max
+        if (type(value) not in (int, float) or not 0 < value <= sys.float_info.max
                 or value < previous or (rank == previous_rank and value != previous)):
             raise Failed(f"invalid timing percentile {key}")
         # Native output rounds to five decimals. Either side of the boundary
@@ -224,7 +224,8 @@ def run(args, folder):
     output = launch("rollback", [binary / ("rollback_trial" + ext), image, script, traces[0], *trial_files])
     scope = "synthetic" if synthetic else "external-unverified"
     report = {"scope": "partial-title-diagnostic" if partial else scope,
-              "task7_accepted": False, "platform": platform.platform(), "headless": meta,
+              "archive_supplied": bool(args.archive), "task7_accepted": False,
+              "platform": platform.platform(), "headless": meta,
               "straight_processes": 2, "straight_rows_each": end - args.start,
               "first_confirmed": args.start, "last_confirmed": args.start + args.frames - 1,
               **parse_trial(output, args.frames)}
