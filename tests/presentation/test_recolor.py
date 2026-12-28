@@ -215,6 +215,15 @@ class Outfits(unittest.TestCase):
             with self.assertRaises(dump.Invalid):
                 recolor.recipes(path)
 
+    def test_integer_costume_slots(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "r.json"
+        for first, learn in [(False, []), (1.0, []), (0, [0, True]), (0, [0, 1.0]), (0, None), (0, {})]:
+            rows = [{"from": first, "turn": 0, "learn": learn, "keep": [0, 9]},
+                    {"from": 2, "turn": 1, "learn": [], "keep": [0, 9]}]
+            path.write_text(json.dumps({"fox": rows}), "utf-8")
+            with self.assertRaisesRegex(dump.Invalid, "unknown costume slot"):
+                recolor.recipes(path)
+
     def test_voices_fit(self):
         """Slots 8 and 9 sound like an even and an odd one, or like the second half, or like the first costume."""
         def two(first, second):

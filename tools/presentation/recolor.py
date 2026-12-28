@@ -56,7 +56,9 @@ def recipes(path=RECIPES):
         need(len(two) == 2, fighter, "expected two outfits")
         for slot, r in enumerate(two, FIRST):
             need({"from", "turn", "learn"} <= r.keys() <= {"from", "turn", "learn"} | OPTIONAL, fighter, "unknown recipe")
-            need(r["from"] in range(8) and all(s in range(8) for s in r["learn"]), fighter, "unknown costume slot")
+            need(isinstance(r["learn"], list) and
+                 all(type(s) is int and s in range(8) for s in (r["from"], *r["learn"])),
+                 fighter, "unknown costume slot")
             need(not r["learn"] or (r["from"] in r["learn"] and len(set(r["learn"])) > 1), fighter, "cannot learn from these")
             need(r["learn"] or "keep" in r, fighter, "says nothing about what stays")
             voice = VOICES.get(fighter, lambda slot: 0)
