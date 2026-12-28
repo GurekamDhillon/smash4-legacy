@@ -111,7 +111,7 @@ def link(actor, label, ids, params, names, commands):
     expected = ("fit" + actor + "bodymainc05" + label + ".omo").encode("ascii")
     need(names.get(expected) == [True], label + " animation")
     # Group zero is aligned by the fighter-wide check. The third signed
-    # field of the attack is the exported FAF, never landing lag.
+    # field is an action timing candidate, not verified FAF or landing lag.
     values = struct.unpack("6b", params[14+12*index:26+12*index:2])
     return index, values, commands.get(key)
 
@@ -149,14 +149,16 @@ def audit_fighter(dump, actor, refs, row, zss):
             landing, landing_fields, extra = link(actor, "landingair"+side, ids, params, names, commands)
             need(attack != landing and script is not None, "missing attack body script")
             flag = signature(script)
-            if extra is not None:
-                probe(extra)
+            # A landing script can be absent or linked without any markers.
+            # Never borrow its clear marker to qualify the attack.
+            landing_flag = signature(extra) if extra is not None else "absent"
             need(math.isfinite(native[n]) and native[n] > 0, "invalid native landing lag")
             if actor == bindings.ACTOR:
                 need((attack, landing) == zss.indices[side], "ZSS pair disagreement")
                 for index, linked in ((attack, fields), (landing, landing_fields)):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
             move.update(attack=attack, landing=landing, landing_script=extra is not None,
+                        landing_flag13_signature=landing_flag,
                         flag13_set_then_clear_signature=flag == "paired", flag13_signature=flag,
                         native_landing_lag=native[n],
                         attack_field_2=fields[2], attack_timing_review=fields[2] <= 0)
@@ -172,7 +174,11 @@ def audit_fighter(dump, actor, refs, row, zss):
 
 def summarize(rows):
     good = [m for r in rows for m in r["moves"] if "error" not in m]
+    review = [m for m in good if m["attack_timing_review"] or not m["flag13_set_then_clear_signature"]]
     return dict(fighters=len(rows), linked=len(good), missing_links=5*len(rows)-len(good),
+                actions_for_review=len(review),
+                review_landing_absent=sum(m["landing_flag13_signature"] == "absent" for m in review),
+                review_landing_no_markers=sum(m["landing_flag13_signature"] == "neither" for m in review),
                 landing_scripts=sum(m["landing_script"] for m in good),
                 signature_review=sum(not m["flag13_set_then_clear_signature"] for m in good),
                 set_only=sum(m["flag13_signature"] == "set_only" for m in good),

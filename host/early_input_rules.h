@@ -102,6 +102,15 @@ class Buffer {
   uint32_t judged() const { return judged_; }
   uint32_t exact() const { return exact_; }
   uint32_t worse() const { return worse_; }
+  // A late revision targeting an already committed frame can supersede
+  // an older prediction for a later target. Never score the late pad.
+  void retire_revision(uint32_t revision) {
+    if (!revision || (spent_ && !newer(revision, spent_))) return;
+    spent_ = revision;
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [revision](const Entry& e) {
+      return e.revision && !newer(e.revision, revision);
+    }), entries_.end());
+  }
   // The confirmed pads now reach `latest`: every early pad for a frame at or before it is spent.
   void drop_through(int32_t latest) {
     size_t n = 0;

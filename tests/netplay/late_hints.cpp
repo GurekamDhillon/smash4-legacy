@@ -260,9 +260,62 @@ Counts run(Route route, int ms, bool early, LateHints policy) {
     return sum;
 }
 }
+// The COMMIT can overtake the sample which withdrew an earlier prediction.
+static void overtaken(int slot, bool stale_first, bool replacement) {
+    Trial t(slot,true,LateHints::Immediate);
+    const os::Pad idle{os::PadKind::GameCube};
+    auto press = idle;
+    press.buttons = os::PAD_A;
+    auto wrong = idle;
+    wrong.buttons = os::PAD_B;
+    Packet first, stale, retreat, fresh, second, third;
+    CHECK(t.rx.commit(1,packed(idle).data()) && t.tx.commit(1,packed(idle).data()));
+    t.tx.build_commit(1,first);
+    t.deliver(first);
+    t.tick();
+    t.tx.build_sample(3,packed(wrong).data(),stale);
+    t.tx.build_sample(2,packed(press).data(),retreat);
+    CHECK(t.tx.commit(2,packed(press).data()));
+    t.tx.build_commit(2,second);
+    t.tx.build_sample(3,packed(idle).data(),fresh);
+    t.deliver(second);
+    if (stale_first) t.deliver(stale);
+    if (replacement) t.deliver(fresh);
+    t.deliver(retreat);
+    t.deliver(stale);
+    t.deliver(retreat);
+    CHECK(t.rx.remote_latest() == 2 && t.rx.samples().judged() == 0);
+    CHECK(t.rx.samples().entries().size() == unsigned(replacement));
+    for (int n : {2,3}) {
+        CHECK(t.rx.commit(n,packed(idle).data()));
+        t.tick();
+    }
+    const auto expected = packed(replacement ? idle : press);
+    CHECK(packed(history[3].player[1-slot]) == expected);
+    CHECK(t.tx.commit(3,expected.data()));
+    t.tx.build_commit(3,third);
+    t.deliver(third);
+    t.tick();
+    CHECK(published == 3 && t.peer.counts().rewinds == 0);
+}
+
 int main() {
+    {
+        host::early_input::Buffer hints;
+        const auto pad = packed(os::Pad{os::PadKind::GameCube});
+        CHECK(hints.add(3,pad.data(),UINT32_MAX));
+        CHECK(hints.add(4,pad.data(),1));
+        CHECK(hints.add(5,pad.data(),0));
+        hints.retire_revision(UINT32_MAX);
+        CHECK(hints.entries().size() == 2 && hints.entries().front().revision == 1);
+        CHECK(!hints.add(3,pad.data(),UINT32_MAX));
+        hints.retire_revision(1);
+        CHECK(hints.entries().size() == 1 && hints.entries().front().revision == 0);
+    }
     for (int slot : {0,1}) {
         edges(slot);
+        for (bool stale_first : {false,true})
+            for (bool replacement : {false,true}) overtaken(slot,stale_first,replacement);
         for (auto policy : {LateHints::Immediate,LateHints::CoalesceLeftStick})
             for (bool enabled : {false,true}) retreat_and_recover(slot,policy,enabled);
         single_unit(slot,.11f,0,.01f,0,false);
