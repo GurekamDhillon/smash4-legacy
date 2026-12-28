@@ -75,7 +75,7 @@ public:
     bridge_->submit(words, count);
     spent_ += std::chrono::steady_clock::now() - start;
   }
-  void after(uint64_t frame) {
+  void after(uint64_t frame, bool sample_only = false) {
     auto seconds = [](std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); };
     watch_.after(frame, *bridge_, card_.get(), {seconds(spent_), seconds(written_)});
     if (!wanted_.count(frame)) return;
@@ -91,6 +91,14 @@ public:
       if (image) { if (save(name, *image)) ++saved; else ++unwritten; }
     }
     written_ += std::chrono::steady_clock::now() - start;
+    // A stop between 600-frame reports used to leave the last pictures with stale draw counts.
+    // Keep the partial counts distinct from the final DRAWN report.
+    if (sample_only) {
+      std::fprintf(stderr, "SAMPLE through frame %llu: %llu drawn, %llu approximate, %llu left out, %llu scene clears\n",
+                   (unsigned long long)frame, (unsigned long long)drawn(), (unsigned long long)bridge_->approximate_draws(),
+                   (unsigned long long)left_out(), (unsigned long long)bridge_->surfaces().scene_clears);
+      std::fflush(stderr);
+    }
   }
   void skipped() { watch_.skipped(); }
   void finish() {

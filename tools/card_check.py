@@ -393,7 +393,10 @@ def verdict(out, args, code, script, samples, console):
         bad += look_at_samples(out, samples, ("tv", "gamepad") if args.gamepad else ("tv",), args.black)
     if not args.sample_only:
         took = evidence.read_times(out)
-        parts = PARTS if args.script_is_known and not args.fixture else (("the whole run", 0, args.frames),)
+        # A well-formed timing file can still belong to a longer run.
+        if took and (not rows or any(f >= args.frames or f not in rows for f in took)):
+            took = None
+        parts = PARTS if args.script_is_known and not args.fixture else (("the whole run", 0, args.frames - 1),)
         print("\n".join("SPEED " + line for line in evidence.speed(took, parts)) if took else "SPEED not measured")
     if getattr(args, "rematch", False):
         _, lines, first = evidence.judge_rematch(out, rows, samples, args.route, args.gamepad)
