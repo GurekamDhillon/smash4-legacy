@@ -8,19 +8,44 @@ import {snapshots} from './team.js'
 import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 import {read,pullsURL,repo} from '../../upstream.mjs'
-async function branch(name){
+// Relay lists all main ancestors and marks only Hero commits absent from
+// main. A previously merged Hero head has ambiguous ancestry. Never infer
+// its successor from arrival order, commit dates or PR title.
+function advance(name,commits,relay){
+  const data=relay?.data, progress=data?.progress
+  if(relay?.stale!==false||progress?.course!==snapshot.course||!commits.length||
+     !Array.isArray(data.commits)||progress.checkedMain!==data.mainHead||
+     progress.checkedHead!==data.workingHead)return null
+  const main=name==='main'||data.mainHead===data.workingHead
+  const sha=main?data.mainHead:data.workingHead
+  if(typeof sha!=='string'||!/^[a-f0-9]{40}$/.test(sha)||commits.some(c=>c.sha===sha))return null
+  const seen=id=>data.commits.some(c=>c?.id===id&&(main?!c.branch:c.branch===name))
+  if(!seen(sha))return false
+  return seen(commits[0].sha)?sha:false
+}
+async function branch(name,feed,load){
   const raw=await read('https://api.github.com/repos/'+repo+'/commits?per_page=60&sha='+encodeURIComponent(name)).catch(()=>null)
   const commits=Array.isArray(raw)?raw.filter(c=>/^[a-f0-9]{40}$/.test(c?.sha)&&
     typeof c.commit?.message==='string'&&Number.isFinite(Date.parse(c.commit.committer?.date))).map(c=>({
     sha:c.sha,at:c.commit.committer.date,title:c.commit.message.split('\n')[0].slice(0,145),branch:name,author:c.author?.login||'Contributor',merge:c.parents?.length>1
   })):[]
-  const result=await read('https://raw.githubusercontent.com/'+repo+'/'+(commits[0]?.sha || 'refs/heads/'+name)+'/tracker/public/verified.json').catch(()=>null)
-  return {commits,result}
+  // Start both raw reads within the existing two parallel 8s stages.
+  const head=commits[0]?.sha
+  const original=load(head||'refs/heads/'+name)
+  const newer=advance(name,commits,await feed)
+  const result=newer?await load(newer):null
+  return {commits,head:newer||head||null,result:await original,newer,resultAtHead:result}
 }
 export async function onRequestGet({env}){
-  const [hero,main,relay,rows,buildStatus,livePulls,glory]=await Promise.all([branch('hero/full-build'),branch('main'),
-    read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null),snapshots(env).catch(()=>null),readBuild(env.STATUS),
-    read(pullsURL).catch(()=>null),
+  const feed=read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null)
+  const reports=new Map()
+  function load(ref){
+    if(!reports.has(ref))reports.set(ref,read('https://raw.githubusercontent.com/'+repo+'/'+ref+'/tracker/public/verified.json').catch(()=>null))
+    return reports.get(ref)
+  }
+  const [hero,main,relay,rows,buildStatus,livePulls,glory]=await Promise.all([
+    branch('hero/full-build',feed,load),branch('main',feed,load),feed,
+    snapshots(env).catch(()=>null),readBuild(env.STATUS),read(pullsURL).catch(()=>null),
     read('https://4glory.gg/v1/releases').then(gloryRelease).catch(()=>null)])
   const prs=Array.isArray(livePulls)?livePulls.filter(p=>p?.number).map(p=>({
     pr:true,id:p.number,date:p.updated_at,created:p.created_at,mergedAt:p.merged_at,merged:!!p.merged_at,
@@ -33,21 +58,22 @@ export async function onRequestGet({env}){
   }))
   const integrated=[...new Map([...hero.commits,...main.commits,...fromRelay].map(c=>[c.sha,c])).values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
   const digest=await fingerprint(course)
-  let board,report,validReports=0
-  for(const candidate of [hero.result,main.result,snapshot].filter(r=>r?.course===snapshot.course&&r?.results).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))){
-    if(candidate===snapshot&&board)continue
+  let board,report
+  const valid=new Set()
+  for(const candidate of new Set([hero.resultAtHead,main.resultAtHead,hero.result,main.result,snapshot])){
+    if(!candidate?.results||candidate.course!==snapshot.course)continue
     try{
       const evaluated=score(course,candidate,digest)
-      if(candidate!==snapshot)validReports++
-      if(!board){board=evaluated;report=candidate}
+      valid.add(candidate)
+      if(!board||Date.parse(candidate.updated)>Date.parse(report.updated)){board=evaluated;report=candidate}
     }catch{}
   }
   if(!board)return Response.json({error:'No valid test report'},{status:503})
   const totals=evaluate(compact(board,report.seimyOriginalPercent),integrated,items,rows,Date.now(),pulls)
   const commits=timelineCommits(integrated,pulls,items,relay?.data?.pullCommits)
   const feedOnline=!!relay?.data&&!relay.stale
-  const heads={main:main.commits[0]?.sha||null,hero:hero.commits[0]?.sha||null}
-  const reportOnline=validReports===2
+  const heads={main:main.head,hero:hero.head}
+  const reportOnline=[hero,main].every(b=>b.newer!==false&&valid.has(b.newer?b.resultAtHead:b.result))
   return Response.json({glory,buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,...totals,
     checkedAt:Date.now(),heads,reportOnline,mainOnline:!!heads.main,
     relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{

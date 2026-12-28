@@ -111,6 +111,105 @@ void rejection_and_reset() {
     }
 }
 
+void meter_test(int port) {
+    Meter m;
+    CHECK(m.update({MeterTick::Hit,0},10).health == 51);
+    CHECK(m.update({MeterTick::Hit,1},10).health == 44);
+    CHECK(close(m.update({MeterTick::Drain,1},0).health,43.72f));
+    CHECK(close(m.update({MeterTick::Drain,0},0).health,43.706f));
+    CHECK(close(m.update({MeterTick::Recover},0).health,43.776f));
+    for (int n=0;n<300;++n) m.update({MeterTick::Recover},0);
+    CHECK(m.health == 60);
+    CHECK(close(m.update({MeterTick::DrainAndHit,1},10).health,52.72f));
+    m.health = 9;
+    CHECK(m.update({MeterTick::Hit},10) == MeterResult{0});
+    CHECK(m.update({MeterTick::DrainAndHit},10) == MeterResult{0,Break::Depleted});
+    CHECK(m.update({MeterTick::Hit},10) == MeterResult{30,Break::Struck});
+
+    RuntimeAdapter a;
+    auto cfg = setup();
+    cfg.rules.shield_health = 60;
+    CHECK(a.start({},cfg));
+    driver::Pads pads{{{os::PadKind::Pro},{os::PadKind::GameCube}}};
+    Events ev{};
+    Effects out{};
+    auto& e = ev[port];
+    e.present = ev[1-port].present = true;
+    auto tick = [&]() {
+        CHECK(a.tick(a.frame(),pads,ev,out));
+        CHECK(!out[1-port].shield_meter);
+        return out[port].shield_meter;
+    };
+    e.shield_meter = MeterEvent{MeterTick::Hit};
+    CHECK(!a.tick(0,pads,ev,out) && !a.frame()); // missing guard callback
+    e.guard = impact;
+    CHECK(tick() == MeterResult{51});
+    for (int i=0; i<7; ++i) tick();
+    CHECK(a.restore(1));
+    e.guard = {};
+    e.shield_meter.reset();
+    CHECK(!tick());
+    pads.player[port].kind = os::PadKind::GamePad;
+    e.shield_meter = MeterEvent{MeterTick::Recover};
+    CHECK(tick() == MeterResult{51.07f}); // survives controller changes
+    for (int i=0; i<4; ++i) tick();
+    e.guard = {Tick::Impact,{},100};
+    e.shield_meter = MeterEvent{MeterTick::Hit};
+    CHECK(tick() == MeterResult{30,Break::Struck} && a.frame() == 8);
+    CHECK(out[port].guard == Result{});
+    e.guard = {};
+    e.new_stock = true;
+    e.shield_meter = MeterEvent{MeterTick::Recover};
+    CHECK(tick() == MeterResult{60});
+    e.new_stock = false;
+    for (const auto bad : {MeterEvent{MeterTick::Drain,-1}, MeterEvent{MeterTick(99)},
+                           MeterEvent{MeterTick::Recover,1}, MeterEvent{MeterTick::Drain,1.01f},
+                           MeterEvent{MeterTick::Drain,std::numeric_limits<float>::quiet_NaN()}}) {
+        e.shield_meter = bad;
+        CHECK(!a.tick(9,pads,ev,out) && a.frame()==9);
+    }
+    e.shield_meter = MeterEvent{MeterTick::Drain};
+    e.dodge = DodgeTick::Begin;
+    CHECK(!a.tick(9,pads,ev,out) && a.frame()==9);
+    e.dodge = DodgeTick::None;
+    e.landing = Aerial::Neutral;
+    CHECK(!a.tick(9,pads,ev,out) && a.frame()==9);
+    e.landing.reset();
+    e.guard = impact;
+    e.shield_meter = MeterEvent{MeterTick::Hit};
+    CHECK(tick() == MeterResult{51});
+    CHECK(tick() == MeterResult{42});
+    e.guard = {Tick::Impact,{},60,1};
+    e.shield_meter = MeterEvent{MeterTick::Hit,1};
+    CHECK(tick() == MeterResult{0} && out[port].guard.stun);
+    // Restore an armed reaction at exactly zero for every break path.
+    for (auto cause : {MeterTick::Hit, MeterTick::DrainAndHit, MeterTick::Drain}) {
+        CHECK(a.frame() == 12 || a.restore(12));
+        pads.player[port].buttons = os::PAD_A;
+        pads.player[port].left_x = 0;
+        e.eligible_press = os::PAD_A;
+        e.guard = cause == MeterTick::Drain ? Event{} : impact;
+        e.shield_meter = MeterEvent{cause};
+        const auto broken = cause == MeterTick::Hit ? MeterResult{30,Break::Struck}
+                                                    : MeterResult{0,Break::Depleted};
+        CHECK(tick() == broken);
+        CHECK(out[port].guard == Result{} && !out[port].press.buttons);
+        e.shield_meter.reset();
+        e.can_sdi = true;
+        pads.player[port].left_x = 1;
+        for (auto callback : {frozen,release}) {
+            e.guard = callback;
+            CHECK(!tick() && out[port].guard == Result{});
+        }
+    }
+    mu_net::SessionDescriptor d{};
+    d.profile = Profile::Vanilla;
+    CHECK(a.start(d));
+    e.guard = impact;
+    e.shield_meter = MeterEvent{MeterTick::Hit};
+    CHECK(!tick() && out[port].guard == Result{});
+}
+
 void rewind(int victim) {
     RuntimeAdapter a;
     CHECK(a.start({},setup()));
@@ -158,6 +257,8 @@ void rewind(int victim) {
 int main() {
     reference();
     rejection_and_reset();
+    meter_test(0);
+    meter_test(1);
     rewind(0);
     rewind(1);
     std::printf("PASS %u shield checks, both ports and seven-frame corrections\n", checks);

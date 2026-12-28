@@ -58,21 +58,39 @@ def check_game(game):
         tail = read(size-144, 144)
         require(struct.unpack_from(">QII", tail, 128) == (size, 0x61bf3a01, 0x169f52d6),
                 "invalid WUA footer")
+        # Match the loader's per-table limit without allocating a whole table.
+        for field in (16, 32, 48):
+            offset, length = struct.unpack_from(">QQ", tail, field)
+            end = size if field == 16 else size - 144
+            require(length <= 0x40000000 and offset + length <= end, "invalid WUA table")
         names, length, tree, space = struct.unpack_from(">4Q", tail, 32)
+        require(space >= 16, "missing WUA root")
         root, start, count = struct.unpack(">III", read(tree, 12))
         require(root < 2**31 and 0 < count <= 256 and start >= 1 and
-                (start+count)*16 <= space <= size-144-tree and length <= size-144-names,
-                "invalid or unsupported WUA directory")
-        titles = []
-        for i in range(start, start+count):
-            at = int.from_bytes(read(tree+i*16, 4), "big")
-            if at >= 2**31:
-                continue
+                (start+count)*16 <= space, "invalid or unsupported WUA directory")
+
+        def entry_name(word):
+            # runtime/files/content.cpp raw(): high bit tags files. Even
+            # ignored files and the root need a valid name or the sentinel.
+            at = word & 0x7fffffff
+            if at == 0x7fffffff:
+                return b""
             require(at < length, "invalid WUA name")
             n = read(names+at, 1)[0]
-            require(n < 128 and at+1+n <= length, "unsupported WUA title name")
-            name = read(names+at+1, n).lower()
-            if name.startswith((b"00050000", b"0005000e")):
+            at += 1
+            if n & 128:
+                require(at < length, "truncated WUA name length")
+                n = (n & 127) | (read(names+at, 1)[0] << 7)
+                at += 1
+            require(at+n <= length, "truncated WUA name")
+            return read(names+at, n).lower()
+
+        entry_name(root)
+        titles = []
+        for i in range(start, start+count):
+            word = int.from_bytes(read(tree+i*16, 4), "big")
+            name = entry_name(word)
+            if word < 2**31 and name.startswith((b"00050000", b"0005000e")):
                 titles.append(name)
         require(len(titles) == 2 and b"0005000e10144f00_v304" in titles and
                 any(t in titles for t in (b"0005000010144f00_v16", b"0005000010144f00_v0")),
@@ -114,18 +132,43 @@ def plan(args):
     minimum = 1 if getattr(args, "diagnostic", False) else 10000
     require(0 <= first <= sweep and last < 100000000 and minimum <= frames <= 100000
             and stride >= 23 and sweep+2*stride+7 <= last, "review must cover trial, lookahead and sweep")
-    text = script.read_text("utf-8-sig")
+    text = script.read_text("utf-8")
     require("s4 preview probe only" not in text and verify.preview_records(script) is None,
             "preview input cannot evidence a match")
     rows = [s.partition("#")[0].split() for s in text.splitlines()]
     rows = [row for row in rows if row]
     require(rows and rows[0] == "s4 input script 1".split(), "invalid script header")
-    seen = set()
+    seen, tick = set(), {}
+    buttons = set("a b x y l r zl zr plus minus home up down left right sl sr".split())
+    previous = -1
     for row in rows[1:]:
         require(len(row)==10 and row[0].isascii() and row[0].isdigit() and len(row[0])<=9,
                 "invalid script record")
-        if first <= int(row[0]) <= last and row[2] in ("gamepad","gamecube","pro"):
-            seen.add(row[1])
+        frame = int(row[0])
+        require(frame >= previous, "out-of-order script frame")
+        if frame != previous:
+            seen.update(slot for slot, kind in tick.items() if kind != "none")
+            tick.clear()
+            previous = frame
+        # Slot IDs are decimal integers in the driver, so aliases like 02
+        # must also overwrite slot 2, not create a second sample.
+        slot = row[1].removeprefix("+")
+        require(slot.isascii() and slot.isdigit() and slot.lstrip("0") in ("1","2")
+                and row[2] in ("none","gamepad","gamecube","pro"),
+                "invalid player or controller")
+        held = row[3]
+        require(held == "none" or all(b in buttons for b in held.removesuffix("+").split("+")),
+                "invalid script buttons")
+        for i, raw in enumerate(row[4:]):
+            digits = raw[1:] if raw.startswith(("+", "-")) else raw
+            require(digits.isascii() and digits.isdigit() and len(digits.lstrip("0")) <= 3,
+                    "invalid script axis")
+            value = int(digits.lstrip("0") or "0") * (-1 if raw.startswith("-") else 1)
+            require((-100 if i < 4 else 0) <= value <= 100, "invalid script axis")
+        if first <= frame <= last:
+            # Script::at uses the last record per player on a given frame.
+            tick[slot.lstrip("0")] = row[2]
+    seen.update(slot for slot, kind in tick.items() if kind != "none")
     require(seen == {"1","2"}, "need both players sampled in reviewed range")
     require(r.get("script_sha256") == digest(script) and r.get("image_sha256") == digest(image),
             "reviewed script or image changed")

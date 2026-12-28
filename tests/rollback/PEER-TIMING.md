@@ -340,3 +340,14 @@ current availability locally. Never send the archive.
 4. Share only revision, environment, reviewed range, controller roles,
    aggregate timings, changed inputs and any first failing frame. Keep
    hardware, two-PC networking and release sign-off separate.
+
+## Reading paired sweep results
+
+`compare_sweeps.py` pairs the same frame, seat and repeat in both run
+orders. Check whether wins survive reversed order. Read restore plus seven
+steps separately from the checked interval including capture and hashing,
+and inspect the full interval with the next frame. The worst row is the
+actual slowest restore plus seven and retains the costs from that trial.
+The 10× projection divides only the simulation work by ten. It leaves
+each trial’s other costs unchanged and counts equality at 12 ms as a miss.
+It is a planning estimate. Only measured real-match results can pass.

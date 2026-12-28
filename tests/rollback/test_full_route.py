@@ -15,7 +15,9 @@ def archive(*titles):
     tree = bytearray(struct.pack(">4I",0x7fffffff,1,len(titles),0))
     for title in titles:
         tree.extend(struct.pack(">4I",len(names),0,0,0))
-        names.extend(bytes([len(title)])+title)
+        n = len(title)
+        names.extend(bytes([n]) if n < 128 else bytes([128 | (n & 127), n >> 7]))
+        names.extend(title)
     tail = bytearray(144)
     struct.pack_into(">4Q",tail,32,0,len(names),len(names),len(tree))
     struct.pack_into(">QII",tail,128,len(names)+len(tree)+144,0x61bf3a01,0x169f52d6)
@@ -204,6 +206,55 @@ class RouteTests(unittest.TestCase):
             receipt.write_text(json.dumps({**report,**changes}))
             with self.assertRaises(ValueError):
                 cost.verified_straight(a)
+
+    def test_wua_long_names_and_unrelated_entries(self):
+        for n in (127, 128, 255, 256, 32767):
+            raw = archive(b"0005000010144F00_v0", b"x"*n, b"0005000E10144F00_v304")
+            self.game.write_bytes(raw)
+            self.assertIn("unverified", self.plan()["layout"])
+
+    def test_wua_table_and_name_bounds(self):
+        raw = archive(b"0005000010144f00_v16", b"0005000e10144f00_v304", b"")
+        tree = struct.unpack_from(">Q", raw, len(raw)-144+48)[0]
+        for label, offset, fmt, value in (
+                ("record table", len(raw)-144+16, ">Q", len(raw)+1),
+                ("root name", tree, ">I", tree),
+                ("file name", tree+48, ">I", 0x80000000 | tree),
+                ("truncated prefix", tree-1, ">B", 128),
+                ("truncated payload", tree-1, ">B", 3)):
+            with self.subTest(label=label):
+                damaged = raw.copy()
+                struct.pack_into(fmt, damaged, offset, value)
+                self.game.write_bytes(damaged)
+                with self.assertRaises(ValueError):
+                    self.plan()
+
+    def test_last_pad_on_each_tick_wins(self):
+        def sample(extra):
+            self.script.write_text(original + extra)
+            return self.plan(script_sha256=route.digest(self.script))
+        original = self.script.read_text()
+        unplug = "21 2 none none 0 0 0 0 0 0\n"
+        with self.assertRaisesRegex(ValueError, "both players"):
+            sample(unplug)
+        with self.assertRaisesRegex(ValueError, "both players"):
+            sample(unplug.replace("21 2 ", "21 +02 "))
+        self.assertFalse(sample(unplug + "21 2 pro x 0 0 0 0 0 0\n")["task7_accepted"])
+        with self.assertRaisesRegex(ValueError, "out-of-order"):
+            sample("20 2 pro x 0 0 0 0 0 0\n")
+        for buttons, axes in (("z", "0 0"), ("a++x", "0 0"), ("a", "0 -1"),
+                              ("b", "101 0"), ("x", "-1.0 0"), ("x", "1_0 0")):
+            with self.assertRaisesRegex(ValueError, "invalid script"):
+                sample(f"21 2 pro {buttons} 0 0 0 {axes} 0\n")
+        self.assertFalse(sample("21 2 pro a+x -100 100 0 +05 0 100\n")["task7_accepted"])
+
+    def test_runtime_script_shape(self):
+        original = self.script.read_text()
+        for bad in ("\ufeff"+original, original.replace("script 1", "script 2"),
+                    original.rstrip() + " 0\n", original.rstrip()[:-1] + "\n"):
+            self.script.write_text(bad,encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid script"):
+                self.plan(script_sha256=route.digest(self.script))
 
     def test_title_guards(self):
         for raw in [b"garbage",archive(b"0005000e10144f00_v304"),

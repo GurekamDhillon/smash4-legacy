@@ -3,6 +3,7 @@
 // and the distinction between leaving hitlag and dropping the shield.
 #pragma once
 #include "crouch.h"
+#include <algorithm>
 #include <optional>
 
 namespace gameplay::shield {
@@ -16,6 +17,58 @@ struct Event {
     // Already resolved guard damage and light shield amount at impact.
     int damage = 0;
     float light = 0;
+};
+
+// A health callback is explicit. An omitted tick (including hitlag) keeps
+// the current meter. The resolver owns shield input, hit timing and re-entry.
+enum class MeterTick { Drain, Hit, DrainAndHit, Recover };
+struct MeterEvent {
+    MeterTick tick;
+    float light = 0;
+};
+enum class Break { None, Depleted, Struck };
+struct MeterResult {
+    float health;
+    Break broken = Break::None;
+    constexpr bool operator==(const MeterResult&) const = default;
+};
+
+constexpr bool valid_meter(MeterEvent m, const Event& guard) {
+    if (!(m.light >= 0 && m.light <= 1)) return false;
+    switch (m.tick) {
+    case MeterTick::Drain: return guard.tick == Tick::None;
+    case MeterTick::Recover: return guard.tick == Tick::None && m.light == 0;
+    case MeterTick::DrainAndHit:
+    case MeterTick::Hit: return guard.tick == Tick::Impact && m.light == guard.light;
+    }
+    return false;
+}
+
+// Legacy ordinary guard only. Each callback resolves once. Emptying the
+// meter while holding and breaking it with a strike have different outcomes.
+struct Meter {
+    float health = 60.f;
+    MeterResult update(MeterEvent m, int damage) {
+        if (m.tick == MeterTick::DrainAndHit) {
+            const auto before = update({MeterTick::Drain, m.light}, 0);
+            if (before.broken != Break::None) return before;
+            m.tick = MeterTick::Hit;
+        }
+        if (m.tick == MeterTick::Recover) {
+            health = std::min(60.f, health + .07f);
+        } else {
+            const bool hit = m.tick == MeterTick::Hit;
+            const float reduction = m.light * (.3f - .1f) + .1f;
+            const float cost = hit ? float(damage) * (1.f - reduction)
+                                   : .14f * (m.light * (2.f - .1f) + .1f);
+            health -= cost;
+            if (health < 0) {
+                health = hit ? 30.f : 0.f;
+                return {health, hit ? Break::Struck : Break::Depleted};
+            }
+        }
+        return {health};
+    }
 };
 
 constexpr bool valid(const Event& e) {

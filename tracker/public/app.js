@@ -1,7 +1,7 @@
 import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
 import {startRefresh,feedState} from './refresh.mjs'
-import {teamScore,checkShare} from './team-score.mjs'
+import {teamScore,teamBreakdown,checkShare} from './team-score.mjs'
 import {milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
@@ -101,12 +101,25 @@ function testUpdates(){
   if(fresh&&events.length&&!document.hidden&&!document.documentElement.classList.contains('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
     list.firstChild.animate([{background:'#39ffd540',transform:'translateX(-6px)'},{background:'transparent',transform:'none'}],{duration:1100})
 }
+function pointPanel(name,detail,open){
+  const line=(label,value)=>'<div><div>'+label+'</div><output>'+value+'</output></div>'
+  const {groups,base,activity,adjustment,raw}=detail
+  return '<details class="point-panel" data-owner="'+name+'"'+(open?' open':'')+'>'+
+    '<summary aria-label="'+name+' point breakdown">Point breakdown'+icon('right')+'</summary>'+
+    '<div class="point-list">'+groups.map(g=>line(escape(g.label)+'<small>'+g.passed+' / '+g.count+
+      ' passed</small>',g.raw.toFixed(3)+' / '+g.cap)).join('')+
+    (adjustment>0?line('Handoff adjustment','+'+adjustment.toFixed(3)):'')+
+    '</div><div class="point-total">'+line('Retained',base.toFixed(3))+
+    line('Activity','+'+activity.toFixed(3))+line('Total',raw.toFixed(3))+'</div>'+
+    '<small>Points follow the workstream. Activity can expire. The card rounds down to tenths.</small></details>'
+}
 function overview(){
   comparison()
   testUpdates()
   const {totals:t,checks}=board
-  const {people,percent,assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
-  const retained=teamScore(board,{},latest.seimyOriginalPercent)
+  const {current:{people,percent,assignments},retained,details}=teamBreakdown(board,signals,latest.seimyOriginalPercent)
+  const expanded=new Set($$('#crew .point-panel[open]').map(el=>el.dataset.owner))
+  const focusOwner=document.activeElement?.closest('#crew .point-panel')?.dataset.owner
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
   const focus=['rollback-budget','vulkan-output','portrait-art','legal-stages']
@@ -136,10 +149,12 @@ function overview(){
     const scope='#tests?owner='+work.name
     const base=retained.people[i].points, live=people[i].points-base
     el.insertAdjacentHTML('beforeend','<a class="crew-checks" href="'+scope+'" aria-label="'+work.name+' checks, '+tally+'">'+tally+icon('arrow')+'</a>'+
+      pointPanel(work.name,details[work.name],expanded.has(work.name))+
       (live>0?'<span class="point-split">'+base.toFixed(1)+' retained · +'+live.toFixed(1)+' from activity</span>':'')+
       (next?'<div class="assignment"><em>Next</em> <a href="'+scope+'&amp;check='+next.id+'">'+escape(next.name)+'</a></div>':'')+'<span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
       (recent?'<div class="receipts">'+recent+'</div>':'')+
       (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
+    if(work.name===focusOwner)el.querySelector('.point-panel summary').focus({preventScroll:true})
   }
   $('#hero').style.setProperty('--point',percent+'%')
   $('#major').textContent=Math.floor(percent)

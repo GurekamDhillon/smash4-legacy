@@ -73,6 +73,12 @@ struct FighterEvents {
     // Ordinary falling only. speed must be horizontal self velocity before
     // acceleration. This limit is independent of the stick target speed.
     std::optional<float> drift_limit{};
+    // Resolver-confirmed ordinary second-jump request only. The fighter
+    // owns the rewindable count (including ground takeoff), input window,
+    // animation and exceptions. Never emit for special or multijump paths.
+    struct BasicAirJump { unsigned used; JumpSource source; };
+    std::optional<BasicAirJump> basic_air_jump{};
+    std::optional<shield::MeterEvent> shield_meter{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -98,6 +104,9 @@ struct FighterEffects {
     std::optional<Takeoff> takeoff{};
     std::optional<ground::Motion> ground_motion{};
     std::optional<float> drift_acceleration{};
+    struct AirImpulse { Jump velocity; unsigned used; };
+    std::optional<AirImpulse> air_jump{};
+    std::optional<shield::MeterResult> shield_meter{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -115,6 +124,7 @@ class RuntimeAdapter {
         shield::Reaction guard{};
     };
     struct State {
+        std::array<shield::Meter,driver::PLAYERS> meter{};
         std::array<int,driver::PLAYERS> stun{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         uint64_t frame = 0; // completed driver frames, zero before the first tick
@@ -131,6 +141,30 @@ class RuntimeAdapter {
 
     bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.shield_meter && (setup.rules.shield_health != 60.f ||
+            !shield::valid_meter(*e.shield_meter,e.guard) ||
+            (e.shield_meter->tick != shield::MeterTick::Recover &&
+             (e.basic_air_jump || e.squat || e.fall || e.landing || e.ground_motion ||
+              (e.dodge != DodgeTick::None && e.dodge != DodgeTick::Interrupt) ||
+              e.contact != DodgeContact::None)) ||
+            (e.shield_meter->tick == shield::MeterTick::Drain &&
+             (e.hitlag || e.damage != DamageTick::None))))
+            return false;
+        if (e.basic_air_jump) {
+            using Source = FighterEvents::JumpSource;
+            const auto& cfg = setup.players[port];
+            const auto& s = cfg.stats;
+            const auto& a = *e.basic_air_jump;
+            if (s.max_jumps != 2 || !a.used || a.used > s.max_jumps ||
+                (a.source != Source::MainStick && a.source != Source::Buttons) ||
+                (a.source == Source::Buttons && !cfg.jump_buttons) ||
+                e.new_stock || e.squat || e.ground_motion || e.fall || e.landing ||
+                e.dash.grounded || e.dash.dash_attack || e.dodge != DodgeTick::None ||
+                e.contact != DodgeContact::None || p.kind == os::PadKind::None) return false;
+            for (float v : {s.jump_v_initial_velocity, s.air_jump_v_multiplier})
+                if (!(v > 0 && v < 10000)) return false;
+            if (!(s.air_jump_h_multiplier >= 0 && s.air_jump_h_multiplier < 10000)) return false;
+        }
         if (e.drift_limit && (!e.fall || e.dash.dash_attack || e.dash.grounded ||
             !valid_drift(setup.players[port].stats,*e.drift_limit)))
             return false;
@@ -203,9 +237,17 @@ class RuntimeAdapter {
 
         const bool damage = e.damage == DamageTick::Impact || e.damage == DamageTick::Frozen ||
                             e.damage == DamageTick::Release;
-        const bool guarding = e.guard.tick != shield::Tick::None;
+        const bool guarding = e.guard.tick != shield::Tick::None ||
+                              (e.shield_meter && e.shield_meter->tick == shield::MeterTick::Drain);
         if (damage || guarding) f.dodge.interrupt();
-        out.guard = f.guard.step(e.guard, main.x, e.can_sdi);
+        if (e.shield_meter)
+            out.shield_meter = state.meter[i].update(*e.shield_meter, e.guard.damage);
+        // A break takes precedence over the ordinary guard reaction. Clear
+        // any previous impact so a later hitlag callback cannot move us.
+        if (out.shield_meter && out.shield_meter->broken != shield::Break::None)
+            f.guard = {};
+        else
+            out.guard = f.guard.step(e.guard, main.x, e.can_sdi);
         switch (e.damage) {
         case DamageTick::Impact:
             out.impact = {crouch::knockback(e.pre_hit, e.base_knockback),
@@ -276,6 +318,17 @@ class RuntimeAdapter {
                 hop |= q.source == Source::Buttons ? !(pad.buttons & cfg.jump_buttons) :
                        (q.source == Source::MainStick ? main.y : pad.right_y) < .3f;
             }
+            busy = true;
+        }
+        if (!busy && e.basic_air_jump && !e.dash.conflicting_action &&
+            e.special == SpecialPhase::Outside && e.basic_air_jump->used < cfg.stats.max_jumps) {
+            // Ordinary aerial entry replaces both axes, with no carried run speed.
+            const auto& s = cfg.stats;
+            out.air_jump = {{main.x * s.air_jump_h_multiplier,
+                             s.jump_v_initial_velocity * s.air_jump_v_multiplier},
+                            e.basic_air_jump->used + 1};
+            if (e.basic_air_jump->source == FighterEvents::JumpSource::Buttons)
+                c.buttons[i].consume_live(edges & cfg.jump_buttons);
             busy = true;
         }
         if (!busy && e.fall && e.special == SpecialPhase::Outside) {
@@ -364,6 +417,7 @@ class RuntimeAdapter {
             auto& f = state.fighter[i];
             const bool reset = e.new_stock || !e.present || p.kind != f.kind;
             if (e.new_stock || !e.present) {
+                state.meter[i] = {};
                 state.stun[i] = 0;
                 state.short_hop[i] = false;
             }

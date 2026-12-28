@@ -121,6 +121,37 @@ void actions() {
     check(training_tint(true, true, true) == Tint::Hitstun && training_tint(true, false, true) == Tint::Actionable &&
           training_tint(false, true, true) == Tint::Normal, "training feedback");
 }
+void fixed_choices(Training& tr) {
+    // The host supplies a tech opportunity. Compare each CPU branch to a
+    // manually specified controller packet from the same guest checkpoint.
+    for (int slot : {0,1}) for (auto choice : {Tech::Miss, Tech::InPlace, Tech::Left, Tech::Right}) {
+        tr.state.cpu = choice;
+        const auto seed = tr.state.sequence;
+        check(tr.save(3), "save fixed drill");
+        auto pads = input(5); // both seats holding an unrelated button
+        check(tr.practice(pads,slot,true), "fixed tech opportunity");
+        const auto branch = driver::hashes();
+        auto& selected = pads.player[slot];
+        const auto kind = selected.kind;
+        selected = {kind};
+        if (choice != Tech::Miss) selected.buttons = os::PAD_R;
+        if (choice == Tech::Left) selected.left_x = -1;
+        if (choice == Tech::Right) selected.left_x = 1;
+        for (int i : {0,1}) {
+            const auto& actual = tr.state.controls.buttons[i].live();
+            const auto& expected = pads.player[i];
+            check(actual.kind == expected.kind && actual.buttons == expected.buttons &&
+                  actual.left_x == expected.left_x && !actual.left_y && !actual.right_x && !actual.right_y &&
+                  !actual.left_trigger && !actual.right_trigger, "wrong tech pad or changed human seat");
+        }
+        check(tr.practice(input(5),slot,false) && tr.state.sequence == seed, "fixed tech changed RNG");
+        const auto after = driver::hashes();
+        tr.state.cpu = Tech::Random;
+        check(tr.load(3) == Load::Checkpoint && tr.state.cpu == choice, "fixed choice not restored");
+        check(tr.step(pads) && driver::hashes() == branch, "wrong simulated tech input");
+        check(tr.step(input(5)) && driver::hashes() == after, "tech repeated without opportunity");
+    }
+}
 void slots(const char* image) {
     Training tr;
     check(tr.start(image, {34567}) && tr.load(0) == Load::Missing && !tr.save(4), "slot initialization");
@@ -170,6 +201,7 @@ void slots(const char* image) {
     end.player[0].buttons = os::PAD_A | os::PAD_PLUS;
     check(!tr.step(end) && tr.load(0) == Load::Replayed && driver::hashes() == saved, "recover after end");
     check(tr.start(image) && tr.load(1) == Load::Missing, "slot leaked to new session");
+    fixed_choices(tr);
 }
 }
 
@@ -179,5 +211,5 @@ int main(int argc, char** argv) {
     landing_controls();
     actions();
     slots(argv[1]);
-    std::puts("PASS: 143 buffer boundaries, per-player L-cancel, restored fades, gesture windows, training branches, CPU replay and restart");
+    std::puts("PASS: 143 buffer boundaries, per-player L-cancel, restored fades, gesture windows, training branches, CPU replay, restart and 8 fixed tech branches");
 }

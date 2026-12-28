@@ -2,17 +2,17 @@ import {milestones} from './rules.mjs'
 // Scope weights represent the four workstreams, independent of commit authors.
 // Only unfinished work moved to Peace and T26. Seimy reported against her original 50.
 const peace=[
-  [4,'costume-selection te-outfits'], [4,'portrait-art content-audit'],
-  [2,'menu-navigation menu-style'], [3,'te-access code-menu']
+  [4,'costume-selection te-outfits','Costumes'], [4,'portrait-art content-audit','Art and inventory'],
+  [2,'menu-navigation menu-style','Menu design'], [3,'te-access code-menu','Accessibility']
 ]
 const t26=[
-  [4,'legal-stages stage-collision stage-camera stage-blast-zones te-stages'],
-  [3,'te-friendlies'], [3,'te-training'], [2,'te-replays'],
-  [2,'vanilla-direct legacy-direct'], [1,'platform-regression']
+  [4,'legal-stages stage-collision stage-camera stage-blast-zones te-stages','Stages'],
+  [3,'te-friendlies','Friendlies'], [3,'te-training','Practice'], [2,'te-replays','Replays'],
+  [2,'vanilla-direct legacy-direct','Direct play'], [1,'platform-regression','Platform checks']
 ]
 const hero=[
-  [6,'rollback'],[5,'online'],[9,'motion combat'],[9,'roster'],[3,'release'],
-  [4,'match setup']
+  [6,'rollback','Rollback'],[5,'online','Online'],[9,'motion combat','Movement and combat'],[9,'roster','Roster'],[3,'release','Release'],
+  [4,'match setup','Devices and profiles']
 ]
 const devices=new Set('launcher-profiles driver-fixture pad-fixture usb-fixture pcm-fixture response-fixture match-input gamecube-pad standard-pad audio-output input-latency driver-traces vanilla-match legacy-match'.split(' '))
 // The first 44% report is paired with the actual checklist at 9f88051.
@@ -43,9 +43,31 @@ export function checkShare(check,signal){
   return Math.max(reviewed,Number.isInteger(signal)&&signal>=25&&signal<=70?signal:25)
 }
 export function teamScore(board,signals={},reported=null){
+  return calculate(board,signals,reported)
+}
+
+// Keep the public score payload unchanged. Capture the groups from the same
+// scoring pass, before the historical adjustment and per-owner flooring.
+export function teamBreakdown(board,signals={},reported=null){
+  const groups={}
+  const current=calculate(board,signals,reported,(owner,label,cap,checks,raw)=>{
+    const passed=checks.filter(c=>c.state==='pass').length
+    const rows=groups[owner]??=[]
+    rows.push({label,cap,passed,count:checks.length,raw})
+  })
+  const retained=teamScore(board,{},reported)
+  const details={}
+  for(const [i,{name,raw}] of current.people.entries()){
+    const checklist=groups[name].reduce((total,group)=>total+group.raw,0)
+    const base=retained.people[i].raw
+    details[name]={groups:groups[name],checklist,adjustment:raw-checklist,base,activity:raw-base,raw}
+  }
+  return {current,retained,details}
+}
+function calculate(board,signals,reported,record){
   const open=new Map(board.checks.map(c=>[c.id,c]))
   const assignments={Hero:[],Seimy:[],Peace:[],T26:[]}
-  function group(owner,weight,checks){
+  function group(owner,weight,checks,label){
     if(!checks.length)throw Error('Empty project group')
     let earned=0
     for(const c of checks){
@@ -53,14 +75,16 @@ export function teamScore(board,signals={},reported=null){
       assignments[owner].push(c.id)
       earned+=checkShare(c,signals?.[c.id])/100
     }
-    return weight*earned/checks.length
+    const raw=weight*earned/checks.length
+    record?.(owner,label,weight,checks,raw)
+    return raw
   }
-  const named=(owner,groups)=>groups.reduce((sum,[w,ids])=>sum+group(owner,w,ids.split(' ').map(id=>open.get(id))),0)
+  const named=(owner,groups)=>groups.reduce((sum,[w,ids,label])=>sum+group(owner,w,ids.split(' ').map(id=>open.get(id)),label),0)
   const p=named('Peace',peace), t=named('T26',t26)
-  const h=hero.reduce((sum,[w,stages])=>sum+group('Hero',w,[...open.values()].filter(c=>stages.split(' ').includes(c.stage)&&
-    (!['match','setup'].includes(c.stage)||devices.has(c.id)))),0)
+  const h=hero.reduce((sum,[w,stages,label])=>sum+group('Hero',w,[...open.values()].filter(c=>stages.split(' ').includes(c.stage)&&
+    (!['match','setup'].includes(c.stage)||devices.has(c.id))),label),0)
   const remaining=[...open.values()]
-  const s=group('Seimy',36,remaining)
+  const s=group('Seimy',36,remaining,'Build and graphics')
   const claim=Number.isFinite(reported)&&reported>=0&&reported<=72?reported:null
   const credited=afterHandoff(remaining,signals,s,claim)
   const people=[
