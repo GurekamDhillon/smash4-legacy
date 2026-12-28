@@ -161,9 +161,35 @@ def evidence(rows, case):
         if case.name != "rar":
             require(any(not a["grounded"] and b["grounded"] for a, b in zip(after, after[1:])),
                     "no landing observed")
-    if case.name.startswith("wavedash-"):
-        sign = 1 if case.name.endswith("right") else -1
+    if case.name == "fast-fall":
+        # This script has one downward pulse. A jump alone cannot establish
+        # a successful fast fall, even if both exporters emit identical labels.
+        down = next(r["frame"] for r in after if r["pads"][2] < 0)
+        fast, land = (next(r["frame"] for r in after if e in r["events"])
+                      for e in ("fast-fall", "land"))
+        require(down <= fast < land, "fast-fall before down input or after contact")
+        require(all(not r["grounded"] for r in rows[down:land]) and rows[land]["grounded"],
+                "fast-fall landing transition")
+        require(rows[fast]["vy"] < 0, "fast-fall not descending")
+    if case.name.startswith("wavedash-") or case.name == "waveland":
+        sign = -1 if case.name.endswith("left") else 1
         require(horizontal and (rows[-1]["x"] - origin["x"]) * sign > 0, "wrong slide direction")
+        # These scripts press the right trigger once while aiming diagonally.
+        # A completed jump followed by walking in the right direction is not
+        # a wavedash. A dodge and its contact may share an exported tick.
+        trigger = next(r["frame"] for r in after if r["pads"][6] > 0)
+        dodge, slide = (next(r["frame"] for r in after if e in r["events"])
+                        for e in case.events[-2:])
+        require(trigger <= dodge <= slide, "slide before diagonal dodge input")
+        require(rows[slide]["grounded"] and all(not r["grounded"] for r in rows[dodge:slide]),
+                "slide does not coincide with contact")
+        require(slide > first_input and not rows[slide-1]["grounded"],
+                "no air before slide")
+        # Some exporters report movement on the first physics tick after
+        # contact. A walk later in the recording cannot establish a slide.
+        require(any(r["grounded"] and r["vx"] * sign > 0 and
+                    (r["x"] - rows[r["frame"]-1]["x"]) * sign > 0 for r in rows[slide:slide+2]),
+                "no grounded slide")
 
 
 def check_case(case, header, ref, candidate, pads, traces):

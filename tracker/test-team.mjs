@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import {teamScore,checkShare} from './public/team-score.mjs'
+import {teamScore,teamBreakdown,checkShare} from './public/team-score.mjs'
 import {score,fingerprint} from './public/rules.mjs'
 const read=name=>JSON.parse(fs.readFileSync(new URL('./public/'+name+'.json',import.meta.url)))
 const c=read('course'),r=read('verified'),b=score(c,r,await fingerprint(c))
@@ -67,3 +67,27 @@ for(const x of blank.checks){
   x.state='pass'
 }
 console.log('PASS exclusive scope and every release gate')
+
+// UI numbers come from raw group weights. They never round individual
+// checkpoints or add the handoff a second time to the retained total.
+const pending={checks:blank.checks.map(c=>({...c,state:"pending"}))}
+for(const [source,signals,claim] of [[b,{},r.seimyOriginalPercent],[pending,{},44],
+  [pending,{'menu-navigation':35,'legal-stages':15},null],[b,{'base-content':40},44]]){
+  const view=teamBreakdown(source,signals,claim)
+  assert.deepEqual(view.current,teamScore(source,signals,claim))
+  assert.deepEqual(view.retained,teamScore(source,{},claim))
+  for(const owner of view.current.people){
+    const {groups,base,activity,adjustment,raw}=view.details[owner.name]
+    const assigned=source.checks.filter(check=>view.current.assignments[owner.name].includes(check.id))
+    const total=key=>groups.reduce((sum,g)=>sum+g[key],0)
+    assert.ok(groups.every(g=>g.label&&g.raw>=0&&g.raw<=g.cap))
+    assert.equal(total('cap'),owner.cap)
+    assert.equal(total('count'),assigned.length)
+    assert.equal(total('passed'),assigned.filter(c=>c.state==='pass').length)
+    assert.ok(Math.abs(total('raw')+adjustment-owner.raw)<1e-9)
+    assert.ok(Math.abs(base+activity-raw)<1e-9)
+    if(owner.name!=='Seimy'||claim===null)assert.equal(adjustment,0)
+  }
+}
+assert.equal(teamBreakdown(pending,{},44).details.Seimy.adjustment,22)
+console.log('PASS group totals, retained points, activity, handoff, owner caps and pass counts')

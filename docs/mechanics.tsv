@@ -11,7 +11,7 @@ foxtrot	fixture	runtime_adapter.dash_links	Turn::Foxtrot	Fresh forward flick
 pivot-grab	fixture	runtime_adapter.dash_links	Turn::PivotGrab	Turning grab priority
 pivot-feel	gap	-	-	Hero judges intentional pivots versus dash dance
 jump-squat short-hop full-hop	fixture	jump_squat.exercise	launch->short_hop == (release < last)	Button and stick release boundaries
-double-jump	script	double-jump	yield Case("double-jump"	Air jump input route
+double-jump	fixture	air_jump.exercise	jump->velocity.vx == vx	Ordinary second jump and exhaustion on both ports. Fighter-specific paths and contact reset unverified
 air-drift	fixture	air_drift.seat_and_replay	drift_acceleration	Ordinary falling, both seats and seven corrected input ticks
 normal-fall fast-fall	fixture	fall.exercise	fall->vertical == -stats.fast_fall_velocity	Vertical speed and descent eligibility
 air-dodge	fixture	techniques.slides	Land::Special	Remove actionable air dodges, test special landing only
@@ -41,7 +41,8 @@ smash-di	fixture	influence.main	r.tick({1,0}) == Stick{6,0}	Fresh stick displace
 automatic-di	fixture	influence.main	got.shift == Stick{0,-3}	Release displacement, separate from pre-hit crouch
 rage-off	fixture	attack_modifiers.rage_off	Modifier::GlobalRage	Isolate the global rage term from fighter-specific modifiers
 fresh-bonus-off	fixture	attack_modifiers.fresh_bonus_off	Modifier::FreshBonus	Remove only the isolated fresh move term, preserve staling
-shield-health power-shield ground-dodges	gap	-	-	Shield depletion, power shield windows and ground evasion
+shield-health	fixture	shield.meter_test	MeterResult{30,Break::Struck}	Drain, impact, recovery and seven-step correction. Live guard binding unverified
+power-shield ground-dodges	gap	-	-	Power shield windows and ground evasion
 shield-stun shield-sdi	fixture	shield.reference	stun == 16.25f	Shield stun and displacement
 tech-in-place tech-roll missed-tech wall-tech	gap	-	-	Impact eligibility, timing and recovery
 ledge-hog	gap	-	-	Remove ledge trumping in favor of occupancy and release

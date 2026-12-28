@@ -235,3 +235,20 @@ Melee NTSC 1.02 PlCo +0x30 tapers acceleration by a gain of 0.5, +0x6C
 doubles Wait traction strictly above walking speed, and +0x440 scales the
 Walk animation input by 1.3. This requires a real game callback for match
 validation.
+
+## Ordinary air jumps
+
+Emit `basic_air_jump` only from a confirmed ordinary airborne jump decision.
+The fighter owns the input window, eligibility and restored count. Pass the
+button or main-stick source and the number of jumps already spent, including
+the initial takeoff. An exhausted fighter receives no impulse. Never infer
+an air jump from held input. Leave multi-jump and special jump actions,
+including character-specific replacements, on their own paths.
+
+On `effects.air_jump`, replace horizontal speed with the current stick X
+times the aerial horizontal multiplier. Set vertical speed to the fighter’s
+initial jump speed times its aerial vertical multiplier. Write the returned
+count back to the same rewindable fighter state once. This follows the
+ordinary entry in Melee’s `ftCo_JumpAerial.c`. The two-port correction test
+in `tests/game/air_jump.cpp` supplies the decision. Connecting it to live
+fighter transitions and comparing actual takeoffs is still required.

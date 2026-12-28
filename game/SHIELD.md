@@ -45,6 +45,26 @@ damage effects stay empty. This path never changes fighter velocity,
 pushback, hitstun, floor contact or the animation clock. Keep the stock
 path for special shields and powershields until reviewed separately.
 
+## Meter callbacks
+
+For ordinary Legacy guard, pass one optional `shield_meter` event. Omission
+preserves health. Use `Drain` on a held physics tick, `Hit` on a guard
+impact, or `DrainAndHit` if both occur in that order. The light value must
+match the impact. Use `Recover` only when regeneration is authorized.
+The fighter decides when to re-enter guard. Do not combine a held shield
+with an air dodge or an aerial landing.
+
+The NTSC 1.02 common values use 60 starting health and 0.07 recovery per
+eligible tick. Holding costs 0.14 times a factor from 0.1 to 2. Strikes
+subtract damage reduced by 10 to 30 percent. Exactly zero still holds.
+Below zero, a depleted hold stops at zero and skips any later impact that
+tick. A strike break restores 30. In either case handle the reported break
+instead of ordinary stun or displacement. These are separate branches in
+`fighter.c` and `ftCo_Guard.c`. The adapter saves health per fighter across
+corrections and controller changes. A new stock or removal resets it.
+Vanilla keeps its original behavior. Visible break, recovery timing and
+special shield rules still need independent game evidence.
+
 ## Verification
 
 From the repository root, compile `tests/game/shield.cpp` with

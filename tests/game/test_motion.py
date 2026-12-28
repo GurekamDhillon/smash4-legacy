@@ -36,6 +36,22 @@ def captures(case, header, ref, pads):
                          y=int(active), vy=int(t == 5) - int(t == 10), damage=case.damage + hit,
                          action="test" if active else "idle", phase=phase, events=events, facing=1,
                          grounded=not active, actionable=phase == "ready"))
+    if case.name == "fast-fall":
+        down = next(t for t, held in enumerate(pads) if held[2] < 0)
+        for t, row in enumerate(rows):
+            air = 9 <= t <= down
+            row.update(x=0, vx=0, y=(1 if t == down else 3) if air else 0,
+                       vy={9: 3, down: -2}.get(t, 0), grounded=not air,
+                       events={down: ["fast-fall"], down+1: ["land"]}.get(t, []))
+    if case.name.startswith("wavedash-") or case.name == "waveland":
+        trigger = next(t for t, held in enumerate(pads) if held[6])
+        for t, row in enumerate(rows):
+            row.update(grounded=not 9 <= t <= trigger, y=int(9 <= t <= trigger),
+                       vy=int(t == 9)-int(t == trigger+1),
+                       vx=dx if trigger < t <= trigger+4 else 0,
+                       x=dx*min(4,max(0,t-trigger)),
+                       events={9:[case.events[0]], trigger+1:[case.events[2]]}.get(t, []))
+        rows[trigger]["events"].append("air-dodge")
     return [dict(header=dict(header, role=role, build=build), rows=deepcopy(rows))
             for role, build in (("reference", ref), ("candidate", "a" * 40))]
 
@@ -115,6 +131,44 @@ class Motion(unittest.TestCase):
                     trace["rows"][tick].update(change)
                 with self.assertRaisesRegex(ValueError, error):
                     motion.check_case(*args, both)
+
+    def test_fast_fall_requires_down_descent_and_contact(self):
+        c = self.sample("fast-fall")
+        motion.check_case(*c)
+        down = next(t for t, held in enumerate(c[4]) if held[2] < 0)
+        for tick, change, reason in ((down-1, dict(events=["fast-fall"]), "before down"),
+                                     (down, dict(vy=0), "not descending"),
+                                     (down, dict(grounded=True), "landing transition"),
+                                     (down+1, dict(grounded=False), "landing transition")):
+            bad = deepcopy(c)
+            for trace in bad[-1]:
+                trace["rows"][tick].update(change)
+            with self.assertRaisesRegex(ValueError, reason):
+                motion.check_case(*bad)
+
+    def test_slide_requires_diagonal_trigger_and_actual_ground_motion(self):
+        for name in ("wavedash-left", "wavedash-right", "waveland"):
+            c = self.sample(name)
+            motion.check_case(*c)
+            trigger = next(t for t, held in enumerate(c[4]) if held[6])
+            for bad, reason in (("early", "before diagonal"), ("air", "contact"),
+                                ("late", "grounded slide"), ("inert", "grounded slide")):
+                broken = deepcopy(c)
+                for trace in broken[-1]:
+                    rows = trace["rows"]
+                    if bad == "early":
+                        rows[trigger-1]["events"] = [c[0].events[0], "air-dodge"]
+                    elif bad == "air":
+                        rows[trigger+1]["grounded"] = False
+                    elif bad == "late":
+                        for row in rows[trigger+1:trigger+3]:
+                            row["vx"] = 0
+                    else:
+                        rows[trigger]["vx"] = 1
+                        for row in rows[trigger+1:]:
+                            row["vx"] = 0
+                with self.subTest(case=name, reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    motion.check_case(*broken)
 
     def test_rosters(self):
         for mode, expected in (("pilots", 6), ("veterans", 23), ("extended", 24)):

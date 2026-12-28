@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T06:46:52.733Z",
+  "updated": "2026-12-28T07:19:42.796Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -597,9 +597,9 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-28T06:18:02.953Z",
-      "note": "Commented-out assertions and standalone messages no longer count in the checked cases. Of 95 checks, 63 have fixture links, four use scripts, three use harnesses and 25 have no direct case. This inventory does not measure playable coverage.",
-      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "at": "2026-12-28T07:19:42.796Z",
+      "note": "Coverage checks passed for the inventory with 65 fixture entries, three script entries, three harness entries and 24 items without a direct check. The combat run covered 6,561 scripted matchups and 3,280,500 restores. These are host tests.",
+      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
       "proof": "docs/MECHANIC-COVERAGE.md"
     },
     "storage-fixture": {
@@ -1793,19 +1793,19 @@
     },
     "training-tech": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
+      "at": "2026-12-28T07:19:42.796Z",
+      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
       "proof": "tests/rollback/training_contract.cpp",
-      "milestone": "fixture",
-      "note": "The CPU drill repeated its saved random sequence after a restore in a controlled guest. Each tech choice and real fighter response still need in-game verification."
+      "milestone": "integration",
+      "note": "Checked four choices per player against manually scripted inputs, plus a 72-frame seeded drill. The contract uses simulated controls and guest hashes. A real fighter must still enter and exit each tech."
     },
     "training-colors": {
       "state": "active",
-      "at": "2026-12-28T06:18:02.953Z",
-      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "at": "2026-12-28T07:19:42.796Z",
+      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
       "proof": "tests/game/training_feedback.cpp",
-      "milestone": "fixture",
-      "note": "On both seats, scripted impact and recovery switched between hitstun, neutral and actionable states. The corrected nine-tick trace matched a straight replay. Actual rendered overlays still need review."
+      "milestone": "integration",
+      "note": "Replayed both seats through a corrected nine-tick sequence. The host simulation checks tint decisions for hitstun, neutral and actionable states. Capturing live rendered colors remains open."
     },
     "live-connection": {
       "state": "active",
@@ -2121,6 +2121,22 @@
       "note": "Both directions now reject a premature stop, reversed travel, an incomplete stop and single-tick differences in run timing, velocity, braking or position. The six pilot slots used synthetic traces. Reference and candidate captures from actual play remain open.",
       "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
       "proof": "tests/game/motion.py"
+    },
+    "double-jump": {
+      "state": "active",
+      "at": "2026-12-28T07:19:42.796Z",
+      "note": "Integrated simulation. On confirmed ordinary jumps, check both impulses, button and stick sources, spent jumps and correction on both controller slots. Character-specific jumps, real action timing and roster comparison remain open.",
+      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "proof": "tests/game/air_jump.cpp",
+      "milestone": "integration"
+    },
+    "shield-health": {
+      "state": "active",
+      "at": "2026-12-28T07:19:42.796Z",
+      "note": "595 scripted shield checks across both slots. Meter state survives corrections and controller changes. Zero holds, a break cancels ordinary guard stun and later shield movement. Real contacts, powershields and visible recovery are separate checks.",
+      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "proof": "tests/game/shield.cpp",
+      "milestone": "integration"
     }
   },
   "events": [
@@ -3643,6 +3659,70 @@
       "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
       "name": "Hero · Link the tracker’s major blockers to current test evidence",
       "note": "The panel now reads the latest applicable result, date and revision and links to the check. Verified live refresh, stale response rejection and the open row on 375 and 1,360 pixel layouts. PR file credit requires the current head, branch and update time. No sign-off changed."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "double-jump",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Replay ordinary air jumps on both players",
+      "note": "Integrated simulation. On confirmed ordinary jumps, check both impulses, button and stick sources, spent jumps and correction on both controller slots. Character-specific jumps, real action timing and roster comparison remain open."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "shield-health",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Handle shield depletion before impact or movement",
+      "note": "595 scripted shield checks across both slots. Meter state survives corrections and controller changes. Zero holds, a break cancels ordinary guard stun and later shield movement. Real contacts, powershields and visible recovery are separate checks."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "training-colors",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Check corrected training feedback on both slots",
+      "note": "Replayed both seats through a corrected nine-tick sequence. The host simulation checks tint decisions for hitstun, neutral and actionable states. Capturing live rendered colors remains open."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "training-tech",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Replay every fixed training tech on both controllers",
+      "note": "Checked four choices per player against manually scripted inputs, plus a 72-frame seeded drill. The contract uses simulated controls and guest hashes. A real fighter must still enter and exit each tech."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Extend the 95-item mechanics inventory",
+      "note": "Coverage checks passed for the inventory with 65 fixture entries, three script entries, three harness entries and 24 items without a direct check. The combat run covered 6,561 scripted matchups and 3,280,500 restores. These are host tests."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "fast-fall",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Reject mistimed fast falls and false slides",
+      "note": "Reject pre-input or grounded fast falls, missing descent, slides before the diagonal dodge and walking some time after landing. Both directions and waveland have simulated negative controls. Matched live traces are still required."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "first-match",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Make full-match preflight agree with the loader and input driver",
+      "note": "Read long archive folder names, validate table bounds and controller values, and count only the final input for each player on a tick. Synthetic tests passed. The original US base and a confirmed two-controller match are still missing."
+    },
+    {
+      "at": "2026-12-28T07:19:42.796Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "92546a7e71bca04322de547d9c2121845e6036fb",
+      "name": "Hero · Separate seven steps from restore, capture and verification",
+      "note": "Paired reports compare both run orders. Even a projected 10x simulation-only speedup leaves 4 of 120 baseline corrections at or above 12 ms on the partial CPU route. Including capture and hashing leaves all 120 over. This estimate describes the remaining gap. No real match timing approval."
     }
   ]
 }

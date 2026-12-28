@@ -96,3 +96,15 @@
  html:not(.paused) #crew .fresh-work .pr-token:first-child{animation:receipt-in .68s ease-out}
 }
 @keyframes receipt-in{from{translate:-6px 0;background:var(--ink);color:#081426}}
+#crew .point-panel{grid-column:1/-1;min-width:0;border-block:1px solid #b4d6ff24;color:#deebff;font:600 13px/1.4 Manrope,sans-serif;letter-spacing:normal;text-transform:none}
+#crew .point-panel summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:40px;color:var(--ink);font:750 14px var(--wide);list-style:none}
+#crew .point-panel summary::-webkit-details-marker{display:none}
+#crew .point-panel summary:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+#crew .point-panel summary svg{width:17px;height:17px;flex:none}
+#crew .point-panel[open] summary svg{transform:rotate(90deg)}
+#crew .point-panel :is(.point-list,.point-total)>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;padding:5px 0}
+#crew .point-panel small{display:block;color:#b5c9e4;font:500 12px/1.45 Manrope,sans-serif}
+#crew .point-panel output{margin-left:auto;white-space:nowrap;font:700 12px var(--mono);font-variant-numeric:tabular-nums}
+#crew .point-total{padding-top:4px;margin-top:4px;border-top:1px solid #b4d6ff38}
+#crew .point-total>div:last-child{color:var(--ink)}
+#crew .point-panel>small{padding:4px 0 12px}

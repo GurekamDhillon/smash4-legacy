@@ -35,6 +35,24 @@ class CompareTests(unittest.TestCase):
         self.assertEqual([values["A"][k] for k in ("p50","p95","max","at_or_over_12")],[4,12,12,12])
         self.assertEqual(result["responsive"]["steps_ms"]["A"]["samples"],12)
         self.assertEqual(result["pooled"]["seven_ms"]["B"]["max"],11)
+        self.assertEqual(result["pooled"]["full_ms"]["B"]["max"],12)
+        self.assertEqual([values[k] for k in ("A_wins_both","B_wins_both","split","either_tied")],
+                         [0,0,12,0])
+        self.assertEqual(result["responsive"]["steps_ms"]["split"],6)
+        self.assertEqual(result["responsive"]["budget"]["A"]["worst"]["steps_ns"],11_000_000)
+        self.assertEqual(result["responsive"]["budget"]["A"]["projected_misses_at_10x"],0)
+
+    def test_strict_budget_with_paired_fixed_costs(self):
+        def row(frame, restore, steps):
+            return (frame, 2, 1, 1, restore, 20, steps, 30, restore+steps+50, restore+steps+100)
+        rows = [row(1,11_000_000,10_000_000), row(2,10_999_999,10_000_000),
+                row(3,12_000_000,1), row(4,1_000_000,100_000_000)]
+        result = compare_sweeps.bottlenecks(rows)
+        self.assertEqual(result["projected_misses_at_10x"],2)
+        self.assertEqual(result["checked_misses_at_10x"],3)
+        self.assertEqual(result["restore_alone_misses"],1)
+        self.assertEqual(result["worst"]["frame"],4)
+        self.assertEqual(result["worst"]["restore_ns"],1_000_000)
 
     def test_reference_consent_and_duplicates(self):
         with self.assertRaisesRegex(ValueError,"allow-cross-revision"):
