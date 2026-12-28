@@ -22,3 +22,7 @@ Partial title only. Median restore plus seven steps fell from 78.28 to 58.83 ms 
 With the same incomplete base and reference, compare local, portable, portable, local in order. Each block covers ticks 3000, 3060 and 3120, both player slots and five repeats. Each trial checks eight points. Pooled nearest-rank medians use 60 samples per configuration. The fastest trial in the comparison took 48.66 ms. These timings exclude the next forward frame, network and rendering. Host load varies.
 
 Pass -DS4_LOCAL_HOT_UNITS=ON to CMake on the test host to tune five translation units. Keep this build local. The separate 30-trial rebuild had a p95 of 69.03 ms. Its revision carries the -localcpu suffix, so only allow cross-revision comparison when deliberately checking against the same portable reference. Use OFF for portable builds.
+
+## Profile-guided compilation diagnostic after PR 56
+
+Trained the five local units on a single partial-title window at 3000, then compared a separate profile-use build with the local CPU option across starts 3000, 3060 and 3120. Each build matched 240 reference points. All 60 restore-plus-seven samples missed 12 ms. Profile-use median and p95 were 115.17 and 304.04 ms. Local CPU median and p95 were 117.70 and 161.14 ms. Other work overlapped and the trial was sequential, so the small median difference does not establish an improvement. The first window overlaps training. Keep the experiment private and leave defaults unchanged.
