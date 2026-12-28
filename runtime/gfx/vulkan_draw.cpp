@@ -2078,6 +2078,8 @@ private:
     uint64_t key = mix(mix(4 + stage, bytes, program.bytes), &inputs, sizeof inputs);
     const bool half = packet.bindings.clip >> 19 & 1;
     if (const auto* d = ppc::span(packet.bindings.stages[stage].descriptor, 4, false)) key = mix(key, d, 4);      // how many registers it has
+    if (const auto* d = ppc::span(packet.bindings.stages[stage].descriptor + (stage ? 0xC8 : 0xF4), 8, false))            // and the turns of its loops
+      if (const uint32_t loops = word(d); loops && loops <= 32) if (const auto* all = ppc::span(word(d + 4), loops * 8, false)) key = mix(key, all, loops * 8);
     if (strides) key = mix(key, strides->data(), sizeof *strides);
     uint64_t kinds = 5;                                                // the instructions depend on the kind of a texture and on its filter
     {

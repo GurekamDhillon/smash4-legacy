@@ -163,8 +163,18 @@ private:
   std::array<Id, 4> address_{};
   unsigned depth_ = 0, deciding_ = 0;             // deciding: a branch at the outermost level changed the state
   enum { ACTIVE, INACTIVE, LEFT_TURN, LEFT_LOOP };
-  struct Loop { uint32_t start; unsigned depth; Id head, next, done; };
+  struct Loop { uint32_t start; unsigned depth, type; uint32_t turns, first, step, product; const char* fault; Id turn, head, next, done; };
   std::vector<Loop> loops_;
+  // What a relative operand or result adds: an address register, or the index of the loop around it. 0 after a fault.
+  Id index(Pair op) {
+    const unsigned which = op.a >> 26 & 7;
+    if (which < 4 && address_[which]) return load(uint_(), address_[which]);
+    if (which != 4) { fail(which < 4 ? "address register never set" : "unsupported relative operand"); return 0; }
+    if (loops_.empty() || loops_.back().type != 4) { fail("loop index outside a loop that has one"); return 0; }
+    const auto& l = loops_.back();
+    if (l.fault) { fail(l.fault); return 0; }
+    return add(u(l.first), make(132, uint_(), {load(uint_(), l.turn), u(l.step)}));
+  }
   Id is(unsigned what) { return make(170, bool_(), {load(uint_(), state_), u(what)}); }
   template <typename F> bool guarded(F make_code) {
     if (!depth_ && loops_.empty() && !deciding_) return make_code();
@@ -210,9 +220,22 @@ private:
   }
   // A register whose number is worked out, as for a table of constants: whichever of the program's own has it. The rest is
   // zero here, and refused by the interpreter.
-  Id moved_register(unsigned gpr, Id by, unsigned part) {
+  unsigned own_registers() const {
     const auto* d = ppc::span(packet_.bindings.stages[stage_].descriptor, 4, false);
-    const unsigned given = d ? guest(d) & 255 : 0, all = given ? std::min(given, 128u) : 128;      // SQ_PGM_RESOURCES.NUM_GPRS
+    const unsigned given = d ? guest(d) & 255 : 0;
+    return given ? std::min(given, 128u) : 128;  // SQ_PGM_RESOURCES.NUM_GPRS
+  }
+  // The same for a result: every register the program has is asked whether it is the one. Outside of them nothing is written.
+  void write_moved(unsigned gpr, Id by, unsigned part, Id v, Id when) {
+    const Id number = add(u(gpr), by);
+    for (unsigned i = 0, all = own_registers(); i < all; ++i) {
+      Id here = make(170, bool_(), {number, u(i)});
+      if (when) here = make(167, bool_(), {here, when});
+      store(reg(i, part), choose(uint_(), here, v, read(i, part)));
+    }
+  }
+  Id moved_register(unsigned gpr, Id by, unsigned part) {
+    const unsigned all = own_registers();
     const Id number = add(u(gpr), by);
     Id v = u(0);
     for (unsigned i = 0; i < all; ++i) v = choose(uint_(), make(170, bool_(), {number, u(i)}), read(i, part), v);
@@ -224,9 +247,9 @@ private:
     const bool moved = input & 512;
     Id by = 0, v = 0;
     if (moved) {
-      const unsigned which = op.a >> 26 & 7;
-      if (which > 3 || !address_[which] || (src >= 192 && src < 256)) { fail("unsupported relative operand"); return 0; }
-      by = load(uint_(), address_[which]);
+      if (src >= 192 && src < 256) { fail("unsupported relative operand"); return 0; }
+      by = index(op);
+      if (!by) return 0;
     }
     if (src < 128) {
       v = moved ? moved_register(src, by, part) : read(src, part);
@@ -273,7 +296,7 @@ private:
       if (decides) return fail("ALU group after a branch decision");
       std::array<Pair, 5> ops;
       std::array<unsigned, 5> unit{};
-      std::array<Id, 5> value{}, chosen{};                            // chosen: write only when this holds
+      std::array<Id, 5> value{}, chosen{}, moved{};                   // chosen: write only when this holds. moved: that many registers on
       unsigned count = 0, words = 0, used = 0, reduce = 0, reduction = 0, nothing = 0;
       for (;;) {
         if (i == end || count == ops.size()) return fail("unterminated ALU group");
@@ -289,8 +312,9 @@ private:
         const bool three = p.op3();
         const unsigned lane = p.b >> 29 & 3, op = three ? p.op3() : p.op2(), selected = p.a >> 29 & 3;
         const bool decision = !three && ((op >= 30 && op <= 35) || (op >= 66 && op <= 69));
-        if ((p.b & (1u << 28)) || selected == 1 || (!three && (p.b & 12) && !decision)) return fail("relative ALU write or unsupported predicate use");
+        if (selected == 1 || (!three && (p.b & 12) && !decision)) return fail("unsupported predicate use");
         if (!three && op == 26) { nothing |= 1u << j; continue; }
+        if ((p.b & 1u << 28) && (three || (p.b & 16)) && !(moved[j] = index(p))) return false;
         unit[j] = scalar_only(p) || (used >> lane & 1) ? 4 : lane;
         if (used >> unit[j] & 1) return fail("two operations for one ALU unit");
         used |= 1u << unit[j];
@@ -438,7 +462,8 @@ private:
         constexpr float by[] = {1, 2, 4, .5f};
         if (scale) v = as_word(exact(133, as_float(v), f(by[scale])));
         if (p.b >> 31) v = as_word(extra(81, float_(), {as_float(v), f(0), f(1)}));
-        if (p.op3() || (p.b & 16)) {
+        if (moved[j]) write_moved(p.b >> 21 & 127, moved[j], p.b >> 29 & 3, v, chosen[j]);
+        else if (p.op3() || (p.b & 16)) {
           const Id to = reg(p.b >> 21 & 127, p.b >> 29 & 3);
           store(to, chosen[j] ? choose(uint_(), chosen[j], v, load(uint_(), to)) : v);
         }
@@ -859,11 +884,19 @@ private:
         case 11: if (!push()) return false; break;
         case 13: if (!other_side()) return false; break;
         case 14: if (!pop(p.b & 7)) return false; break;
-        case 6: {
+        case 4: case 6: case 7: {                // 6 has no constant: only a break ends it. 7 leaves the index alone
           if (loops_.size() == 4) return fail("loops nested too deep");
           if (!push()) return false;
-          store(state_, choose(uint_(), is(ACTIVE), u(ACTIVE), u(LEFT_LOOP)));
-          Loop l{pc, depth_, label(), label(), label()};
+          Loop l{pc, depth_, p.cf(), 0, 0, 0, loops_.empty() ? 1 : loops_.back().product, nullptr, 0, label(), label(), label()};
+          if (l.type != 6) {
+            const LoopConstant c(packet_, stage_, p);
+            if (c.fault) return fail(c.fault);
+            l.turns = c.turns; l.first = c.first; l.step = c.step; l.fault = c.index_fault();
+            l.product *= std::max(c.turns, 1u);
+            if (l.product > LoopConstant::most) return fail("loops with too many turns");
+            l.turn = local(uint_(), u(0)); store(l.turn, u(0));
+          }
+          store(state_, l.type != 6 && !l.turns ? u(LEFT_LOOP) : choose(uint_(), is(ACTIVE), u(ACTIVE), u(LEFT_LOOP)));
           const Id inside = label();
           go(l.head); open(l.head);
           put(body_, 246, {l.done, l.next, 0}); go(inside); open(inside);
@@ -877,8 +910,14 @@ private:
           loops_.pop_back();
           go(l.next); open(l.next);
           // Active (0) and LeftTurn (2) go round again; Inactive (1) and LeftLoop (3) are done.
-          const Id now = load(uint_(), state_), round = make(170, bool_(), {make(199, uint_(), {now, u(1)}), u(0)});
+          const Id now = load(uint_(), state_);
+          Id round = make(170, bool_(), {make(199, uint_(), {now, u(1)}), u(0)});
           store(state_, choose(uint_(), round, u(ACTIVE), now));
+          if (l.turn) {
+            const Id turn = add(load(uint_(), l.turn), u(1));
+            store(l.turn, turn);
+            round = make(167, bool_(), {round, make(176, bool_(), {turn, u(l.turns)})});
+          }
           put(body_, 250, {round, l.head, l.done});
           open(l.done);
           store(state_, load(uint_(), stack_[--depth_]));

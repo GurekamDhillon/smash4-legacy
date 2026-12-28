@@ -119,6 +119,20 @@ private:
   enum : uint8_t { Unset, False, True } predicate_ = Unset;
   std::array<int, 4> address_{};                 // set by MOVA, for relative operands
   unsigned address_set_ = 0;
+  struct Loop { uint32_t start; unsigned depth, type; uint32_t turns, turn, first, step, product; const char* fault; };
+  std::array<Loop, 4> loops_;
+  unsigned nested_ = 0;
+  const char* why_ = nullptr;                    // an operand whose place is not known
+  // What a relative operand or result adds: an address register, or the index of the loop around it.
+  const char* index(Pair op, int& by) const {
+    const unsigned which = op.a >> 26 & 7;
+    if (which < 4) { by = address_[which]; return address_set_ >> which & 1 ? nullptr : "address register never set"; }
+    if (which > 4) return "unsupported relative operand";
+    if (!nested_ || loops_[nested_ - 1].type != 4) return "loop index outside a loop that has one";
+    const auto& l = loops_[nested_ - 1];
+    by = int(l.first + l.turn * l.step);
+    return l.fault;
+  }
   std::array<Sampler, DrawPacket::sampler_slots> samplers_;
   std::deque<Sampler> more_;                     // textures read through a second sampler: see texture_of
   std::deque<unsigned> images_;                  // and which ones those are
@@ -182,9 +196,7 @@ private:
     // Relative: add an address register. Which one is in the instruction, not in the operand.
     int moved = 0;
     if (input & 512) {
-      const unsigned which = op.a >> 26 & 7;
-      if (which > 3 || !(address_set_ >> which & 1) || (src >= 192 && src < 256)) return missing;
-      moved = address_[which];
+      if ((why_ = index(op, moved)) || (src >= 192 && src < 256)) return missing;
     }
     if (src < 128) { if (int(src) + moved >= 0 && int(src) + moved < 128) value = reg(unsigned(int(src) + moved))[component]; }
     else if (src < 192) {
@@ -253,6 +265,7 @@ private:
       // operation for a component whose unit is taken.
       std::array<float, 5> result;
       result.fill(missing);
+      std::array<int, 5> to{};                   // the register each one writes
       unsigned used = 0, reduce = 0, reduction = 0, skipped = 0;
       // The predicate and the branch decision change after the group.
       auto next_predicate = predicate_;
@@ -265,9 +278,15 @@ private:
         const bool three = p.op3();
         const unsigned lane = (p.b >> 29) & 3, op = three ? p.op3() : p.op2(), selected = (p.a >> 29) & 3;
         const bool decides = !three && ((op >= 30 && op <= 35) || (op >= 66 && op <= 69));
-        if ((p.b & (1u << 28)) || selected == 1 || (!three && (p.b & 12) && !decides))
-          return fail("relative ALU write or unsupported predicate use");
+        if (selected == 1 || (!three && (p.b & 12) && !decides)) return fail("unsupported predicate use");
         if (!three && op == 26) { skipped |= 1u << j; continue; }
+        // The group's own MOVA counts from the next group on, for results as for operands.
+        to[j] = p.b >> 21 & 127;
+        if ((p.b & 1u << 28) && (three || (p.b & 16))) {
+          int by = 0;
+          if (const char* why = index(p, by)) return fail(why);
+          to[j] += by;
+        }
         unit[j] = scalar_only(p) || (used >> lane & 1) ? 4 : lane;
         if (used >> unit[j] & 1) return fail("two operations for one ALU unit");
         used |= 1u << unit[j];
@@ -281,7 +300,7 @@ private:
         const bool integers = three ? op >= 28 : integer_input(op);
         const bool passes_a = integers || (!three && op == 25), passes_b = integers || (three && op >= 24);
         if (absent(a) || absent(b) || (!passes_a && !std::isfinite(a)) || (!passes_b && !std::isfinite(b)))
-          return fail("invalid ALU input or unbound uniform");
+          return fail(why_ ? why_ : "invalid ALU input or unbound uniform");
         const bool alone = !three && one_input(op);
         const unsigned changed = (p.a & (1u << 12)) | (alone ? 0 : p.a & (1u << 25)) |
                                  (three ? p.b & (1u << 12) : p.b & (alone ? 1 : 3));
@@ -296,7 +315,7 @@ private:
         if (three) {
           const float c = operand(clause, p, p.b, false, i, end);
           constexpr float after[] = {1, 2, 4, 0.5f};
-          if (absent(c) || (op < 24 && !std::isfinite(c))) return fail("invalid ALU input or unbound uniform");
+          if (absent(c) || (op < 24 && !std::isfinite(c))) return fail(why_ ? why_ : "invalid ALU input or unbound uniform");
           switch (op) {
             case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: value = (a * b + c) * after[op & 3]; break;
             case 24: value = a == 0 ? b : c; break;
@@ -420,7 +439,10 @@ private:
         constexpr float scale[] = {1, 2, 4, 0.5f};
         if (!p.op3() && (p.b & 0x60)) value *= scale[(p.b >> 5) & 3];
         if (p.b >> 31) value = std::clamp(value, 0.f, 1.f);
-        if (p.op3() || (p.b & 16)) reg((p.b >> 21) & 127)[(p.b >> 29) & 3] = value;
+        if (p.op3() || (p.b & 16)) {
+          if (to[j] < 0 || to[j] > 127) return fail("relative ALU write outside the registers");
+          reg(unsigned(to[j]))[(p.b >> 29) & 3] = value;
+        }
       }
       std::copy_n(result.begin(), 4, previous_.begin());
       previous_scalar_ = result[4];
@@ -618,9 +640,9 @@ private:
   }
   void leave(State how) { if (state_ == State::Inactive) state_ = how; }
   bool run(Output& out) {
-    struct Loop { uint32_t start; unsigned depth; };
-    std::array<Loop, 4> loops;
-    unsigned nested = 0, budget = 4096;
+    unsigned budget = 4096;
+    bool counts = false;
+    nested_ = 0; why_ = nullptr;
     state_ = State::Active; depth_ = 0; predicate_ = Unset;
     const unsigned limit = (unsigned)std::min<size_t>(program_.size(), 1024);
     for (instruction = 0; instruction < limit; ++instruction) {
@@ -634,7 +656,7 @@ private:
         if (type == 10 && !pop(1)) return false;
         if (type == 11 && !pop(2)) return false;
         if (type == 13 || type == 14) {
-          if (!nested) return fail("loop exit outside a loop");
+          if (!nested_) return fail("loop exit outside a loop");
           if (entered) leave(type == 13 ? State::LeftTurn : State::LeftLoop);
         }
         if (type == 15 && !other_side()) return false;
@@ -648,23 +670,35 @@ private:
         case 11: if (!push()) return false; break;
         case 13: if (!other_side()) return false; break;
         case 14: if (!pop(p.b & 7)) return false; break;
-        case 6:
-          if (nested == loops.size()) return fail("loops nested too deep");
+        case 4: case 6: case 7: {                // 6 has no constant: only a break ends it. 7 leaves the index alone
+          if (nested_ == loops_.size()) return fail("loops nested too deep");
           if (!push()) return false;
-          loops[nested++] = {instruction, depth_};
-          if (!active) state_ = State::LeftLoop;
+          Loop l{instruction, depth_, p.cf(), 0, 0, 0, 0, nested_ ? loops_[nested_ - 1].product : 1, nullptr};
+          if (l.type != 6) {
+            const LoopConstant c(packet_, stage_, p);
+            if (c.fault) return fail(c.fault);
+            l.turns = c.turns; l.first = c.first; l.step = c.step; l.fault = c.index_fault();
+            l.product *= std::max(c.turns, 1u);
+            if (l.product > LoopConstant::most) return fail("loops with too many turns");
+            if (!counts) { counts = true; budget += 1u << 16; }
+          }
+          loops_[nested_++] = l;
+          if (!active || (l.type != 6 && !l.turns)) state_ = State::LeftLoop;
           break;
+        }
         case 5: {
-          if (!nested || loops[nested - 1].depth != depth_) return fail("unmatched loop end");
-          if (p.a != loops[nested - 1].start + 1) return fail("loop end goes somewhere else");
+          if (!nested_ || loops_[nested_ - 1].depth != depth_) return fail("unmatched loop end");
+          auto& l = loops_[nested_ - 1];
+          if (p.a != l.start + 1) return fail("loop end goes somewhere else");
           if (state_ == State::LeftTurn) state_ = State::Active;
-          if (state_ == State::Active) { instruction = loops[nested - 1].start; break; }
-          --nested;
+          ++l.turn;
+          if (state_ == State::Active && (l.type == 6 || l.turn < l.turns)) { instruction = l.start; break; }
+          --nested_;
           state_ = stack_[--depth_];
           break;
         }
         case 8: case 9:
-          if (!nested) return fail("loop exit outside a loop");
+          if (!nested_) return fail("loop exit outside a loop");
           if (active) state_ = p.cf() == 8 ? State::LeftTurn : State::LeftLoop;
           break;
         case 19:
@@ -681,7 +715,7 @@ private:
         case 2: case 3: if (active && !fetch_block(p)) return false; break;
         default: return fail("unsupported control flow");
       }
-      if (p.end()) return depth_ || nested ? fail("program ends inside a branch") : true;
+      if (p.end()) return depth_ || nested_ ? fail("program ends inside a branch") : true;
     }
     return fail("unterminated or oversized program");
   }
