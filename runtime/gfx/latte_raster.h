@@ -61,7 +61,7 @@ public:
     const unsigned pitch = ((target.size & 1023) + 1) * 8;
     const unsigned rows = (((target.size >> 10) & 0xFFFFF) + 1) * 64 / pitch;
     probe_ = true;
-    pixel_.allow_sampling = false;
+    vertex_.allow_sampling = pixel_.allow_sampling = false;
     Targets area;
     area.color[0] = {nullptr, pitch, rows, 0, false};
     if (!submit(area)) return false;
@@ -81,10 +81,10 @@ public:
 
   // The caller must discard the destinations on failure. All writes are
   // private renderer state, never written back to the emulated CPU.
-  bool approximate() const { return pixel_.approximate; }
+  bool approximate() const { return pixel_.approximate || vertex_.approximate; }
   bool submit(const Targets& targets) {
     targets_ = targets;
-    if (targets.textures) pixel_.render_targets = *targets.textures;
+    if (targets.textures) vertex_.render_targets = pixel_.render_targets = *targets.textures;
     vertex_.memory = pixel_.memory = targets.memory;
     vertex_.assume = pixel_.assume = targets.assume;
     const auto& b = packet_.bindings;

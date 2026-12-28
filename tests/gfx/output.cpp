@@ -11,6 +11,7 @@
 #include "../../runtime/state/save.h"
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <random>
@@ -1124,6 +1125,7 @@ void setting(const char* name, const char* value) {
 #endif
 }
 void streams();
+void vertex_textures();
 void line_modes() {
   if (!card) return;
   const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
@@ -1155,7 +1157,7 @@ void line_modes() {
       bool ok = p;
       for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], seen && i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
       check(ok, name + ": a line with alpha to mask, " + (seen ? "all of it" : "nothing of it")); }
-    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); }
+    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); }
     card = other;
   }
   setting("S4_LINES", before.c_str());
@@ -2030,8 +2032,7 @@ void four_texels() {
     code(64, 2, 1u << 23 | 1u << 10); code(65, 1u << 15, DONE | END | XYZW);
     code(66, FOUR, 1 | (0 | 1u << 3 | 7u << 6 | 7u << 9) << 9 | NORMAL); code(67, PLACE, 0);
     code(68, 16, 1 | (7 | 7u << 3 | 0u << 6 | 1u << 9) << 9 | NORMAL); code(69, PLACE, 0); over(0, 1);
-    if (card && turned) s.refused("four texels of a texture with other channels first");
-    else each(s, "four texels and a sample", [&](uint32_t x, uint32_t y) { const uint32_t v = other(id(x, y)); return id(after[x], here[y]) << 24 | id(here[x], after[y]) << 16 | (turned ? (v & 255) << 8 | (v >> 8 & 255) : v >> 16); }); }
+    each(s, "four texels and a sample", [&](uint32_t x, uint32_t y) { const uint32_t v = other(id(x, y)); return id(after[x], here[y]) << 24 | id(here[x], after[y]) << 16 | (turned ? (v & 255) << 8 | (v >> 8 & 255) : v >> 16); }); }
   // Pictures that were just drawn: a color target, then depth buffers, with a comparison in the sampler that does not count
   for (const uint32_t format : {0x1Au, 0x21Au, 0x19u, 0x219u, 0x80Eu, 0x820u}) {
     Stage s; steps = format == 0x21A ? 2 : 0; color_at(TEX, 0x19050000, format); call("GX2SetColorBuffer", {TEX, 0});
@@ -2068,6 +2069,190 @@ void four_texels() {
                         {surface::D1_ARRAY, 2, 2, 3, 0, "four texels of a texture with one row"}, {surface::D2_ARRAY, 3, 3, 3, 1u << 10, "texture offset between slices"}, {surface::D2_ARRAY, 3, 3, 7, 0, "slice chosen by a fraction"}}) {
     Stage s; sampling(IMG, 0x1A, 1); bind({k.dim, 8, k.depth, 1, 1, 0, IMG, 0}, k.slices); third(k.more, k.kinds << 28); over(0, 1); s.refused(k.why); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
+}
+// ---- one texture in several ways, and textures in vertex programs ----
+constexpr uint32_t ROOM = BASE + 0x4000, PIXEL_CODE = (ROOM - PROG) / 8, VERTEX_CODE = PIXEL_CODE + 128, OWN_VS = ROOM + 0x800, OWN_TABLE = ROOM + 0xA00, OWN_TEX = ROOM + 0xB00, OWN_SAMP = ROOM + 0xC00;
+constexpr uint32_t NOWHERE = 7 | 7u << 3 | 7u << 6 | 7u << 9;
+constexpr uint32_t only(uint32_t to, uint32_t from) { return (NOWHERE & ~(7u << 3 * to)) | from << 3 * to; }      // one channel of a register from one of the result
+constexpr uint32_t parts_of(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return x << 20 | y << 23 | z << 26 | w << 29; }
+struct Fetch { uint32_t opcode, sampler = 0, order = XYZW, select = parts_of(0, 1, 2, 3), more = 3u << 28, image = 0; };
+// Texture instructions after one another, all from one register into another. `at`: control flow words follow, then they come.
+uint32_t fetches(uint32_t start, uint32_t at, const std::vector<Fetch>& all, uint32_t from, uint32_t to, uint32_t after) {
+  const uint32_t n = uint32_t(all.size()), clauses = (n + 7) / 8, first = at + clauses + after;
+  for (uint32_t i = 0; i < clauses; ++i) code(at + i, first - start + 16 * i, 1u << 23 | (std::min(n - 8 * i, 8u) - 1) << 10);
+  for (uint32_t i = 0; i < n; ++i) { const auto& f = all[i]; code(first + 2 * i, f.opcode | f.image << 8 | from << 16, to | f.order << 9 | f.more); code(first + 2 * i + 1, f.select | f.sampler << 15, 0); }
+  return first + 2 * n - start;
+}
+void pixel_fetches(const std::vector<Fetch>& all) {
+  const uint32_t n = uint32_t(all.size() + 7) / 8, words = fetches(PIXEL_CODE, PIXEL_CODE, all, 0, 1, 1);
+  code(PIXEL_CODE + n, 1u << 15, DONE | END | XYZW);
+  set(PS + 0xA4, {words * 8, PROG + PIXEL_CODE * 8, 0}); set(PS + 0xD0, {1, TABLE}); set(TABLE, {0, 1, 0});
+}
+// Vertices come in registers 1 and 2, and the textures' results go to 3. Which of them are the place and the color?
+void vertex_fetches(const std::vector<Fetch>& all, uint32_t place = 1, uint32_t color = 3, uint32_t from = 2) {
+  const uint32_t n = uint32_t(all.size() + 7) / 8, words = fetches(VERTEX_CODE, VERTEX_CODE + 1, all, from, 3, 2);
+  code(VERTEX_CODE, 0, 19u << 23); code(VERTEX_CODE + 1 + n, 60 | 1u << 13 | place << 15, DONE | XYZW); code(VERTEX_CODE + 2 + n, 2u << 13 | color << 15, DONE | END | XYZW);
+  for (uint32_t i = 0; i < 0x134; i += 4) wr32(OWN_VS + i, os::rd32(VS + i));
+  set(OWN_VS + 0xD0, {(words + 1) * 8, PROG + VERTEX_CODE * 8, 0}); set(OWN_VS + 0xFC, {1, OWN_TABLE}); set(OWN_TABLE, {0, 1, 0});
+  call("GX2SetVertexShader", {OWN_VS});
+}
+void picture_at(const char* bind, uint32_t structure, uint32_t image, uint32_t format, uint32_t mode, uint32_t side, uint32_t use = 1, uint32_t order = 0x00010203, uint32_t mips = 1, uint32_t mip_image = 0) {
+  for (uint32_t i = 0; i < 0x100; i += 4) wr32(structure + i, 0);
+  set(structure, {surface::D2, side, side, 1, mips, format, 0, use, 0, image, 0, mip_image, mode}); call("GX2CalcSurfaceSizeAndAlignment", {structure});
+  set(structure + 0x74, {0, mips, 0, 1, order}); call("GX2InitTextureRegs", {structure}); call(bind, {structure, 0});
+}
+void sampler_at(const char* bind, uint32_t slot, uint32_t linear, uint32_t wrap, uint32_t compare = 0, uint32_t border = 0) {
+  const uint32_t at = OWN_SAMP + 16 * slot;
+  call("GX2InitSampler", {at, wrap, linear}); call("GX2InitSamplerBorderType", {at, border}); wr32(at, os::rd32(at) | compare << 26); call(bind, {at, slot});
+}
+void each_pixel(Stage& s, const std::string& what, const std::function<uint32_t(uint32_t, uint32_t)>& want) {
+  const auto* p = s.screen();
+  bool ok = p;
+  for (uint32_t i = 0; ok && i < 64; ++i) if (!same((*p)[i], want(i % 8, i / 8))) { std::fprintf(stderr, "  %u, %u: %08X instead of %08X\n", i % 8, i / 8, (*p)[i], want(i % 8, i / 8)); ok = false; }
+  check(ok, what + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+}
+void quad(float from, float to, float z, float w) {                    // coordinates over the whole target
+  for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, i & 2 ? to : from, i & 1 ? to : from, z, w});
+  call("GX2DrawEx", {6, 4, 0, 1});
+}
+constexpr uint32_t LOADS = 3, FOUR_TEXELS = 15, BY_SCREEN = 16, BY_LEVEL = 17, FIRST_LEVEL = 19, COMPARES = 24, COMPARES_FIRST = 27;
+void several_samplers() {
+  constexpr uint32_t IMG = 0x190B0000;
+  auto value = [](uint32_t x, uint32_t y) { return std::min(x, 7u) * 4 + std::min(y, 7u) * 24 + 16; };              // of 255
+  auto shadow = [&](uint32_t format) { picture_at("GX2SetPixelTexture", TEX, IMG, format, 1, SIDE);
+    for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, ppc::swapped(std::bit_cast<uint32_t>(float(value(i % 8, i / 8)) / 255))); };
+  const float reference = 100.5f / 255;
+  // What soft shadows do: the depth itself, a comparison with it and four neighbours, all from one texture
+  for (const uint32_t second : {0u, 1u}) for (const bool first : {false, true}) {
+    Stage s; shadow(0x80E); sampler_at("GX2SetPixelSampler", 0, 0, 2, 1); sampler_at("GX2SetPixelSampler", 1, 0, 2, 1);
+    std::vector<Fetch> all{{BY_SCREEN, 0, only(0, 0)}, {COMPARES, second, only(1, 0)}, {FOUR_TEXELS, 0, only(2, 0) & only(3, 1)}};
+    all[2].order = 7 | 7u << 3 | 0u << 6 | 1u << 9;
+    if (first) std::swap(all[0], all[1]);
+    pixel_fetches(all); quad(0, 1, 0, reference);
+    each_pixel(s, "a depth, a comparison and four texels through sampler 0 and " + std::to_string(second), [&](uint32_t x, uint32_t y) { return value(x, y) << 24 | (value(x, y) > 100 ? 255u : 0u) << 16 | value(x + 1, y) << 8 | value(x, y + 1); }); }
+  { Stage s; shadow(0x80E); sampler_at("GX2SetPixelSampler", 0, 0, 2, 1); sampler_at("GX2SetPixelSampler", 1, 0, 2, 4); sampler_at("GX2SetPixelSampler", 2, 0, 2, 2);      // less, greater, equal
+    pixel_fetches({{COMPARES, 0, only(0, 0)}, {COMPARES_FIRST, 1, only(1, 0)}, {COMPARES, 2, only(2, 0)}, {LOADS, 1, only(3, 0), parts_of(4, 4, 4, 4)}}); quad(0, 1, 0, reference);
+    each_pixel(s, "three comparisons and a texel by its number", [&](uint32_t x, uint32_t y) { return (value(x, y) > 100 ? 0xFF000000u : 0x00FF0000u) | value(0, 0); }); }
+  { Stage s; picture_at("GX2SetPixelTexture", TEX, IMG, 0x1A, 1, SIDE); for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, (i % 8 * 32) << 24 | (i / 8 * 32) << 16 | 0x55AA);
+    for (const uint32_t slot : {0u, 7u}) sampler_at("GX2SetPixelSampler", slot, 0, 2);
+    sampler_at("GX2SetPixelSampler", 3, 0, 0);
+    pixel_fetches({{BY_SCREEN, 3, 0 | 1u << 3 | 7u << 6 | 7u << 9}, {BY_SCREEN, 7, 7 | 7u << 3 | 0u << 6 | 1u << 9}}); quad(1 / 32.f, 2 + 1 / 32.f, 0, 0);
+    each_pixel(s, "one picture that repeats and stops at its edge", [](uint32_t x, uint32_t y) { const uint32_t a = 2 * x + 1, b = 2 * y + 1; return a % 8 * 32 << 24 | b % 8 * 32 << 16 | std::min(a, 7u) * 32 << 8 | std::min(b, 7u) * 32; }); }
+  for (const uint32_t format : {0x80Eu, 0x11u, 0x5u}) {               // the depth buffer that was just drawn
+    Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1});
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, (float(i & 2 ? 32 : 0) + float(i & 1 ? 256 : 0)) / 160 - 1, 1, 0, 0, 0, 1});
+    call("GX2DrawEx", {6, 4, 0, 1}); call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    picture_at("GX2SetPixelTexture", TEX, ZIMAGE, format, 4, SIDE, 4); sampler_at("GX2SetPixelSampler", 0, 0, 2); sampler_at("GX2SetPixelSampler", 1, 0, 2, 1);
+    auto deep = [](uint32_t x, uint32_t y) { return (float(x * 4 + y * 32) + 18) / 320; };
+    pixel_fetches({{BY_SCREEN, 0, 0 | 7u << 3 | 7u << 6 | 5u << 9}, {COMPARES, 1, only(1, 0)}, {FOUR_TEXELS, 1, only(2, 1)}}); quad(0, 1, 0, 100.f / 320);
+    const auto* p = s.screen(SECOND);
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) { const uint32_t x = i % 8, y = i / 8; ok = same((*p)[i], uint32_t(deep(x, y) * 255 + .5f) << 24 | (100.f / 320 < deep(x, y) ? 0xFF0000u : 0) | uint32_t(deep(x, std::min(y + 1, 7u)) * 255 + .5f) << 8 | 0xFF); }
+    check(ok, "a finished depth buffer of format " + std::to_string(format) + ", compared and read" + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "")); }
+  { Stage s; shadow(0x80E); for (uint32_t i = 0; i < 18; ++i) sampler_at("GX2SetPixelSampler", i, 0, 2, 7);                   // every sampler and a comparison are 19
+    std::vector<Fetch> all; for (uint32_t i = 0; i < 18; ++i) all.push_back({BY_SCREEN, i, only(0, 0)});
+    for (const bool more : {false, true}) {
+      if (more) all.push_back({COMPARES, 0, only(1, 0)});
+      pixel_fetches(all); code(PIXEL_CODE + (all.size() + 7) / 8, 1u << 15, DONE | END | (0 | 4u << 3 | 4u << 6 | 5u << 9)); quad(0, 1, 0, 0);
+      if (card && more) s.refused("more textures and samplers together than bindings"); else each_pixel(s, "one texture through " + std::to_string(all.size()) + " samplers", [&](uint32_t x, uint32_t y) { return value(x, y) << 24 | 0xFF; }); } }
+  for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + i, 0);
+}
+void vertex_textures() {
+  constexpr uint32_t IMG = 0x190B0000, PAPER = 0x190C0000, LEVELS = 0x190D0000;
+  constexpr auto SET = "GX2SetVertexTexture"; constexpr auto SAMPLER = "GX2SetVertexSampler";
+  auto place = [](uint32_t x, uint32_t y) { return x * 32 << 24 | y * 32 << 16 | (x * 8 + y) << 8 | 0xFF; };
+  auto map = [&](uint32_t mips = 1) {
+    picture_at(SET, TEX, IMG, 0x1A, 1, SIDE, 1, 0x00010203, mips, mips > 1 ? LEVELS : 0); sampler_at(SAMPLER, 0, 0, 2);
+    for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, place(i % 8, i / 8));
+    const uint32_t offsets[] = {0, os::rd32(TEX + 68), os::rd32(TEX + 72)}, tint[] = {G, B, 0xFFFFFFFF};
+    for (uint32_t m = 0; m + 1 < mips; ++m) for (uint32_t i = 0; i < 64u * (4u >> m); ++i) wr32(LEVELS + offsets[m] + i * 4, tint[m]);
+    if (mips > 1) { call("GX2InitSamplerZMFilter", {OWN_SAMP, 1, 1}); call(SAMPLER, {OWN_SAMP, 0}); } };
+  auto at = [](float x, float y, float z = 0, float w = 0) { for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, (x + .5f) / 8, (y + .5f) / 8, z, w}); call("GX2DrawEx", {6, 4, 0, 1}); };
+  for (const uint32_t how : {BY_SCREEN, BY_LEVEL, FIRST_LEVEL}) for (const uint32_t mips : {1u, 4u}) {
+    Stage s; map(mips); vertex_fetches({{how}}); at(3, 5); const uint32_t want = place(3, 5); s.expect(want, want, "a color from a texture in the vertex program, instruction " + std::to_string(how) + ", " + std::to_string(mips) + " levels"); }
+  { Stage s; map(4); vertex_fetches({{BY_LEVEL}}); at(3, 5, 0, 2); s.expect(B, B, "the level that a vertex program names"); }
+  { Stage s; map(4); vertex_fetches({{BY_LEVEL, 0, XYZW, parts_of(0, 1, 2, 3), 3u << 28 | 16u << 21}}); at(3, 5, 0, 0); s.expect(G, G, "and one more by the instruction"); }
+  { Stage s; map(4); vertex_fetches({{BY_SCREEN, 0, XYZW, parts_of(0, 1, 2, 3), 3u << 28 | 112u << 21}}); at(3, 5); const uint32_t want = place(3, 5); s.expect(want, want, "nothing on the screen and one level less: the first"); }
+  { Stage s; map(1); vertex_fetches({{BY_SCREEN + 2, 0, XYZW, parts_of(0, 1, 2, 3), 3u << 28 | 16u << 21}}); at(3, 5, 0, 9); const uint32_t want = place(3, 5); s.expect(want, want, "a texture with one level has no other"); }
+  { Stage s; map(4); vertex_fetches({{BY_SCREEN, 0, XYZW, parts_of(0, 1, 2, 3), 3u << 28 | 16u << 21}}); at(3, 5); s.refused("a level from the screen in a vertex program"); }
+  { Stage s; map(4); vertex_fetches({{BY_SCREEN + 2}}); at(3, 5); s.refused("a level from the screen in a vertex program"); }
+  { Stage s; map(4); wr32(OWN_SAMP + 4, os::rd32(OWN_SAMP + 4) | 32u << 20); call(SAMPLER, {OWN_SAMP, 0}); vertex_fetches({{BY_SCREEN}}); at(3, 5); s.refused("a level from the screen in a vertex program"); }
+  for (const uint32_t slopes : {7u, 8u}) { Stage s; map(1); vertex_fetches({{slopes}}); at(3, 5); s.refused("slopes on the screen in a vertex program"); }
+  // Corners by the number of the vertex, as games keep skinning and height maps in textures. Both programs have a texture 0.
+  auto corners = [&](uint32_t low, uint32_t high) {
+    picture_at(SET, OWN_TEX, PAPER, 0x1A, 1, SIDE); sampler_at(SAMPLER, 0, 0, 2);
+    for (uint32_t i = 0; i < 4; ++i) wr32(PAPER + i * 4, (i & 2 ? high : low) << 24 | (i & 1 ? high : low) << 16 | 0xFF); };
+  { Stage s; corners(0, 255); vertex_fetches({{LOADS, 0, XYZW, parts_of(0, 4, 4, 4)}}, 3, 2, 0); at(0, 0);
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32 + 16, {1, 0, 0, 1}); call("GX2DrawEx", {6, 4, 0, 1});
+    each_pixel(s, "places from a texture, by the number of the vertex", [](uint32_t x, uint32_t y) { return x > 3 && y < 4 ? R : K; }); }
+  { Stage s; picture_at("GX2SetPixelTexture", TEX, IMG, 0x1A, 1, SIDE); sampler_at("GX2SetPixelSampler", 0, 0, 2); for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, place(i % 8, i / 8));
+    corners(0, 255); vertex_fetches({{LOADS, 0, XYZW, parts_of(0, 4, 4, 4)}}, 1, 3, 0); pixel_fetches({{BY_SCREEN}}); at(0, 0); each_pixel(s, "texture 0 of the vertex program gives the place in texture 0 of the pixel program", place); }
+  // Pictures that were just drawn, twice, and a depth buffer
+  { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); const uint32_t tint[] = {G, B};
+    for (const uint32_t c : tint) {
+      call("GX2ClearColor", {OWN_TEX}, {0, c == G, c == B, 1}); call("GX2SetVertexShader", {VS}); Stage::plain();
+      picture_at(SET, TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at(SAMPLER, 0, 1, 2); vertex_fetches({{FIRST_LEVEL}}); at(3, 5); s.expect(c, c, "a finished picture in a vertex program"); } }
+  { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); call("GX2ClearColor", {OWN_TEX}, {0, 1, 0, 1}); call("GX2SetColorBuffer", {OWN_TEX, 0});
+    picture_at(SET, TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at(SAMPLER, 0, 0, 2); vertex_fetches({{FIRST_LEVEL}}); at(3, 5); s.refused("texture overlaps a target being drawn"); }
+  for (const uint32_t format : {0x80Eu, 0x11u}) { Stage s; depth_buffer(format, 0, 1, .5); picture_at(SET, TEX, ZIMAGE, format, 4, SIDE, 4); sampler_at(SAMPLER, 0, 0, 2, 1); sampler_at(SAMPLER, 1, 0, 2, 4);
+    vertex_fetches({{FIRST_LEVEL, 0, 0 | 7u << 3 | 7u << 6 | 5u << 9}, {COMPARES, 0, only(1, 0)}, {COMPARES_FIRST, 1, only(2, 0)}}); at(3, 5, 0, .25f); s.expect(0x80FF00FF, 0x80FF00FF, "a depth buffer in a vertex program, format " + std::to_string(format)); }
+  { Stage s; map(); vertex_fetches({{FOUR_TEXELS}}); at(3, 5); const uint32_t want = 128u << 24 | 96u << 16 | 128u << 8 | 96; s.expect(want, want, "four texels in a vertex program"); }
+  if (has_lines()) { Stage s; corners(0, 255); vertex_fetches({{LOADS, 0, XYZW, parts_of(0, 4, 4, 4)}}, 3, 2, 0); wr32(PAPER, 0x007F00FF); wr32(PAPER + 4, 0xFF7F00FF); call("GX2SetLineWidth", {}, {1});
+    for (int i = 0; i < 2; ++i) floats(VERTS + i * 32 + 16, {1, 0, 0, 1}); call("GX2DrawEx", {2, 2, 0, 1}); each_pixel(s, "a line between places from a texture", [](uint32_t x, uint32_t y) { return x > 3 && y == 2 ? R : K; }); }
+  // Streamed: the processor does it, and the report says so
+  { constexpr uint32_t OUT = 0x19080000, INFO = ROOM + 0xD00;
+    Stage s; map(); vertex_fetches({{FIRST_LEVEL}}); code(VERTEX_CODE + 2, 1u << 15 | 3u << 30, 32u << 23 | 15u << 12); code(VERTEX_CODE + 3, 4 | 3u << 15 | 3u << 30, 32u << 23 | END | 15u << 12);
+    set(OWN_VS + 0x110, {1, 32, 0, 0, 0}); set(INFO, {128, OUT, 32, 0, 0, 0, 0, ROOM + 0xD40});
+    call("GX2SetStreamOutBuffer", {0, INFO}); call("GX2SetStreamOutContext", {0, INFO, 1}); call("GX2SetStreamOutEnable", {1}); call("GX2SetRasterizerClipControl", {0, 1});
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, 3.5f / 8, 5.5f / 8, 0, 0});
+    call("GX2DrawEx", {1, 4, 0, 1}); call("GX2SetStreamOutEnable", {0}); call("GX2SetRasterizerClipControl", {1, 1}); call("GX2SetVertexShader", {VS}); call("GX2SetFetchShader", {FETCH + 0x40}); call("GX2SetAttribBuffer", {0, 128, 32, OUT});
+    call("GX2DrawEx", {6, 4, 0, 1}); const uint32_t want = place(3, 5); s.expect(want, want, "a texture in a program that streams vertices");
+    check(!card || s.bridge.scan().streams_here().count("textures in a program that streams vertices"), "which the report names"); }
+  for (const uint32_t from : {IMG, PAPER, LEVELS, 0x19050000u}) for (uint32_t i = 0; i < 0x1000; i += 4) wr32(from + i, 0);
+}
+// Several instructions on one texture, each through any of three samplers, with and without a comparison, four texels and
+// texels by number, in the pixel program or in the vertex program. The card has to agree with the processor.
+Seen random_use(uint32_t seed, bool vertex) {
+  constexpr uint32_t PLACE = 0x1A000000;
+  uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
+  auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
+  const auto set_texture = vertex ? "GX2SetVertexTexture" : "GX2SetPixelTexture", set_sampler = vertex ? "GX2SetVertexSampler" : "GX2SetPixelSampler";
+  const uint32_t format = (const uint32_t[]){0x80E, 0x80E, 0x5, 0x11, 0x1A, 0x7, 0x35}[roll(7)], side = 8u << roll(3), mode = (const uint32_t[]){1, 2, 4}[roll(3)];
+  const bool compares = format == 0x80E || format == 0x5 || format == 0x11;
+  Stage s;
+  for (uint32_t i = 0; i < 0x4000; i += 4) { uint64_t v = (i + 1) * 0x9E3779B97F4A7C15ull ^ seed; v ^= v >> 29; v = v * 0xBF58476D1CE4E5B9ull >> 32; wr32(PLACE + i, format == 0x80E ? ppc::swapped(std::bit_cast<uint32_t>(float(v % 17) / 16)) : uint32_t(v)); }
+  picture_at(set_texture, TEX, PLACE, format, mode, side, 1, roll(2) ? 0x00010203 : roll(4) << 24 | roll(4) << 16 | roll(6) << 8 | roll(6));
+  for (uint32_t i = 0; i < 3; ++i) sampler_at(set_sampler, i, roll(2), (const uint32_t[]){0, 1, 2, 3, 6}[roll(5)], roll(8), roll(3));
+  std::vector<Fetch> all;
+  Seen out{"seed " + std::to_string(seed) + (vertex ? ", vertices" : ", pixels") + ", format " + std::to_string(format) + ", side " + std::to_string(side) + ":", {}};
+  for (uint32_t i = 0, n = 4 + roll(4); i < n; ++i) {
+    const uint32_t opcode = (const uint32_t[]){BY_LEVEL, FIRST_LEVEL, FOUR_TEXELS, LOADS, COMPARES + 1, COMPARES_FIRST, COMPARES, BY_SCREEN}[roll(compares ? 8 : 4)];
+    all.push_back({opcode, roll(3), only(i % 4, opcode >= COMPARES ? 0 : roll(4)), opcode == LOADS ? parts_of(4, 4, 4, 4) : opcode == BY_LEVEL || opcode == COMPARES + 1 ? parts_of(0, 1, 2, 3) : parts_of(0, 1, 2, 3)});
+    out.what += " " + std::to_string(opcode) + "/" + std::to_string(all.back().sampler); }
+  const float at = float(roll(3)) - 1 + 1 / 256.f, more = roll(2) ? 1 : 2, reference = (float(roll(16)) + .5f) / 16;
+  if (vertex) vertex_fetches(all); else pixel_fetches(all);
+  if (!vertex) quad(at, at + more, 0, reference);
+  else { for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, at + (float(roll(side)) + .25f) / float(side), at + (float(roll(side)) + .25f) / float(side), 0, reference}); call("GX2DrawEx", {6, 4, 0, 1}); }
+  if (const auto* p = s.screen()) out.pixels.assign(p->begin(), p->end()); else out.what += std::string(": ") + (s.bridge.render_error() ? s.bridge.render_error() : "no picture");
+  return out;
+}
+void random_uses() {
+  const char* more = std::getenv("S4_SEEDS");
+  const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 3000 : 400;
+  unsigned wrong = 0;
+  for (const bool vertex : {false, true}) for (uint32_t seed = first; seed < first + seeds; ++seed) {
+    auto* const real = std::exchange(card, nullptr);
+    const auto want = random_use(seed, vertex);
+    card = real;
+    if (want.pixels.empty()) { if (++wrong < 6) std::fprintf(stderr, "  %s\n", want.what.c_str()); continue; }
+    if (!card) continue;
+    const auto got = random_use(seed, vertex);
+    unsigned most = 0;
+    for (size_t i = 0; i < want.pixels.size(); ++i) for (int k = 0; k < 32; k += 8) most = std::max(most, got.pixels.empty() ? 255u : unsigned(std::abs(int(got.pixels[i] >> k & 255) - int(want.pixels[i] >> k & 255))));
+    if (most > 3 && ++wrong < 6) std::fprintf(stderr, "  %s, off by %u%s\n", want.what.c_str(), most, got.pixels.empty() ? got.what.c_str() : "");
+  }
+  check(!wrong, "random ways to read one texture: " + std::to_string(wrong) + " of " + std::to_string(2 * seeds) + " wrong");
+  for (uint32_t i = 0; i < 0x4000; i += 4) wr32(0x1A000000 + i, 0);
 }
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
@@ -2655,7 +2840,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();

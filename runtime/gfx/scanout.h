@@ -360,6 +360,7 @@ private:
     meet();
     if (!packet.runs(keep_going)) return block(explain(packet.obstacle(keep_going)));
     const auto& b = packet.bindings;
+    expose(packet, 0);
     if (b.stream_out) {
       if (!stream(packet)) return false;
       if (error_) return true;                                        // left out, see keep_going
@@ -370,11 +371,7 @@ private:
     ++clock_;
     // Textures first: a surface that a texture sees in another way goes to memory. The targets of this draw come after,
     // so sampling one of them is refused.
-    for (uint32_t i = 0; i < packet.draw.shaders[1].sampler_count && i < DrawPacket::sampler_slots; ++i) {
-      const auto* entry = ppc::span(packet.draw.shaders[1].samplers + i * 12 + 8, 4, false);
-      const uint32_t slot = entry ? read(entry) : DrawPacket::sampler_slots;
-      if (slot < DrawPacket::sampler_slots) expose(b.stages[1].textures[slot]);
-    }
+    expose(packet, 1);
     latte::Targets targets;
     std::array<Color*, 8> color{};
     // Targets that start out black because this draw covers them. If nothing comes of it, memory still has what was there.
@@ -835,8 +832,19 @@ private:
     }
     return true;
   }
+  // The textures of one of a draw's programs. A vertex program also runs here, for streams, for lines and in `covers`, where
+  // the surfaces are not at hand: so its textures are always in memory.
+  void expose(const DrawPacket& packet, unsigned stage) {
+    const auto& s = packet.draw.shaders[stage];
+    for (uint32_t i = 0; i < s.sampler_count && i < DrawPacket::sampler_slots; ++i) {
+      const auto* entry = ppc::span(s.samplers + i * 12 + 8, 4, false);
+      const uint32_t slot = entry ? read(entry) : DrawPacket::sampler_slots;
+      if (slot < DrawPacket::sampler_slots) expose(packet.bindings.stages[stage].textures[slot], !stage);
+    }
+  }
   // A texture may look at a surface we hold. Unless it is exactly that surface, it reads it through memory.
-  void expose(const std::array<uint32_t, 7>& t) {
+  // bytes: in any case.
+  void expose(const std::array<uint32_t, 7>& t, bool bytes_too) {
     if (!t[2]) return;
     const uint32_t format = t[1] >> 26;
     const uint32_t pitch = (1 + (t[0] >> 8 & 2047)) * 8, mode = t[0] >> 3 & 15, last = t[5] & 15;
@@ -859,7 +867,7 @@ private:
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }
       for (const auto& d : depths_) carried_ += d.other && d.address && touches(at, bytes, d.address, d.bytes);
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) {
-        if (plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode) whole(c, shape.width, shape.height);
+        if (!bytes_too && plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode) whole(c, shape.width, shape.height);
         else store(c);
       }
       for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) {
@@ -867,7 +875,7 @@ private:
         // the same for the next depth buffer there.
         const bool same = plain && (t[0] & 128) && d.address == (t[2] & ~2047u) && d.pixels.width == pitch && d.pixels.height == top.height && d.mode == mode && depth_format(d.pixels.kind) == format;
         if (same && surface::macro_tiled(mode)) swizzles_[d.address] = d.swizzle = t[2] >> 8 & 7;
-        if (!same || !card || !card->can_sample(d)) store(d);
+        if (!same || bytes_too || !card || !card->can_sample(d)) store(d);
       }
     }
   }

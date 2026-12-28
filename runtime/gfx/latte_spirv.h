@@ -34,8 +34,12 @@ struct Translation {
   std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
-  std::bitset<18> textures, compared, four, other;   // four: read by FETCH4. other: by something else
-  std::array<uint8_t, 18> samplers{};
+  // The ways it reads textures, each with a binding of its own, from 1 on. The same texture through two samplers, with a
+  // comparison and without, or by FETCH4, which takes the channels as they are stored, is there more than once.
+  // sampled: the sampler matters. screen: what is added to a level that would come from the screen, in a vertex program.
+  struct Use { uint8_t image = 0, sampler = 0; bool compared = false, four = false, sampled = false; float screen = -INFINITY; };
+  static constexpr unsigned most_uses = 18;
+  std::vector<Use> uses;
   unsigned exported = 0;                        // pixel colors it writes
   unsigned streams = 0;                         // stream buffers it writes
   std::array<std::bitset<256>, 4> stream_words; // which words of a vertex's part it always writes
@@ -581,9 +585,10 @@ private:
   // ---- everything else ----
   bool fetch_block(Pair clause) {
     if (!program_.contains(clause)) return fail("truncated vertex fetch clause");
-    for (unsigned i = 0; i < clause.units(); i += 2) {
-      const auto op = program_.read(clause.a + i);
-      const auto last = program_.read(clause.a + i + 1).a;
+    for (unsigned i = 0; i < clause.units(); i += 2) if (!fetch_one(program_.read(clause.a + i), program_.read(clause.a + i + 1).a)) return false;
+    return true;
+  }
+  bool fetch_one(Pair op, uint32_t last) {
       const unsigned block = (op.a >> 8 & 255) - 0x80;
       if ((op.a & 31) || (op.a >> 5 & 3) != 2 || (op.a >> 23 & 1) || (op.b & 0x80) || !(op.b >> 21 & 1) || block >= DrawPacket::slots || last & 0x130000 || last & 3)
         return fail("unsupported vertex fetch in a shader");
@@ -592,7 +597,6 @@ private:
       std::array<Id, 4> v;
       for (unsigned k = 0; k < 4; ++k) v[k] = block_word(block, row, first + k, 1, true);
       assign(op.b & 127, op.b >> 9, v);
-    }
     return true;
   }
   void assign(unsigned gpr, uint32_t swizzle, const std::array<Id, 4>& v) {
@@ -601,17 +605,29 @@ private:
       if (channel < 6) store(reg(gpr, k), channel < 4 ? v[channel] : channel == 5 ? u(0x3F800000) : u(0));
     }
   }
-  std::array<Id, 18> images_{};
-  std::bitset<18> sampled_;                      // some instruction needs the sampler, not only texels or the size
+  std::array<Id, Translation::most_uses> images_{};
+  // Which of the bindings an instruction takes. Texels by number and sizes do not need a sampler, so they go with any other.
+  Translation::Use* use_of(const TextureOp& op) {
+    const bool size = op.opcode == TextureOp::SIZE, plain = size || op.opcode == TextureOp::LOAD, four = op.opcode == TextureOp::FOUR;
+    for (auto& u : out_.uses) if (u.image == op.image) {
+      if (plain ? size || (!u.compared && !u.four) : u.compared == op.compared && u.four == four && (u.sampler == op.sampler || !u.sampled)) {
+        if (!plain) { u.sampler = uint8_t(op.sampler); u.sampled = true; }
+        return &u;
+      }
+    }
+    if (out_.uses.size() == Translation::most_uses) { fail("more textures and samplers together than bindings"); return nullptr; }
+    return &out_.uses.emplace_back(Translation::Use{uint8_t(op.image), uint8_t(op.sampler), op.compared, four, !plain});
+  }
   bool asks_size_ = false;
   std::array<std::array<Id, 4>, 2> slopes_{};    // variables: what the program gave, across and down
   bool texture(Pair clause) {
-    // Vertex programs can issue indexed uniform fetches in a TEX clause.
-    // fetch_block checks each instruction before using it.
-    if (!stage_) return fetch_block(clause);
-    if (!stage_ || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
+    if (!program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {
-      const TextureOp op(program_.read(clause.a + i), program_.read(clause.a + i + 1).a);
+      const auto head = program_.read(clause.a + i);
+      const uint32_t tail = program_.read(clause.a + i + 1).a;
+      // Vertex programs can issue indexed uniform fetches in a TEX clause.
+      if (!stage_ && (head.a & 31) < 2) { if (!fetch_one(head, tail)) return false; continue; }
+      const TextureOp op(head, tail);
       if (op.fault) return fail(op.fault);
       auto word = [&](unsigned k) { const unsigned part = op.part(k); return part < 4 ? read(op.from, part) : u(part == 5 ? 0x3F800000 : 0); };
       auto source = [&](unsigned k) { return as_float(word(k)); };
@@ -622,31 +638,30 @@ private:
         continue;
       }
       if (op.opcode == TextureOp::SLOPES_ACROSS || op.opcode == TextureOp::SLOPES_DOWN) {
+        if (!stage_) return fail("slopes on the screen in a vertex program");
         for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(op.opcode == TextureOp::SLOPES_ACROSS ? 207 : 208, float_(), {source(k)}));
         assign(op.to, op.order, v);
         continue;
       }
       const unsigned image = op.image;
-      if (image >= images_.size() || op.sampler >= images_.size()) return fail("texture number");
-      const auto& about = packet_.bindings.stages[1];
+      if (image >= DrawPacket::sampler_slots || op.sampler >= DrawPacket::sampler_slots) return fail("texture number");
+      const auto& about = packet_.bindings.stages[stage_];
       const auto kind = Sampler::kind_of(about.textures[image]);
       const bool cube = kind == Sampler::CUBE, plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE, line = Sampler::is_line(about.textures[image]);
       const bool stack = kind == Sampler::STACK, volume = kind == Sampler::VOLUME;
       const uint32_t parts = stack || volume ? 3 : 2;                  // of its size and of a place in it
       if (const char* why = op.against(kind, line)) return fail(why);
-      const bool compared = plain ? out_.compared[image] : op.compared;
-      if (sampled_[image] ? !plain && (out_.samplers[image] != op.sampler || out_.compared[image] != compared) : out_.textures[image] && compared) return fail("one texture with two samplers");
+      auto* const use = use_of(op);
+      if (!use) return false;
+      const bool compared = use->compared;
+      auto& bound = images_[size_t(use - out_.uses.data())];
       const Id picture = declare(25, {float_(), cube ? 3u : volume ? 2u : 1u, compared, stack, 0, 1, 0}), type = declare(27, {picture});     // sampled
-      if (!images_[image]) {
-        images_[image] = global(0, type);
-        decorate(images_[image], {34, 0}); decorate(images_[image], {33, image + 1});
-        out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared;
+      if (!bound) {                                                    // a vertex program's are a set of their own
+        bound = global(0, type);
+        decorate(bound, {34, stage_ ? 0u : 1u}); decorate(bound, {33, uint32_t(use - out_.uses.data()) + 1});
       }
-      if (!plain) { sampled_.set(image); out_.samplers[image] = uint8_t(op.sampler); }
-      if (op.opcode != TextureOp::SIZE) (op.opcode == TextureOp::FOUR ? out_.four : out_.other).set(image);
-      const Id from = load(type, images_[image]), sizes = declare(23, {uint_(), parts});
+      const Id from = load(type, bound), sizes = declare(23, {uint_(), parts});
       if (op.opcode == TextureOp::LOAD) {
-        if (compared) return fail("texels of a texture for depth comparison");
         auto moved = [&](unsigned k) { return op.moved[k] ? add(word(k), u(uint32_t(op.moved[k] / 2))) : word(k); };
         Words texel{moved(0), line ? u(0) : moved(1)};
         if (parts == 3) texel.push_back(word(2));
@@ -702,7 +717,8 @@ private:
       // Image operands, in the order of their bits: added to the level, the level, slopes, offset
       uint32_t which = 0;
       Words more;
-      const bool screen = op.how == TextureOp::SCREEN || op.how == TextureOp::ADDED;
+      const bool wants = op.how == TextureOp::SCREEN || op.how == TextureOp::ADDED, screen = stage_ && wants;
+      if (wants && !screen) { use->screen = std::max(use->screen, op.how == TextureOp::ADDED ? INFINITY : op.added); which |= 2; more.push_back(f(op.added)); }
       if (screen && (op.added != 0 || op.how == TextureOp::ADDED)) {
         which |= 1;
         more.push_back(op.how == TextureOp::ADDED ? make(129, float_(), {source(3), f(op.added)}) : f(op.added));
