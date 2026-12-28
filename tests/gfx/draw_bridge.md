@@ -357,7 +357,7 @@ The first draws every frame from boot. The second does the same for 12,101
 frames: the same inputs through frame 3649, then it resumes after the second
 pause and both players move. With `--rematch` it goes on to frame 14,600: both
 leave the results and go from the selection into another match. On the real game
-that has been seen up to frame 12,880, ready to fight, and not beyond. The third
+that has been seen to its last frame, in the middle of the second match. The third
 compares the card with the CPU, draw by draw, in the default samples.
 `--sample-only` draws each requested frame and the two before it. The commands of the
 other frames are only looked at (`DrawBridge::learn`), so buffers, shaders and render
@@ -378,8 +378,8 @@ before each. `REMATCH` lines compare the pictures after the first match with tho
 of its selection, stage screen and play, whose frames are known. Another stage does
 not matter: only the portraits and damage at the bottom count for a match, and it
 has to move in three pictures in a row. It is a hint. Look at the frames it names:
-both fighters, and a clock that started again. If the route goes as in the first
-match, the clock starts near 13,393 and frame 13,430 looks like 2,940.
+both fighters, and a clock that started again. In the runs so far it started in
+13,390, on Orbital Gate Assault, and frame 13,430 shows 1:59.33.
 
 Anything but a moving match fails a run with `--rematch`, with the first frame of
 the reason. A match never excuses another failure, and a black sample still fails
@@ -392,6 +392,46 @@ fighters, the platform edges and the camera after unpausing. A matching
 frame log covers the simulation and graphics commands, not rendered pixels.
 Use `--before` with an earlier log of the same script for comparison.
 Do not treat sparse timings as continuous rendering performance.
+
+### Does the second match end?
+
+```powershell
+python tools/card_check.py private/complete "$env:WUA" --rematch-result --shares-start-with private/<an earlier run>/frames.txt
+python tools/card_check.py private/complete "$env:WUA" --timed-match --rematch --rematch-result --gamepad --fast
+python tools/run_evidence.py private/<a run of either> --rematch-result
+```
+
+Both play 25,501 frames. The first draws only some pictures and is `DIAGNOSTIC
+ONLY`, the second draws every frame. The inputs up to frame 14,600 are byte for byte
+those of `--timed-match --rematch`, so the log can be compared with an earlier one.
+Nobody has seen the game take the rest yet. What it reckons with:
+
+| Frames | What should be there |
+|---|---|
+| 14,640-17,940 | Both run at each other, hit and jump, by turns from either side |
+| 18,000-20,390 | Player 2 runs off the stage again and again. Each fall costs a point, so a tie is unlikely |
+| 20,590 | The time is up: the clock started in 13,390 and nothing pauses it |
+| 20,770-21,720 | Player 2 runs off once more. That only matters in a sudden death. If there is none, these are the results |
+| 21,790-23,640 | The A presses of the first match (10,940-12,790), 10,850 frames later. Without a tie frame 23,450 looks like 12,600: the selection, ready to fight |
+| 23,850-25,420 | More A presses, for results that come late because nobody fell before the bombs of a sudden death |
+
+`REMATCH END` compares the pictures from 20,490 on with the first results (10,850 to
+11,800), the selection and a match. It is good only when a match is followed by
+results like the first ones and by the selection. Otherwise it names the reason and
+the frames to look at, and the run fails: still in a match, standing still, black,
+no selection, or something it does not know. Another winner can look different
+enough for that. It names a match on screen after 20,790 as sudden death. A picture
+after 20,590 may be black, because nobody knows when those screens fade. Frames
+13,430 to 20,560 are judged like the first match: no black, nothing that stands still.
+
+### How fast was it?
+
+When every frame was drawn, `times.txt` has the milliseconds of each one, without the
+time to save pictures, and `SPEED` lines give the median, 95%, 99%, the longest and
+its frame, how many took more than 1/60 of a second and the longest row of those.
+Loading, the start of each match and the rest of it have a line each. Such a run waits for no
+window, so this is how long the work takes, not how evenly it is shown. A run that
+leaves frames out writes no `times.txt` and prints no `SPEED`.
 
 ### Checking for accumulated light
 

@@ -292,6 +292,15 @@ class Verdict(Folder):
         self.assertEqual(result, 0, said)
         self.assertIn("RESULT card, device: A Card. 90 draws made, 4 of them approximate, 10 left out since frame 1501. No failure found", said)
 
+    def test_speed_only_when_every_frame_was_drawn(self):
+        times = lambda run: (run / "times.txt").write_text(evidence.TIMES + "\n" + "".join(f"{f} {9 if f < 2903 else 5}.000 1.000 1.000 1.000\n" for f in range(1, 3530)))
+        said = self.run_it(change=times)[1]
+        self.assertIn("SPEED start, menus and loading, frames 1-2902: p50 9.00,", said)
+        self.assertIn("SPEED first match with its pauses, most of it drawn for the first time, frames 2903-3529: p50 5.00,", said)
+        self.assertIn("SPEED the whole run, frames 1-3529: p50 9.00,", self.run_it(change=times, script_is_known=False)[1])
+        self.assertNotIn("SPEED", self.run_it(change=times, sample_only=True)[1])
+        self.assertNotIn("SPEED not measured", said)
+
     def test_scene_clearing_never_reports_a_normal_pass(self):
         result, said = self.run_it(clear_signed_scene=True, console=("SCENE CLEARS 3, diagnostic only",))
         self.assertEqual(result, 0, said)
@@ -429,6 +438,34 @@ class FastBuild(unittest.TestCase):
             fresh = parent / "fresh"
             self.assertEqual(card_check.optimized(source, fresh), fresh / "build/game")
             run.assert_called_once()
+
+
+class Speed(Folder):
+    def read(self, rows, head=evidence.TIMES):
+        self.file("times.txt", head + "\n" + "".join(f"{f} {ms:.3f} 1.000 2.000 3.000\n" for f, ms in rows))
+        return evidence.read_times(self.at)
+
+    def test_the_figures_of_each_part(self):
+        """1 to 200 ms in 200 frames, and 5 and then 20 and 30 in the ones after them."""
+        slow = {310: 20, 311: 30, 312: 20, 320: 17, 330: 16.66, 340: 20, 341: 20}
+        times = self.read([(f, f) for f in range(1, 201)] + [(f, slow.get(f, 5)) for f in range(201, 401)])
+        lines = evidence.speed(times, (("loading", 0, 200), ("play", 201, 1000), ("later", 2000, 3000)))
+        self.assertEqual(lines, ["loading, frames 1-200: p50 100.00, p95 190.00, p99 198.00 ms, longest 200.00 ms in frame 200, 184 of 200 above 16.67 ms (92.0%), at most 184 in a row from frame 17",
+                                 "play, frames 201-400: p50 5.00, p95 5.00, p99 20.00 ms, longest 30.00 ms in frame 311, 6 of 200 above 16.67 ms (3.0%), at most 3 in a row from frame 310"])
+
+    def test_percentiles_round_up_like_the_ones_of_the_renderer(self):
+        self.assertIn(": p50 2.00, p95 3.00, p99 3.00 ms, longest 3.00 ms in frame 7, 0 of 3 above", evidence.speed({7: 3, 8: 1, 9: 2}, [("x", 0, 9)])[0])
+
+    def test_what_is_not_whole_is_not_measured(self):
+        self.assertIsNone(evidence.read_times(self.at))
+        self.assertEqual(self.read([(5, 1), (6, 2.5)]), {5: 1, 6: 2.5})
+        for rows, head in (([], evidence.TIMES), ([(5, 1), (7, 1)], evidence.TIMES), ([(6, 1), (5, 1)], evidence.TIMES), ([(5, -1)], evidence.TIMES), ([(5, 1)], "frame ms")):
+            self.assertIsNone(self.read(rows, head), rows)
+
+    def test_the_parts_cover_the_route_once(self):
+        parts = card_check.PARTS
+        self.assertEqual((parts[0][1], [b[1] for b in parts[1:]]), (0, [a[2] + 1 for a in parts[:-1]]))
+        self.assertEqual(parts[-1][2], card_check.PLAYED_OUT)
 
 
 class Totals(unittest.TestCase):

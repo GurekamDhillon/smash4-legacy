@@ -2244,7 +2244,18 @@ void accounts() {
     s.full(GREEN); tv(); s.bridge.submit(swap, 1); s.full(BLUE); tv(); pad(); s.bridge.submit(swap, 1); end();   // 3: two, one is lost
     s.bridge.submit(swap, 1); end();                                  // 4: a swap without a picture
     s.full({0, 0, 0, 1}); tv(); pad(); s.bridge.submit(swap, 1); end();                                         // 5: black
-    watch.report(card, nullptr);
+    const auto times = std::filesystem::temp_directory_path() / ("s4-times-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    watch.report(card, nullptr, times.string().c_str());
+    unsigned rows = 0;
+    if (FILE* t = std::fopen(times.string().c_str(), "rb")) {
+      char line[128] = "";
+      bool good = std::fgets(line, sizeof line, t) && !std::strcmp(line, "frame ms game drawing waiting\n");
+      for (unsigned long long n; std::fgets(line, sizeof line, t); ++rows) { double v[4]; good = good && std::sscanf(line, "%llu %lf %lf %lf %lf", &n, v, v + 1, v + 2, v + 3) == 5 && n == rows + 1 && v[0] > 0 && v[0] < 1e5; }
+      check(good, "each frame has its own times, the first one none"); std::fclose(t);
+    }
+    std::filesystem::remove(times);
+    watch.skipped(); watch.report(card, nullptr, times.string().c_str());
+    check(rows == 5 && !std::filesystem::exists(times), "no times when frames were left out: " + std::to_string(rows));
     const auto& r = watch.rows();
     auto is = [&](uint64_t n, unsigned swaps, Watch::State a, Watch::State b) { return r.at(n).swaps == swaps && r.at(n).screen[0].state == a && r.at(n).screen[1].state == b; };
     check(r.size() == 6 && is(0, 1, Watch::New, Watch::New) && is(1, 0, Watch::Old, Watch::Old) && is(2, 1, Watch::New, Watch::Empty) &&

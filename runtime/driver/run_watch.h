@@ -52,6 +52,7 @@ public:
       b.faults += machine.faults - machine_.faults; b.worked += machine.worked - machine_.worked; b.passed += machine.passed - machine_.passed;
       if (whole_.size() < 1 << 20) {
         whole_.push_back((float)ms); drawing_.push_back((float)std::max(0., drawing - waits)); waiting_.push_back((float)waits); game_.push_back((float)std::max(0., ms - drawing - writing));
+        of_.push_back(frame); writing_.push_back((float)std::max(0., writing));
       }
     }
     if (bridge.draws_left_out() != left_out_ || bridge.left_out().size() != since_.size()) for (const auto& [why, n] : bridge.left_out()) since_.emplace(why, frame);
@@ -71,9 +72,16 @@ public:
   }
   void after(uint64_t frame, const gfx::DrawBridge& bridge, gfx::Card* card) { after(frame, bridge, card, Cost()); }
   // Frames in which nothing was drawn on purpose do not count as slow or fast.
-  void skipped() { last_ = {}; }
-  // At the end, once.
-  void report(gfx::Card* card, const char* path) {
+  void skipped() { last_ = {}; gaps_ = true; }
+  // At the end, once. times: a file for the milliseconds of each frame, without the time to save pictures. Not when frames were
+  // left out on purpose: then the ones that were drawn say nothing about speed.
+  void report(gfx::Card* card, const char* path, const char* times = nullptr) {
+    if (FILE* f = times && !gaps_ ? std::fopen(times, "wb") : nullptr) {
+      std::fputs("frame ms game drawing waiting\n", f);
+      for (size_t i = 0; i < of_.size(); ++i)
+        std::fprintf(f, "%llu %.3f %.3f %.3f %.3f\n", (unsigned long long)of_[i], std::max(0., double(whole_[i]) - writing_[i]), game_[i], drawing_[i], waiting_[i]);
+      std::fclose(f);
+    }
     if (card) take(card->watched(true));
     static constexpr const char* names[] = {"old", "new", "empty", "unknown"};
     FILE* f = path ? std::fopen(path, "wb") : nullptr;
@@ -166,6 +174,9 @@ private:
   std::map<uint64_t, Block> blocks_;
   std::map<std::string, uint64_t> since_;                // what was left out, and the first frame with it
   std::vector<float> whole_, game_, drawing_, waiting_;
+  std::vector<uint64_t> of_;                             // the frame that each of these belongs to
+  std::vector<float> writing_;
+  bool gaps_ = false;
   std::chrono::steady_clock::time_point last_{};
   Cost cost_;
   gfx::Card::Spent spent_;
