@@ -173,6 +173,90 @@ void movement(int slot, int face) {
     }
 }
 
+// A special must win the dash-cancel race even when excluded from reversal.
+// The callback supplies the window. No roster-specific eligibility is implied.
+void special_matrix(int slot, int face) {
+    enum Case { Fresh, Held, WrongSide, Excluded, Expired, Interrupted, Respawn };
+    for (bool bounce : {false,true}) for (bool grounded : {false,true})
+    for (auto variation : {Fresh,Held,WrongSide,Excluded,Expired,Interrupted,Respawn}) {
+        const int second = bounce ? face : -face;
+        const auto result = run(slot,face,[=](int n, Pad& p) {
+            if (n == 2) p.left_x = bounce ? -face : face;
+            if (n == 3) {
+                p.buttons = PAD_B;
+                if (variation == Held) p.left_x = second;
+            }
+            if (n == 4 || n == 5 || (variation == Fresh && n == 7)) {
+                p.left_x = variation == WrongSide ? -second : second;
+                p.buttons = PAD_A;
+            }
+        },[=](int n, const Pad& p, FighterEvents& e) {
+            if (n < 2) return;
+            e.special = n == 2 ? SpecialPhase::Before : n == 3 ? SpecialPhase::Start :
+                        variation == Expired ? SpecialPhase::Outside : SpecialPhase::After;
+            e.reversible = variation != Excluded || n != 3;
+            e.hitlag = n == 4 && variation == Interrupted;
+            e.new_stock = n == 4 && variation == Respawn;
+            if (n == 4 && variation != Expired)
+                e.dash = {0,grounded,grounded,true,bool(p.buttons & PAD_A),false};
+        },variation == Fresh);
+        for (int n=2; n<=frames; ++n) {
+            const auto& f = result[n][slot];
+            CHECK(!f.dacus && f.turn == Turn::None);
+            CHECK(f.reversed == (n == 4 && variation == Fresh));
+            if (f.reversed) CHECK(f.facing == second && f.speed == -2.5f*face);
+        }
+    }
+}
+
+// Enter a dodge from a resolved guard release. Keeping L held is a negative
+// control. The input code cannot itself decide which surface was contacted.
+void dodge_matrix(int slot, int face) {
+    enum Case { Clean, Held, Hit, Interrupted, Frozen };
+    for (auto origin : {DodgeOrigin::JumpTakeoff,DodgeOrigin::Airborne})
+    for (auto surface : {DodgeContact::LandFloor,DodgeContact::LandPlatform})
+    for (auto variation : {Clean,Held,Hit,Interrupted,Frozen}) {
+        const auto result = run(slot,face,[=](int n, Pad& p) {
+            if (n == 2 || (n == 3 && variation == Held) || n == 4) p.buttons = PAD_L;
+            if (n == 4) { p.left_x = .8f*face; p.left_y = -.6f; }
+        },[=](int n, const Pad&, FighterEvents& e) {
+            if (n == 2) e.guard = {shield::Tick::Impact,{},6,0};
+            if (n == 3) e.guard.tick = shield::Tick::Release;
+            if (n == 4) {
+                e.origin = origin;
+                e.can_dodge = true;
+                e.dodge = DodgeTick::Begin;
+                e.contact = DodgeContact::PassedPlatform;
+            }
+            if (n == 5) {
+                e.dodge = variation == Interrupted ? DodgeTick::Interrupt : DodgeTick::Decay;
+                e.hitlag = variation == Frozen || variation == Hit;
+                if (variation == Hit) e.damage = DamageTick::Impact;
+                e.contact = DodgeContact::Wall;
+            }
+            if (n >= 6) {
+                e.dodge = DodgeTick::Hold;
+                e.contact = surface;
+            }
+        },variation != Held);
+        CHECK(result[3][slot].guard.released);
+        CHECK(bool(result[4][slot].dodge_velocity) == (variation != Held));
+        CHECK(bool(result[5][slot].impact) == (variation == Hit));
+        const auto slide = origin == DodgeOrigin::JumpTakeoff ? DodgeLanding::Wavedash :
+                                                               DodgeLanding::Waveland;
+        for (int n=2; n<=frames; ++n) {
+            const auto& f = result[n][slot];
+            const bool lands = n == 6 && (variation == Clean || variation == Frozen);
+            CHECK(f.contact.kind == (lands ? slide : DodgeLanding::None));
+            if (lands) {
+                const float expected = face * (variation == Frozen ? 2.4f : 2.16f);
+                CHECK(std::abs(f.contact.ground_speed - expected) < .0001f);
+                CHECK(f.contact.lag == 10 && !f.dodge_velocity && !f.landing_lag);
+            }
+        }
+    }
+}
+
 void dash_windows(int slot, int face) {
     for (bool held : {false,true}) for (bool allowed : {false,true}) {
         auto result = run(slot,face,[=](int n,Pad& p) {
@@ -326,6 +410,8 @@ void defense(int slot, int face) {
 int main() {
     for (int slot : {0,1}) for (int face : {-1,1}) {
         movement(slot,face);
+        special_matrix(slot,face);
+        dodge_matrix(slot,face);
         dash_windows(slot,face);
         options(slot,face);
         defense(slot,face);

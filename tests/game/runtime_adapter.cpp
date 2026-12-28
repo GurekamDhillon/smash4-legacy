@@ -193,6 +193,47 @@ void corrections() {
     CHECK(!a.corrected(0,c,{},effects) && !a.corrected(2,c,{},effects));
 }
 
+// A malformed correction must not rewind the timeline, invalidate the current
+// picture, or treat an unknown special phase as a valid follow-up flick.
+void malformed_corrections() {
+    for (int slot : {0,1}) {
+        RuntimeAdapter a;
+        CHECK(a.start(Descriptor{},setup()));
+        Trace t;
+        auto& e = t.actors[slot];
+        e.reversible = true;
+        e.special = SpecialPhase::Start;
+        Effects effects;
+        Controls pushed;
+        pushed.push(t.pads);
+        CHECK(a.corrected(1,pushed,t.actors,effects));
+        t.pads.player[slot].left_x = -1;
+        pushed.push(t.pads);
+        const auto saved = pushed;
+        e.special = SpecialPhase::After;
+        CHECK(a.corrected(2,pushed,t.actors,effects) && effects[slot].reversed);
+        const auto picture = a.picture();
+        auto reject = [&](auto field, auto invalid) {
+            auto malformed = t.actors;
+            malformed[slot].*field = invalid;
+            auto wire = saved;
+            CHECK(!a.corrected(2,wire,malformed,effects));
+            RuntimeAdapter::Tints colors;
+            CHECK(!effects[slot].reversed && a.frame() == 2 && a.tints(picture,colors));
+            CHECK(!a.tick(2,t.pads,malformed,effects) && a.frame() == 2);
+        };
+        reject(&FighterEvents::special,SpecialPhase(99));
+        reject(&FighterEvents::dodge,DodgeTick(-1));
+        reject(&FighterEvents::origin,DodgeOrigin(99));
+        reject(&FighterEvents::contact,DodgeContact(-1));
+        reject(&FighterEvents::damage,DamageTick(99));
+        reject(&FighterEvents::pre_hit,crouch::Pose(99));
+        reject(&FighterEvents::cancel,Cancel(-1));
+        pushed = saved;
+        CHECK(a.corrected(2,pushed,t.actors,effects) && effects[slot].reversed);
+    }
+}
+
 void eligibility() {
     RuntimeAdapter a;
     Effects e;
@@ -466,6 +507,7 @@ int main(int argc, char** argv) {
     dash_links();
     profiles();
     corrections();
+    malformed_corrections();
     eligibility();
     tint_pixels(original);
     tint_correction();

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T01:55:17.155Z",
+  "updated": "2026-12-28T02:05:17.561Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1239,409 +1239,467 @@
     },
     "fighter-bayonetta": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Bayonetta source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Bayonetta source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-captain-falcon": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Captain Falcon source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Captain Falcon source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-cloud": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Cloud source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Cloud source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-king-dedede": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "King Dedede source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "King Dedede source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-diddy-kong": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Diddy Kong source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Diddy Kong source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-donkey-kong": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Donkey Kong source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Donkey Kong source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-duck-hunt": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Duck Hunt source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Duck Hunt source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-falco": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Falco source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Falco source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-fox": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Fox source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Fox source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-mr-game-and-watch": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mr. Game & Watch source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 2 timing or flag cases need review.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mr. Game & Watch source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 2 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-ganondorf": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Ganondorf source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Ganondorf source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-greninja": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Greninja source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Greninja source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-ike": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Ike source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Ike source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-corrin": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Corrin source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Corrin source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-kirby": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Kirby source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Kirby source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-bowser": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Bowser source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Bowser source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-bowser-jr": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Bowser Jr. source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Bowser Jr. source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-link": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Link source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Link source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-little-mac": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Little Mac source review found seven movement keys and five aerial and landing pairs. 16 native outfit sets passed source header checks. 0 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Little Mac source review found seven movement keys and five aerial and landing pairs. 16 native outfit sets passed source header checks. 0 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-charizard": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Charizard source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Charizard source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-lucario": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Lucario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Lucario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-lucas": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Lucas source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Lucas source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-lucina": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Lucina source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Lucina source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-luigi": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Luigi source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Luigi source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-mario": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-dr-mario": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Dr. Mario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Dr. Mario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-marth": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Marth source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Marth source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-meta-knight": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Meta Knight source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Meta Knight source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-mewtwo": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mewtwo source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mewtwo source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-mii-brawler": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mii Brawler source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mii Brawler source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-mii-gunner": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mii Gunner source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mii Gunner source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-mii-swordfighter": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mii Swordfighter source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mii Swordfighter source review found seven movement keys and five aerial and landing pairs. Assembled Mii outfit sources remain open. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-villager": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Villager source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Villager source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-ness": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Ness source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Ness source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-pac-man": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Pac-Man source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Pac-Man source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-palutena": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Palutena source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Palutena source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-peach": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Peach source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Peach source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-pikachu": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Pikachu source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Pikachu source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-olimar": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Olimar source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Olimar source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-pit": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Pit source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Pit source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-dark-pit": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Dark Pit source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Dark Pit source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-jigglypuff": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Jigglypuff source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Jigglypuff source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-robin": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Robin source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Robin source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-rob": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "R.O.B. source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "R.O.B. source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-mega-man": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Mega Man source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Mega Man source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-rosalina-and-luma": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Rosalina & Luma source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Rosalina & Luma source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-roy": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Roy source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Roy source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "fixture"
     },
     "fighter-ryu": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Ryu source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Ryu source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-samus": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Samus source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Samus source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-sheik": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Sheik source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Sheik source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-shulk": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Shulk source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Shulk source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-sonic": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Sonic source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Sonic source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-zero-suit-samus": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Zero Suit Samus source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Zero Suit Samus source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-toon-link": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Toon Link source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Toon Link source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-wario": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Wario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Wario source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-wii-fit-trainer": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Wii Fit Trainer source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Wii Fit Trainer source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Newcomer tuning remains open. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-yoshi": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Yoshi source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Yoshi source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "fighter-zelda": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Zelda source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters.",
-      "proof": "tools/hero_moves.py",
-      "revision": "f808c02c6e324a800b32cc5bc99be765d304f1f8"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Zelda source review found seven movement keys and five aerial and landing pairs. 8 native outfit sets passed source header checks. 2 more needed to reach ten. Melee parameter row tested on both ports. Move behavior and in-match outfits are unverified. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
+      "proof": "tests/game/roster_pairs.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "roster-catalog": {
       "state": "active",
@@ -1858,19 +1916,19 @@
     },
     "wavedash-matrix": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Both directions and takeoff sources exercised floor and platform landings, walls, ceilings, pass-through and interrupted dodges. The isolated contact test supplies collisions. Out-of-shield, slope, edge and action timing remain open.",
-      "proof": "tests/game/techniques.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Both directions and takeoff sources exercised floor and platform landings, walls, ceilings, pass-through and interrupted dodges. The isolated contact test supplies collisions. Out-of-shield, slope, edge and action timing remain open. 80 scripted peer corrections covered guard release, held shield, walls, floor and platform landings, hits and interruptions. Real slopes and timing remain open.",
+      "proof": "tests/host/peer_controls.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "special-matrix": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Fresh and conflicting directions, disallowed and expired windows, B-reverses and wavebounces were checked with both facings and repeated inputs. The fixture supplies move eligibility. A real grounded and airborne roster matrix remains open.",
-      "proof": "tests/game/techniques.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:05:17.561Z",
+      "note": "Fresh and conflicting directions, disallowed and expired windows, B-reverses and wavebounces were checked with both facings and repeated inputs. The fixture supplies move eligibility. A real grounded and airborne roster matrix remains open. 112 seven-frame peer corrections covered reversals and wavebounces with held, expired, excluded, hitlag and stock controls. Invalid phase tags now fail before restore.",
+      "proof": "tests/host/peer_controls.cpp",
+      "revision": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "milestone": "integration"
     },
     "extended-dash-dance": {
       "state": "active",
@@ -2953,6 +3011,22 @@
       "source": "e2c56cc9b4706d61f4a907803b48d0bc0e82603f",
       "name": "Tested CPU tuning across 150 corrections",
       "note": "Partial title only. Median restore plus seven steps fell from 78.28 to 58.83 ms across 60 trials per build. All 960 comparisons agreed. The CMake rebuild matched another 240 outputs at 54.82 ms median. All 150 trials missed 12 ms. Real-match timing remains open."
+    },
+    {
+      "at": "2026-12-28T02:05:17.561Z",
+      "id": "special-matrix",
+      "author": "Hero",
+      "source": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "name": "Fixed invalid events rewinding good frames",
+      "note": "476 scripted peer corrections including 192 new special and dodge cases. 3,808 confirmed ticks matched."
+    },
+    {
+      "at": "2026-12-28T02:05:17.561Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "006569ee2cb3de78790bdab99357c857cd5b5137",
+      "name": "Replayed two-player aerial landings across 58 fighters",
+      "note": "1,640,250 scripted cases across 58 native and 23 reference rows. Both controller orders and 25 direction combinations. Eight sources need review. No live fighter passes."
     }
   ]
 }

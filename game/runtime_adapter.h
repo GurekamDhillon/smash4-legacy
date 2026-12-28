@@ -107,6 +107,16 @@ class RuntimeAdapter {
         if (e.facing != -1 && e.facing != 1) return false;
         if (!std::isfinite(e.speed) || !std::isfinite(e.velocity.x) || !std::isfinite(e.velocity.y))
             return false;
+        // Reject unknown callback tags before corrected() restores an older
+        // frame. In particular, SpecialTurn treats its final branch as After.
+        if (e.special < SpecialPhase::Outside || e.special > SpecialPhase::After ||
+            e.dodge < DodgeTick::None || e.dodge > DodgeTick::Interrupt ||
+            e.origin < DodgeOrigin::Ground || e.origin > DodgeOrigin::Airborne ||
+            e.contact < DodgeContact::None || e.contact > DodgeContact::LandPlatform ||
+            e.damage < DamageTick::None || e.damage > DamageTick::Interrupt ||
+            e.pre_hit > crouch::Pose::SquatRv ||
+            (e.cancel && (*e.cancel < Cancel::JumpGrab || *e.cancel > Cancel::DashAttackUpSmash)))
+            return false;
         if (e.landing && (*e.landing < Aerial::Neutral || *e.landing > Aerial::Down)) return false;
         if (!shield::valid(e.guard) || (e.guard.tick != shield::Tick::None &&
             e.damage != DamageTick::None && e.damage != DamageTick::Interrupt)) return false;
