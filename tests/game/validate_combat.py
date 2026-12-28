@@ -98,7 +98,8 @@ def main():
         if not all(p.is_relative_to(ROOT / "private") and p.is_file() for p in args.sources):
             parser.error("Expected three local source reports under private/")
     targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases",
-               "peer_controls", "launch_decay", "attack_modifiers", "air_drift"]
+               "peer_controls", "launch_decay", "attack_modifiers", "air_drift",
+               "shffl", "dash_dance"]
     if args.sources:
         targets.extend(["roster_pairs", "roster_motion"])
     build = ROOT / "build"
@@ -119,7 +120,7 @@ def main():
             if name == "roster_pairs":
                 run(sys.executable, "-B", "tests/game/roster_landings.py", "--pairs",
                     binary, *args.sources[:2])
-            elif name in ("fall", "jump_squat", "ground_motion") and args.sources:
+            elif name in ("fall", "jump_squat", "ground_motion", "shffl") and args.sources:
                 # Keep the deliberately different fixture in the matrix too.
                 run(binary)
                 with tempfile.TemporaryDirectory(dir=ROOT / "private", prefix=name + "-") as tmp:

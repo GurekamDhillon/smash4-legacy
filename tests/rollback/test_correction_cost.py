@@ -46,6 +46,7 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(last["wall_ns"],dict(samples=2,p50=10,p95=40,p99=40,max=40))
         self.assertEqual(last["thread_cycles"]["samples"],1)
         self.assertEqual(last["thread_cycles"]["max"],18)
+        self.assertEqual(s["seven_step_cycles"],dict(samples=1,p50=105,p95=105,p99=105,max=105))
         self.assertEqual(last["worst"],dict(frame=3006,start=3000,port=2,trial=1,ns=40,thread_cycles=None))
         self.log[1] = self.log[1].replace('slices=1','slices=0')
         del self.log[-3:-1]
@@ -273,8 +274,16 @@ class SweepTests(unittest.TestCase):
             for port in (2, 1):
                 start = block[10][5:9]
                 block.insert(10+port, f"steps {start} {port} 1 " + "1 "*6 + str(11999892+port) + " 0"*7)
-            block[-1:-1] = ["slices 14 180", "bucket 2 00000000 00000000 11 100"]
-        self.assertTrue(self.read()["instrumented"])
+            block[-1:-1] = ["slices 14 12000000", "bucket 2 00000000 00000000 11 100"]
+        self.blocks[1][11] = self.blocks[1][11].removesuffix(" 0"*7) + " 1 2 3 4 5 6 7"
+        self.blocks[2][13] = self.blocks[2][13].removesuffix(" 0"*7) + " 9 9 9 9 0 9 9"
+        result = self.read()
+        self.assertTrue(result["instrumented"])
+        self.assertEqual(result["step_profile"][0]["wall_ns"]["samples"],12)
+        self.assertEqual(result["step_profile"][0]["thread_cycles"]["samples"],2)
+        self.assertEqual(result["step_profile"][4]["thread_cycles"]["samples"],1)
+        self.assertEqual(result["seven_step_cycles"],dict(samples=1,p50=28,p95=28,p99=28,max=28))
+        self.assertEqual(result["slice_wall_percent"],50.0)
         block = self.blocks[-1]
         block[1] = block[1].replace(" steps=7", "")
         del block[13], block[11]

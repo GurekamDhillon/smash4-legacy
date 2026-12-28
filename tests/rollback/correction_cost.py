@@ -23,6 +23,27 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
                     allow_cross_revision=allow_cross_revision)[0]
 
 
+def _add_profile(summary, step_rows):
+    def distribution(data):
+        # Zero is reserved for an unavailable thread counter.
+        ordered = sorted(x for x in data if x)
+        size = len(ordered)
+        def rank(p):
+            return ordered[(size*p - 1)//100] if size else None
+        return dict(samples=size,p50=rank(50),p95=rank(95),p99=rank(99),max=rank(100))
+    by_step = []
+    for i in range(7):
+        (frame,port,trial),wall,cycles = max(step_rows,key=lambda row: row[1][i])
+        by_step.append(dict(step=i+1,wall_ns=distribution(row[1][i] for row in step_rows),
+                            thread_cycles=distribution(row[2][i] for row in step_rows),
+                            worst=dict(frame=frame+i, start=frame, port=port, trial=trial,
+                                       ns=wall[i],thread_cycles=cycles[i] or None)))
+    summary["step_profile"] = by_step
+    # Sum the seven samples of each individual correction. A missing
+    # counter anywhere in a trial makes its total unknown, not cheaper.
+    summary["seven_step_cycles"] = distribution(sum(row[2]) for row in step_rows if all(row[2]))
+
+
 def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision):
     require(windows > 0 and repeats > 0 and first >= 0 and stride >= 8 and
             windows * repeats <= 10000, "invalid diagnostic range")
@@ -117,21 +138,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
                    changed=responses, inert=len(samples)-responses, reference_frames=len(frames),
                    compared_points=len(samples)*8, corrected_points=responses*8)
     if profile:
-        def distribution(data):
-            # Zero is reserved for an unavailable thread counter.
-            ordered = sorted(x for x in data if x)
-            size = len(ordered)
-            def rank(p):
-                return ordered[(size*p - 1)//100] if size else None
-            return dict(samples=size,p50=rank(50),p95=rank(95),p99=rank(99),max=rank(100))
-        by_step = []
-        for i in range(7):
-            (frame,port,trial),wall,cycles = max(step_rows,key=lambda row: row[1][i])
-            by_step.append(dict(step=i+1,wall_ns=distribution(row[1][i] for row in step_rows),
-                                thread_cycles=distribution(row[2][i] for row in step_rows),
-                                worst=dict(frame=frame+i, start=frame, port=port, trial=trial,
-                                           ns=wall[i],thread_cycles=cycles[i] or None)))
-        summary["step_profile"] = by_step
+        _add_profile(summary, step_rows)
     # Same nearest-rank rule as profile_replay.py. Pair fields before sorting:
     # seven also includes six captures, seven hashes and timer overhead.
     summary["load_plus_seven_ms"] = ranked_ms(r+s for r, s in zip(values["restore"], values["steps"]))
@@ -160,7 +167,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     if totals:
         summary["slice_wall_percent"] = round(100*totals[1]/sum(values["steps"]),2)
         summary["top_slice_percent"] = [round(100*t/totals[1],2) for _,t in buckets[:5]]
-    return summary, values
+    return summary, values, step_rows, totals
 
 
 def ranked_ms(times):
@@ -188,13 +195,18 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
     starts = (first, first+7, first+10, first+15, first+stride, first+2*stride)
     details = []
     phases = {key: [] for key in FIELDS[:6]}
+    step_rows = []
+    slice_ns = 0
     header = None
     for start in starts:
         end = lines.index("complete diagnostic only", cursor) + 1
         block = lines[cursor:end]
         cursor = end
-        report, values = _analyze(block, reference, start, 1, stride, repeats,
-                                  allow_cross_revision=allow_cross_revision)
+        report, values, rows, totals = _analyze(block, reference, start, 1, stride, repeats,
+                                               allow_cross_revision=allow_cross_revision)
+        step_rows.extend(rows)
+        if totals:
+            slice_ns += totals[1]
         offset = int(report["partial"])
         expected = "held" if start == first+10 else "opposite_x"
         require(report["prediction"] == expected, "wrong sweep prediction")
@@ -219,6 +231,10 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
     # Pool raw trials, never window percentiles or rounded phase medians.
     summary["load_plus_seven_ms"] = ranked_ms(r+s for r, s in zip(phases["restore"], phases["steps"]))
     summary["phase_ms"] = {key: ranked_ms(values) for key, values in phases.items()}
+    if step_rows:
+        _add_profile(summary, step_rows)
+    if slice_ns:
+        summary["slice_wall_percent"] = round(100*slice_ns/sum(phases["steps"]),2)
     summary["by_start"] = details
     return summary
 

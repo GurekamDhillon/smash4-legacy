@@ -6,7 +6,7 @@ gesture-fixture	fixture	gesture_fixture.switches	mask < 32	All 32 masks and Vani
 walk-traction	fixture	ground_motion.exercise	motion->walk_x0	Walk acceleration and friction
 initial-dash run-stop	script	dash-run-stop	yield Case("dash-run-stop"	Dash to run and stop input route
 dash-dance perfect-pivot	fixture	techniques.turns	Turn::PivotSlide	Immediate reversal versus neutral return
-extended-dash-dance	gap	-	-	Repeated reversals with real action boundaries
+extended-dash-dance	fixture	dash_dance.scenario	Turn::ReverseDash	Repeated reversals through staggered eligibility windows supplied by the test
 foxtrot	fixture	runtime_adapter.dash_links	Turn::Foxtrot	Fresh forward flick
 pivot-grab	fixture	runtime_adapter.dash_links	Turn::PivotGrab	Turning grab priority
 pivot-feel	gap	-	-	Hero judges intentional pivots versus dash dance
@@ -48,7 +48,7 @@ ledge-hog	gap	-	-	Remove ledge trumping in favor of occupancy and release
 ledge-options ledge-dash ledgedash-timing	gap	-	-	Regrab rules, launch and intangibility
 auto-l-cancel	fixture	l_cancel.lag_and_edges	!automatic.manual()	Automatic by default, exclude genuine autocancel landings
 landing-neutral landing-forward landing-back landing-up landing-down	fixture	rule_fixture.verify	result[i].landing_lag == expected	All five aerials on both ports
-shffl	gap	-	-	Short hop fast fall aerial sequence
+shffl	fixture	shffl.exercise	first.fall->entered == fast	Short hop, injected aerial opportunity, fast fall and landing through replay
 defense-fixture	fixture	defense_cases.exercise	adapter.corrected	Restored launch and shield events
 landing-fixture manual-l-cancel	fixture	roster_pairs.run	manual && !hit ? full	Manual per player, miss keeps full lag and Vanilla bypasses
 l-cancel-feedback	fixture	l_cancel.feedback_and_rollback	left.flash() == (scale ? green	Green success and red miss after restore

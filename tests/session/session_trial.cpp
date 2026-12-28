@@ -363,7 +363,7 @@ struct Trial {
         auto confirmed = [&](const s4net::Completed& f) {
             need(f.number == ++count, "nonconsecutive release");
             if (legacy) {
-                const auto pad = script.at(f.number - 1).player[slot];
+                const auto pad = script.player_at(f.number - 1, slot);
                 linear.push(pad);
                 linear_landing.push(pad, hitlag(f.number)[slot]);
                 need((hitlag(f.number)[slot] ? 0 : consume(f.number, linear)) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
@@ -382,7 +382,7 @@ struct Trial {
             std::this_thread::sleep_until(deadline);
             int n = match.local();
             bool commit = n < frames && match.can_sample();
-            os::Pad current = script.at(n).player[slot];
+            os::Pad current = script.player_at(n, slot);
             const auto before = match.counts();
             const auto begin = Clock::now();
             const auto* input = commit ? &current : nullptr;
@@ -407,7 +407,7 @@ struct Trial {
             session.tick();
             if (match.local() < frames && match.can_sample() && mode != "noearly") {
                 // The device sample can change before the commit boundary.
-                auto sample = script.at(match.local()).player[slot];
+                auto sample = script.player_at(match.local(), slot);
                 if (match.local() % 53 == 0) sample.left_x = sample.left_x > 0 ? -0.9f : 0.9f;
                 if (match.local() % 12 == 4) sample.buttons ^= os::PAD_ZR;
                 report(sample);
@@ -415,7 +415,7 @@ struct Trial {
             std::this_thread::sleep_until(deadline - 4ms);
             session.tick();
             if (match.local() < frames && match.can_sample() && mode != "noearly")
-                report(script.at(match.local()).player[slot]);
+                report(script.player_at(match.local(), slot));
         }
         const uint64_t elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
         need(mode != "desync", "injected divergence missed");

@@ -19,5 +19,6 @@ struct Script {
   uint64_t id = 0;
   bool read(const char* path, std::string& problem);
   Pads at(uint64_t frame) const;                         // any frame, in any order: rollback asks for old ones
+  os::Pad player_at(uint64_t frame, int slot) const;    // zero-based, for a single peer's input
 };
 }  // namespace driver
