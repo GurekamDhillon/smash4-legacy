@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T07:53:06.842Z",
+  "updated": "2026-12-28T08:20:16.249Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1105,11 +1105,11 @@
     },
     "launch-decay": {
       "state": "active",
-      "at": "2026-12-28T05:26:15.952Z",
-      "note": "The airborne cardinal test covers signed speed, freeze, decay to zero, restore and corrected replay. Grounded, diagonal and special launches and the live impact path remain unverified.",
-      "proof": "tests/game/launch_decay.cpp",
-      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
-      "milestone": "fixture"
+      "at": "2026-12-28T08:20:16.249Z",
+      "note": "Both seats and all four unsteered cardinal directions now retain the launch component through correction. Host checks cover 0.03 speed per knockback unit, 0.051 decay, hitlag, final zero, exit and stock reset. Diagonal launch, steering, stage response and actual fighter binding remain open.",
+      "proof": "tests/game/air_launch_replay.cpp",
+      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "milestone": "integration"
     },
     "wavedash-left": {
       "state": "active",
@@ -2086,19 +2086,19 @@
     },
     "rage-off": {
       "state": "active",
-      "at": "2026-12-28T05:26:15.952Z",
-      "note": "The isolated Legacy selector discarded the global term for two supplied attack outcomes and kept fighter-specific scaling. Vanilla preserved the stock result. The test does not locate or change the live modifier.",
-      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
-      "proof": "tests/game/attack_modifiers.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-28T08:20:16.249Z",
+      "note": "48 host hit chains compare low and high supplied rage, repeat penalties and fighter boosts in both profiles. Seven-tick corrections agree after restoring hitstun and launch. The native modifier source and low/high damage attacks still need real fighter captures.",
+      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "proof": "tests/game/hit_replay.cpp",
+      "milestone": "integration"
     },
     "fresh-bonus-off": {
       "state": "active",
-      "at": "2026-12-28T05:26:15.952Z",
-      "note": "The isolated selector removed the supplied fresh move adjustment to damage and knockback but preserved staling. Live queue and hit behavior remain unverified.",
-      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
-      "proof": "tests/game/attack_modifiers.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-28T08:20:16.249Z",
+      "note": "The adapter strips the fresh bonus only in Legacy, including the knockback operation. Repeated hits retain the supplied stale penalty. Correcting wire tick 2 from tick 8 re-reads the restored snapshot for both seats. Live stale queues remain unverified.",
+      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "proof": "tests/session/landing_feedback.cpp",
+      "milestone": "integration"
     },
     "shffl": {
       "state": "active",
@@ -2224,6 +2224,14 @@
       "note": "Added synthetic comparisons for one shared attack and pre-contact setup, start damage, first contact and movement at launch. Reject early, duplicate or inert hits. The exporter still needs paired reference and game captures.",
       "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
       "proof": "tests/game/test_motion.py",
+      "milestone": "fixture"
+    },
+    "amsah-tech": {
+      "state": "active",
+      "at": "2026-12-28T08:20:16.249Z",
+      "note": "4,237 synthetic checks cover both players, mirrored 18-degree DI, C-stick ASDI down, fallback, timing and lockout boundaries, misses and a corrected prediction. Floor contact was supplied one tick after release. Real collision timing and actual knockdowns remain open.",
+      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "proof": "tests/game/amsah.cpp",
       "milestone": "fixture"
     }
   },
@@ -3955,6 +3963,70 @@
       "source": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
       "name": "Hero · Compare early samples with final-only input on the same scripts",
       "note": "The early arms rescued 226 initial predictions and introduced 5 errors, but the 20 early games produced 1,326 rewinds vs 1,219 in the final-only arms. Timings and packet arrival can differ between runs. This is loopback evidence, not a latency gain."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "launch-decay",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Replay airborne launch speed from resolved impacts",
+      "note": "Both seats and all four unsteered cardinal directions now retain the launch component through correction. Host checks cover 0.03 speed per knockback unit, 0.051 decay, hitlag, final zero, exit and stock reset. Diagonal launch, steering, stage response and actual fighter binding remain open."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "rage-off",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Keep fighter scaling and remove only global rage",
+      "note": "48 host hit chains compare low and high supplied rage, repeat penalties and fighter boosts in both profiles. Seven-tick corrections agree after restoring hitstun and launch. The native modifier source and low/high damage attacks still need real fighter captures."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "fresh-bonus-off",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Carry selected hit damage through hitlag, stun and launch",
+      "note": "The adapter strips the fresh bonus only in Legacy, including the knockback operation. Repeated hits retain the supplied stale penalty. Correcting wire tick 2 from tick 8 re-reads the restored snapshot for both seats. Live stale queues remain unverified."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "amsah-tech",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Combine survival DI, down shift and floor tech lockout",
+      "note": "4,237 synthetic checks cover both players, mirrored 18-degree DI, C-stick ASDI down, fallback, timing and lockout boundaries, misses and a corrected prediction. Floor contact was supplied one tick after release. Real collision timing and actual knockdowns remain open."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Fix a startup crash and validate all seven steps again",
+      "note": "The failed private build placed the dirty-page table eight bytes off alignment. The aligned diagnostic matched all 480 comparison points across 60 changed corrections. All missed 12 ms. The busy partial route measured 94.39 ms median. Keep the previous baseline and require the full game for approval."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Recover from a seven-step correction at a nonzero checkpoint",
+      "note": "Two in-memory sessions with a synthetic driver restored frame 3000. Eight cases including each seat, each profile and rematches confirmed all 64 frames against a direct reference. The launcher still starts at zero and no remote checkpoint transfer is enabled."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Test a stricter policy for late analog drift",
+      "note": "768 synthetic schedules checked 92,160 frames. At 80 and 120 ms, strict late drift reduced replay steps from 42,753 to 39,021 on the drift script. Button-heavy replay counts did not improve. First guesses, final inputs and confirmation ticks matched. Immediate remains the default."
+    },
+    {
+      "at": "2026-12-28T08:20:16.249Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "name": "Hero · Compare all three input policies on the UDP loopback fixture",
+      "note": "Six delay schedules per policy including asymmetric impaired links, two peers, 36 ticks. All 1,296 peer confirmations agreed with the linear reference. Immediate and strict each replayed 567 steps. Disabling early input replayed 489. Neither the fixture nor the drift test justifies a default change."
     }
   ]
 }
