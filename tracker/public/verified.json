@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T05:08:53.346Z",
+  "updated": "2026-12-28T05:26:15.952Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -597,8 +597,10 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The course has separate tests for movement, combat and switchable options. Final coverage requires matching in-game evidence."
+      "at": "2026-12-28T05:26:15.952Z",
+      "note": "The inventory links 60 checks to C++ fixtures, four to scripts and three to harnesses. Another 28 have no direct test identified. The inventory checks test names and scope only. The roster suite repeated 6,561 scripted pairs and 3,280,500 restores.",
+      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "proof": "docs/MECHANIC-COVERAGE.md"
     },
     "storage-fixture": {
       "state": "pass",
@@ -1103,10 +1105,10 @@
     },
     "launch-decay": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Six launch strengths were checked for 320 ticks against 0.03 initial scale and 0.051 decay to zero. Actual damage-state traces are outstanding.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-28T05:26:15.952Z",
+      "note": "The airborne cardinal test covers signed speed, freeze, decay to zero, restore and corrected replay. Grounded, diagonal and special launches and the live impact path remain unverified.",
+      "proof": "tests/game/launch_decay.cpp",
+      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
       "milestone": "fixture"
     },
     "wavedash-left": {
@@ -2072,6 +2074,30 @@
       "note": "414 of 464 families have a stock body link. Of the remaining 50, 32 lack a body script, six lack a standard animation, five lack unique motion IDs, five have competing rows with scripts and two link to separate weapons. Fighter ownership and live timing remain open.",
       "revision": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
       "proof": "tools/hero_specials.py",
+      "milestone": "fixture"
+    },
+    "air-drift": {
+      "state": "active",
+      "at": "2026-12-28T05:26:15.952Z",
+      "note": "All 23,552 acceleration and speed comparisons matched a scalar reference across 23 fighter rows. Both slots passed seven-tick replay, rejected a malformed correction before rewind and suppressed drift on jump or attack. Actual airborne state and collision behavior still need a match.",
+      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "proof": "tests/game/air_drift.cpp",
+      "milestone": "integration"
+    },
+    "rage-off": {
+      "state": "active",
+      "at": "2026-12-28T05:26:15.952Z",
+      "note": "The isolated Legacy selector discarded the global term for two supplied attack outcomes and kept fighter-specific scaling. Vanilla preserved the stock result. The test does not locate or change the live modifier.",
+      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "proof": "tests/game/attack_modifiers.cpp",
+      "milestone": "fixture"
+    },
+    "fresh-bonus-off": {
+      "state": "active",
+      "at": "2026-12-28T05:26:15.952Z",
+      "note": "The isolated selector removed the supplied fresh move adjustment to damage and knockback but preserved staling. Live queue and hit behavior remain unverified.",
+      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "proof": "tests/game/attack_modifiers.cpp",
       "milestone": "fixture"
     }
   },
@@ -3419,6 +3445,54 @@
       "source": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
       "name": "Hero · Combined six rollback tests into one startup",
       "note": "On the partial CPU route, 1,920 outputs matched. The candidate ran faster in 106 of 120 paired trials. Restore and seven steps measured 174.18 ms vs 99.46 ms p50 under varying host load. All 240 missed 12 ms. Each six-window run saved 6,032 startup steps. Full-title timing remains open."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "air-drift",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Verified drift on both controller slots through corrections",
+      "note": "All 23,552 acceleration and speed comparisons matched a scalar reference across 23 fighter rows. Both slots passed seven-tick replay, rejected a malformed correction before rewind and suppressed drift on jump or attack. Actual airborne state and collision behavior still need a match."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "launch-decay",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Tested launch decay in four directions",
+      "note": "The airborne cardinal test covers signed speed, freeze, decay to zero, restore and corrected replay. Grounded, diagonal and special launches and the live impact path remain unverified."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "rage-off",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Separated global rage from fighter-specific scaling",
+      "note": "The isolated Legacy selector discarded the global term for two supplied attack outcomes and kept fighter-specific scaling. Vanilla preserved the stock result. The test does not locate or change the live modifier."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "fresh-bonus-off",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Checked fresh attacks separately from staling",
+      "note": "The isolated selector removed the supplied fresh move adjustment to damage and knockback but preserved staling. Live queue and hit behavior remain unverified."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Mapped all 95 movement and combat checks to tests or open gaps",
+      "note": "The inventory links 60 checks to C++ fixtures, four to scripts and three to harnesses. Another 28 have no direct test identified. The inventory checks test names and scope only. The roster suite repeated 6,561 scripted pairs and 3,280,500 restores."
+    },
+    {
+      "at": "2026-12-28T05:26:15.952Z",
+      "id": "match-input",
+      "author": "Hero",
+      "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "name": "Hero · Checked simultaneous and repeated inputs on both seats",
+      "note": "A partial run reproduced 1,196 earlier observations and added 1,344. X and Y shared a first-tick signature. B plus X matched B. Both seats kept distinct simultaneous commands. This is read-only evidence, with action identity and actual controller response still open."
     }
   ]
 }

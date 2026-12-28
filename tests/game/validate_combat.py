@@ -87,12 +87,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--incremental", action="store_true", help="reuse Ninja builds, always rerun every test")
     parser.add_argument("--sources", nargs=3, metavar=("ROSTER", "MOVES", "STATS"), type=Path)
+    parser.add_argument("--drift-disc", type=Path, help="compare air drift using the local Melee disc and --sources")
     args = parser.parse_args()
+    if args.drift_disc:
+        args.drift_disc = args.drift_disc.resolve()
+        if not args.sources or not args.drift_disc.is_file():
+            parser.error("Expected --sources and an existing local disc for air drift")
     if args.sources:
         args.sources = [p.resolve() for p in args.sources]
         if not all(p.is_relative_to(ROOT / "private") and p.is_file() for p in args.sources):
             parser.error("Expected three local source reports under private/")
-    targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases", "peer_controls"]
+    targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases",
+               "peer_controls", "launch_decay", "attack_modifiers", "air_drift"]
     if args.sources:
         targets.extend(["roster_pairs", "roster_motion"])
     build = ROOT / "build"
@@ -122,6 +128,9 @@ def main():
                     run(binary, params)
             elif name == "roster_motion":
                 run(sys.executable, "-B", "tests/game/roster_motion.py", binary, args.sources[2])
+            elif name == "air_drift" and args.drift_disc:
+                run(binary)
+                run(sys.executable, "-B", "tests/game/air_drift.py", binary, args.sources[2], args.drift_disc)
             else:
                 run(binary)
 

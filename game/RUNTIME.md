@@ -25,8 +25,16 @@ buffer age and manual L-cancel choice survive a reset.
 | Facing, speed, dash and special windows | Turn request, up-smash cancellation or a changed facing and velocity |
 | Lagged aerial landing entry | Player-specific landing lag and optional green or red tint |
 | Eligible air dodge and resolved contact | Dodge velocity or special landing with horizontal speed and lag |
+| Ordinary fall with optional horizontal limit | Vertical speed and fast-fall entry, plus optional horizontal acceleration |
 | Ordinary impact and pre-hit pose | Knockback and victim hitlag before damage-state selection |
 | Subsequent damage freeze and release | SDI or ASDI displacement, then the eligible launch vector |
+
+For ordinary falls, set `drift_limit` only when the fighter's independent
+horizontal limit is known. Supply pre-acceleration horizontal self velocity
+in `speed` and apply the returned delta once. An action interrupt suppresses
+both axes of this combined callback. Restoring a frame must also restore
+its velocity and actor context. Callers without that limit retain the
+vertical-only behavior. The live fighter binding still needs verification.
 
 Pass the exact move and contact transitions, including ticks with no action.
 Ordinary landings and auto-cancel windows omit `landing`. A wall or rejected

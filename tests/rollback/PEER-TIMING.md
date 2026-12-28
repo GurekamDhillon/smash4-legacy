@@ -189,3 +189,20 @@ sample took 46.85 ms. Individual combined medians were 188.74, 99.59,
 97.77 and 155.69 ms. Contention varied considerably. Hashing, which was
 unchanged, also varied from a pooled median of 52.54 ms in A to 31.81 ms
 in B. Keep the optimization opt-in and repeat on a quiet host.
+
+### Read-only input checks on the same partial route
+
+The extended run retained 1,196 observations and added 48 input sequences
+in two source assignments and two replay orders for seven ticks each,
+2,540 observations total. Both seats gave the same distinctions. X and Y
+shared a first-tick signature. B plus X matched B alone, A plus X matched
+A alone, and A plus B differed from all three isolated signatures.
+Moving an initial press one tick later moved the signature with it.
+Holding or releasing and immediately pressing again did not repeat it
+inside this window. Simultaneous different commands on the two seats
+retained their respective signatures.
+
+This rules out treating the observed values as a raw held-button mask.
+It does not identify a fighter action, prove a button binding on hardware
+or authorize writes. Repeat at independently identified state transitions
+and compare against an independent gameplay observation before binding.

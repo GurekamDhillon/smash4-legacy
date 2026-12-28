@@ -1,0 +1,56 @@
+checks	evidence	case	anchor	scope
+motion-harness motion-scripts movement-traces	harness	test_motion.test_first_different_frame	def test_first_different_frame(	Compare traces only after independent input and reference validation
+parameter-table rule-fixture run-momentum	fixture	rule_fixture.verify	jump.vx == std::clamp	Running jump carry and parameter calculations
+action-buffer-fixture input-buffer	fixture	rollback/training_contract.buffers	accepted == (age <= w)	Legacy 0-10 frames per player, default 0, no added delay intended
+gesture-fixture	fixture	gesture_fixture.switches	mask < 32	All 32 masks and Vanilla bypass
+walk-traction	fixture	ground_motion.exercise	motion->walk_x0	Walk acceleration and friction
+initial-dash run-stop	script	dash-run-stop	yield Case("dash-run-stop"	Dash to run and stop input route
+dash-dance perfect-pivot	fixture	techniques.turns	Turn::PivotSlide	Immediate reversal versus neutral return
+extended-dash-dance	gap	-	-	Repeated reversals with real action boundaries
+foxtrot	fixture	runtime_adapter.dash_links	Turn::Foxtrot	Fresh forward flick
+pivot-grab	fixture	runtime_adapter.dash_links	Turn::PivotGrab	Turning grab priority
+pivot-feel	gap	-	-	Hero judges intentional pivots versus dash dance
+jump-squat short-hop full-hop	fixture	jump_squat.exercise	launch->short_hop == (release < last)	Button and stick release boundaries
+double-jump	script	double-jump	yield Case("double-jump"	Air jump input route
+air-drift	fixture	air_drift.seat_and_replay	drift_acceleration	Ordinary falling, both seats and seven corrected input ticks
+normal-fall fast-fall	fixture	fall.exercise	fall->vertical == -stats.fast_fall_velocity	Vertical speed and descent eligibility
+air-dodge	fixture	techniques.slides	Land::Special	Remove actionable air dodges, test special landing only
+wavedash-left wavedash-right waveland floor-contact	fixture	techniques.slides	Land::Wavedash : Land::Waveland	Both directions and contact events, collision geometry open
+platform-drop shield-drop	gap	-	-	Pass through platforms from neutral and shield
+rar turn-priority	fixture	runtime_adapter.dash_links	Turn::ReverseJump	Reverse aerial rush and jump priority
+b-reverse wavebounce	fixture	gesture_fixture.gestures	out[i].facing == (bounce ? face : -face)	Reversible specials only, momentum and facing
+special-matrix	fixture	gesture_fixture.gestures	out[i].reversed == (eligible && !expired)	Turnaround special and excluded or expired inputs, roster eligibility open
+dacus	fixture	techniques.dacus	bits == 15 && age < 2	PM timing candidate, ages zero and one
+dash-cancel-priority	fixture	gesture_fixture.gestures	!held && age < 2	Fresh up smash only
+jump-cancel-grab	fixture	gesture_fixture.switches	Cancel::JumpGrab	Independent off/on eligibility
+jump-cancel-up-smash	fixture	gesture_fixture.switches	Cancel::JumpUpSmash	Independent off/on eligibility
+glide-toss	fixture	gesture_fixture.switches	Cancel::GlideToss	Independent off/on eligibility
+teeter-cancel	fixture	gesture_fixture.switches	Cancel::Teeter	Independent off/on eligibility
+taunt-cancel	fixture	gesture_fixture.switches	Cancel::Taunt	Independent off/on eligibility
+movement-interactions	fixture	gesture_fixture.mixed	finish[i].reversed && !finish[i].dacus	Overlapping special and dash attack requests
+wavedash-matrix	fixture	gesture_fixture.correction	DodgeLanding::Wavedash	Corrected dodge input, follow-ups open
+training-fixture training-slots training-tech	fixture	rollback/training_contract.slots	CPU choices changed after reload	Local slot restore and CPU choice replay
+training-colors	gap	-	-	Training hitstun and actionable overlays
+attack-timing hitboxes damage-angles grab-throw special-moves	gap	-	-	Source scripts alone cannot establish contact or actor transitions
+fixed-hit	script	launch-{damage}	yield Case(f"launch-{damage}"	Three fixed damage levels
+launch-decay	fixture	launch_decay.main	same(direct.velocity(), replay.velocity())	Cardinal airborne vectors, freeze, stop and replay
+hitlag crouch-cancel	fixture	crouch.impact	victim_hitlag(pose	Melee pre-hit crouch eligibility and victim freeze
+hitstun	fixture	hitstun.trial	permitted && action == os::PAD_L	Remove early hitstun escape, test action lockout
+directional-influence	fixture	influence.main	std::hypot(w.x,w.y)	Steering preserves speed
+smash-di	fixture	influence.main	r.tick({1,0}) == Stick{6,0}	Fresh stick displacement
+automatic-di	fixture	influence.main	got.shift == Stick{0,-3}	Release displacement, separate from pre-hit crouch
+rage-off	fixture	attack_modifiers.rage_off	Modifier::GlobalRage	Isolate the global rage term from fighter-specific modifiers
+fresh-bonus-off	fixture	attack_modifiers.fresh_bonus_off	Modifier::FreshBonus	Remove only the isolated fresh move term, preserve staling
+shield-health power-shield ground-dodges	gap	-	-	Shield depletion, power shield windows and ground evasion
+shield-stun shield-sdi	fixture	shield.reference	stun == 16.25f	Shield stun and displacement
+tech-in-place tech-roll missed-tech wall-tech	gap	-	-	Impact eligibility, timing and recovery
+ledge-hog	gap	-	-	Remove ledge trumping in favor of occupancy and release
+ledge-options ledge-dash ledgedash-timing	gap	-	-	Regrab rules, launch and intangibility
+auto-l-cancel	fixture	l_cancel.lag_and_edges	!automatic.manual()	Automatic by default, exclude genuine autocancel landings
+landing-neutral landing-forward landing-back landing-up landing-down	fixture	rule_fixture.verify	result[i].landing_lag == expected	All five aerials on both ports
+shffl	gap	-	-	Short hop fast fall aerial sequence
+defense-fixture	fixture	defense_cases.exercise	adapter.corrected	Restored launch and shield events
+landing-fixture manual-l-cancel	fixture	roster_pairs.run	manual && !hit ? full	Manual per player, miss keeps full lag and Vanilla bypasses
+l-cancel-feedback	fixture	l_cancel.feedback_and_rollback	left.flash() == (scale ? green	Green success and red miss after restore
+asdi-floor amsah-tech slideoff	gap	-	-	Floor contact, collision and tech interaction
+multihit-defense throw-launch defense-ab	gap	-	-	Escape balance, throw steering and playtest review
