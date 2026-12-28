@@ -6,7 +6,13 @@ Smash 4 (Wii U) made to feel like Melee, as a native PC game with rollback onlin
 Use `private/` for dumps, generated code, extracted assets and stats. Never attach them to issues or pull requests.
 Before pushing, run `python tests/test_no_game_files.py` in a full clone and review the staged changes.
 
-The [optional Windows CPU preview](tools/native-preview/README.md) can sample a scripted match in a local build. It does not provide continuous video. Two samples after pausing had no image. The fix passes a synthetic test and has not been run on the game yet.
+## Windows Vulkan progress
+
+Headless tests on Intel UHD Graphics 630 completed a scripted rematch and returned to character selection. The lighting checks passed on both TV and GamePad in three continuous rendering windows. Outside those windows the tests sampled individual frames. Full interactive play at **60 FPS is still unverified**. The measured windows missed the 16.67 ms frame budget.
+
+- [Vulkan checks](tools/card_check.py) cover the rematch, lighting and frame times. The [rectangle coverage fix](runtime/gfx/latte_raster.h) and [depth tests](tests/gfx/output.cpp) are in the source tree.
+- [Frame profiling](tools/frame_phases.py) separates checksum time from the rest of the frame. Use `--profile-restore` with the card check to capture each frame and verify a seven-frame replay at the end. This option preserves the build's memory verification mode.
+- The [optional Windows CPU preview](tools/native-preview/README.md) is a separate tool for sampling a scripted match.
 
 | Folder | What it holds |
 |---|---|
