@@ -12,6 +12,14 @@
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.3.231 | `third_party/vulkan/vulkan_core.h` and `vk_platform.h`, the names of the Vulkan functions. Unchanged | Apache-2.0 |
 | [zstd](https://github.com/facebook/zstd) 1.5.5 | `third_party/zstd/zstddeclib.c`, unpacks the `.wua`. Unchanged | BSD 3-Clause (or GPL-2.0) |
 
+## Tracker site
+
+| Project | Where we use it | License and notice |
+|---|---|---|
+| Three.js | `tracker/scene.js`, bundled by `tracker/build.cjs` | MIT, [notice](tracker/public/three-license.txt) |
+| Lucide and Feather | `tracker/public/icons.js` | ISC and MIT, [notices](tracker/public/lucide-license.txt) |
+| IBM Plex Mono, Manrope, Oxanium | `tracker/public/fonts/` | SIL Open Font License 1.1, [IBM Plex Mono](tracker/public/fonts/ibm-plex-mono-license.txt), [Manrope](tracker/public/fonts/manrope-license.txt), [Oxanium](tracker/public/fonts/oxanium-license.txt) |
+
 ## References
 
 | Project | Why |

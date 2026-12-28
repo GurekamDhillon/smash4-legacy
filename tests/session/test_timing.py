@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import unittest
 
-from pair import FIELDS, MASKS, Failed, compare_runs, summary, validate_predictions, validate_timing
+from pair import FIELDS, MASKS, Failed, compare_runs, summary, tick_costs, validate_predictions, validate_timing
 
 
 class TimingTest(unittest.TestCase):
@@ -14,6 +14,41 @@ class TimingTest(unittest.TestCase):
                            rewind_tick_us=95, stalled_tick_us=70, late_ticks=2,
                            late_stalls=1, max_late_us=20000, rewind_stalls=1,
                            rewind_stall_us=55, max_streak=2)
+
+    def test_depth_trace_reconciles_native_totals(self):
+        r = dict(self.report, game=1)
+        rows = [(1, 1, 0, 0, 10, 16683), (1, 2, 3, 0, 40, 16684), (1, 3, 0, 1, 15, 900),
+                (1, 4, 1, 1, 55, 20000), (1, 5, 0, 0, 1, 0)]
+        costs = tick_costs(rows, r)
+        self.assertEqual(set(costs), {"0", "1", "3"})
+        self.assertEqual(costs["0"]["samples"], 3)
+        self.assertEqual(costs["0"]["p50"], 10)
+        self.assertEqual(costs["3"]["max"], 40)
+        self.assertIsNone(costs["1"]["first_miss_tick"])
+        for key in ("ticks", "rewinds", "stalls", "max_depth", "replayed", "advance_us", "max_advance_us",
+                    "rewind_tick_us", "stalled_tick_us", "max_streak", "rewind_stalls", "rewind_stall_us",
+                    "late_ticks", "late_stalls", "max_late_us"):
+            with self.subTest(key=key), self.assertRaisesRegex(Failed, key):
+                tick_costs(rows, dict(r, **{key: r[key] + 1}))
+        for bad in ([], rows[:-1], rows + rows[:1], rows[::-1]):
+            with self.assertRaises(Failed):
+                tick_costs(bad, r)
+        for index, value in enumerate((2, 0, 8, 2, -1, -1)):
+            first = list(rows[0])
+            first[index] = value
+            with self.subTest(index=index), self.assertRaisesRegex(Failed, "order or value"):
+                tick_costs([first] + rows[1:], r)
+
+    def test_depth_seven_nearest_rank_and_inclusive_deadline(self):
+        values = [12000, 12001] + list(range(11902, 12000))
+        rows = [(2, n, 7, 0, cost, 0) for n, cost in enumerate(values, 1)]
+        r = dict.fromkeys(FIELDS, 0)
+        r.update(game=2, count=100, ticks=100, rewinds=100, replayed=700, max_depth=7,
+                 advance_us=sum(values), rewind_tick_us=sum(values), max_advance_us=12001, elapsed_us=2000000)
+        validate_timing(r)
+        self.assertEqual(tick_costs(rows, r), {"7": {
+            "samples": 100, "p50": 11951, "p95": 11996, "p99": 12000, "max": 12001,
+            "at_or_over_12000": 2, "first_miss_tick": 1}})
 
     def test_overlap(self):
         validate_timing(self.report)

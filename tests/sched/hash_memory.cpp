@@ -164,6 +164,28 @@ void differential() {
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
 #if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
+void dirty_capture_roundtrip() {
+  check(state::init());
+  state::keep(3);
+  ppc::Context c{};
+  constexpr uint32_t addr = 31*page;
+  ppc::st8(c,ppc::g_memory,addr,0);
+  state::save(0);
+  verify();
+  ppc::st8(c,ppc::g_memory,addr,19);
+  verify(); // hash before the next capture, as on a correction tick
+  check(ppc::g_dirty[31]);
+  ppc::g_memory[addr]=0; // another write before capture, already marked
+  state::save(1);
+  check(!ppc::g_dirty[31] && state::hash_memory()==0);
+  ppc::st8(c,ppc::g_memory,addr+page-1,71);
+  verify();
+  state::save(2);
+  verify();
+  check(state::load(1) && state::hash_memory()==0);
+  verify();
+}
+
 void unmarked_roundtrip() {
   check(state::init());
   state::keep(2);
@@ -315,7 +337,7 @@ void rollback_chain() {
   std::puts("PASS sparse depth-7 rollback, branch, repeated loads and rematch");
 }
 #if !defined(S4_VERIFY_PAGE_DIGESTS)
-void bench(bool dense) {
+void bench(bool dense, unsigned touched = 64) {
   using Clock=std::chrono::steady_clock;
   check(state::init());
   std::memset(ppc::span(0,pages*page,true),dense ? 0x5a : 0,pages*page);
@@ -325,7 +347,7 @@ void bench(bool dense) {
   ppc::Context c{};
   double old[21],actual[21];
   for (unsigned n=0;n<21;++n) {
-    for (unsigned i=0;i<64;++i) ppc::st32(c,ppc::g_memory,((i*61+n)%pages)*page,n+i);
+    for (unsigned i=0;i<touched;++i) ppc::st32(c,ppc::g_memory,((i*61+n)%pages)*page,n+i);
     uint64_t a=0,b=0;
     for (int pass=0;pass<2;++pass) {
       bool full=(n+pass)%2;
@@ -338,8 +360,8 @@ void bench(bool dense) {
   }
   std::sort(old,old+21);
   std::sort(actual,actual+21);
-  std::printf("21 pairs, 16 MiB initially %s, 64 touched pages per frame: median reference %.4f ms, state %.4f ms\n",
-              dense ? "dense" : "zero",old[10],actual[10]);
+  std::printf("21 pairs, 16 MiB initially %s, %u touched pages per frame: median reference %.4f ms, state %.4f ms\n",
+              dense ? "dense" : "zero",touched,old[10],actual[10]);
 }
 #endif
 }
@@ -379,11 +401,14 @@ int main(int argc,char** argv) {
   restored_ranges();
 #if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
   unmarked_roundtrip();
+  dirty_capture_roundtrip();
 #endif
   rollback_chain();
   if (argc==1) return 0;
 #if !defined(S4_VERIFY_PAGE_DIGESTS)
   if (argc==2 && !std::strcmp(argv[1],"--bench")) { bench(true); bench(false); return 0; }
+  // Larger rotating sets expose rehashing of the preceding capture's pages.
+  if (argc==2 && !std::strcmp(argv[1],"--bench-churn")) { bench(true,1536); bench(false,1536); return 0; }
 #endif
   std::fputs("Unknown option or --bench in verification mode\n",stderr);
   return 2;

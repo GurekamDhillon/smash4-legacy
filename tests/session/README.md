@@ -38,6 +38,24 @@ with exit 4. Two identical non-fixture images must both fail validation
 with exit 5, including when the peer has left while setup ACKs drain.
 Neither failure may produce a success receipt.
 
+### Locating expensive network ticks
+
+Rebuild session_trial and run pair.py with --compare. For each peer in each
+game, advance_us_by_depth groups measured match.advance calls by actual
+replay depth. Depth 0 includes ordinary advances and waits without a rewind.
+Only observed depths appear. Each group reports integer microseconds using
+nearest-rank p50, p95, p99 and max, the count at or above 12000 us, and the
+first such tick (one-based within that game, null when there were none).
+Tick order, depth, stall overlap, cost, and scheduling totals must reconcile
+with the native counters. Rebuild old binaries that lack tick records.
+
+Formatting and pipe writes occur after play. The measured call includes
+exchange, state capture, simulation, hashing and confirmation work, excluding
+scheduled sleep. A depth-seven tick may also advance a new frame. This is a
+synthetic session diagnostic, never the isolated restore-plus-seven benchmark
+or a real-match deadline verdict. Compare both listener roles and both orders
+before interpreting timing differences.
+
 ### Comparing early-input stalls
 
 Rebuild `session_trial` for the extended local timing receipt. Repeat the

@@ -24,10 +24,10 @@ class PrivacyCheck(unittest.TestCase):
         self.git("commit", "-qm", "baseline")
         self.file = self.repo / "example.bin"
 
-    def git(self, *args):
-        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                        "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                       cwd=self.repo, check=True, capture_output=True)
+    def git(self, *args, data=None):
+        cmd = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args]
+        return subprocess.run(cmd, cwd=self.repo, input=data, check=True, capture_output=True).stdout.strip()
 
     def expect(self, code, message):
         result = subprocess.run([sys.executable, str(self.check)], cwd=self.repo,
@@ -35,9 +35,38 @@ class PrivacyCheck(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, code, output)
         self.assertIn(message, output)
+        return output
 
     def test_clean(self):
         self.expect(0, "OK:")
+
+    def history_only(self, tree):
+        # A merge containing files absent from either parent, deleted again
+        # before the tip. Leave the baseline index and working tree alone.
+        parent = self.git("rev-parse", "HEAD")
+        base = self.git("rev-parse", "HEAD^{tree}")
+        side = self.git("commit-tree", base, "-p", parent, "-m", "side")
+        merge = self.git("commit-tree", tree, "-p", parent, "-p", side, "-m", "merge")
+        tip = self.git("commit-tree", base, "-p", merge, "-m", "remove")
+        self.git("update-ref", "HEAD", tip)
+
+    def test_shared_subtree_in_merge_only(self):
+        oid = self.git("rev-parse", "HEAD:.gitignore")
+        shared = self.git("mktree", "-z", data=b"100644 blob " + oid + b"\todd\t\n\xff.txt\0")
+        self.history_only(self.git("mktree", "-z", data=b"040000 tree " + shared + b"\ta\0" +
+                                   b"040000 tree " + shared + b"\tprivate\0"))
+        self.expect(1, "must not be in git: 'private/odd")
+
+    def test_nested_repository_in_merge_only(self):
+        oid = self.git("rev-parse", "HEAD")
+        self.history_only(self.git("mktree", "-z", data=b"160000 commit " + oid + b"\tnested\0"))
+        self.expect(1, "cannot audit nested repository")
+
+    def test_missing_historical_subtree(self):
+        missing = b"1" * len(self.git("rev-parse", "HEAD"))
+        tree = self.git("mktree", "-z", "--missing", data=b"040000 tree " + missing + b"\tmissing\0")
+        self.history_only(tree)
+        self.expect(2, "Audit incomplete")
 
     def test_private_slot_comparison(self):
         self.file.write_text("// Private build output. Do not distribute.\n")
@@ -139,6 +168,29 @@ class PrivacyCheck(unittest.TestCase):
         self.git("rm", "-q", "game/a.cpp")
         self.git("commit", "-qm", "delete")
         self.expect(1, "C++ generated from the game")
+
+    def test_renamed_loose_outfit_pack(self):
+        self.stage("out/notes.txt", b"S4OUTF1\nsynthetic")
+        self.expect(1, "loose outfit pack")
+
+    def test_renamed_compiled_outfit_pack(self):
+        self.stage("out/notes.txt", b"S4OUTF2\nsynthetic")
+        self.expect(1, "compiled outfit pack")
+
+    def test_forced_outfit_packages(self):
+        names = ("content/patch/data/fighter/fox/model/body/c08/packed",
+                 "Patch/Data(us_fr)/param/PACKED", "patch/resource(us_sp)",
+                 "content/patch/patchlist", "model.NUD", "model.vbn")
+        for name in names:
+            self.stage(name, b"synthetic")
+        output = self.expect(1, "must not be in git")
+        for name in names:
+            self.assertIn("must not be in git: " + repr(name.casefold()), output.casefold())
+
+    def test_patch_source_unaffected(self):
+        self.stage("tools/patch/data/packed.py", b"# source")
+        self.stage("docs/patch/resource.md", b"Notes")
+        self.expect(0, "OK:")
 
     def test_memory_image_under_another_name(self):
         self.stage("docs/picture.bin", b"S4IM\0\0\0\0")

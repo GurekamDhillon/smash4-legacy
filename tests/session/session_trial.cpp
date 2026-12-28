@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 using namespace mu_net;
@@ -280,6 +281,13 @@ struct Trial {
             need(!std::make_unique<s4net::DriverMatch>(session, wrong)->start(), "wrong seat started");
         s4net::DriverMatch match(session, slot);
         need(match.start(), "match start");
+        // Formatting and blocking pipe writes are diagnostics, not simulation.
+        // Hold only the fixture hashes and counters, never pixels or audio.
+        struct Tick { int depth, stall; uint64_t cost, late; };
+        std::vector<Tick> samples;
+        samples.reserve(2 * frames + 32);
+        std::vector<s4net::Completed> released;
+        released.reserve(frames);
         const auto start = Clock::now();
         auto deadline = start;
         int ticks = 0, count = 0, sound[2]{};
@@ -327,10 +335,7 @@ struct Trial {
             } else {
                 need(!f.actions, "Legacy action leaked into Vanilla");
             }
-            auto h = f.hashes;
-            std::printf("H %d %d %u %016llX %016llX %016llX %016llX %08X\n", game, f.number - 1,
-                        f.pictures, (unsigned long long)h.memory, (unsigned long long)h.threads,
-                        (unsigned long long)h.drawn, (unsigned long long)h.heard, f.actions);
+            released.push_back(f);
         };
         auto muted = [&](sound::Device d, const int16_t*) { ++sound[d]; };
         auto get_hitlag = [&](int n) {
@@ -356,6 +361,8 @@ struct Trial {
             const uint64_t cost = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - begin).count();
             const uint64_t late = std::chrono::duration_cast<std::chrono::microseconds>(begin - deadline).count();
             times.record(before, match.counts(), cost, late);
+            samples.push_back({match.counts().replayed - before.replayed,
+                               match.counts().stalls - before.stalls, cost, late});
             deadline = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
             std::this_thread::sleep_until(deadline - 10ms);
             session.tick();
@@ -404,6 +411,16 @@ struct Trial {
              r.prediction_matches + r.introduced + r.both_missed == r.first_predictions &&
              r.repeat_matches + r.rescued + r.both_missed == r.first_predictions &&
              (mode != "noearly" || !r.early), "inconsistent confirmed predictions");
+        for (const auto& f : released) {
+            auto h = f.hashes;
+            std::printf("H %d %d %u %016llX %016llX %016llX %016llX %08X\n", game, f.number - 1,
+                        f.pictures, (unsigned long long)h.memory, (unsigned long long)h.threads,
+                        (unsigned long long)h.drawn, (unsigned long long)h.heard, f.actions);
+        }
+        int tick = 0;
+        for (const auto& t : samples)
+            std::printf("T %d %d %d %d %llu %llu\n", game, ++tick, t.depth, t.stall,
+                        (unsigned long long)t.cost, (unsigned long long)t.late);
         std::printf("DONE %d %d %d %d %d %d %d %llu %llu %u %d %d %llu %llu %llu %llu %llu %d %d %llu "
                     "%d %d %d %d %d %d %d %d %d %d %llu %d %s %s\n",
                     game, count, r.rewinds, r.replayed,

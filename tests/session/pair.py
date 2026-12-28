@@ -191,8 +191,55 @@ def compare_runs(runs):
     return comparisons
 
 
+def tick_costs(rows, result):
+    """Reconcile every native tick before describing the full advance cost by depth."""
+    keys = ("ticks", "rewinds", "stalls", "replayed", "max_depth", "advance_us", "max_advance_us",
+            "rewind_tick_us", "stalled_tick_us", "rewind_stalls", "rewind_stall_us", "max_streak",
+            "late_ticks", "late_stalls", "max_late_us")
+    totals = dict.fromkeys(keys, 0)
+    groups = {}
+    streak = 0
+    for index, (game, tick, depth, stall, cost, late) in enumerate(rows, 1):
+        if (game != result["game"] or tick != index or not 0 <= depth <= 7
+                or stall not in (0, 1) or cost < 0 or late < 0):
+            raise Failed("invalid session tick order or value")
+        totals["ticks"] += 1
+        totals["rewinds"] += depth > 0
+        totals["replayed"] += depth
+        totals["max_depth"] = max(totals["max_depth"], depth)
+        totals["stalls"] += stall
+        streak = streak + 1 if stall else 0
+        totals["max_streak"] = max(totals["max_streak"], streak)
+        totals["advance_us"] += cost
+        totals["max_advance_us"] = max(totals["max_advance_us"], cost)
+        totals["stalled_tick_us"] += cost * stall
+        if depth:
+            totals["rewind_tick_us"] += cost
+            totals["rewind_stalls"] += stall
+            totals["rewind_stall_us"] += cost * stall
+        if late * 60 >= 1001000:
+            totals["late_ticks"] += 1
+            totals["late_stalls"] += stall
+        totals["max_late_us"] = max(totals["max_late_us"], late)
+        groups.setdefault(depth, []).append((cost, tick))
+    for key in keys:
+        if result[key] != totals[key]:
+            raise Failed("tick records disagree with " + key)
+    by_depth = {}
+    for depth, samples in sorted(groups.items()):
+        costs = sorted(cost for cost, tick in samples)
+        n = len(costs)
+        misses = [tick for cost, tick in samples if cost >= 12000]
+        by_depth[str(depth)] = {
+            "samples": n, "p50": costs[(n * 50 - 1) // 100], "p95": costs[(n * 95 - 1) // 100],
+            "p99": costs[(n * 99 - 1) // 100], "max": costs[-1],
+            "at_or_over_12000": len(misses), "first_miss_tick": misses[0] if misses else None}
+    return by_depth
+
+
 def verify(lines, expected, games, slot, mode):
     completed = []
+    samples = []
     actions = []
     position = 0
     for line in lines:
@@ -205,6 +252,8 @@ def verify(lines, expected, games, slot, mode):
                 raise Failed("missing action result")
             actions.append(int(words[-1], 16))
             position += 1
+        elif words[0] == "T" and len(words) == 7 and position == len(expected):
+            samples.append(tuple(map(int, words[1:])))
         elif words[0] == "DONE" and len(words) == len(FIELDS) + 3:
             result = dict(zip(FIELDS, map(int, words[1:-2])))
             validate_timing(result)
@@ -215,12 +264,14 @@ def verify(lines, expected, games, slot, mode):
                 raise Failed("incomplete or out-of-order report")
             if not re.fullmatch("[0-9a-f]{64}", words[-2]) or not re.fullmatch("[0-9a-f]{32}", words[-1]):
                 raise Failed("missing transcript or game identity")
+            result["advance_us_by_depth"] = tick_costs(samples, result)
+            samples = []
             completed.append((result, words[-2:], actions))
             actions = []
             position = 0
         else:
             raise Failed("unrecognized session record")
-    if position or len(completed) != games or len({pair[1] for _, pair, _ in completed}) != games:
+    if samples or position or len(completed) != games or len({pair[1] for _, pair, _ in completed}) != games:
         raise Failed("wrong number of games or reused game identity")
     return completed
 

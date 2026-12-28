@@ -134,6 +134,38 @@ class Mount(unittest.TestCase):
         compiled(files, magic=b"S4OUTF1\n")
         run(self.exe, "reject", self.game, self.pack, cwd=self.root)
 
+        # Additional packages produced by the US outfit recipes.
+        robot = "/fighter/robot/model/"
+        cloud = "data/fighter/cloud/model/body/"
+        portraits = "/ui/replace/append/chr/packed"
+        regional = {**files, "data"+portraits: b"portraits"}
+        for slot in ("c08", "c09"):
+            regional["data"+robot+"body/"+slot+"/packed"] = b"robot"
+            regional[cloud+slot+"/packed"] = b"cloud"
+        regional[cloud+"l09/packed"] = b"odd low"
+        for locale in pack.LOCALES:
+            for part in ("gyro", "gyroholder"):
+                regional["data"+locale+robot+part+"/packed"] = b"regional"
+            if locale in ("(us_fr)", "(us_sp)"):
+                regional["data"+locale+portraits] = b"local portraits"
+        compiled(regional)
+        run(self.exe, "packed", self.game, self.pack, cwd=self.root)
+        for bad in ("data"+portraits, "data"+robot+"gyro/packed", "data"+robot+"gyroholder/packed",
+                    "data"+robot+"body/c08/packed", cloud+"c08/packed", cloud+"c09/packed"):
+            compiled({k:v for k,v in regional.items() if k != bad})
+            run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        for bad in ("data(us_en)"+portraits, "data(us_de)"+portraits,
+                    "data(us_en)/fighter/fox/model/gyro/packed", "data(us_en)"+robot+"gun/packed",
+                    "data(us_en)"+robot+"body/c08/packed", "data(us_fr)"+robot+"gyro/c08/packed",
+                    "data(us_de)"+robot+"gyro/packed", body+"l09/packed"):
+            compiled({**regional, bad:b"blocked"})
+            run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        compiled(regional, omit="data(us_fr)"+robot+"gyro/packed")
+        run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        regional[cloud+"l08/packed"] = regional.pop(cloud+"l09/packed")
+        compiled(regional)
+        run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+
     def test_packer_to_native(self):
         from test_packed_outfits import packed_staging
         staging_dir = self.root / "layer"

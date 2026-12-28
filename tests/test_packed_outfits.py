@@ -40,7 +40,7 @@ def publish(root, game):
     return doc
 
 
-def packed_staging(root, game):
+def packed_staging(root, game, *, regional=False):
     from test_outfit_mount import title
     title(game)
     patch = root / "content/patch"
@@ -65,6 +65,20 @@ def packed_staging(root, game):
             package(BODY.replace("08", slot), {f"model.{ext}": f"fox-{slot}-{ext}".encode()
                                                 for ext in ("nud", "nut")})
         package(PART, {"c08/model.nud": b"part 8", "c09/model.nud": b"part 9"})
+        if regional:
+            for fighter in ("cloud", "robot"):
+                for slot in (("c08", "c09", "l09") if fighter == "cloud" else ("c08", "c09")):
+                    package(f"data/fighter/{fighter}/model/body/{slot}/packed",
+                            {"model.nud": b"mesh", "model.nut": b"color"})
+            for part in ("gyro", "gyroholder"):
+                suffix = f"/fighter/robot/model/{part}/packed"
+                package("data" + suffix, {"c08/model.nud": b"common"})
+                if lang:
+                    package("data" + lang + suffix, {"c08/model.nud": b"regional"})
+            portraits = "/ui/replace/append/chr/packed"
+            package("data" + portraits, {"chr_11/chr_11_Cloud_09.nut": b"picture"})
+            if lang in ("(us_fr)", "(us_sp)"):
+                package("data" + lang + portraits, {"chr_11/chr_11_Cloud_09.nut": b"local picture"})
         package(UI, {"chr_11_Fox_09.nut": b"image 9", "chr_11_Fox_10.nut": b"image 10"})
         if lang == "(us_fr)":
             package(UI.replace("data/", "data(us_fr)/"), {"chr_11_Fox_09.nut": b"regional alternative"})
@@ -111,6 +125,30 @@ class PackedOutfits(unittest.TestCase):
         self.assertEqual(at, len(blob))
         pack.build(self.root, self.out, game=self.game)
         self.assertEqual(blob, self.out.read_bytes())
+
+    def test_regional_parts_and_odd_cloud_low_detail(self):
+        packed_staging(self.root, self.game, regional=True)
+        summary = pack.build(self.root, self.out, game=self.game)
+        self.assertEqual((summary["fighters"], summary["tables"]), (3, 4))
+
+    def test_regional_parts_require_common_and_paired_bodies(self):
+        packed_staging(self.root, self.game, regional=True)
+        inventory, _ = pack.inventory(self.files.parent)
+        update = self.game / UPDATE
+        names, *_ = pack.receipt(self.root, inventory, update)
+        for path, expected in [
+                ("data/fighter/robot/model/gyro/packed", "shared data"),
+                ("data/ui/replace/append/chr/packed", "shared data"),
+                ("data/fighter/cloud/model/body/c08/packed", "paired outfit"),
+                ("data/fighter/cloud/model/body/c09/packed", "paired outfit")]:
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, expected):
+                pack.validate_packages({k: v for k, v in names.items() if k != path}, update)
+        for extra in ("data(us_en)/ui/replace/append/chr/packed", "data(us_fr)/fighter/fox/model/gun/packed",
+                      "data(us_jp)/fighter/robot/model/gyro/packed", "data(us_en)/fighter/robot/model/body/c08/packed"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "Unsupported"):
+                pack.validate_packages({**names, extra: names[PART]}, update)
+        with self.assertRaisesRegex(ValueError, "paired outfit"):
+            pack.validate_packages({**names, BODY.replace("c08", "l09"): names[BODY]}, update)
 
     def test_exact_receipt(self):
         manifest = self.root / "overlay.json"
