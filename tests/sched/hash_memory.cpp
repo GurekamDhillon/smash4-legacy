@@ -52,7 +52,7 @@ void init() {}
 uint8_t* host_stack_top(int) { std::abort(); }
 }
 namespace ppc {
-alignas(8) uint8_t g_dirty[PAGE_COUNT];
+alignas(64) uint8_t g_dirty[PAGE_COUNT];
 [[noreturn]] void fatal(Context&,const char*,uint32_t) { std::abort(); }
 }
 
@@ -366,6 +366,8 @@ void bench(bool dense, unsigned touched = 64) {
 #endif
 }
 int main(int argc,char** argv) {
+  uint8_t* volatile dirty = ppc::g_dirty;  // Check the linked address.
+  check(reinterpret_cast<uintptr_t>(dirty) % 64 == 0);
 #ifdef S4_WATCH_PAGE_DIGESTS
   if (argc==2 && !std::strcmp(argv[1],"--unwatched")) {
     // A pre-existing allocation cannot acquire tracking after reservation.

@@ -82,7 +82,8 @@ constexpr uint32_t LC_BASE = 0xFFC00000u, LC_STEP = 0x40000u, LC_SIZE = 0x8000u;
 constexpr uint32_t BACKING_SIZE = RAM_SIZE + MEM1_SIZE + BUCKET_SIZE + 3 * LC_SIZE;
 constexpr uint32_t PAGE_SHIFT = 12;
 constexpr uint32_t PAGE_COUNT = BACKING_SIZE >> PAGE_SHIFT;
-extern uint8_t g_dirty[PAGE_COUNT];                   // 1 = written since the last save
+// A vectorized page scan can assume aligned loads. Keep every definition aligned.
+alignas(64) extern uint8_t g_dirty[PAGE_COUNT];                   // 1 = written since the last save
 uint8_t* region(uint32_t ea, uint32_t bytes, bool write);   // nullptr: no memory there
 
 #if defined(_MSC_VER) && !defined(__clang__)

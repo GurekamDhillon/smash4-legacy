@@ -7,6 +7,8 @@
 #include "techniques.h"
 #include "influence.h"
 #include "shield.h"
+#include "launch_decay.h"
+#include "attack_modifiers.h"
 #include "platform_drop.h"
 #include "defense.h"
 #include "ground_evade.h"
@@ -85,6 +87,13 @@ struct FighterEvents {
     std::optional<platform::Window> platform_drop{};
     defense_input::Event defense{};
     evade::Snapshot escape{};
+    // Resolved ordinary airborne cardinal launches only. At release supply
+    // the existing unsteered velocity AND its resolved source (no angle
+    // inference). On each following airborne tick, including hitlag, supply
+    // continue_launch instead. Omit on ground, loss of ownership or exit.
+    struct AirRelease { float knockback; AirLaunch::Axis axis; };
+    std::optional<AirRelease> air_release{};
+    bool continue_launch = false;
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -116,6 +125,9 @@ struct FighterEffects {
     std::optional<platform::Pass> platform_pass{};
     defense_input::Result defense{};
     evade::Request escape = evade::Request::None;
+    // Subsequent launch component only. Release still uses launch above.
+    // Replace this component, never add it again to self-motion or gravity.
+    std::optional<influence::Velocity> decayed_launch{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -137,6 +149,7 @@ class RuntimeAdapter {
         std::array<platform::Latch,driver::PLAYERS> drops{};
         std::array<defense_input::State,driver::PLAYERS> defense{};
         std::array<int,driver::PLAYERS> stun{};
+        std::array<std::optional<AirLaunch>,driver::PLAYERS> launches{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         uint64_t frame = 0; // completed driver frames, zero before the first tick
         uint64_t presentation = 0; // local image identity, excluded from match checks
@@ -155,6 +168,21 @@ class RuntimeAdapter {
         if (!defense_input::valid(e.defense)) return false;
         const bool resolving = e.defense.contact || e.defense.guard != defense_input::GuardCheck::None;
         const auto slot = e.escape.window;
+        if (e.air_release || e.continue_launch) {
+            if (resolving || e.new_stock || e.ground_motion || e.platform_drop || e.squat ||
+                e.landing || e.basic_air_jump || e.dodge != DodgeTick::None ||
+                e.contact != DodgeContact::None || e.special != SpecialPhase::Outside ||
+                e.dash.grounded || e.dash.dash_attack ||
+                slot != evade::Window::None || e.guard.tick != shield::Tick::None ||
+                (e.shield_meter && e.shield_meter->tick != shield::MeterTick::Recover)) return false;
+            if (e.air_release) {
+                if (e.continue_launch || e.damage != DamageTick::Release || e.can_steer || e.hitlag)
+                    return false;
+                const auto& r = *e.air_release;
+                const auto start = AirLaunch::start(Profile::Legacy, setup.rules, r.knockback, r.axis);
+                if (!start || start->velocity() != e.velocity) return false;
+            } else if (e.damage != DamageTick::None) return false;
+        }
         if (slot != evade::Window::None) {
             if (slot < evade::Window::Wait || slot > evade::Window::GuardOff ||
                 resolving || e.dodge != DodgeTick::None || e.contact != DodgeContact::None ||
@@ -304,6 +332,18 @@ class RuntimeAdapter {
         }
         case DamageTick::None:
         case DamageTick::Interrupt: f.reaction.reset(); break;
+        }
+
+        auto& airborne = state.launches[i];
+        if (e.air_release && out.launch) {
+            const auto& r = *e.air_release;
+            airborne = AirLaunch::start(Profile::Legacy, setup.rules, r.knockback, r.axis);
+        } else if (e.continue_launch && airborne) {
+            airborne->tick(e.hitlag);
+            out.decayed_launch = airborne->velocity();
+            if (*out.decayed_launch == influence::Velocity{}) airborne.reset();
+        } else {
+            airborne.reset();
         }
 
         // Truncate once at action entry. Count ordinary action ticks only,
@@ -491,6 +531,7 @@ class RuntimeAdapter {
                 state.drops[i] = {};
                 state.defense[i] = {};
                 state.stun[i] = 0;
+                state.launches[i].reset();
                 state.short_hop[i] = false;
             }
             if (reset) {
@@ -579,6 +620,18 @@ public:
         for (auto& slot : history) if (slot && slot->frame > n) slot.reset();
         return true;
     }
+    // The hit resolver calls this at each named operation, before using
+    // the returned scalar in the next one. The caller owns staling, order,
+    // percent, rounding and fighter-specific effects. Only use immutable
+    // session rules here. On rewind the driver has already restored but
+    // the adapter still holds the previous head until it validates events.
+    std::optional<float> hit_modifier(attack::Modifier source, float before, float applied) const {
+        if (!started) return {};
+        if (!legacy) return applied;
+        if (!std::isfinite(before) || !std::isfinite(applied)) return {};
+        return attack::select(Profile::Legacy, source, before, applied);
+    }
+
     // Offline traces or a guest action callback. Never edit the pad sample.
     bool tick(uint64_t n, const driver::Pads& pads, const Events& event, Effects& out) {
         return process(n,pads,event,out,nullptr);

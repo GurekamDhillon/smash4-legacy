@@ -13,6 +13,12 @@ class LandingFeedback {
     const Match& match;
     std::array<Adapter::Picture, driver::MOST_CAPTURES> pending{};
     uint64_t published = 0, newest = 0;
+    bool accepts(int number) const {
+        if (number < 1 || number <= match.confirmed()) return false;
+        const auto n = uint64_t(number);
+        return n > published && n <= newest + 1 && n - published <= pending.size() &&
+               (n - 1 == adapter.frame() || adapter.can_restore(n - 1));
+    }
 public:
     struct Frame {
         Adapter::Picture picture;
@@ -31,6 +37,7 @@ public:
     template<class Read, class Apply>
     [[nodiscard]] bool prepare(int number, const driver::Pads& pads, gameplay::Controls& state,
                                Read& read, Apply& apply, uint32_t& digest) {
+        if (!accepts(number)) return false;
         const std::optional<gameplay::Events> events = read(number, pads);
         if (!events) return false;
         state.push(pads, {(*events)[0].hitlag, (*events)[1].hitlag});
@@ -45,10 +52,8 @@ public:
     [[nodiscard]] bool corrected(int number, gameplay::Controls& pushed,
                                  const gameplay::Events& events, gameplay::Effects& effects) {
         effects = {};
-        if (number < 1 || number <= match.confirmed()) return false;
+        if (!accepts(number) || !adapter.corrected(number, pushed, events, effects)) return false;
         const auto n = uint64_t(number);
-        if (n <= published || n > newest + 1 || n - published > pending.size() ||
-            !adapter.corrected(number, pushed, events, effects)) return false;
         pending[n % pending.size()] = adapter.picture();
         newest = n;
         return true;

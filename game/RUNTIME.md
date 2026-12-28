@@ -309,3 +309,29 @@ ftCo_CliffEscape, ftCo_CliffJump, ftCo_CliffClimb and Fighter_procUpdate.
 The isolated tests cover both facings and the 100% boundary. They leave
 simultaneous claims, option intangibility, ledgedash timing and integration
 with stage contacts for independent verification.
+
+## Hit resolution during a correction
+
+Call `RuntimeAdapter::hit_modifier` at each identified native modifier before
+passing its value to the next operation. Supply the scalar immediately before
+and after that operation. Legacy removes the global rage and fresh bonuses.
+Stale penalties and fighter-specific effects remain active. An unresolved
+Legacy modifier must stop the binding. Vanilla returns the native result.
+Resolve the move and queue against the restored driver. The adapter's input
+history is restored after the event read, so modifier selection depends only
+on immutable session rules. The feedback reader checks the requested frame
+before collecting a new snapshot.
+
+For an ordinary airborne cardinal release with steering disabled, the
+resolver may supply `air_release` with its independently resolved knockback
+and axis. Supply the matching pre-DI velocity on the release. Set
+`continue_launch` on each later airborne tick including hitlag. Replace
+the launch component with `decayed_launch` when present. A final zero
+clears it. Leave gravity and self-motion separate. Omit the flag on exit,
+ground contact or interruption. This path does not handle diagonal, steered
+or special launches.
+
+The host tests cover both seats, corrected hit chains, stock isolation and
+launch expiry. The Amsah test supplies floor contact one tick after release.
+It checks DI, ASDI, tech lockout and corrections independently of actual
+collision detection. Real attack bindings and floor timing still need traces.

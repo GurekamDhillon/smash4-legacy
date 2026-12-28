@@ -32,6 +32,46 @@ def exercise(schedule, early, frames=36, omit=None):
 
 
 class Schedules(unittest.TestCase):
+    def test_policy_flags(self):
+        strict = "--coalesce-old-drift"
+        loose = "--coalesce-late-stick"
+        self.assertEqual(peers.split_policy([strict], True), ([], [strict]))
+        self.assertEqual(peers.split_policy(["prefix", loose], True), (["prefix"], [loose]))
+        for flags in ([strict, loose], [loose, strict], [strict, strict], [strict, "prefix"]):
+            with self.assertRaises(cp.Failed):
+                peers.split_policy(flags, True)
+        with self.assertRaises(cp.Failed):
+            peers.split_policy([strict], False)
+        base = ["cp", "--bins", "b", "--image", "i", "--script", "s", "--report", "r", "--origin", "30"]
+        for flags in ([strict, loose], [strict, "--no-early"], [strict, "--matrix"],
+                      ["--compare-old-drift"], ["--matrix", "--compare-old-drift", "--record-progress"],
+                      ["--matrix", "--compare-stick", "--compare-old-drift"]):
+            with patch("sys.argv", base+flags), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
+                cp.main()
+            self.assertEqual(err.exception.code, 2)
+
+    def test_standalone_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "peers.json"
+            argv = ["peers", "--coalesce-old-drift", "--report", str(path), "--time-corrections"]
+            with patch("sys.argv", argv), patch.object(peers, "scripts", return_value=([], {}, [])), \
+                    patch.object(peers, "match", return_value={"scheduled_ticks": 5}) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(peers.main(), 0)
+            self.assertEqual(json.loads(path.read_text())["late_stick"], "coalesce-old-drift")
+            self.assertEqual(run.call_count, 6)
+            for call in run.call_args_list:
+                self.assertTrue(call.kwargs["time_corrections"])
+                self.assertEqual(call.kwargs["checkpoint"], ["--coalesce-old-drift"] if call.args[3] else [])
+
+    def test_old_drift_identity(self):
+        ack = ["P", "coalesce-old-drift"]
+        with patch.object(peers, "read", side_effect=[ack, ack]):
+            peers.verify_old_drift([0, 1])
+        for wrong in (["P","coalesce"], ["S","00"], [*ack,"extra"]):
+            with patch.object(peers, "read", side_effect=[ack,wrong]), self.assertRaises(cp.Failed):
+                peers.verify_old_drift([0, 1])
+
     def test_first_guess_not_replays(self):
         stats = dict(predicted=15, first_predictions=8, first_early=4, early_used=10,
                      prediction_matches=5, repeat_matches=4, rescued=2, introduced=1, both_missed=2)
@@ -145,6 +185,20 @@ class Schedules(unittest.TestCase):
             self.assertEqual(cp.matrix(paths,expected,None,None,[],policy=policy),(runs,comparisons))
             self.assertEqual([args.kwargs["checkpoint"] for args in call.call_args_list],
                              [[],[],["--coalesce-late-stick"]]*6)
+        strict = []
+        def acknowledged(*args, **kwargs):
+            run = fake(*args, **kwargs)
+            if "--coalesce-old-drift" in kwargs["checkpoint"]:
+                run["late_stick"] = "coalesce-old-drift"
+            return run
+        with patch.object(cp,"match",side_effect=acknowledged) as call, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cp.matrix(paths,expected,None,None,[],policy=strict,old_drift=True),(runs,comparisons))
+            self.assertEqual([args.kwargs["checkpoint"] for args in call.call_args_list],
+                             [[],[],["--coalesce-old-drift"]]*6)
+        self.assertEqual(len(strict),6)
+        self.assertTrue(all(d["old_drift_minus_immediate"]["replayed"]==0 for d in strict))
+        with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(cp.Failed):
+            cp.matrix(paths,expected,None,None,[],policy=[],old_drift=True)
         self.assertEqual(len(policy),6)
         self.assertTrue(all(d["coalesced_minus_immediate"]["replayed"]==0 for d in policy))
         self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
@@ -153,6 +207,10 @@ class Schedules(unittest.TestCase):
                       late_stick="immediate", reference={"revision":"a"*40,"from":"2999","frames":"3036",
                                                        "script":"private","build":"private"},
                       runs=runs, comparisons=comparisons)
+        for extra in (dict(old_drift_comparison=strict), dict(stick_comparison=policy),
+                      dict(late_stick="coalesce-old-drift"), dict(runs=[runs[0],strict[0]["run"],*runs[2:]])):
+            with self.assertRaises(cp.Failed):
+                cp.progress_note({**report,**extra})
         timed = copy.deepcopy(report)
         for run in timed["runs"]:
             for peer in run["peers"]:

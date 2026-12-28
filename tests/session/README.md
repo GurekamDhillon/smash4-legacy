@@ -53,6 +53,26 @@ including on duplicate delivery, using a synthetic driver without sockets.
 
 ### Locating expensive network ticks
 
+The `checkpoint_match` target alone enables the opt-in check for a warmed
+simulation. Both seats receive the same fixture identity, game number,
+origin, picture count and four hashes ahead of time. The driver starts at
+frame 3000 while controls, output and wire frames start at 1. The test
+rejects mismatches before installing audio and checks an eight-frame direct
+oracle after one seven-step correction on each seat, profile and rematch.
+This uses an in-memory connection and a synthetic driver. The ordinary
+launcher requires frame zero. No remote checkpoint negotiation is enabled.
+
+`hint_timing` compares three policies over the same fixed packet schedules.
+The stricter experimental policy defers small same-direction left-stick
+changes only when the hint would require at least four replay steps.
+It checks decision boundaries even after a harmful prediction. Buttons,
+other axes, releases, outstanding sample replacements and authoritative
+corrections remain immediate. Initial remote bytes, confirmed pads and
+confirmation ticks must agree. Intermediate speculative state may differ.
+See [checkpoint comparisons](../rollback/PAIR.md) for the opt-in peer run.
+
+### Measuring session cost
+
 Rebuild session_trial and run pair.py with --compare. For each peer in each
 game, advance_us_by_depth groups measured match.advance calls by actual
 replay depth. Depth 0 includes ordinary advances and waits without a rewind.
