@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T02:05:17.561Z",
+  "updated": "2026-12-28T02:16:36.342Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1127,19 +1127,19 @@
     },
     "short-hop": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Short-hop launch velocity tested with 23 reference rows across run speeds and sticks. Release timing, apex and landing need paired traces.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:16:36.342Z",
+      "note": "Short-hop launch velocity tested with 23 reference rows across run speeds and sticks. Release timing, apex and landing need paired traces. Bound 23 veteran rows in both slots and compared takeoff velocity for nine ground speeds, 201 stick positions and both hop heights. The harness selects the hop. Real startup, trajectories and landing remain open.",
+      "proof": "tests/game/roster_motion.cpp",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "milestone": "integration"
     },
     "full-hop": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Full-hop launch velocity tested with 23 reference rows across run speeds and sticks. Hold timing, apex and landing need paired traces.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:16:36.342Z",
+      "note": "Full-hop launch velocity tested with 23 reference rows across run speeds and sticks. Hold timing, apex and landing need paired traces. Bound 23 veteran rows in both slots and compared takeoff velocity for nine ground speeds, 201 stick positions and both hop heights. The harness selects the hop. Real startup, trajectories and landing remain open.",
+      "proof": "tests/game/roster_motion.cpp",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "milestone": "integration"
     },
     "landing-neutral": {
       "state": "active",
@@ -1759,11 +1759,11 @@
     },
     "shield-stun": {
       "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "Guard impact duration is calculated from resolved damage and shield strength in the adapter. Actual animation, release and recovery across the roster still need match testing.",
-      "proof": "game/shield.h",
-      "revision": "a7165e6ce5ee4c34ace4649b879328b4ea4bd5fd",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:16:36.342Z",
+      "note": "Guard impact duration is calculated from resolved damage and shield strength in the adapter. Actual animation, release and recovery across the roster still need match testing. 1,152 scripted guard-to-damage corrections covered three strengths, three damage levels, two sloped normals, flat and unsupported contact on each port. Live shield and terrain timing remains open.",
+      "proof": "tests/game/defense_cases.cpp",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "milestone": "integration"
     },
     "graphics-fixture": {
       "state": "active",
@@ -1908,11 +1908,11 @@
     },
     "run-momentum": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Synthetic parameters for 23 slots exercised both ports at negative, zero and positive dash speeds with four stick values for both jump heights. Horizontal carryover and clamping matched the fixture formula. Actual run-to-takeoff timing needs reference captures.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "at": "2026-12-28T02:16:36.342Z",
+      "note": "Synthetic parameters for 23 slots exercised both ports at negative, zero and positive dash speeds with four stick values for both jump heights. Horizontal carryover and clamping matched the fixture formula. Actual run-to-takeoff timing needs reference captures. Bound 23 veteran rows in both slots and compared takeoff velocity for nine ground speeds, 201 stick positions and both hop heights. The harness selects the hop. Real startup, trajectories and landing remain open.",
+      "proof": "tests/game/roster_motion.cpp",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "milestone": "integration"
     },
     "wavedash-matrix": {
       "state": "active",
@@ -1969,6 +1969,22 @@
       "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
       "proof": "tests/host/peer_controls.cpp",
       "note": "Replayed two impacts with pre-hit crouch versus standing, held versus fresh down and secondary stick priority. Checked hitlag, knockback and SDI reset. Floor resolution remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+    },
+    "hitstun": {
+      "state": "active",
+      "note": "Checked 0.4 scaling with truncation at ordinary action entry. Both ports attempted attacks, jumps and dodges before and at expiry. Frozen ticks, stock replacement and restores passed. Scripted final knockback only, live resolver still needed.",
+      "at": "2026-12-28T02:16:36.342Z",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "proof": "tests/game/hitstun.cpp",
+      "milestone": "integration"
+    },
+    "asdi-floor": {
+      "state": "active",
+      "note": "Checked pre-impact and late down with and without a secondary stick and repeated release. Scripted inputs only. Actual floor collision, tumble, landing and action timing remain open.",
+      "at": "2026-12-28T02:16:36.342Z",
+      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "proof": "tests/game/defense_cases.cpp",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -3027,6 +3043,22 @@
       "source": "006569ee2cb3de78790bdab99357c857cd5b5137",
       "name": "Replayed two-player aerial landings across 58 fighters",
       "note": "1,640,250 scripted cases across 58 native and 23 reference rows. Both controller orders and 25 direction combinations. Eight sources need review. No live fighter passes."
+    },
+    {
+      "at": "2026-12-28T02:16:36.342Z",
+      "id": "hitstun",
+      "author": "Hero",
+      "source": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "name": "Verified ordinary hitstun timing in scripted corrections",
+      "note": "37,248 checks covering fractional boundaries, hits and action attempts. The live damage hook is still required."
+    },
+    {
+      "at": "2026-12-28T02:16:36.342Z",
+      "id": "run-momentum",
+      "author": "Hero",
+      "source": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
+      "name": "Compared 3,827,844 veteran takeoff outputs",
+      "note": "23 veteran rows, 529 pairings and two hop heights. 26,450 parameter fields agreed. No live movement approval."
     }
   ]
 }
