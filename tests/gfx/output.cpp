@@ -1024,7 +1024,7 @@ Scene line_scene(uint32_t seed) {
   for (const uint32_t from : {COLOR, SECOND}) {
     std::vector<uint64_t> raw;
     if (!s.bridge.inspect(from, raw)) { out.pixels.clear(); break; }
-    for (const uint64_t p : raw) { uint32_t all = 0; for (const float v : gfx::color::unpack(format, p, false)) all = all << 8 | uint32_t(std::clamp(v, 0.f, 1.f) * 255 + .5f); out.pixels.push_back(all); }
+    for (const uint64_t p : raw) { uint32_t all = 0; for (const float v : gfx::color::unpack(format & 63, p, false)) all = all << 8 | uint32_t(std::clamp(v, 0.f, 1.f) * 255 + .5f); out.pixels.push_back(all); }
   }
   out.what = "seed " + std::to_string(seed) + ": shape " + std::to_string(shape) + ", " + std::to_string(width) + " wide, depth " + std::to_string(deep) + ", test " + std::to_string(test) + ", blend " + std::to_string(blend) +
              ", inputs " + std::to_string(first) + " and " + std::to_string(second) + ", w up to " + std::to_string(eye) + (drops ? ", drops some" : "") + (alpha > 0 ? ", alpha test" : "") + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "");
