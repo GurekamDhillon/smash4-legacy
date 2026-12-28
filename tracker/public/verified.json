@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T02:16:36.342Z",
+  "updated": "2026-12-28T02:48:37.954Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -870,20 +870,20 @@
       "proof": "tests/rollback/PROFILING.md"
     },
     "costume-selection": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Peace’s simulated host preserved tags and outfits across controller swaps. Hero checked two distinct player selections. The full roster and visible costume layers still need review.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Peace’s selection host and Hero’s Legacy mount passed the combined checks. The local archive scan found 56 stage names. Visible costume switching in a match remains open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
       "proof": "tests/presentation/session.cpp"
     },
     "te-outfits": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Peace’s simulated host preserved tags and outfits across controller swaps. Hero checked two distinct player selections. The full roster and visible costume layers still need review.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Checked the host, table and outfit selection path together. The loose archives supplied at least ten slots for 55 non-Mii catalog entries. Full visual and Mii review remains open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/session.cpp"
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/outfits.cpp"
     },
     "te-stages": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -918,28 +918,28 @@
       "proof": "tests/presentation/stage_files.cpp"
     },
     "content-audit": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Hero reran all 14 roster audit tests successfully. A complete manifest with ten reviewed outfits per fighter is still required.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Nine overlay checks passed with packed fixture data and readback. Real local tables were also indexed. Complete outfit coverage and a visible match are still required.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/test_roster.py"
+      "milestone": "integration",
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/test_overlay.py"
     },
     "code-menu": {
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Options and menu availability passed together in the Windows harness. In-game effects and persistence remain open.",
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
-      "proof": "tests/host/menu_bridge.cpp",
       "milestone": "integration",
-      "note": "The host simulation changed each player’s buffer and the second player’s manual landing option, reopened the profile and checked the session settings. Persistent retail settings remain unverified."
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/options.cpp"
     },
     "te-access": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Windows fixtures exercised remapping, rumble, saved options and failure handling. Real devices and menu access still need testing.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Peace’s menu controls and stored options passed the Windows presentation checks. Physical devices and accessibility still need an in-game pass.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/menu_bridge.cpp"
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/options.cpp"
     },
     "te-friendlies": {
       "state": "active",
@@ -966,20 +966,20 @@
       "note": "A simulated host saved two games, started playback, isolated live input and returned to the browser. Related tests covered a full store, retry and a 300-frame toy replay. Cross-process retail playback remains open."
     },
     "menu-navigation": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The native host accepted Peace’s preview, per-player controls and confirmed selections. The two-player and reconnect cases passed with simulated devices. Live screen navigation still needs review.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "Peace’s #26 and #27 ran through the combined Windows host. Empty stage selection now returns a prompt. Real controller navigation still needs review.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/menu_bridge.cpp"
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/menus.cpp"
     },
     "portrait-art": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "All 15 roster tests passed on Windows before merging at e282865. The manifest check now requires four portrait views. Reviewing actual portraits, stock icons and every costume is still open.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "19 recolor tests cover model, stock and portrait packaging and slot validation. Review of the actual rendered portraits and colors is still required.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/test_roster.py"
+      "milestone": "integration",
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
+      "proof": "tests/presentation/test_recolor.py"
     },
     "defense-rollback": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1070,11 +1070,11 @@
       "milestone": "fixture"
     },
     "menu-style": {
-      "at": "2026-12-27T02:56:47.944Z",
-      "note": "Practice now follows competitive menu availability. A hidden stage no longer lights the wrong thumbnail. All 13 Windows presentation programs passed on the companion branch. In-game rendering and the draft merge are still open.",
+      "at": "2026-12-28T02:48:37.954Z",
+      "note": "161 screen checks passed in the combined Windows preview, including missing stages and controller recovery. Native rendering and visual approval remain open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
+      "milestone": "integration",
+      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
       "proof": "tests/presentation/screens.cpp"
     },
     "gamecube-pad": {
@@ -3059,6 +3059,38 @@
       "source": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
       "name": "Compared 3,827,844 veteran takeoff outputs",
       "note": "23 veteran rows, 529 pairings and two hop heights. 26,450 parameter fields agreed. No live movement approval."
+    },
+    {
+      "at": "2026-12-28T02:48:37.954Z",
+      "id": "menu-style",
+      "author": "Peace",
+      "source": "3c42bfbf38074b681f6f7eeb1a18685a08f0d846",
+      "name": "Peace · #26 validated menu recovery",
+      "note": "161 screen checks passed in the combined preview. A missing stage selection brings back the start prompt."
+    },
+    {
+      "at": "2026-12-28T02:48:37.954Z",
+      "id": "te-outfits",
+      "author": "Peace",
+      "source": "24c14f25806ff443a8a499c99537b067630e74ed",
+      "name": "Peace · #27 connected slot tables to the host",
+      "note": "All five table tests passed alongside the menu host checks."
+    },
+    {
+      "at": "2026-12-28T02:48:37.954Z",
+      "id": "portrait-art",
+      "author": "Peace",
+      "source": "8082aec21a989409c668935264022ec504cd022c",
+      "name": "Peace · #32 tested the costume pipeline",
+      "note": "Tested model, portrait and stock data with the companion mount. Real outfit review remains open."
+    },
+    {
+      "at": "2026-12-28T02:48:37.954Z",
+      "id": "content-audit",
+      "author": "Hero",
+      "source": "8221153b81cb24fe9ccbf28994f75d57e06dad63",
+      "name": "Hero · #34 paired the Legacy mount with Peace’s work",
+      "note": "114 Windows tests passed on the combined tree. Six additional malformed slot cases now pass in the recolor suite. No live match yet."
     }
   ]
 }
