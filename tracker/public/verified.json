@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T08:59:04.291Z",
+  "updated": "2026-12-28T22:15:36.767Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1777,11 +1777,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
-      "proof": "tests/gfx/present_pacing.cpp",
-      "milestone": "fixture",
-      "note": "A synthetic present sequence verified frame intervals and excluded timeouts, repair attempts and lost-device events. Earlier headless estimates were 2.81 and 3.08 fps. Live 60 fps performance remains unmeasured."
+      "at": "2026-12-28T22:15:36.767Z",
+      "revision": "ed6dd75b38f69e69783021acf7ed2bddcc6a14bb",
+      "proof": "tools/card_check.py",
+      "milestone": "partial",
+      "note": "Seimy reports a headless rematch and return to character selection on UHD 630. Three continuous windows passed both lighting checks but missed the 16.67 ms budget. Remaining frames were sampled. Interactive play at 60 FPS is unverified."
     },
     "training-slots": {
       "state": "active",
@@ -2275,6 +2275,22 @@
       "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
       "proof": "tests/game/support.cpp",
       "milestone": "fixture"
+    },
+    "throw-launch": {
+      "state": "active",
+      "note": "1,184 isolated assertions cover both seats with two supplied speeds, steering, C-stick displacement, stale releases and interruption after crouch. Real grab and throw callbacks, damage dependence and first tumble still require live captures.",
+      "proof": "tests/game/throw_launch.cpp",
+      "milestone": "fixture",
+      "at": "2026-12-28T22:15:36.767Z",
+      "revision": "d45406af3135d42d732dd211aa36ce06b5621049"
+    },
+    "legacy-cpu": {
+      "state": "active",
+      "note": "On one modern PC four synthetic traces at bd0f8f3 matched for 10,006 frames each. Both builds matched 10,000 seven-step corrections. Standard missed 3 deadlines and baseline missed 7. A real match on older hardware is still required.",
+      "proof": "tests/rollback/compare_cpu.py",
+      "milestone": "integration",
+      "at": "2026-12-28T22:15:36.767Z",
+      "revision": "d45406af3135d42d732dd211aa36ce06b5621049"
     }
   },
   "events": [
@@ -4157,6 +4173,30 @@
       "source": "36d1094b876c963d0b08c365817c92b30f2576c1",
       "name": "Hero · Measure seven-step corrections on batched synthetic UDP input",
       "note": "All 3,360 paired confirmations matched. For 70 seven-step corrections per build, median peer time went from 1.31 to 1.24 ms and p95 from 1.83 to 1.85 ms. The regular-delivery control avoided no saves. This synthetic comparison does not clear the 12 ms match gate."
+    },
+    {
+      "at": "2026-12-28T22:15:36.767Z",
+      "id": "throw-launch",
+      "author": "Hero",
+      "source": "d45406af3135d42d732dd211aa36ce06b5621049",
+      "name": "Hero · Test interrupted releases and seven-tick corrections",
+      "note": "1,184 isolated assertions cover both seats with two supplied speeds, steering, C-stick displacement, stale releases and interruption after crouch. Real grab and throw callbacks, damage dependence and first tumble still require live captures."
+    },
+    {
+      "at": "2026-12-28T22:15:36.767Z",
+      "id": "legacy-cpu",
+      "author": "Hero",
+      "source": "d45406af3135d42d732dd211aa36ce06b5621049",
+      "name": "Hero · Compare baseline x64 and v3 builds",
+      "note": "On one modern PC four synthetic traces at bd0f8f3 matched for 10,006 frames each. Both builds matched 10,000 seven-step corrections. Standard missed 3 deadlines and baseline missed 7. A real match on older hardware is still required."
+    },
+    {
+      "at": "2026-12-28T22:15:36.767Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "ed6dd75b38f69e69783021acf7ed2bddcc6a14bb",
+      "name": "Seimy · Profile three Vulkan windows and a scripted rematch",
+      "note": "Seimy reports a headless rematch and return to character selection on UHD 630. Three continuous windows passed both lighting checks but missed the 16.67 ms budget. Remaining frames were sampled. Interactive play at 60 FPS is unverified."
     }
   ]
 }
