@@ -159,10 +159,33 @@ others. That is Vulkan's rule. It has not been checked on the console.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
 loops counted by a loop constant, subroutines, textures in vertex programs, textures
-with several samples or several cubes, a slice chosen by a fraction, gathers of four
-texels, rectangles by three corners (type 17), adjacency, points with another height
+with several samples or several cubes, a slice chosen by a fraction, rectangles by three
+corners (type 17), adjacency, points with another height
 than width or with a size from the vertex program, drawing into thick tiles or into one
 slice of a depth buffer, dual-source blending and logic operations.
+
+`FETCH4` (instruction 15) gives one channel of the four texels that a filter would mix.
+AMD's R700 manual only names it, so the rules come from other places:
+
+- Order: x is the texel right of the first one, y the one below it, z the one across, w
+  the first one. This is not the order of Direct3D 10.1 and Vulkan. Mesa changes it that
+  way for Evergreen (`tgsi_tex` in `r600_shader.c`; only Cayman has Direct3D's), Wine for
+  the older Fetch4 of Direct3D 9, and Cemu for this chip.
+- Which four: as for a linear filter, half a texel back, whatever the sampler's filter
+  (`AMD_texture_texture4`, Direct3D 10.1 `gather4`). The place keeps eight bits of a
+  fraction and is rounded, not cut off: the R600 and R700 do that
+  ([bug 25871](https://bugs.freedesktop.org/show_bug.cgi?id=25871)). So the last 1/512 before a texel
+  belongs to it already. The CPU's linear filter does not round, because there the
+  difference is less than 1/512 of a color.
+- Always the first level, and no depth comparison (`AMD_texture_texture4`). The edge
+  modes, the offsets and the choice of a slice are those of a sample.
+- Channel: the first one stored. Mesa's authors found that Evergreen ignores the
+  channel order of the texture here. Cemu uses that order. When the two differ, the draw counts as
+  approximate. The card refuses a program that also samples such a texture.
+- Refused by name: cubes, three dimensions and textures with one row.
+
+On the card the place moves to the point where the four texels meet. There no rounding
+can choose others. This holds up to about four million texels from the edge.
 
 Some rules are not proven, so they only count where pictures may be wrong
 (`keep_going`, as in `headless --draw`). A vertex input or a vertex buffer that nothing

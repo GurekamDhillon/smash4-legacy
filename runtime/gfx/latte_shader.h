@@ -527,12 +527,21 @@ private:
       if (op.image >= samplers_.size()) return fail("texture number");
       auto& texture = samplers_[op.image];
       if (!texture.prepare(resources_, op.image, op.sampler, render_targets, memory)) return fail(texture.fault);
-      if (const char* why = op.against(texture.kind())) return fail(why);
+      if (const char* why = op.against(texture.kind(), texture.line())) return fail(why);
       if (op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE) {
         auto whole = [&](unsigned k) { return std::bit_cast<uint32_t>(select(src, op.part(k))); };
         Vec v;
         if (op.opcode == TextureOp::LOAD) { if (!texture.load(whole(0) + op.moved[0] / 2, whole(1) + op.moved[1] / 2, whole(2), whole(3), v)) return fail("texel outside the texture"); }
         else { std::array<uint32_t, 4> size; if (!texture.size(whole(0), size)) return fail("size of a part of a texture with slices"); for (unsigned k = 0; k < 4; ++k) v[k] = std::bit_cast<float>(size[k]); }
+        give(v);
+        continue;
+      }
+      if (op.opcode == TextureOp::FOUR) {
+        auto place = [&](unsigned k, unsigned size) { const float v = select(src, op.part(k)); return op.in_texels ? v : v * float(size); };
+        approximate |= texture.exchanged();
+        texture.shift = {float(op.moved[0]) / 2, float(op.moved[1]) / 2};
+        Vec v;
+        if (!texture.four(place(0, texture.width()), place(1, texture.height()), texture.kind() == Sampler::STACK ? select(src, op.part(2)) : 0.f, v)) return fail("invalid texture coordinates");
         give(v);
         continue;
       }
