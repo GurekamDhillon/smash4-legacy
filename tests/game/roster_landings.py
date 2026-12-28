@@ -27,7 +27,7 @@ def duration(x):
     return x
 
 
-def prepare(roster, moves, ids):
+def prepare(roster, moves, ids, *, reasons=None):
     require(roster["accepted"] is False and moves["accepted"] is False, "unexpected approval")
     by_name = {row["name"]: row for row in roster["fighters"]}
     require(len(by_name) == len(roster["fighters"]) == len(ids), "bad roster")
@@ -35,6 +35,7 @@ def prepare(roster, moves, ids):
     rows = []
     for fighter in moves["fighters"]:
         source = by_name.pop(fighter["name"])
+        require("error" not in source and "error" not in fighter, "incomplete fighter")
         key = source["check"]["id"]
         require(key in ids and ids[key] == source["name"] and key not in checked, "unexpected fighter ID")
         checked.add(key)
@@ -44,18 +45,34 @@ def prepare(roster, moves, ids):
         veteran = fighter["veteran"]
         require(type(veteran) is bool and veteran is source["melee_parameter_input_valid"], "veteran mismatch")
         require(source["motion_parameters_aligned"] is True, "unaligned actions")
-        if source["source_findings"] or not source["native_source_sets"]:
-            review.add(key)
+        issues = set()
+        if source["source_findings"]:
+            issues.add("source_findings")
+        if not source["native_source_sets"]:
+            issues.add("modular_outfit_review" if source.get("modular_sources") is True else "no_native_set")
         native, target = [], []
         require(tuple(m["side"] for m in fighter["moves"]) == SIDES, "missing, reordered or duplicate aerial")
+        used = set()
         for m in fighter["moves"]:
+            require("error" not in m and type(m.get("landing_script")) is bool, "incomplete aerial")
             for action in ("attack", "landing"):
                 link = source["action_keys"][action + "air" + m["side"]]
-                require(type(m[action]) is int and m[action] >= 0 and
-                        link["motion_indices"] == [m[action]], "different motion directory")
-            require(m["attack"] != m["landing"], "one action used twice")
-            if m["flag13_set_then_clear_signature"] is not True or m["attack_timing_review"] is not False:
-                review.add(key)
+                indices = link["motion_indices"]
+                require(type(m[action]) is int and m[action] >= 0 and m[action] not in used
+                        and indices == [m[action]] and type(indices[0]) is int, "different motion directory")
+                used.add(m[action])
+                expected = True if action == "attack" else m["landing_script"]
+                require(link.get("game_script") is expected, "different body script directory")
+            require(m.get("flag13_signature") in ("set_only", "clear_only", "neither", "reverse_only", "paired")
+                    and m["flag13_set_then_clear_signature"] is (m["flag13_signature"] == "paired"),
+                    "missing or contradictory flag signatures")
+            require(type(m.get("attack_field_2")) is int and -128 <= m["attack_field_2"] <= 127
+                    and m["attack_timing_review"] is (m["attack_field_2"] <= 0),
+                    "missing or contradictory action timing")
+            if m["flag13_set_then_clear_signature"] is not True:
+                issues.add("flag_signature")
+            if m["attack_timing_review"] is not False:
+                issues.add("attack_timing")
             native.append(duration(m["native_landing_lag"]))
             if veteran:
                 target.append(duration(m["melee_landing_lag"]))
@@ -63,6 +80,11 @@ def prepare(roster, moves, ids):
                         native[-1] - target[-1] == m["native_minus_melee"], "inconsistent reference")
             else:
                 require("melee_landing_lag" not in m and "auto_reference" not in m, "invented reference")
+        if issues:
+            review.add(key)
+            if reasons is not None:
+                for reason in issues:
+                    reasons.setdefault(reason, set()).add(key)
         rows.append(native)
         if veteran:
             rows.append(target)
@@ -82,8 +104,9 @@ def main():
     require(len(ids) == 58, "unexpected course")
     for p in (args.roster, args.moves):
         require(p.resolve().is_relative_to(ROOT / "private"), "keep input audits private")
+    reasons = {}
     rows, review = prepare(json.loads(args.roster.read_text(encoding="utf8")),
-                           json.loads(args.moves.read_text(encoding="utf8")), ids)
+                           json.loads(args.moves.read_text(encoding="utf8")), ids, reasons=reasons)
     require(len(rows) == 58 + 23, "missing veteran references")
     data = "".join(" ".join(map(str, row)) + "\n" for row in rows)
     if args.pairs:
@@ -100,6 +123,7 @@ def main():
                           getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
     require(test.returncode == 0 and test.stdout.strip() == expected, "landing regression failed")
     print(test.stdout.strip())
+    print("Overlapping fighter counts", json.dumps({k: len(v) for k, v in reasons.items()}, sort_keys=True))
     print(f"Native rows {len(ids)}, veteran references {len(rows)-len(ids)}, source review {len(review)}")
 
 

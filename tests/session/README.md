@@ -167,7 +167,18 @@ the scripted controller ahead of a commit, with deliberate corrections.
 Vanilla requires zero Legacy actions, never calls the Legacy action or
 hitlag hooks and compares all frame hashes to the stock headless reference.
 For Legacy, the six full runs cover all four player timing combinations.
-It schedules synthetic aerial landings every 12 ticks from tick 5. Each
+The fixture uses `DriverMatch::advance_with_events` on every Legacy tick,
+including resimulation. Supply the same `LandingFeedback` and adapter for
+one match. Read one optional event snapshot from the restored guest before
+input sampling into the controls. Its hitlag gates the controls and the
+same events drive `RuntimeAdapter::corrected`. The apply hook consumes the
+resulting effects before the guest step and fills the deterministic action
+digest. A missing or invalid snapshot or rejected write terminates that
+match before stepping. Only the confirmation callback takes a picture's
+tints. The fixture applies effects to its digest only. Retail fighter state
+reads and replay-safe guest writes still require title-specific bindings.
+
+The script schedules synthetic aerial landings every 12 ticks from tick 5. Each
 client checks its corrected landing lag and feedback against its own linear
 script. The parent compares every confirmed action and checks the complete
 green or red fade, including zero feedback in automatic mode. The summary

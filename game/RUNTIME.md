@@ -36,6 +36,24 @@ applying launch. When collision changes the launch vector, use the staged
 procedure in [Defense](DEFENSE.md). Do not run both DI paths. Caller-owned
 effects must be rollback-safe. Present the tint from the corrected frame.
 
+## Ground jump startup
+
+Use `squat` only when the fighter has committed to an ordinary ground
+jump. Supply its original input source on every tick, the animation frame
+(zero at entry), and whether the animation has ended. Resolve special
+items, action changes and ledge departures before supplying the event.
+Omit it after a cancel or takeoff. Pass mapped jump buttons for a button
+jump. For the secondary stick pass its actual vertical sample.
+
+The reference is NTSC 1.02 `ftCo_KneeBend_Anim` before
+`ftCo_KneeBend_Check_ShortHop`, then ordinary `ftCo_Jump_Enter`.
+The input source remains fixed. Releasing both jump buttons or dropping
+the initiating stick strictly below the PlCo +0x7C gate latches a short
+hop until launch. Use the current horizontal stick, facing, and ground
+speed on takeoff. PlCo +0x78 selects the backward animation. Apply the
+returned velocity once, consume the vertical tilt timer (0xFE), and
+start airborne physics according to the fighter's action order.
+
 ## Ordinary falling
 
 Supply `fall` during ordinary airborne physics only. Read self velocity Y

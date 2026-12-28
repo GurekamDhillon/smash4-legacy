@@ -11,6 +11,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #ifdef S4_PROFILE_SLICES
 #include "../../runtime/sched/slice_profile.h"
 #include <map>
@@ -71,6 +76,16 @@ struct Cost {
     uint64_t restore = 0, capture = 0, hash = 0, steps = 0, saved = 0, loaded = 0, switches = 0;
     uint64_t seven = 0, full = 0;
 };
+uint64_t thread_cycles() {
+#ifdef _WIN32
+    ULONG64 value = 0;
+    if (QueryThreadCycleTime(GetCurrentThread(), &value)) return value;
+#endif
+    return 0;
+}
+// Choose once at the window boundary. Regular timing has no per-step
+// counter queries. These records never participate in a release verdict.
+template<bool Profile>
 void window(const driver::Script& script, unsigned repeats) {
     const uint64_t first = driver::frame();
     std::array<driver::Pads,count> pads;
@@ -101,6 +116,7 @@ void window(const driver::Script& script, unsigned repeats) {
         }
         std::array<Point,count> actual;
         Cost t;
+        std::array<uint64_t,depth> elapsed{}, cycles{};
         const auto begin = Clock::now();
         load(first);
         const auto loaded = Clock::now();
@@ -110,6 +126,8 @@ void window(const driver::Script& script, unsigned repeats) {
         for (size_t n = 0; n < count; ++n) {
             const auto before = Clock::now();
             if (n) driver::capture();
+            uint64_t start_cycles = 0;
+            if constexpr (Profile) if (n < depth) start_cycles = thread_cycles();
             const auto captured = Clock::now();
 #ifdef S4_PROFILE_SLICES
             if (trial && n < depth) sched::profile::observe = observe;
@@ -119,6 +137,11 @@ void window(const driver::Script& script, unsigned repeats) {
             sched::profile::observe = nullptr;
 #endif
             const auto stepped = Clock::now();
+            if constexpr (Profile) if (n < depth) {
+                const auto end_cycles = thread_cycles();
+                elapsed[n] = duration(captured, stepped);
+                if (start_cycles && end_cycles > start_cycles) cycles[n] = end_cycles - start_cycles;
+            }
             actual[n] = read_point();
             const auto hashed = Clock::now();
             if (n < depth) {
@@ -143,6 +166,12 @@ void window(const driver::Script& script, unsigned repeats) {
         for (auto v : {t.restore,t.capture,t.steps,t.hash,t.seven,t.full,t.loaded,t.saved,t.switches})
             std::printf(" %llu", (unsigned long long)v);
         std::putchar('\n');
+        if constexpr (Profile) {
+            std::printf("steps %llu %d %u", (unsigned long long)first, port+1, trial);
+            for (auto v : elapsed) std::printf(" %llu", (unsigned long long)v);
+            for (auto v : cycles) std::printf(" %llu", (unsigned long long)v);
+            std::putchar('\n');
+        }
         std::fflush(stdout);
     }
 }
@@ -154,12 +183,14 @@ bool number(const char* arg, unsigned& n) {
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool profile = argc > 1 && std::string_view(argv[argc-1]) == "--step-profile";
+    if (profile) --argc;
     unsigned first = 0, windows = 0, stride = 0, repeats = 0;
     if ((argc != 7 && argc != 8 && argc != 9) || !number(argv[3],first) || !number(argv[4],windows) ||
         !number(argv[5],stride) || !number(argv[6],repeats) || stride < count || !windows || !repeats ||
         windows > 10000 || repeats > 1000 || windows*repeats > 10000 ||
         first + uint64_t(windows-1)*stride + count > 100000000) {
-        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]]\n",stderr);
+        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]] [--step-profile]\n",stderr);
         return 2;
     }
     driver::Script script;
@@ -172,19 +203,21 @@ int main(int argc, char** argv) {
         opts.partial_archives = argv[8];
         std::puts("diagnostic incomplete base title");
     }
-    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns\n", S4_REVISION, S4_COST_DIGEST_MODE,
+    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
 #ifdef S4_PROFILE_SLICES
-                1);
+                1,
 #else
-                0);
+                0,
 #endif
+                profile ? " steps=7" : "");
     std::fflush(stdout);
     if (!driver::start(argv[1],opts)) return 1;
     for (unsigned i = 0; i < windows; ++i) {
         const uint64_t f = first + uint64_t(i)*stride;
         while (driver::frame() < f) checked_step(script.at(driver::frame()));
         if (driver::frame() != f) stop("range");
-        window(script,repeats);
+        if (profile) window<true>(script,repeats);
+        else window<false>(script,repeats);
     }
 #ifdef S4_PROFILE_SLICES
     summary();

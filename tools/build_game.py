@@ -227,6 +227,9 @@ def main():
     ap.add_argument("--game", type=pathlib.Path, help="your .wua or extracted base and update directory")
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
+    ap.add_argument("--local-hot-units", action="store_true", help="tune five units for local x86-64 timing only")
+    ap.add_argument("--local-step-math", action="store_true",
+                    help="use local hot units plus experimental paired RAM and exact rounding paths")
     ap.add_argument("--source-slots", action="store_true", help="check and enable the native numeric slot pilot")
     ap.add_argument("--page-digests", choices=("full","verify","cached","watch","watch_verify"), default="full",
                     help="full scans used memory. cached tracks marked pages, watch also tracks Windows writes. "
@@ -242,6 +245,9 @@ def main():
     ap.add_argument("--other-file", action="store_true", help="for tests: accept a program that is not the target")
     ap.add_argument("--clean", action="store_true")
     args = ap.parse_args()
+    local_cpu = args.local_hot_units or args.local_step_math
+    if local_cpu and args.boot_build:
+        ap.error("local timing requires an optimized build")
     p = args.folder.resolve()
     made = [p / "generated", p / "build", p / "dumps/cross_f.rpx", p / "evidence/run1.txt", p / "evidence/run2.txt"]
     if args.rpx and (not args.build_only or args.game):
@@ -287,6 +293,8 @@ def main():
     report["Generated code"] = "boot build (-O0)" if args.boot_build else "optimized"
     report["Source slots"] = "requested" if args.source_slots else "off"
     report["Return checks"] = "off" if args.fast else "on"
+    if local_cpu:
+        report["Local CPU experiment"] = "hot units and step math" if args.local_step_math else "hot units"
     report["Check"] = "build only" if args.build_only else ("scripted replay" if args.script else "idle replay")
     complete = False
     pending_cache = None
@@ -314,6 +322,8 @@ def main():
         if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
                 "-DS4_PAGE_DIGEST_MODE=" + args.page_digests.upper(), "-DS4_PROFILE_SLICES=OFF",
+                "-DS4_LOCAL_HOT_UNITS=" + ("ON" if local_cpu else "OFF"),
+                "-DS4_LOCAL_STEP_MATH=" + ("ON" if args.local_step_math else "OFF"),
                 "-DS4_SOURCE_SLOTS=" + ("ON" if args.source_slots else "OFF"),
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))

@@ -82,6 +82,14 @@ class TestMoves(unittest.TestCase):
         checks = moves.summarize([f.inspect()])
         self.assertEqual((checks["signature_review"], checks["linked"]), (1, 5))
 
+    def test_marker_order_without_execution_assumptions(self):
+        for expected, pattern in (("set_only", moves.SET), ("clear_only", moves.CLEAR),
+                                  ("reverse_only", moves.CLEAR + moves.SET),
+                                  ("paired", moves.SET + moves.CLEAR), ("neither", (1, 2))):
+            script = words(*pattern, moves.END)
+            self.assertEqual(moves.signature(script), expected)
+            self.assertEqual(moves.probe(script), expected == "paired")
+
     def test_bad_group_disqualifies_all(self):
         f = Fixture("mario")
         f.data[f.params] = f.data[f.params][:-1]

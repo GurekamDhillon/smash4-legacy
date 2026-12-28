@@ -51,6 +51,41 @@ class Roster(unittest.TestCase):
             del files[base+"vbn"]
             self.assertEqual(inspect()["native_source_sets"], [])
 
+    def test_only_verified_spare_and_modular_sources(self):
+        def inspect(actor, count, bodies, pictures, corrupt=None):
+            data, views = {}, {}
+            for slot in bodies:
+                path = f"fighter/{actor}/model/body/c{slot:02}/model."
+                data.update({path+"nud": b"NDP3", path+"nut": b"NTWU", path+"vbn": b" NBV"})
+            for slot in pictures:
+                views[slot] = {kind: [f"{slot}/{kind}"] for kind in hero.outfits.PICTURES}
+                data.update({f"{slot}/{kind}": b"NTWU" for kind in hero.outfits.PICTURES})
+            if corrupt:
+                data[corrupt] = b"bad"
+            return hero.inspect_fighter(Fake(data), actor, {actor: views}, {actor: set(bodies)},
+                                        {}, set(), set(), {}, count)
+
+        row = inspect("roy", 8, range(9), range(8))
+        self.assertEqual(row["extra_body_indices"], [8])
+        self.assertEqual(row["native_source_sets"], list(range(8)))
+        self.assertNotIn("c08/chr_00", row["source_findings"])
+        for actor, count in (("roy", 9), ("roy", None), ("fox", 8)):
+            row = inspect(actor, count, range(9), range(8))
+            self.assertFalse(row["extra_body_indices"])
+            self.assertIn("c08/chr_00", row["source_findings"])
+        row = inspect("roy", 8, range(9), range(8), "fighter/roy/model/body/c08/model.vbn")
+        self.assertFalse(row["extra_body_indices"])
+        self.assertIn("c08/vbn", row["source_findings"])
+        row = inspect("roy", 8, range(7), range(7))
+        self.assertIn("selectable_slots", row["source_findings"])
+        row = inspect("miigunner", 1, range(10), [0])
+        self.assertTrue(row["modular_sources"])
+        self.assertFalse(row["native_source_sets"])
+        self.assertEqual(row["additional_sets_needed"], 10)
+        self.assertFalse(inspect("miigunner", 1, range(10), [0], "0/stock_90")["modular_sources"])
+        self.assertFalse(inspect("miigunner", 1, range(10), [0, 1])["modular_sources"])
+        self.assertFalse(inspect("miigunner", 1, range(1, 11), [0])["modular_sources"])
+
     def test_action_directory_not_incidental_matches(self):
         dash = struct.pack(">I", zlib.crc32(b"dash"))
         run = struct.pack(">I", zlib.crc32(b"run"))

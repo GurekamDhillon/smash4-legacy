@@ -83,6 +83,30 @@ struct Trial {
         deliver(bytes);
     }
 };
+void single_unit(int slot, float x, float y, float dx, float dy, bool immediate) {
+    Trial t(slot,true,LateHints::CoalesceLeftStick);
+    os::Pad held{os::PadKind::GameCube,0,x,y};
+    auto changed = held;
+    changed.left_x += dx;
+    changed.left_y += dy;
+    for (int n : {1,2}) CHECK(t.rx.commit(n,packed(held).data()));
+    CHECK(t.tx.commit(1,packed(held).data()));
+    Packet packet;
+    t.tx.build_commit(1,packet);
+    t.deliver(packet);
+    t.tick();
+    t.tick();
+    CHECK(head == 2 && published == 1 && !t.rx.samples().recent_harm());
+    t.hint(2,changed);
+    t.tick();
+    CHECK(t.peer.counts().rewinds == int(immediate) && published == 1);
+    CHECK(packed(history[2].player[1-slot]) == packed(immediate ? changed : held));
+    CHECK(t.tx.commit(2,packed(held).data()));
+    t.tx.build_commit(2,packet);
+    t.deliver(packet);
+    t.tick();
+    CHECK(published == 2 && packed(history[2].player[1-slot]) == packed(held));
+}
 void edges(int slot) {
     Trial t(slot,true,LateHints::CoalesceLeftStick);
     const int other = 1-slot;
@@ -184,7 +208,16 @@ Counts run(Route route, int ms, bool early, LateHints policy) {
 }
 }
 int main() {
-    for (int slot : {0,1}) edges(slot);
+    for (int slot : {0,1}) {
+        edges(slot);
+        single_unit(slot,.11f,0,.01f,0,false);
+        single_unit(slot,.12f,0,.01f,0,true);
+        single_unit(slot,-.13f,0,.01f,0,true);
+        single_unit(slot,0,.30f,0,-.01f,true);
+        single_unit(slot,0,.66f,0,.01f,true);
+        single_unit(slot,0,-.66f,0,-.01f,true);
+        single_unit(slot,.69f,.20f,.01f,0,true);
+    }
     for (auto route : {Route::Checkpoint,Route::Holds,Route::Drift}) for (int ms : {0,40,80,120}) {
         const auto off = run(route,ms,false,LateHints::Immediate);
         const auto on = run(route,ms,true,LateHints::Immediate);

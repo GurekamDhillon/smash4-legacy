@@ -4,9 +4,23 @@ The driver runs on a single simulation thread. Decode one calibrated 37-byte
 GameCube report with decode_adapter or call windows::read_pad with an XInput
 port. The latter maps button names, uses the SDK trigger threshold, and
 retains full signed stick travel. Apply any user dead zones before encoding.
-Send provisional changes with DriverMatch::provisional between ticks, then
-pass the final sample to advance. Use pack and unpack for offline comparisons
-so that both paths see identical hundredths. Disconnect clears the pad.
+On the simulation thread, use DriverMatch::report for provisional changes
+between ticks and pass the final sample to advance. With a bound device, use
+device_event or adapter_event and latch the local pad before advance. Use pack
+and unpack for offline comparisons so both paths see identical hundredths.
+Disconnect clears the pad.
+
+The sender treats a change in fast-fall eligibility at -0.67 on the wire,
+horizontal shield displacement at ±0.70, and damage-stick deflection after
+filtering through ±0.28 as immediate input edges. Jump edges include main Y
+at +0.67 for tap jump, either Y falling below +0.30 for a short hop, and
+main X at ±0.13 for takeoff facing. Both directions are sent, including
+retractions. The earlier ±0.66 vertical notification remains active.
+This only changes when the
+sender offers a provisional sample. It does not change committed values or
+decide whether a fighter is eligible for an action. The portable subframe
+test checks both directions of each relevant one-unit crossing, including
+a reversal during the analog throttle interval.
 
 Give a PcmPipe to std::ref as the playback callback. It routes one device,
 TV by default. A second pipe can handle the GamePad. ConfirmedAudio owns the

@@ -3,6 +3,7 @@
 // Match is a DriverMatch or DriverPeer, and both references outlive this object.
 #pragma once
 #include "../game/runtime_adapter.h"
+#include <utility>
 
 namespace host {
 template<class Match>
@@ -21,6 +22,22 @@ public:
     LandingFeedback(Adapter& actor, const Match& source) : adapter(actor), match(source) {}
     LandingFeedback(const LandingFeedback&) = delete;
     LandingFeedback& operator=(const LandingFeedback&) = delete;
+
+    bool belongs_to(const Match& source) const { return &source == &match; }
+
+    // Run on each restored simulation pass, before driver::step. Read one
+    // coherent event snapshot. Missing data is distinct from absent fighters.
+    // A failed write is terminal: the host must discard this match.
+    template<class Read, class Apply>
+    [[nodiscard]] bool prepare(int number, const driver::Pads& pads, gameplay::Controls& state,
+                               Read& read, Apply& apply, uint32_t& digest) {
+        const std::optional<gameplay::Events> events = read(number, pads);
+        if (!events) return false;
+        state.push(pads, {(*events)[0].hitlag, (*events)[1].hitlag});
+        gameplay::Effects effects{};
+        if (!corrected(number, state, *events, effects)) return false;
+        return apply(number, std::as_const(state), std::as_const(effects), digest);
+    }
 
     // Use instead of adapter.corrected() in DriverMatch's action callback.
     // Never re-sample controllers. The adapter restores the fighter state

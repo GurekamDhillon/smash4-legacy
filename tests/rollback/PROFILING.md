@@ -100,6 +100,47 @@ checkpoint, six captures, seven steps and seven hashes. `full_ms` adds the
 next capture, step and hash. The separate phase medians need not add up.
 `loaded` counts restored pages and `saved` counts captured pages.
 
+### Finding the expensive replay step
+
+Append `--step-profile` after all positional arguments to `correction_cost`.
+Use the same reader and independent straight log. Each measured cost row
+now has a second row identifying the start, player and repeat, seven wall
+times in nanoseconds and seven thread cycle counts. The reader checks the
+identity, order and sum of the seven times. The eighth forward step stays
+outside the profile. Each `step_profile` entry names the worst trial and
+reports nearest-rank p50, p95, p99 and maximum for that position.
+
+Windows supplies thread cycles when available. A zero counter is omitted
+from the cycle distribution and an empty distribution reports null.
+Thread cycles are diagnostic evidence only. They do not replace wall time.
+Extra clock reads also affect the other phases, including the save and
+hash intervals. Compare instrumented runs separately and repeat without
+the option to measure an optimization. Neither mode can certify a match
+on a partial title.
+
+### Local CPU comparison
+
+Use separate optimized builds on one x86-64 PC. The normal build script
+resets both local options. `--local-hot-units` tunes the five profiled
+units. `--local-step-math` also enables the two exact rounding helpers
+on those units and a two-lane unquantized RAM transfer in the engine.
+With CMake, set both `S4_LOCAL_HOT_UNITS` and `S4_LOCAL_STEP_MATH` to ON
+for the latter experiment. Check for the `-localcpu-stepmath` suffix.
+Keep both experimental configurations local. Preserve the original
+reference, floating-point flags, return checks and page-digest mode.
+Do not compare different revisions without explicitly checking the same
+input and all reference rows.
+
+Run the two fast-path tests from the root, then repeat the diagnostic
+without the step profiler in both orders on the same route.
+
+```powershell
+clang++ -std=c++20 -O3 -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc tests/oracle/single_rounding.cpp -o private/rounding.exe
+private/rounding.exe
+clang++ -std=c++20 -DS4_LOCAL_STEP_MATH -O3 -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc tests/oracle/paired_memory.cpp runtime/ppc/ppc_runtime.cpp -o private/pairs.exe
+private/pairs.exe
+```
+
 * FULL is the default. It scans all used or dirty pages.
 * VERIFY compares both paths and exits 86 on disagreement. A deliberately
   unmarked write to a previously cached page must trigger that failure.

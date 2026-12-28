@@ -42,10 +42,10 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?",
                          lines[0])
     require(match, "unknown diagnostic header")
-    revision, mode, slices = match.groups()
+    revision, mode, slices, profile = match.groups()
     source = re.fullmatch(r"revision ([\w.-]+)", reference[1])
     require(source, "missing reference revision")
     reference_revision = source[1]
@@ -56,8 +56,19 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     values = {key: [] for key in FIELDS}
     totals = None
     buckets = []
+    step_rows = []
+    pending = None
     for line in lines[1:-1]:
-        if line.startswith("reference "):
+        if pending:
+            require(re.fullmatch(r"steps(?: [0-9]{1,20}){17}",line), "missing seven-step record")
+            tick, player, attempt, *fields = map(int,line.split()[1:])
+            require((tick,player,attempt) == pending, "wrong step trial")
+            wall, cycles = fields[:7], fields[7:]
+            require(min(wall) > 0 and sum(wall) == values["steps"][-1] and max(cycles) < 2**64,
+                    "inconsistent step costs")
+            step_rows.append((pending,wall,cycles))
+            pending = None
+        elif line.startswith("reference "):
             row = line[10:]
             require(len(refs) < len(frames), "extra reference")
             f = frames[len(refs)]
@@ -73,6 +84,8 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
             if changed:
                 corrections.append((restore + steps, f, port, trial, restore, steps, capture, hashing, seven, full))
             samples.append((f,trial,port))
+            if profile:
+                pending = (f,port,trial)
             for name, value in zip(FIELDS, nums):
                 values[name].append(value)
         elif re.fullmatch(r"slices \d+ \d+", line) and slices == "1" and totals is None:
@@ -81,6 +94,7 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
             buckets.append(tuple(map(int, line.split()[-2:])))
         else:
             raise ValueError("unexpected diagnostic row")
+    require(not pending, "missing seven-step record")
     require(samples == expected and refs == frames, "missing or unordered correction measurements")
     require((slices == "1") == bool(totals), "missing slice counters")
     if totals:
@@ -92,9 +106,25 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     summary = dict(revision=revision, reference_revision=reference_revision,
                    cross_revision=revision != reference_revision,
                    revision_identified="unknown" not in (revision, reference_revision),
-                   mode=mode, instrumented=bool(totals), partial=partial, samples=len(samples),
+                   mode=mode, instrumented=bool(totals or profile), partial=partial, samples=len(samples),
                    changed=responses, inert=len(samples)-responses, reference_frames=len(frames),
                    compared_points=len(samples)*8, corrected_points=responses*8)
+    if profile:
+        def distribution(data):
+            # Zero is reserved for an unavailable thread counter.
+            ordered = sorted(x for x in data if x)
+            size = len(ordered)
+            def rank(p):
+                return ordered[(size*p - 1)//100] if size else None
+            return dict(samples=size,p50=rank(50),p95=rank(95),p99=rank(99),max=rank(100))
+        by_step = []
+        for i in range(7):
+            (frame,port,trial),wall,cycles = max(step_rows,key=lambda row: row[1][i])
+            by_step.append(dict(step=i+1,wall_ns=distribution(row[1][i] for row in step_rows),
+                                thread_cycles=distribution(row[2][i] for row in step_rows),
+                                worst=dict(frame=frame+i, start=frame, port=port, trial=trial,
+                                           ns=wall[i],thread_cycles=cycles[i] or None)))
+        summary["step_profile"] = by_step
     # Same nearest-rank rule as profile_replay.py. Pair fields before sorting:
     # seven also includes six captures, seven hashes and timer overhead.
     ordered = sorted(r + s for r, s in zip(values["restore"], values["steps"]))

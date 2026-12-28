@@ -21,6 +21,43 @@ class CorrectionTests(unittest.TestCase):
     def read(self):
         return cost.analyze(self.log,self.trace,3000,1,8,1)
 
+    def profile_log(self):
+        self.log[1] += " steps=7"
+        for port in (2, 1):
+            self.log.insert(10 + port, f"steps 3000 {port} 1 " +
+                            ("10 10 10 10 10 10 40 " if port == 2 else "40 10 10 10 10 10 10 ") +
+                            ("0 0 0 0 0 0 0" if port == 2 else "12 13 14 15 16 17 18"))
+
+    def test_seven_step_profile(self):
+        self.profile_log()
+        s = self.read()
+        self.assertTrue(s["instrumented"])
+        self.assertEqual(len(s["step_profile"]),7)
+        last = s["step_profile"][-1]
+        self.assertEqual(last["wall_ns"],dict(samples=2,p50=10,p95=40,p99=40,max=40))
+        self.assertEqual(last["thread_cycles"]["samples"],1)
+        self.assertEqual(last["thread_cycles"]["max"],18)
+        self.assertEqual(last["worst"],dict(frame=3006,start=3000,port=2,trial=1,ns=40,thread_cycles=None))
+        self.log[1] = self.log[1].replace('slices=1','slices=0')
+        del self.log[-3:-1]
+        self.assertTrue(self.read()["instrumented"])
+        self.log.pop(-2)
+        with self.assertRaisesRegex(ValueError,"missing seven-step"):
+            self.read()
+
+    def test_reject_bad_profile(self):
+        self.profile_log()
+        valid = self.log[11]
+        for bad in ["",valid.replace("3000 1","3000 2"),valid.replace("40 ","41 "),
+                    valid.replace("40 10","50 0"),valid+" 0",valid[:-3]+" "+str(2**64)]:
+            self.log[11] = bad
+            with self.assertRaises(ValueError):
+                self.read()
+        self.log[11] = valid
+        self.log[1] = self.log[1].replace(" steps=7","")
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_compares_every_endpoint(self):
         s = self.read()
         self.assertEqual((s["corrected_points"],s["changed"],s["slice_wall_percent"]),(16,2,90))

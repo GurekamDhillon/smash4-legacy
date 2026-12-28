@@ -62,6 +62,11 @@ struct FighterEvents {
     // the fast-fall bit across action changes, landing and rollback.
     struct Fall { float vertical; uint8_t tilt_age; bool fast; };
     std::optional<Fall> fall{};
+    // The fighter identified the input on entry. Keep that source through
+    // the ordinary ground jump. Frame zero is entry, not a release check.
+    enum class JumpSource { Buttons, MainStick, CStick };
+    struct Squat { JumpSource source; float frame; bool animation_done; };
+    std::optional<Squat> squat{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -83,6 +88,8 @@ struct FighterEffects {
     int hitstun_ticks = 0;
     struct Fall { float vertical; bool entered; };
     std::optional<Fall> fall{};
+    struct Takeoff { Jump velocity; bool short_hop, backward; };
+    std::optional<Takeoff> takeoff{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -101,6 +108,7 @@ class RuntimeAdapter {
     };
     struct State {
         std::array<int,driver::PLAYERS> stun{};
+        std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         uint64_t frame = 0; // completed driver frames, zero before the first tick
         uint64_t presentation = 0; // local image identity, excluded from match checks
         Controls controls{};
@@ -115,6 +123,21 @@ class RuntimeAdapter {
 
     bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.squat) {
+            using Source = FighterEvents::JumpSource;
+            const auto& cfg = setup.players[port];
+            const auto& s = cfg.stats;
+            const auto& q = *e.squat;
+            if (e.fall || q.source < Source::Buttons || q.source > Source::CStick ||
+                (q.source == Source::Buttons && !cfg.jump_buttons) ||
+                !(q.frame >= 0 && std::isfinite(q.frame)) ||
+                std::trunc(s.jump_startup_time) != s.jump_startup_time) return false;
+            for (float rate : {s.jump_startup_time, s.jump_h_max_velocity, s.jump_v_initial_velocity,
+                               s.hop_v_initial_velocity})
+                if (!(rate > 0 && rate < 10000)) return false;
+            for (float rate : {s.jump_h_initial_velocity, s.ground_to_air_jump_momentum_multiplier})
+                if (!(rate >= 0 && rate < 10000)) return false;
+        }
         if (e.fall) {
             const auto& stats = setup.players[port].stats;
             if (!std::isfinite(e.fall->vertical)) return false;
@@ -222,6 +245,26 @@ class RuntimeAdapter {
                 out.landing_lag = c.l_cancel[i].land(cfg.stats, *e.landing);
             }
         } else if (e.dodge == DodgeTick::Interrupt) f.dodge.interrupt();
+        auto& hop = state.short_hop[i];
+        if (!e.squat || e.squat->frame == 0) hop = false;
+        if (!busy && e.squat && e.special == SpecialPhase::Outside) {
+            // KneeBend_Anim runs before IASA. Releasing on takeoff is too
+            // late. A prior release stays latched even after pressing again.
+            using Source = FighterEvents::JumpSource;
+            const auto& q = *e.squat;
+            if (q.animation_done || q.frame >= cfg.stats.jump_startup_time) {
+                out.takeoff = {Jump::takeoff(cfg.stats,e.speed,main.x,hop),hop,main.x * e.facing <= -.125f};
+            } else if (q.frame == 0) {
+                if (q.source == Source::Buttons) c.buttons[i].consume_live(edges & cfg.jump_buttons);
+            } else if (e.eligible_press && (e.cancel == Cancel::JumpGrab || e.cancel == Cancel::JumpUpSmash) &&
+                       allow(c.switches,*e.cancel,e.state_age) && c.buttons[i].take(e.eligible_press,out.press)) {
+                hop = false;
+            } else {
+                hop |= q.source == Source::Buttons ? !(pad.buttons & cfg.jump_buttons) :
+                       (q.source == Source::MainStick ? main.y : pad.right_y) < .3f;
+            }
+            busy = true;
+        }
         if (!busy && e.fall && e.special == SpecialPhase::Outside) {
             // ftCommon_CheckFallFast runs BEFORE gravity. PlCo +0x88/+0x8c
             // (NTSC 1.02): inclusive downward threshold, exclusive tilt age.
@@ -295,7 +338,10 @@ class RuntimeAdapter {
             const auto& p = pads.player[i];
             auto& f = state.fighter[i];
             const bool reset = e.new_stock || !e.present || p.kind != f.kind;
-            if (e.new_stock || !e.present) state.stun[i] = 0;
+            if (e.new_stock || !e.present) {
+                state.stun[i] = 0;
+                state.short_hop[i] = false;
+            }
             if (reset) {
                 f = {};
                 controls.reset(i);
