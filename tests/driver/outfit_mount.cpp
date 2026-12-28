@@ -4,6 +4,7 @@
 #include "../../runtime/os/os.h"
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace {
@@ -67,7 +68,49 @@ bool mounted(bool legacy) {
     return true;
 }
 
-bool test(bool expect, const char* game, const char* pack) {
+bool check_packages() {
+    CHECK(equals("content/patch/data/fighter/fox/model/body/c08/packed", "body-eight"));
+    CHECK(equals("content/patch/data/fighter/fox/model/body/c09/packed", std::string(65535, 'P') + "QR"));
+    CHECK(equals("content/patch/data/fighter/fox/model/gun/packed", "shared"));
+    CHECK(equals("content/patch/data/ui/replace/chr/chr_13/packed", "pictures"));
+    for (auto suffix : {"", "(us_en)", "(us_fr)", "(us_sp)"}) {
+        CHECK(equals(std::string("content/patch/data") + suffix + "/param/packed", "changed table"));
+    }
+    return true;
+}
+
+// Exercise the actual packer's complete output, including any shared packages
+// and regional variants, then ensure reopening stock restores every old node.
+bool overlay(const char* game, const char* pack, const std::filesystem::path& root) {
+    std::string problem;
+    CHECK(content::open(game, problem));
+    const int count = content::count();
+    const auto read = [](const std::filesystem::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    const std::string index = "content/patch/resource";
+    auto original = read(std::filesystem::path(game) / "0005000e10144f00_v304" / index);
+    CHECK(!original.empty() && equals(index, original));
+    const char* copy = "overlay-temporary.bin";
+    CHECK(std::filesystem::copy_file(pack, copy));
+    CHECK(content::open(game, problem, false, nullptr, copy));
+    CHECK(std::filesystem::remove(copy));
+    int seen = 0;
+    for (const auto& file : std::filesystem::recursive_directory_iterator(root / "content")) {
+        if (!file.is_regular_file()) continue;
+        const auto path = file.path().lexically_relative(root).generic_string();
+        const auto data = read(file.path());
+        CHECK(!data.empty() && equals(path, data));
+        if (path == index) CHECK(data != original);
+        ++seen;
+    }
+    CHECK(seen > 10);
+    CHECK(content::open(game, problem) && content::count() == count && equals(index, original));
+    content::close();
+    return true;
+}
+bool test(bool expect, const char* game, const char* pack, bool packed) {
     std::string problem;
     os::Options opts;
     opts.game = game;
@@ -93,6 +136,12 @@ bool test(bool expect, const char* game, const char* pack) {
     CHECK(std::filesystem::copy_file(pack, copy));
     CHECK(content::open(game, problem, false, nullptr, copy));
     CHECK(std::filesystem::remove(copy));
+    if (packed) {
+        CHECK(check_packages());
+        CHECK(content::open(game, problem) && mounted(false));
+        CHECK(lookup("content/patch/data/fighter/fox/model/body/c09/packed") < 0);
+        return true;
+    }
     CHECK(mounted(true));
     const auto retained = lookup("content/patch/data/fighter/fox/model/body/c09/model.nut");
     char bytes[3];
@@ -109,6 +158,10 @@ bool test(bool expect, const char* game, const char* pack) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4 || (std::string(argv[1]) != "accept" && std::string(argv[1]) != "reject")) return 2;
-    return test(std::string(argv[1]) == "accept", argv[2], argv[3]) ? 0 : 1;
+    if (argc == 5 && std::string(argv[1]) == "overlay")
+        return overlay(argv[2], argv[3], argv[4]) ? 0 : 1;
+    if (argc != 4) return 2;
+    const std::string mode = argv[1];
+    if (mode != "accept" && mode != "reject" && mode != "packed") return 2;
+    return test(mode != "reject", argv[2], argv[3], mode == "packed") ? 0 : 1;
 }

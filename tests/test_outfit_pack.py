@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from launcher import outfit_pack as pack
 
 
-def resource(entries):
-    """Synthetic named RF rows, with physical package offsets ignored for loose data."""
+def resource(entries, overrides=None):
+    """Synthetic named RF rows. Packed fixtures may supply explicit offsets and flags."""
     labels = bytearray(b"\0")
     rows = bytearray()
     seen = set()
@@ -29,14 +29,16 @@ def resource(entries):
                 continue
             seen.add(prefix)
             folder = depth < len(parts)
-            rows += struct.pack("<6I", 0 if folder else 416, len(labels), 0 if folder else stored,
-                                0 if folder else full, 0, depth | (0x200 if folder else 0x800))
+            key = "/".join(prefix) + ("/" if folder else "")
+            default = (0, 0, 0, 0x200) if folder else (416, stored, full, 0x800)
+            offset, size, decoded, flags = (overrides or {}).get(key, default)
+            rows += struct.pack("<6I", offset, len(labels), size, decoded, 0, depth | flags)
             labels += part.encode("ascii") + (b"/" if folder else b"") + b"\0"
     assert len(labels) < 0x2000
-    body = bytes(8) + rows
+    body = struct.pack("<6I", 0, 0, 0, 0, 0, 0x200) + rows
     strings = 128 + len(body)
     body += struct.pack("<I", 1) + labels.ljust(0x2000, b"\0") + struct.pack("<II", 1, 0)
-    header = struct.pack("<4s10I", b"RF\6\0", 128, 0, 128, len(rows) + 8, 0, 0, len(body), strings, 0, len(seen))
+    header = struct.pack("<4s10I", b"RF\6\0", 128, 0, 128, len(rows) + 24, 0, 0, len(body), strings, 0, len(seen) + 1)
     return header.ljust(128, b"\0") + zlib.compress(body)
 
 

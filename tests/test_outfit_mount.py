@@ -6,11 +6,13 @@ Requires Clang with C++20. On Windows, use an x64 developer environment.
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 import os
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -92,6 +94,87 @@ class Mount(unittest.TestCase):
     def test_freeze_precedence_and_stock_reopen(self):
         title(self.game)
         self.check_both("accept")
+
+    def test_manifest_packages(self):
+        title(self.game)
+        body = "data/fighter/fox/model/body/"
+        files = {body+"c08/packed": b"body-eight", body+"c09/packed": b"P"*65535+b"QR",
+                 "data/fighter/fox/model/gun/packed": b"shared",
+                 "data/ui/replace/chr/chr_13/packed": b"pictures"}
+        for locale in pack.LOCALES:
+            files["data"+locale+"/param/packed"] = b"changed table"
+            files["resource"+locale] = b"RF"+bytes(128)
+
+        def compiled(entries, omit=None, magic=b"S4OUTF2\n"):
+            names = [name for name in entries if name != omit]
+            listing = bytearray(struct.pack("<4sI", b"\x01\x00PL", len(names)).ljust(128,b"\0"))
+            for name in names:
+                listing.extend(name.encode("ascii").ljust(128,b"\0"))
+            blob = bytearray(magic+struct.pack(">I",len(entries)+1))
+            for path, data in sorted({**entries,"patchlist": listing}.items()):
+                name = ("patch/"+path).encode("ascii")
+                blob.extend(struct.pack(">HI",len(name),len(data))+name+data)
+            self.pack.write_bytes(blob)
+
+        compiled(files)
+        run(self.exe, "packed", self.game, self.pack, cwd=self.root)
+        archive = self.root / "test.wua"
+        run(sys.executable, "-B", HERE/"os/make_wua.py", self.game, archive, cwd=self.root)
+        run(self.exe, "reject", archive, self.pack, cwd=self.root)
+        for bad in (body+"c08/packed", "data(us_en)/param/packed", "resource(us_fr)",
+                    "data/ui/replace/chr/chr_13/packed"):
+            compiled({k:v for k,v in files.items() if k != bad})
+            run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        for bad in ("data/code/packed", body+"c07/packed",body+"c08/model.nud",
+                    "data/fighter/other/model/gun/packed","data/fighter/fox/model/hat/c08/packed"):
+            compiled({**files, bad:b"blocked"})
+            run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        compiled(files, omit=body+"c09/packed")
+        run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+        compiled(files, magic=b"S4OUTF1\n")
+        run(self.exe, "reject", self.game, self.pack, cwd=self.root)
+
+    def test_packer_to_native(self):
+        from test_packed_outfits import packed_staging
+        staging_dir = self.root / "layer"
+        packed_staging(staging_dir, self.game)
+        pack.build(staging_dir, self.pack, game=self.game)
+        run(self.exe, "overlay", self.game, self.pack, staging_dir, cwd=self.root)
+
+    def test_presentation_to_native(self):
+        # Extend the presentation fixture to all US languages. Use its fake
+        # fighter, recipes and table, but exercise the real writer and reader.
+        with patch.object(sys, "path", [str(HERE / "presentation"), *sys.path]):
+            import test_overlay as fx
+        fake = fx.Game(self.root / "source")
+        title(self.game)
+        content = self.game / "0005000e10144f00_v304/content"
+        region = f"({fx.REGION})"
+        for lang in pack.LOCALES[1:]:
+            for name in ("param/packed", "ui/replace/chr/chrn_11/packed"):
+                key = f"data{region}/{name}"
+                if (fake.patch / key).exists():
+                    write(fake.patch / f"data{lang}" / name, (fake.patch / key).read_bytes())
+            write(fake.patch / ("resource" + lang), (fake.patch / ("resource" + region)).read_bytes())
+            write(fake.patch / f"data{lang}/ui/replace/chr/chrn_11/packed",
+                  fx.package("ui/replace/chr/chrn_11/", {k:v for k,v in fake.foreign.items()
+                             if k.startswith("ui/replace/chr/chrn_11/")})[0])
+        names = [p.relative_to(fake.patch).as_posix() for p in fake.patch.rglob("*")
+                 if p.is_file() and p.name != "patchlist" and region not in str(p)]
+        from test_packed_outfits import listing
+        write(fake.patch / "patchlist", listing(names))
+        shutil.copytree(fake.patch, content / "patch", dirs_exist_ok=True)
+        staging_dir = self.root / "layer"
+        with patch.object(fx.overlay, "ProcessPoolExecutor", fx.Inline), \
+                patch.object(fx.recolor, "recipes", lambda: fx.RECIPES), \
+                patch.object(fx.tables, "with_new_slots", lambda data, recipes: fx.Overlay.table(data)):
+            self.assertEqual(fx.overlay.main(["--game", str(fake.game), "--update", str(fake.update),
+                                              "--out", str(staging_dir)]), 0)
+        write(self.root / "fixture/tools/presentation/recolors.json", b'{"hero":[]}')
+        with patch.object(pack, "ROOT", self.root / "fixture"):
+            summary = pack.build(staging_dir, self.pack, game=self.game)
+        self.assertEqual((summary["fighters"], summary["tables"]), (1, 4))
+        run(self.exe, "overlay", self.game, self.pack, staging_dir, cwd=self.root)
 
     def test_no_update(self):
         title(self.game, update=False)

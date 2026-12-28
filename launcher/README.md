@@ -46,7 +46,22 @@ For an offline 60-frame startup diagnostic, pass a complete US title and a separ
 python -m launcher.client --profile legacy --boot-check "<complete title>" --legacy-outfits "private/outfit-stage"
 ```
 
-The launcher expects a **directory** whose only child is `patch/`. The temporary pack and saves are isolated inside the Legacy report folder and removed after this run. The original title stays untouched. Ordinary startup uses no overlay. Vanilla, update-only probes and peer sessions cannot select this option.
+Pass the root of one of the two layouts below. The launcher removes the temporary pack and saves from its private Legacy report folder after the check. It leaves the original title untouched. Ordinary startup uses no overlay. Vanilla, update-only probes and peer sessions cannot select this option.
+
+### Packed overlay
+
+Use the complete output folder from [Peace’s overlay builder](../docs/presentation/OVERLAY.md) with the parent of the extracted US base game and v304 update. A WUA cannot supply the individual update files for this check.
+
+```text
+python -m launcher.client --profile legacy --boot-check "<extracted title parent>" --legacy-outfits "private/overlay"
+```
+
+* Keep `overlay.json` next to `content/`. The launcher checks the exact file list, byte lengths and SHA-256 digests in the receipt, including every original update file replaced by the overlay. If the source files changed, regenerate the overlay on that installation. Use only an overlay you built locally. The receipt checks consistency and cannot authenticate an author.
+* Keep the four resource indexes, four regional parameter packages, patch list, paired body packages, parts and UI packages together under `content/patch/`. The launcher checks package names, folder sizes, indexed body model ranges and agreement of the four decoded character tables. Only the `patch/` entries reach the guest. Never share the generated files.
+
+### Loose staging
+
+Use a directory containing only `patch/` with an extracted title or WUA.
 
 * Supply `patch/resource` and `patch/data/param/ui/ui_character_db.bin`, plus the same pair for each of `(us_en)`, `(us_fr)` and `(us_sp)`. For example, `patch/resource(us_en)` corresponds to `patch/data(us_en)/param/ui/ui_character_db.bin`. The four decoded character tables must agree.
 * Stage both `model.nud` and `model.nut` for each supported fighter under both `patch/data/fighter/<fighter>/model/body/c08/` and `c09/`. Include the other indexed files for those slots. Eight-player bodies use paired `l08/` and `l09/` directories. Matching portrait and stock textures can also be staged. The guest sees these files under `/vol/content/patch/`.
@@ -58,6 +73,7 @@ Run the synthetic checks without a game or controller. The mount test builds a s
 
 ```text
 python -B tests/test_outfit_pack.py
+python -B tests/test_packed_outfits.py
 python -B tests/test_outfit_mount.py
 python -B tests/test_launcher_profiles.py
 ```
