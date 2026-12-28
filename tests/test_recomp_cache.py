@@ -46,6 +46,7 @@ class CacheTests(unittest.TestCase):
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text(task, "ascii")
         if task == "generate":
+            self.worker_count = args[args.index("--jobs") + 1]
             self.gen.mkdir(parents=True, exist_ok=True)
             files = ["code_0000.cpp", "table_000.cpp", "game.cpp"]
             for name in [*files, "game.h"]:
@@ -115,9 +116,16 @@ class CacheTests(unittest.TestCase):
 
     def test_settings_force_and_source_bytes(self):
         self.step()
-        self.assertIsNotNone(self.step(jobs=2))
-        self.assertIsNone(self.step(jobs=2))
+        self.assertEqual(self.worker_count, 1)
+        for jobs in (2, 4, 32, 1):
+            self.assertIsNone(self.step(jobs=jobs))
+            self.assertEqual(self.commands, [])
+        # A change to the actual unit boundaries still invalidates the receipt.
+        other = cache.Generation(self.code, self.source, self.gen,
+                                 ["--jobs", 4, "--words-per-file", 6999], self.sha1())
+        self.assertIsNone(other.lookup())
         self.assertIsNotNone(self.step(jobs=2, force=True))
+        self.assertEqual(self.worker_count, 2)
         self.source.write_bytes(b"different synthetic program")
         self.assertIsNotNone(self.step(jobs=2))
         self.assertIsNone(self.step(jobs=2))

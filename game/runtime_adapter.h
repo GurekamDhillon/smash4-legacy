@@ -2,6 +2,7 @@
 // One timeline per simulation. Fighter events come from the action and stage
 // resolvers, never from an inferred state ID or a controller gesture alone.
 #pragma once
+#include "ground_motion.h"
 #include "techniques.h"
 #include "influence.h"
 #include "shield.h"
@@ -67,6 +68,7 @@ struct FighterEvents {
     enum class JumpSource { Buttons, MainStick, CStick };
     struct Squat { JumpSource source; float frame; bool animation_done; };
     std::optional<Squat> squat{};
+    std::optional<ground::Snapshot> ground_motion{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -90,6 +92,7 @@ struct FighterEffects {
     std::optional<Fall> fall{};
     struct Takeoff { Jump velocity; bool short_hop, backward; };
     std::optional<Takeoff> takeoff{};
+    std::optional<ground::Motion> ground_motion{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -123,6 +126,8 @@ class RuntimeAdapter {
 
     bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.ground_motion && (e.fall || e.squat ||
+            !ground::valid(setup.players[port].stats,*e.ground_motion))) return false;
         if (e.squat) {
             using Source = FighterEvents::JumpSource;
             const auto& cfg = setup.players[port];
@@ -317,6 +322,10 @@ class RuntimeAdapter {
             (!e.cancel || (*e.cancel != Cancel::DashAttackUpSmash &&
                            allow(c.switches, *e.cancel, e.state_age))))
             c.buttons[i].take(e.eligible_press, out.press);
+        // Walk/wait physics runs only after action interrupts have lost.
+        if (e.ground_motion && !busy && !jump && !e.dash.dash_attack &&
+            out.turn == Turn::None && !out.press.buttons)
+            out.ground_motion = ground::step(cfg.stats,*e.ground_motion,e.speed,main.x);
     }
 
     bool process(uint64_t n, const driver::Pads& pads, const Events& event,

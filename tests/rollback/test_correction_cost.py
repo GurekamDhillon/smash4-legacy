@@ -21,6 +21,15 @@ class CorrectionTests(unittest.TestCase):
     def read(self):
         return cost.analyze(self.log,self.trace,3000,1,8,1)
 
+    def test_prediction_modes_are_distinguishable(self):
+        self.assertEqual(self.read()["prediction"],"opposite_x")
+        self.profile_log()
+        self.log[1] += " prediction=held"
+        self.assertEqual(self.read()["prediction"],"held")
+        self.log[1] += " prediction=held"
+        with self.assertRaisesRegex(ValueError,"diagnostic header"):
+            self.read()
+
     def profile_log(self):
         self.log[1] += " steps=7"
         for port in (2, 1):

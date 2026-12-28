@@ -200,16 +200,19 @@ def program(args, folder, common, report):
 
 def generate(rpx, gen, log, jobs, report, force=False):
     """Reuse only byte-verified generated files. CMake and the requested replay always run."""
-    settings = ["--jobs", min(jobs, 4), "--words-per-file", 7000]
+    # Job count schedules existing chunks. recomp.py partitions before
+    # pool.map and consumes results in order. Keep the common four-worker
+    # receipt key for compatibility even when reducing CPU use mid-build.
+    layout = ["--words-per-file", 7000]
     expected = report["Program sha1"]
-    cache = recomp_cache.Generation(ROOT / "recomp", rpx, gen, settings, expected)
+    cache = recomp_cache.Generation(ROOT / "recomp", rpx, gen, ["--jobs", 4, *layout], expected)
     facts = None if force else cache.lookup()
     if facts is not None:
         report["Recompiler"] = "verified existing outputs"
         return facts, None
     cache.invalidate()
     report["Recompiler"] = "fresh generation"
-    code = run([sys.executable, ROOT / "recomp/recomp.py", rpx, gen, *settings], log)
+    code = run([sys.executable, ROOT / "recomp/recomp.py", rpx, gen, "--jobs", min(jobs, 4), *layout], log)
     if code:
         raise Failed("the recompiler did not finish cleanly:\n" + tail(log))
     try:

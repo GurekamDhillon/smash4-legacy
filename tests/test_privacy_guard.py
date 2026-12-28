@@ -1,11 +1,13 @@
 """Regression checks in disposable repositories with invented data only."""
 import json
 import pathlib
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -39,6 +41,31 @@ class PrivacyCheck(unittest.TestCase):
 
     def test_clean(self):
         self.expect(0, "OK:")
+
+    def test_ignore_exceptions_and_tracked_probe(self):
+        with (self.repo / ".gitignore").open("a", encoding="utf-8") as rules:
+            rules.write("\n!test.dat\n")
+        (self.repo / "test.gcm").write_bytes(b"fixture")
+        self.git("add", "-f", ".gitignore", "test.gcm")
+        output = self.expect(1, "not ignored by git: test.dat")
+        self.assertIn("not ignored by git: test.gcm", output)
+        self.assertEqual(output.count("not ignored by git:"), 2)
+
+    def test_ignore_batch(self):
+        probe = runpy.run_path(str(self.check))["not_ignored"]
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            self.assertEqual(probe(["test.gcm", "test.dat", "model.vbn"]), [])
+            run.assert_called_once()
+        self.assertEqual(probe(["one.txt", "two.txt"]), ["one.txt", "two.txt"])
+
+    def test_ignore_batch_errors(self):
+        probe = runpy.run_path(str(self.check))["not_ignored"]
+        for code, out in ((0, b"test.dat"), (0, b"other.dat\0"), (1, b"test.dat\0"),
+                          (0, b"test.dat\0test.dat\0"), (128, b"test.dat\0")):
+            result = subprocess.CompletedProcess(["git"], code, stdout=out)
+            with self.subTest(code=code, out=out), mock.patch.object(subprocess, "run", return_value=result):
+                with self.assertRaises(subprocess.CalledProcessError if code == 128 else ValueError):
+                    probe(["test.dat"])
 
     def history_only(self, tree):
         # A merge containing files absent from either parent, deleted again
