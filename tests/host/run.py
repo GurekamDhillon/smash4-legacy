@@ -1,4 +1,4 @@
-"""Headless host selection contract. No title, devices, network or generated game code.
+"""Headless host and in-memory peer contracts. No title, devices, sockets or generated game code.
 
 python tests/host/run.py --dependencies <same local directory as S4_DEPENDENCIES>
 Requires clang and clang++ on PATH. All outputs go to build/host-menu.
@@ -32,6 +32,11 @@ def main():
                     "-I", ROOT / "runtime/ppc", "-I", mono, ROOT / "tests/host/menu_bridge.cpp",
                     ROOT / "net/session_types.cpp", obj, "-o", exe], cwd=OUT, env=env, check=True)
     subprocess.run([exe], cwd=OUT, env=env, check=True, timeout=30)
+    peer = OUT / ("peer_controls.exe" if os.name == "nt" else "peer_controls")
+    subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off",
+                    "-I", ROOT / "runtime/ppc", ROOT / "tests/host/peer_controls.cpp",
+                    ROOT / "net/input_transport.cpp", "-o", peer], cwd=OUT, env=env, check=True)
+    subprocess.run([peer], cwd=OUT, env=env, check=True, timeout=30)
     if os.name == "nt":
         for test in ("xinput_provider", "audio_output"):
             native = OUT / f"{test}.exe"

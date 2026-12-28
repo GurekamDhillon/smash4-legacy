@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-27T20:50:56.069Z",
+  "updated": "2026-12-28T01:55:17.155Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -493,9 +493,14 @@
       "note": "The Windows x64 build ran the C++ comparison at both optimization levels. Git 2.28, Python 3.12.9, CMake 4.2.3, Ninja 1.13, Clang 23.1.7 and SDK 10.0.26100.0 are recorded."
     },
     "invalid-inputs": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "Wrong executables, malformed logs and incomplete folders are covered. Disc revision and truncation controls still need a complete run."
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-28T01:55:17.155Z",
+      "revision": "f53258d2e3bf4cdd16cb0f82470aa8670c7b6806",
+      "proof": "tests/test_bad_inputs.py",
+      "note": "Two independent runs with Clang passed all four fixture groups without skips. Wrong updates and revisions, empty, truncated and mislabeled images failed safely. Existing outputs survived.",
+      "review": "Checked against test output",
+      "environment": "simulation"
     },
     "source-privacy": {
       "state": "pass",
@@ -556,11 +561,11 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-27T20:50:56.069Z",
-      "revision": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
+      "at": "2026-12-28T01:53:26.229Z",
+      "revision": "e2c56cc9b4706d61f4a907803b48d0bc0e82603f",
       "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial",
-      "note": "On the partial title, 384/384 confirmed outputs agreed over four two-process UDP runs. At 80 ms one way, immediate hints replayed 164 frames, grouped stick updates 135 and hints off 137. At 120 ms, seven replays plus a forward frame took 139.30 and 148.80 ms at median. All 141 correction ticks missed 12 ms. Scripted input and delay on one PC."
+      "note": "Partial title only. Median restore plus seven steps fell from 78.28 to 58.83 ms across 60 trials per build. All 960 comparisons agreed. The CMake rebuild matched another 240 outputs at 54.82 ms median. All 150 trials missed 12 ms. Real-match timing remains open."
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -754,12 +759,12 @@
       "milestone": "integration"
     },
     "crouch-cancel": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Pre-hit crouching and late down input are separate in standalone tests. Match reactions still require verification.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/defense_rewind.cpp"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Replayed two impacts with pre-hit crouch versus standing, held versus fresh down and secondary stick priority. Checked hitlag, knockback and SDI reset. Floor resolution remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "smash-di": {
       "state": "active",
@@ -1106,11 +1111,11 @@
     },
     "wavedash-left": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Leftward takeoff dodge and floor landing tested with reference rules. Target slide distance and real floor contacts remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Jump takeoff into a floor landing returned the expected signed slide speed and recovery through a seven-frame correction. Contact is scripted. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "wavedash-right": {
       "state": "active",
@@ -1138,59 +1143,59 @@
     },
     "landing-neutral": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised neutral aerial landing lag from all 23 reference rows, automatic reduction, manual miss and corrected success. Actual active windows, autocancel and follow-ups remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "landing-forward": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised forward aerial landing lag from all 23 reference rows, automatic reduction, manual miss and corrected success. Actual active windows, autocancel and follow-ups remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "landing-back": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised back aerial landing lag from all 23 reference rows, automatic reduction, manual miss and corrected success. Actual active windows, autocancel and follow-ups remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "landing-up": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised up aerial landing lag from all 23 reference rows, automatic reduction, manual miss and corrected success. Actual active windows, autocancel and follow-ups remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "landing-down": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports exercised down aerial landing lag from all 23 reference rows, automatic reduction, manual miss and corrected success. Actual active windows, autocancel and follow-ups remain open.",
-      "proof": "tests/game/rule_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "perfect-pivot": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both facings distinguished neutral return, held direction and renewed reversal. Slide physics and action access need live fighter traces.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Seven-frame correction restored a fresh reverse, held direction, neutral pivot and reverse jump. The host still supplies legal windows and applies movement. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "turn-priority": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Injected flicks and competing jump, dodge and pivot edges were replayed on both ports. Still need to compare the actual facing and velocity.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Seven-frame correction restored a fresh reverse, held direction, neutral pivot and reverse jump. The host still supplies legal windows and applies movement. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "b-reverse": {
       "state": "active",
@@ -1202,27 +1207,27 @@
     },
     "wavebounce": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Back, special and opposite flick preserved the original facing while reversing speed in the adapter. Real move bindings remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Replayed before and after special inputs. Horizontal speed reversed once and the wavebounce preserved facing. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "dacus": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "A fresh up smash retained speed at ages 0 and 1 and failed at 2. Held inputs did not repeat. Target slide measurements remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Tested dash attack ages zero, one and two, preserved slide speed and a conflicting air dodge through a late peer correction. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "dash-cancel-priority": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Both ports tested conflicts, held inputs and the two-tick cutoff. Real up-smash and dash-attack transitions still need validation.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Tested dash attack ages zero, one and two, preserved slide speed and a conflicting air dodge through a late peer correction. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "waveland": {
       "state": "active",
@@ -1789,59 +1794,59 @@
     },
     "dash-dance": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "On both ports and facings, consecutive opposite flicks produced another reverse dash. Holding the previous direction did not request a pivot slide. Live dash windows and fighter movement still need comparison.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Seven-frame correction restored a fresh reverse, held direction, neutral pivot and reverse jump. The host still supplies legal windows and applies movement. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "rar": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "The adapter recognized a reverse jump on a jump edge after a turn, including replayed inputs. The test supplies turn eligibility. A real back aerial, retained forward speed and takeoff facing remain unverified.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Seven-frame correction restored a fresh reverse, held direction, neutral pivot and reverse jump. The host still supplies legal windows and applies movement. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "jump-cancel-grab": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Both ports accepted a supplied jump-grab cancel press only with its option enabled across the 32 switch settings. A held press did not repeat. Actual jump startup, grab execution and disabled jump behavior remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Isolated this switch on and off against the other four. The eligible two-tick buffered press was consumed once. Action animations and item effects remain untested. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "jump-cancel-up-smash": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Both ports gated a supplied jump-to-up-smash event on its own switch across all 32 settings. The test did not drive fighter startup frames or verify the up smash itself.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Isolated this switch on and off against the other four. The eligible two-tick buffered press was consumed once. Action animations and item effects remain untested. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "glide-toss": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Across all 32 option combinations the adapter consumed an eligible glide-toss press only when enabled. Item possession, roll timing, release and slide distance remain unverified.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Isolated this switch on and off against the other four. The eligible two-tick buffered press was consumed once. Action animations and item effects remain untested. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "teeter-cancel": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "Across both ports and 32 option combinations a supplied teeter-cancel input was accepted only when enabled. Live edge detection, interruption timing and ordinary teeter recovery remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Isolated this switch on and off against the other four. The eligible two-tick buffered press was consumed once. Action animations and item effects remain untested. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "taunt-cancel": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "All 32 switch combinations gated the supplied taunt-cancel press independently on both ports. Holding the button did not repeat it. Actual taunt interruption boundaries remain open.",
-      "proof": "tests/game/gesture_fixture.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "fixture"
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Isolated this switch on and off against the other four. The eligible two-tick buffered press was consumed once. Action animations and item effects remain untested. Scripted fighter events on both ports and facings. Real match verification pending."
     },
     "run-momentum": {
       "state": "active",
@@ -1866,6 +1871,46 @@
       "proof": "tests/game/techniques.cpp",
       "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
       "milestone": "fixture"
+    },
+    "extended-dash-dance": {
+      "state": "active",
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "The final eligible reverse and an expired window gave different action requests after rewind. Stock mode stayed unchanged. Scripted fighter events on both ports and facings. Real match verification pending."
+    },
+    "pivot-grab": {
+      "state": "active",
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Checked immediate, delayed, interrupted and expired grabs and the facing after a reversal. A consumed grab did not repeat. Scripted fighter events on both ports and facings. Real match verification pending."
+    },
+    "foxtrot": {
+      "state": "active",
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Verified forward flicks after neutral and tilt with held and disabled controls. The adapter requested another dash only in the permitted window. Scripted fighter events on both ports and facings. Real match verification pending."
+    },
+    "hitlag": {
+      "state": "active",
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Replayed two impacts with pre-hit crouch versus standing, held versus fresh down and secondary stick priority. Checked hitlag, knockback and SDI reset. Floor resolution remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+    },
+    "multihit-defense": {
+      "state": "active",
+      "milestone": "integration",
+      "at": "2026-12-28T01:48:55.761Z",
+      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
+      "proof": "tests/host/peer_controls.cpp",
+      "note": "Replayed two impacts with pre-hit crouch versus standing, held versus fresh down and secondary stick priority. Checked hitlag, knockback and SDI reset. Floor resolution remains open. Scripted fighter events on both ports and facings. Real match verification pending."
     }
   },
   "events": [
@@ -2892,6 +2937,22 @@
       "source": "7ba0f8621e57dd705c4d0263431f1b6704d5cc0b",
       "name": "Timed 141 corrections across four peer runs",
       "note": "On the partial title, 384/384 confirmed outputs agreed over four two-process UDP runs. At 80 ms one way, immediate hints replayed 164 frames, grouped stick updates 135 and hints off 137. At 120 ms, seven replays plus a forward frame took 139.30 and 148.80 ms at median. All 141 correction ticks missed 12 ms. Scripted input and delay on one PC."
+    },
+    {
+      "at": "2026-12-28T01:48:55.761Z",
+      "id": "foxtrot",
+      "name": "Replayed 284 seven-frame movement and defense corrections",
+      "note": "All 2,272 simulated ticks agreed. Tested both players and both facings with 164 expected changes and 120 negative controls. Includes foxtrot, pivot grab and extended dash dance. No live-match credit.",
+      "author": "Hero",
+      "source": "c59d28d58ada4a0827b06fc26a7942d8b86d7253"
+    },
+    {
+      "at": "2026-12-28T01:53:26.229Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "e2c56cc9b4706d61f4a907803b48d0bc0e82603f",
+      "name": "Tested CPU tuning across 150 corrections",
+      "note": "Partial title only. Median restore plus seven steps fell from 78.28 to 58.83 ms across 60 trials per build. All 960 comparisons agreed. The CMake rebuild matched another 240 outputs at 54.82 ms median. All 150 trials missed 12 ms. Real-match timing remains open."
     }
   ]
 }

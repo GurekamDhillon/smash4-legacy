@@ -116,6 +116,25 @@ if(S4_GENERATED)
     endif()
   endforeach()
   string(REPLACE ";" " " shown "${exact}")
+  option(S4_LOCAL_HOT_UNITS "Tune five profiled generated units to this CPU for local experiments" OFF)
+  if(S4_LOCAL_HOT_UNITS)
+    if(S4_BOOT_BUILD OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
+       NOT (CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64" OR
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$"))
+      message(FATAL_ERROR "Local CPU comparison requires a native x86-64 optimized build")
+    endif()
+    # Specific to the current private generator layout. Keep all FP rules
+    # and return checks unchanged. Never label this build as portable.
+    foreach(unit 0819 0820 0829 0831 0837)
+      set(hot "${S4_GENERATED}/code_${unit}.cpp")
+      if(NOT hot IN_LIST generated)
+        message(FATAL_ERROR "Missing profiled unit ${unit}. Disable S4_LOCAL_HOT_UNITS for other layouts.")
+      endif()
+      set_property(SOURCE "${hot}" APPEND PROPERTY COMPILE_OPTIONS -march=native)
+    endforeach()
+    string(APPEND shown " local-hot-units")
+    string(APPEND S4_REVISION "-localcpu")
+  endif()
   target_compile_definitions(correction_cost PRIVATE
     S4_REVISION="${S4_REVISION}" S4_COST_DIGEST_MODE="${S4_PAGE_DIGEST_MODE}")
   if(S4_PROFILE_SLICES)

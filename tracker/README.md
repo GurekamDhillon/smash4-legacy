@@ -8,6 +8,16 @@ Run `node verify.cjs` for isolated local checks and `node verify.cjs --live` for
 
 ## Live data
 
+The visible tracker checks for changes every 30 seconds. It also refreshes
+after tab resume, browser history restoration or network reconnection. A
+failed or partial refresh gets one early retry after five seconds. If the
+first request is still running on wake, one follow-up runs when it settles.
+Background tabs suspend the timer. Hover over the refresh button to see
+the public main and Hero commit IDs and any unavailable inputs. A report
+timestamp records the last evidence change and may be older than a PR.
+The GitHub fallback explicitly requests the 50 most recently updated PRs.
+An older report cannot replace a newer on-screen result.
+
 Pages Functions run from this directory with `public` as the only static root. Keep the local Wrangler configuration, Relay namespace ID, access credentials and personal shortcuts out of Git. Existing installations already have a configuration. The local private-config helper is for initial setup only.
 
 The public progress endpoint reads GitHub main and hero/full-build, the Relay project feed and read-only project 1 records for all four members. It merges published commits by SHA. The private endpoint checks a separate read-only credential against the two existing viewer digests or the viewer digests from Peace’s and T26’s one-time registrations and returns the filtered activity summaries for 24 hours. The client keeps the credential in its session and immediately removes the URL fragment. Never post those links. Unpublished branch and member details stay out of the public response.

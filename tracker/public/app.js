@@ -1,5 +1,6 @@
 import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
+import {startRefresh,feedState} from './refresh.mjs'
 import {teamScore,checkShare} from './team-score.mjs'
 import {milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
@@ -354,15 +355,14 @@ function init(){
     if(e.target===popup && (e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))close()
   }
   window.onhashchange=()=>route()
-  $('#sync').onclick=sync
 }
 async function get(url) {
   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(18000)})
   if(!r.ok)throw Error('Fetch failed')
   return r.json()
 }
-function render(report) {
-  board=score(course,report,digest)
+function render(report,evaluated=score(course,report,digest)) {
+  board=evaluated
   blockers(board,labels,icon)
   latest=report
   overview()
@@ -415,7 +415,7 @@ async function sync() {
   b.disabled=true
   $('#sync span').textContent='Syncing'
   const notice=$('#notice')
-  let connected=false
+  let state='Offline'
   try {
     if(!board) {
       const [plan,snapshot]=await Promise.all([get('/course.json'),get('/verified.json')])
@@ -425,7 +425,15 @@ async function sync() {
       for(const s of course.stages)$('#stage').add(new Option(s.name,s.id))
       render(snapshot)
     }
-    const [data]=await Promise.all([get('/api/progress'),loadRows(sessionStorage.getItem(scoped))])
+    let view
+    try{view=sessionStorage.getItem(scoped)}catch{}
+    const [data]=await Promise.all([get('/api/progress'),loadRows(view)])
+    // Validate before mutating the live timeline, point bars or PR cards.
+    // A failed fetch may still return HTTP 200 with the bundled fallback.
+    if(!data.report||!Array.isArray(data.commits)||!Array.isArray(data.pulls))throw Error('Incomplete feed')
+    const next=score(course,data.report,digest)
+    const older=Date.parse(next.updated)<Date.parse(latest.updated)
+    if(feedState(data)==='Offline')throw Error('All sources unavailable')
     if(Array.isArray(data.pulls)&&(data.pulls.length||data.feedOnline||data.prOnline)){
       hourly=activityHours(data.pulls,data.commits,Date.now())
       teamWork=workSummary(data.pulls,data.commits)
@@ -436,35 +444,32 @@ async function sync() {
     relay=!!data.relay
     branchOnline=!!data.branchOnline
     glory=data.glory||null
-    signals=data.signals||{}
+    if(!older)signals=data.signals||{}
     lastBuild=data.buildStatus
     integration(data)
-    if(!data.report)throw Error('No report received')
-    if(Date.parse(data.report.updated)<Date.parse(latest.updated)){overview();activity()}
-    else if(JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report)
+    if(!older&&JSON.stringify(data.report)!==JSON.stringify(latest))render(data.report,next)
     else { overview();activity() }
     scoreChange()
-    connected=!!(branchOnline||relay||data.feedOnline)
+    state=older?'Partial':feedState(data)
     notice.hidden=true
-    b.title='Last checked '+new Date().toLocaleTimeString()+' · Refresh'
-    $('#age').textContent=(connected?'Checked ':'Cached · ')+new Date().toLocaleTimeString()+' · Report '+date(board.updated,true)
+    const stamp=new Date(data.checkedAt||Date.now()).toLocaleTimeString()
+    const refs=['main','hero'].flatMap(k=>/^[a-f0-9]{40}$/.test(data.heads?.[k])?[k+' '+data.heads[k].slice(0,7)]:[])
+    const issues=[!data.branchOnline&&'Hero branch',data.mainOnline===false&&'main',
+      (older||data.reportOnline===false)&&'test report',!data.relay&&'local activity',
+      data.feedOnline===false&&'Relay feed',!data.prOnline&&'PR list'].filter(Boolean)
+    b.title=['Last checked '+stamp,...refs,...(issues.length?['Waiting for '+issues.join(', ')]:[]),'Refresh'].join(' · ')
+    $('#age').textContent=(state==='Live'?'Checked ':'Partial · ')+stamp+' · Report '+date(board.updated,true)
   }catch(e) {
     notice.textContent=board?'Showing the last checked snapshot. Live results are unavailable or could not be validated.':'Results unavailable. No progress can be verified until the report loads.'
     notice.hidden=false
     b.title='Check again'
   } finally {
     showBuild(lastBuild)
-    $('#sync span').textContent=connected?(branchOnline&&relay?'Live':'Partial'):'Offline'
-    b.classList.toggle('offline',!connected)
+    $('#sync span').textContent=state
+    b.classList.toggle('offline',state!=='Live')
     b.disabled=false
   }
+  return state==='Live'
 }
 init()
-sync()
-let timer
-function listen(){
-  clearInterval(timer)
-  if(!document.hidden)timer=setInterval(sync,30000)
-}
-document.addEventListener('visibilitychange',()=>{listen();if(!document.hidden)sync()})
-listen()
+$('#sync').onclick=startRefresh(sync)
