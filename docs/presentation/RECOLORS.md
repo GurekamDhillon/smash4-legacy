@@ -35,7 +35,22 @@ at the sheet.
 - Maps of the surface's shape and light ramps are recognized and left alone.
 - Texture IDs have the costume slot in them. A new outfit gets IDs of its own in textures and models, so both can be on
   screen. The game's face animations have no textures or IDs, so they are copied.
+- Weapons and other parts with a folder for each costume, such as the gun of Samus or the kart of Bowser Jr., are painted with
+  the same recipe.
 - Portraits get an ID that starts with `0x2A`, and the game's own start with `0x28`. Whether the menus care is not known.
+
+## Voices
+
+Seven fighters have more than one voice, or sounds of their own for some costumes. The game's program goes from the slot to the
+voice, and a new outfit has to look like the costume its slot sounds like. The tool refuses a recipe that does not.
+
+| Fighter | Which voice | So slots 8 and 9 are made from |
+|---|---|---|
+| Wii Fit Trainer, Robin, Cloud, Corrin | Even or odd slot | An even and an odd one |
+| Bayonetta, Olimar | The first four, or all after them | Bayonetta's first look, and Alph |
+| Bowser Jr. | A file for each of the first eight. Without one, that of slot 0 | Bowser Jr. himself |
+
+Little Mac has 16 of his own. This was read from the program and has not been heard.
 
 ## Miis
 
@@ -47,7 +62,7 @@ does not show the suit.
 ## Host hook needed
 
 The game has to know that slots 8 and 9 exist. [TABLES.md](TABLES.md) has the table that says so, and makes one with ten for
-everybody. The files of the new outfits also have to be in the update's index, which nothing here writes yet. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
+everybody. [The overlay](OVERLAY.md) puts it all together for the host. On `Confirm`, [outfit selection](OUTFITS.md) already gives the ID of the
 outfit.
 
 ## Checks

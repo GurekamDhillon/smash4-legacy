@@ -108,6 +108,13 @@ class Fake:
         return self.files[path]
 
 
+class FakeWithFolders:
+    """The same with a row for each folder, as a real index has."""
+    def __init__(self, fake):
+        self.files = dict.fromkeys(sorted({p.rsplit("/", 1)[0] + "/" for p in fake.files} | set(fake.files)))
+        self.read = fake.files.__getitem__
+
+
 class Textures(unittest.TestCase):
     def setUp(self):
         self.random = np.random.default_rng(1)
@@ -208,6 +215,20 @@ class Outfits(unittest.TestCase):
             with self.assertRaises(dump.Invalid):
                 recolor.recipes(path)
 
+    def test_voices_fit(self):
+        """Slots 8 and 9 sound like an even and an odd one, or like the second half, or like the first costume."""
+        def two(first, second):
+            path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "r.json"
+            rows = [{"from": slot, "turn": turn, "learn": [], "keep": [0, 9]} for turn, slot in enumerate((first, second))]
+            path.write_text(json.dumps({fighter: rows}), "utf-8")
+            return path
+        for fighter, good, bad in (("reflet", (4, 3), (3, 4)), ("cloud", (0, 1), (0, 2)), ("bayonetta", (4, 7), (3, 7)), ("pikmin", (5, 4), (5, 0)),
+                                   ("koopajr", (0, 0), (0, 3)), ("fox", (1, 6), None)):
+            self.assertIn(fighter, recolor.recipes(two(*good)))
+            if bad:
+                with self.assertRaisesRegex(dump.Invalid, fighter + ": would have the voice"):
+                    recolor.recipes(two(*bad))
+
     def test_only_the_shirt_changes_on_model_and_pictures(self):
         costume = self.fighter.costume(self.recipe, 8)
         self.assertEqual(sorted(costume), [f"{k}/model.{e}" for k in "cl" for e in ("nud", "nut", "vbn")])
@@ -234,6 +255,33 @@ class Outfits(unittest.TestCase):
             self.assertEqual(model[-4:], struct.pack(">I", 0x40630007 + textures.SPLIT))
         pictures = {textures.parse(p, "x")[0].id for s in (8, 9) for p in [self.fighter.picture("chr_13", self.recipe, s)]}
         self.assertTrue(len(pictures) == 2 and all(i >> 24 == 0x2A for i in pictures))
+
+    def test_parts(self):
+        """A weapon with a folder for each of the eight is painted too. One that only some have is left out."""
+        fake = Fake()
+        for slot, shirt in enumerate(fake.shirts):
+            name = 0x40631000 + slot * textures.PART
+            for part in ("gun", *(["hair"] if slot < 7 else [])):
+                gun = nut((name + 3, textures.BC1, 64, 64, 0x40000, 0))
+                fill(gun, textures.parse(gun, "gun")[0], lambda y, x, c=shirt: c if y < 8 else GRAY)
+                fake.files[f"fighter/hero/model/{part}/c{slot:02}/model.nut"] = bytes(gun)
+                fake.files[f"fighter/hero/model/{part}/c{slot:02}/model.nud"] = bytes(nud(name + 3, 0x10080400))
+            fake.files[f"fighter/hero/model/plain/c{slot:02}/model.nut"] = fake.files["fighter/hero/model/gun/c00/model.nut"]
+        fighter = recolor.Fighter(FakeWithFolders(fake), "hero")
+        self.assertEqual(fighter.parts(), ["gun", "plain"])
+        for slot in (8, 9):
+            costume = fighter.costume(self.recipe, slot)
+            gun = costume["parts/gun/model.nut"]
+            t = textures.parse(gun, "gun")[0]
+            self.assertEqual(t.id, 0x40631003 + slot * textures.PART)
+            self.assertLess(np.abs(textures.picture(gun, t)[0, 0, :3] - RED).max(), 10)
+            self.assertLess(np.abs(textures.picture(gun, t)[-1, 0, :3] - GRAY).max(), 10)
+            model = costume["parts/gun/model.nud"]
+            self.assertEqual(sorted(struct.unpack_from(">I", model, at)[0] for at in textures.model_ids(model, "x")), [0x10080400, t.id])
+            # The same for every costume, so there is nothing to paint.
+            plain = costume["parts/plain/model.nut"]
+            self.assertTrue(np.array_equal(textures.picture(plain, t), textures.picture(fake.files["fighter/hero/model/gun/c00/model.nut"], t)))
+        self.assertIn("parts/gun/model.nut", fighter.own(2)[0])
 
     def test_what_stays(self):
         own = np.zeros((1, 4, 4))
