@@ -98,6 +98,7 @@
 @keyframes receipt-in{from{translate:-6px 0;background:var(--ink);color:#081426}}
 #crew .point-panel{grid-column:1/-1;min-width:0;border-block:1px solid #b4d6ff24;color:#deebff;font:600 13px/1.4 Manrope,sans-serif;letter-spacing:normal;text-transform:none}
 #crew .point-panel summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:40px;color:var(--ink);font:750 14px var(--wide);list-style:none}
+#crew .point-panel summary .point-precise{margin-left:auto;margin-right:8px;font:750 14px/1.2 Manrope,sans-serif;letter-spacing:.015em;font-variant-numeric:tabular-nums;color:#f2f7ff}
 #crew .point-panel summary::-webkit-details-marker{display:none}
 #crew .point-panel summary:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 #crew .point-panel summary svg{width:17px;height:17px;flex:none}

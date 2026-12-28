@@ -9,7 +9,7 @@
 #include <span>
 
 namespace ppc {
-uint8_t g_dirty[PAGE_COUNT];
+alignas(64) uint8_t g_dirty[PAGE_COUNT];
 uint8_t* region(uint32_t, uint32_t, bool) { std::abort(); }
 [[noreturn]] void fatal(Context&, const char*, uint32_t) { std::abort(); }
 }

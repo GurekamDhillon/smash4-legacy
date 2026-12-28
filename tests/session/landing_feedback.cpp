@@ -211,6 +211,64 @@ void trial(int local, unsigned mask, bool early, bool remote_success) {
     CHECK(published == last && !feedback.take(last+1));
 }
 
+void corrected_modifier(int target) {
+    struct Clock { int n = 0; int confirmed() const { return n; } } peer;
+    RuntimeAdapter actor;
+    auto cfg = setup();
+    cfg.rules.hitstun_per_knockback = .4f;
+    mu_net::SessionDescriptor desc{};
+    desc.profile = Profile::Legacy;
+    CHECK(actor.start(desc,cfg));
+    host::LandingFeedback feedback(actor,peer);
+    driver::Pads pads{{{os::PadKind::GameCube},{os::PadKind::Pro}}};
+    Controls state{};
+    int reads = 0, writes = 0;
+    bool replay = false;
+    auto read = [&](int n,const driver::Pads&) -> std::optional<Events> {
+        ++reads;
+        Events e{};
+        auto& hit = e[target];
+        hit.present = true;
+        if (n == 2) {
+            CHECK(actor.frame() == (replay ? 8 : 1));
+            using M = attack::Modifier;
+            auto damage = actor.hit_modifier(replay ? M::Staling : M::FreshBonus,12,replay ? 9 : 15);
+            CHECK(damage == (replay ? 9 : 12));
+            const float base = *damage * 4;
+            const auto kb = actor.hit_modifier(M::GlobalRage,base,base+20);
+            CHECK(kb == base);
+            hit.damage = DamageTick::Impact;
+            hit.damage_points = int(*damage);
+            hit.base_knockback = *kb;
+            hit.resolved_knockback = kb;
+        }
+        return e;
+    };
+    auto apply = [&](int n,const Controls&,const Effects& fx,uint32_t&) {
+        ++writes;
+        if (n == 2) {
+            const auto& f = fx[target];
+            CHECK(f.impact && f.impact->knockback == (replay ? 36 : 48));
+            CHECK(f.hitstun_ticks == (replay ? 14 : 19));
+        }
+        return true;
+    };
+    uint32_t digest = 0;
+    CHECK(feedback.prepare(1,pads,state,read,apply,digest));
+    const auto first = state;
+    peer.n = 1;
+    CHECK(feedback.take(1).has_value());
+    for (int n = 2; n <= 8; ++n) CHECK(feedback.prepare(n,pads,state,read,apply,digest));
+    state = first;
+    replay = true;
+    CHECK(!feedback.prepare(1,pads,state,read,apply,digest));
+    CHECK(!feedback.prepare(10,pads,state,read,apply,digest));
+    for (int n = 2; n <= 8; ++n) CHECK(feedback.prepare(n,pads,state,read,apply,digest));
+    CHECK(reads == 15 && writes == 15 && actor.frame() == 8);
+    peer.n = 8;
+    for (int n = 2; n <= 8; ++n) CHECK(feedback.take(n).has_value());
+}
+
 void failed_binding(int mode) {
     clock_frame = 0;
     s4net::DriverPeer peer(0);
@@ -272,6 +330,7 @@ void refusal() {
 
 int main() {
     refusal();
+    for (int port : {0,1}) corrected_modifier(port);
     for (int mode : {0,1,2}) failed_binding(mode);
     for (int local : {0,1}) for (unsigned mask=0; mask<4; ++mask)
         for (bool early : {false,true}) for (bool success : {false,true})

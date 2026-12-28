@@ -38,10 +38,23 @@ void emit(const Packet& p) {
 }
 
 int main(int argc, char** argv) {
-    const bool measure = argc > 6 && std::string(argv[argc-1]) == "--time-corrections";
-    if (measure) --argc;
-    const bool coalesce = argc > 6 && std::string(argv[argc-1]) == "--coalesce-late-stick";
-    if (coalesce) --argc;
+    using Policy = s4net::LateHints;
+    Policy policy = Policy::Immediate;
+    bool measure = false;
+    while (argc > 6) {
+        const std::string arg = argv[argc-1];
+        if (arg == "--time-corrections" && !measure) measure = true;
+        else if (arg == "--coalesce-late-stick" && policy == Policy::Immediate)
+            policy = Policy::CoalesceLeftStick;
+        else if (arg == "--coalesce-old-drift" && policy == Policy::Immediate)
+            policy = Policy::CoalesceOldDrift;
+        else break;
+        --argc;
+    }
+    // A repeated or misplaced switch must never be mistaken for a title path.
+    for (int i = 7; i < argc; ++i)
+        if (std::string(argv[i]).rfind("--", 0) == 0) return 2;
+    if (policy != Policy::Immediate && std::string(argv[5]) != "1") return 2;
     if (argc != 6 && (argc < 9 || argc > 11 || std::string(argv[6]) != "--from-checkpoint")) return 2;
     const int slot = std::atoi(argv[3]), end = std::atoi(argv[4]), early = std::atoi(argv[5]);
     if (slot < 0 || slot > 1 || end < 1 || end > 100000 || early < 0 || early > 1) return 2;
@@ -81,8 +94,8 @@ int main(int argc, char** argv) {
     check(audio.install(), "audio sink");
     int blocks[2] = {};
     auto begin = [&](int n, const driver::Pads&) { check(audio.begin(n), "audio staging"); };
-    s4net::DriverPeer peer(slot, origin, coalesce ? s4net::LateHints::CoalesceLeftStick
-                                                 : s4net::LateHints::Immediate);
+    s4net::DriverPeer peer(slot, origin, policy);
+    if (policy == Policy::CoalesceOldDrift) std::cout << "P coalesce-old-drift" << std::endl;
     mu_net::InputTransport link;
     link.reset(16683);
     link.set_accept_samples(early != 0);

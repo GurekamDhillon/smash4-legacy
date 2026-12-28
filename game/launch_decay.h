@@ -23,6 +23,10 @@ public:
             r.launch_speed_per_knockback != .03f ||
             r.hitstun_per_knockback != .4f || r.launch_speed_decay != .051f)
             return std::nullopt;
+        // A finite but enormous supplied value can round every decrement
+        // back to the same speed. Do not start an unending launch.
+        const float speed = kb * r.launch_speed_per_knockback;
+        if (speed > 0.f && speed - r.launch_speed_decay == speed) return std::nullopt;
         switch (axis) {
         case Axis::Left: case Axis::Right: case Axis::Up: case Axis::Down:
             return AirLaunch(r, kb, axis);

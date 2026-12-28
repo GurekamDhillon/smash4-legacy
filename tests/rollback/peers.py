@@ -117,6 +117,29 @@ def correction_summary(rows, stats):
     return out
 
 
+POLICIES = {"--coalesce-late-stick": "coalesce", "--coalesce-old-drift": "coalesce-old-drift"}
+
+
+def policy_args(parser):
+    flags = parser.add_mutually_exclusive_group()
+    for option in POLICIES:
+        flags.add_argument(option, dest="stick_flag", action="store_const", const=option,
+                           help="experimental policy for early-enabled runs only")
+
+
+def split_policy(checkpoint, early):
+    flags = [str(x) for x in checkpoint if str(x) in POLICIES]
+    if flags and (len(flags) != 1 or str(checkpoint[-1]) != flags[0] or not early):
+        raise Failed("expected one trailing prediction policy with samples enabled")
+    return (checkpoint[:-1] if flags else checkpoint), flags
+
+
+def verify_old_drift(children):
+    for slot, child in enumerate(children):
+        if read(child) != ["P", "coalesce-old-drift"]:
+            raise Failed(f"peer {slot} did not acknowledge old-drift policy")
+
+
 def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None,
           initial=None, time_corrections=False):
     """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
@@ -126,6 +149,7 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
     """
     if scheduler is not None and faults:
         raise Failed("choose only one packet scheduler")
+    checkpoint, flags = split_policy(checkpoint, early)
     if bool(checkpoint) != bool(initial):
         raise Failed("checkpoint requires a checked revision and starting state")
     delivered = getattr(scheduler, "delivered", None)
@@ -135,7 +159,9 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
     sent = dropped = repeated = delayed = carried = 0
     counts, acks = [0, 0], [0, 0]
     timings = [[], []]
-    flags = ["--time-corrections"] if time_corrections else []
+    policy = POLICIES[flags[0]] if flags else None
+    if time_corrections:
+        flags.append("--time-corrections")
     last_row, longest_silence, largest_batch = [-1, -1], [0, 0], [0, 0]
 
     def queue(tick, source, packets):
@@ -198,6 +224,8 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             for timer, p in zip(timers, peers):
                 timer.cancel()
                 watchdog(p)
+        if policy == "coalesce-old-drift":
+            verify_old_drift(peers)
         for tick in range(frames + 100):
             for slot, p in enumerate(peers):
                 output = read(p)
@@ -274,7 +302,8 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
             results.append(s)
         if faults and not min(dropped, repeated, delayed):
             raise Failed("insufficient packet fault coverage")
-        return {"one_way_ms": ms, "scheduled_ticks": lag, "early": early,
+        return {**({"late_stick": policy} if policy else {}),
+                "one_way_ms": ms, "scheduled_ticks": lag, "early": early,
                 "faults": faults, "dropped": dropped, "duplicated": repeated,
                 "held_two_extra_ticks": delayed, "loopback_datagrams": carried,
                 "differences": 0, "peers": results}
@@ -287,6 +316,7 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=BINS)
     parser.add_argument("--time-corrections", action="store_true",
                         help="time complete DriverPeer ticks, grouped by rewind and forward step counts")
+    policy_args(parser)
     args = parser.parse_args()
     if not 160 <= args.frames <= 10000:
         parser.error("use 160 to 10000 frames")
@@ -296,12 +326,15 @@ def main():
         for ms, early, faults in [(ms, True, False) for ms in (0, 40, 80, 120)] + [
                 (80, False, False), (80, True, True)]:
             run = match(paths, expected, ms, early, faults, bins=args.bin_dir,
+                        checkpoint=[args.stick_flag] if early and args.stick_flag else [],
                         time_corrections=args.time_corrections)
             runs.append(run)
             print(f"PASS {ms}ms ({run['scheduled_ticks']} ticks) early={early} faults={faults} "
                   f"2 x {args.frames} confirmed, 0 different", flush=True)
     report = {"scope": "synthetic, two child engines, UDP loopback, simulated one-way delay",
               "task10_accepted": False, "reference": meta, "runs": runs}
+    if args.stick_flag:
+        report["late_stick"] = POLICIES[args.stick_flag]
     if args.report:
         with args.report.open("x", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2)

@@ -25,6 +25,7 @@ int main() {
     CHECK(!AirLaunch::start(Profile::Vanilla, rules, 100.f, Axis::Up));
     CHECK(!AirLaunch::start(static_cast<Profile>(2), rules, 100.f, Axis::Up));
     CHECK(!AirLaunch::start(legacy, rules, 100.f, static_cast<Axis>(9)));
+    CHECK(!AirLaunch::start(legacy, rules, 100000000.f, Axis::Down));
     for (float kb : {-1.f, inf, -inf, std::numeric_limits<float>::quiet_NaN()})
         CHECK(!AirLaunch::start(legacy, rules, kb, Axis::Left));
     auto invalid = rules;

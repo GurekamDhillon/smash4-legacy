@@ -8,7 +8,7 @@
 namespace ppc {
 #include "ppc_estimates.inc"
 
-alignas(8) uint8_t g_dirty[PAGE_COUNT];
+alignas(64) uint8_t g_dirty[PAGE_COUNT];
 
 void set_fpscr(Context& c, uint32_t v) {
   static const int modes[4] = {FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD};

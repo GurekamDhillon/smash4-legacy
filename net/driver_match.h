@@ -53,12 +53,35 @@ class DriverMatch {
 public:
     DriverMatch(mu_net::RollbackSession& session, int local_slot)
         : session(session), seat(local_slot), peer(local_slot) {}
-    bool start() {
+    bool start() { return initialize(0); }
+#ifdef S4_SYNTHETIC_MATCH_CHECKPOINT
+    // Both sides must have the same independently pinned fixture. No
+    // negotiation or remote checkpoint loading. Start with fresh controls.
+    struct TrialCheckpoint {
+        mu_net::Bytes32 descriptor;
+        uint32_t game;
+        uint64_t frame;
+        uint32_t pictures;
+        driver::Hashes hashes;
+    };
+    bool start_trial(const TrialCheckpoint& pin) {
         if (ready || session.state() != mu_net::SessionState::Ready ||
-            seat != session.local_slot() || driver::frame()) return false;
+            seat != session.local_slot() || !pin.frame ||
+            pin.frame > UINT64_MAX - mu_net::kGameFrameSpan ||
+            session.game_index() != pin.game || mu_net::digest(session.descriptor()) != pin.descriptor ||
+            driver::frame() != pin.frame || driver::pictures() != pin.pictures ||
+            driver::hashes() != pin.hashes) return false;
+        return initialize(pin.frame);
+    }
+#endif
+private:
+    bool initialize(uint64_t origin) {
+        if (ready || session.state() != mu_net::SessionState::Ready ||
+            seat != session.local_slot() || driver::frame() != origin) return false;
         const auto& d = session.descriptor();
-        game = session.game_index();
         if (!mu_net::validate(d, nullptr) || d.input_delay != 0 || !audio.install()) return false;
+        game = session.game_index();
+        if (origin) peer = DriverPeer(seat, origin);
         if (d.profile == mu_net::GameplayProfile::Vanilla) {
             controls.reset();
             ready = true;
@@ -75,6 +98,7 @@ public:
         ready = true;
         return true;
     }
+public:
     int confirmed() const { return peer.confirmed(); }
     int local() const { return submitted; }
     int acknowledged() const { return inputs.peer_ack(); }

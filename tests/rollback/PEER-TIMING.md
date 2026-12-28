@@ -1,5 +1,30 @@
 # Timed checkpoint peers
 
+## Startup alignment and replay diagnostics after 821639c
+
+The isolated helper build exited before printing its first measurement.
+Its linked dirty-page table was eight bytes off a 16-byte boundary. The
+initialization loop used an aligned 16-byte load at offset zero. The
+control had no offset. A private relink with 64-byte alignment restored
+the expected address and passed 60 changed corrections, eight reference
+comparisons per correction. Keep the alignment on the declaration and
+every definition. Rebuild the runtime and consumers together.
+
+This was a correctness run under contention. Its scheduling changed during
+warmup. Median restore plus seven was 94.39 ms, with a maximum of 186.25 ms.
+All 60 missed 12 ms. Do not use it to rank builds. The helper experiment
+remains private. The shared fix concerns storage alignment only.
+
+In the separate fixed packet test, both seats ran 120 ticks under 16 extra
+queue offsets at 0, 40, 80 and 120 ms one way. On the drift script at 80
+and 120 ms combined, immediate, broad coalescing and strict old drift used
+42,753, 38,971 and 39,021 replay steps respectively. All three used 19,112
+on the button-heavy script across all delays. The strict variant preserves
+threshold and direction checks after harmful samples. Confirmed pad bytes,
+first-use input and commit ticks matched. Speculative output can still
+differ. These are work counts on synthetic inputs. Keep immediate as the
+default until actual latency and game results are available.
+
 Optimized Windows build c7ba2cc, WATCH, private partial-title input. The two peers used UDP loopback on one PC. Each comparison booted a separate linear reference and replayed the same prefix through tick 2999. All four runs agreed on the initial hashes, build, route and checkpoint. Each side then received its own scripted input for 48 ticks. Early samples are simulated one tick ahead with deliberate errors. No packet faults were injected.
 
 | One-way delay (ms) | Early input | Confirmations | Corrections | Replayed frames | Ticks at least 12 ms | Worst correction tick (ms) |

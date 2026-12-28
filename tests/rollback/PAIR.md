@@ -25,6 +25,16 @@ The third arm must match the authoritative datagrams and both initial
 prediction baselines. Its costs relative to the other two arms appear
 under `stick_comparison`. This mode does not change the shipping policy.
 
+For the stricter experiment use `--matrix --compare-old-drift` instead.
+The baseline remains immediate. Only the third arm is marked
+`coalesce-old-drift` in `old_drift_comparison`, after both child processes
+acknowledge that policy. For a single early-enabled arm use
+`--coalesce-old-drift` in place of `--coalesce-late-stick` in checkpoint_pair.py
+or peers.py. The latter keeps its no-sample control unchanged. The strict
+policy can defer small same-direction drift on a replay span of at least
+four frames. It can change speculative output. Neither experimental
+comparison can be recorded as tracker progress.
+
 First predictions are counted once per speculative frame. A rescue means
 the first guess was correct where holding the last confirmed pad would
 miss. An introduced error is the reverse. Repeated use of a hint during

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from peers import EXT, match
+from peers import EXT, POLICIES, match, policy_args
 from verify import Failed, read_trace
 
 DELAYS = (0, 40, 80, 120)
@@ -184,14 +184,17 @@ def verify_pair(runs, frames):
 
 
 def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None, policy=None,
-           time_corrections=False):
+           time_corrections=False, old_drift=False):
+    if old_drift and policy is None:
+        raise Failed("old-drift comparison needs its own result arm")
+    switch = "--coalesce-old-drift" if old_drift else "--coalesce-late-stick"
     runs, comparisons = [], []
     for delays in SCENARIOS:
         pair = []
         for arm in range(2 if policy is None else 3):
             early = arm > 0
             schedule = Schedule(delays)
-            options = [*checkpoint, "--coalesce-late-stick"] if arm == 2 else checkpoint
+            options = [*checkpoint, switch] if arm == 2 else checkpoint
             run = match(paths, expected, min(delays), early, False, bins=bins, image=image,
                         checkpoint=options, scheduler=schedule, initial=initial,
                         time_corrections=time_corrections)
@@ -200,7 +203,7 @@ def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None,
             run.update(one_way_ms=delays, scheduled_ticks=schedule.ticks, faults=schedule.impaired,
                        directions=schedule.totals, control_schedule=schedule.control.hexdigest())
             pair.append(run)
-            label = ("off", "immediate", "coalesced")[arm]
+            label = ("off", "immediate", POLICIES[switch])[arm]
             print(f"Checked {delays} ms one way, {label}, 2 x {len(expected)} rows", flush=True)
         delta = verify_pair(pair[:2], len(expected))
         if policy is not None:
@@ -212,8 +215,11 @@ def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None,
                 for key in ("first_early", "prediction_matches", "rescued", "introduced", "both_missed"):
                     if peers[1][key] != peers[2][key]:
                         raise Failed(f"late stick policy changed first guesses: {key}")
-            policy.append({"run": pair[2], "coalesced_minus_off": other,
-                           "coalesced_minus_immediate": {k: other[k] - delta[k] for k in delta}})
+            name = "old_drift" if old_drift else "coalesced"
+            if old_drift and pair[2].get("late_stick") != POLICIES[switch]:
+                raise Failed("missing old-drift trial identity")
+            policy.append({"run": pair[2], f"{name}_minus_off": other,
+                           f"{name}_minus_immediate": {k: other[k] - delta[k] for k in delta}})
         comparisons.append({"one_way_ms": delays, "on_minus_off": delta})
         runs.extend(pair[:2])
         if save:
@@ -261,7 +267,8 @@ def progress_note(report):
     """Summarize only the paired partial-title diagnostic. No log strings leave the host."""
     if (report.get("complete") is not True or report.get("task10_accepted") is not False or
             report.get("scope") != "partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay" or
-            report.get("late_stick") != "immediate"):
+            report.get("late_stick") != "immediate" or
+            "old_drift_comparison" in report or "stick_comparison" in report):
         raise Failed("expected a finished partial-title comparison")
     revision = report["reference"]["revision"]
     frames, origin = report["frames"], report["origin"]
@@ -275,6 +282,8 @@ def progress_note(report):
     for i, delays in enumerate(SCENARIOS):
         pair = runs[2*i:2*i+2]
         for run in pair:
+            if run.get("late_stick", "immediate") != "immediate":
+                raise Failed("experimental policy in baseline matrix")
             schedule = Schedule(delays)
             if (tuple(run["one_way_ms"]) != delays or tuple(run["scheduled_ticks"]) != schedule.ticks or
                     run["faults"] is not schedule.impaired or not re.fullmatch("[0-9a-f]{64}", run["control_schedule"])):
@@ -348,32 +357,34 @@ def main():
     ap.add_argument("--no-early", action="store_true")
     ap.add_argument("--time-corrections", action="store_true",
                     help="measure each peer's full correction tick by replay depth and forward step")
-    ap.add_argument("--coalesce-late-stick", action="store_true",
-                    help="experimental replay policy, never changes authoritative corrections")
+    policy_args(ap)
     ap.add_argument("--compare", action="store_true", help="also repeat 80 ms without samples and with faults")
     ap.add_argument("--matrix", action="store_true",
                     help="paired OFF/ON on all four delays plus asymmetric jitter, burst loss and reordering")
     ap.add_argument("--record-progress", action="store_true",
                     help="host only, record a completed partial matrix in the local tracker for review")
-    ap.add_argument("--compare-stick", action="store_true",
+    comparisons = ap.add_mutually_exclusive_group()
+    comparisons.add_argument("--compare-stick", action="store_true",
                     help="add a third arm for late left-stick coalescing on each matrix link")
+    comparisons.add_argument("--compare-old-drift", action="store_true",
+                             help="compare strict late drift against off and immediate")
     args = ap.parse_args()
-    if args.compare_stick and (not args.matrix or args.record_progress):
-        ap.error("--compare-stick needs --matrix and a private diagnostic report")
+    if (args.compare_stick or args.compare_old_drift) and (not args.matrix or args.record_progress):
+        ap.error("policy comparisons need --matrix and a private diagnostic report")
     if args.record_progress and not (args.matrix and args.partial_archives):
         ap.error("--record-progress requires --matrix and --partial-archives")
     if args.partial_archives and not args.game:
         ap.error("archive diagnostics require --game")
     if not 1 <= args.origin <= 1000000 or not 24 <= args.frames <= 10000:
         ap.error("use origin 1..1000000 and 24..10000 frames")
-    if args.matrix and (args.no_early or args.compare or args.coalesce_late_stick or args.ms):
+    if args.matrix and (args.no_early or args.compare or args.stick_flag or args.ms):
         ap.error("--matrix selects its own delays and both default prediction arms")
     args.ms = args.ms or [80]
     if any(ms not in DELAYS for ms in args.ms):
         ap.error("use 0/40/80/120 ms one-way")
     if args.compare and (args.no_early or 80 not in args.ms):
         ap.error("--compare requires 80 ms and samples")
-    if args.coalesce_late_stick and (args.no_early or args.compare):
+    if args.stick_flag and (args.no_early or args.compare):
         ap.error("test the experimental arm separately with early samples on")
     if args.report.exists() or (args.matrix and any(
             args.report.with_suffix(f".pair-{i}.partial.json").exists()
@@ -401,8 +412,8 @@ def main():
         if partial:
             checkpoint.append(args.partial_archives)
             cmd.extend(["--probe-update-only", "--probe-base-files", args.partial_archives])
-        if args.coalesce_late_stick:
-            checkpoint.append("--coalesce-late-stick")
+        if args.stick_flag:
+            checkpoint.append(args.stick_flag)
         subprocess.run(cmd, check=True, timeout=900, stdin=subprocess.DEVNULL,
                        creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
                        if sys.platform == "win32" else 0)
@@ -416,20 +427,20 @@ def main():
         cases = [] if args.matrix else [(ms, not args.no_early, False) for ms in args.ms]
         scope = "partial-title" if partial else ("external" if args.game else "synthetic")
         header = {"scope": scope + " checkpoint diagnostic, Python UDP loopback relay, simulated delay",
-                  "late_stick": "coalesce" if args.coalesce_late_stick else "immediate",
+                  "late_stick": POLICIES.get(args.stick_flag, "immediate"),
                   "task10_accepted": False, "reference": meta, "checkpoint": rows[0],
                   "origin": args.origin, "frames": args.frames}
         if args.matrix:
-            policy = [] if args.compare_stick else None
+            policy = [] if args.compare_stick or args.compare_old_drift else None
             if policy is not None:
-                header["stick_comparison"] = policy
+                header["old_drift_comparison" if args.compare_old_drift else "stick_comparison"] = policy
             def snapshot(checked, deltas):
                 # Immutable partial receipts never occupy the final report path.
                 path = args.report.with_suffix(f".pair-{len(deltas)}.partial.json")
                 with path.open("x", encoding="utf-8") as out:
                     json.dump(dict(header, complete=False, runs=checked, comparisons=deltas), out, indent=2)
             runs, comparisons = matrix(paths, expected, args.bins, args.image, checkpoint,
-                                       initial=initial, save=snapshot, policy=policy,
+                                       initial=initial, save=snapshot, policy=policy, old_drift=args.compare_old_drift,
                                        time_corrections=args.time_corrections)
         if args.compare:
             cases.extend([(80, False, False), (80, True, True)])

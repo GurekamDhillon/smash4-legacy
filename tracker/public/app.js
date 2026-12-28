@@ -105,7 +105,8 @@ function pointPanel(name,detail,open){
   const line=(label,value)=>'<div><div>'+label+'</div><output>'+value+'</output></div>'
   const {groups,base,activity,adjustment,raw}=detail
   return '<details class="point-panel" data-owner="'+name+'"'+(open?' open':'')+'>'+
-    '<summary aria-label="'+name+' point breakdown">Point breakdown'+icon('right')+'</summary>'+
+    '<summary aria-label="'+name+' point breakdown, '+raw.toFixed(3)+' points">Point breakdown'+
+    '<span class="point-precise">'+raw.toFixed(3)+'</span>'+icon('right')+'</summary>'+
     '<div class="point-list">'+groups.map(g=>line(escape(g.label)+'<small>'+g.passed+' / '+g.count+
       ' passed</small>',g.raw.toFixed(3)+' / '+g.cap)).join('')+
     (adjustment>0?line('Handoff adjustment','+'+adjustment.toFixed(3)):'')+
@@ -121,7 +122,7 @@ function overview(){
   const expanded=new Set($$('#crew .point-panel[open]').map(el=>el.dataset.owner))
   const focusOwner=document.activeElement?.closest('#crew .point-panel')?.dataset.owner
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
-    '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
+    '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+details[name].raw*100/cap+'%"></i></div>').join('')
   const focus=['rollback-budget','vulkan-output','portrait-art','legal-stages']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)

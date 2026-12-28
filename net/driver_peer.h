@@ -24,7 +24,7 @@ struct Counters {
     int rescued = 0, introduced = 0, both_missed = 0;
 };
 
-enum class LateHints { Immediate, CoalesceLeftStick };
+enum class LateHints { Immediate, CoalesceLeftStick, CoalesceOldDrift };
 class DriverPeer {
 public:
     explicit DriverPeer(int slot, uint64_t start_frame = 0, LateHints policy = LateHints::Immediate)
@@ -58,7 +58,7 @@ public:
             if (!prediction(link, first, remote)) return false;
             const auto& previous = used[first % used.size()];
             if (remote == previous) continue;
-            if (hints == LateHints::CoalesceLeftStick && first > link.remote_latest() &&
+            if (hints != LateHints::Immediate && first > link.remote_latest() &&
                 can_defer(link, first, previous, remote)) {
                 if (!deferred) deferred = first;
                 continue;
@@ -89,8 +89,8 @@ public:
                 if (link.remote_latest()) link.remote_pad(link.remote_latest(), sample.repeat.data());
             }
             used[n % used.size()] = remote;
-            if (hints == LateHints::CoalesceLeftStick)
-                used_exact[n % used.size()] = early && link.samples().best(n,link.remote_latest())->target == n;
+            if (hints != LateHints::Immediate)
+                used_target[n % used.size()] = early ? link.samples().best(n,link.remote_latest())->target : 0;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
             // A failed host binding must stop before a guest step, output
@@ -134,13 +134,24 @@ private:
     bool can_defer(const mu_net::InputTransport& link, int n, const Bytes& before, const Bytes& after) const {
         const auto* hint = link.samples().best(n, link.remote_latest());
         Bytes held{};
-        if (!hint || used_exact[n % used.size()] ||
+        if (!hint || used_target[n % used.size()] == n ||
             !link.remote_pad(link.remote_latest(),held.data()) || before != held) return false;
         host::pad_wire::Values a{}, b{};
         if (!host::pad_wire::decode(before.data(), a) || !host::pad_wire::decode(after.data(), b)) return false;
+        // Opt-in: the original hint target (including its held tail) would
+        // cost at least four replay steps. Only postpone tiny same-direction
+        // drift. Never postpone changing an outstanding hint or crossing
+        // a threshold, including after a harmful sample.
+        if (hints == LateHints::CoalesceOldDrift) {
+            if (used_target[n % used.size()] > link.remote_latest() ||
+                head - hint->target + 1 < 4 || host::subframe::crossed(a,b)) return false;
+            for (int i = 0; i < 2; ++i)
+                if (a.axes[i] != b.axes[i] &&
+                    (a.axes[i]*b.axes[i] <= 0 || std::abs(a.axes[i]-b.axes[i]) > 2)) return false;
+        }
         // On a reliable stream, coalesce one step of drift only within a
         // decision band. A one-step release can change the jump itself.
-        if (!link.samples().recent_harm() &&
+        if (hints == LateHints::CoalesceLeftStick && !link.samples().recent_harm() &&
             (std::abs(a.axes[0]-b.axes[0]) > 1 || std::abs(a.axes[1]-b.axes[1]) > 1 ||
              host::subframe::crossed(a,b))) return false;
         a.axes[0] = b.axes[0];
@@ -165,7 +176,7 @@ private:
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};
-    std::array<bool, horizon + 1> used_exact{};
+    std::array<int, horizon + 1> used_target{};
     Counters stats{};
 };
 } // namespace s4net
