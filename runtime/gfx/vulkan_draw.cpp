@@ -790,9 +790,21 @@ public:
     const Phases::In timing(&phases, Phases::Handing);
     ++frame_;
     flush();
-    // Pictures nobody used lately. The more there are, the sooner they go.
-    const uint64_t patience = texture_bytes_ > (512ull << 20) ? 2 : texture_bytes_ > (256ull << 20) ? 60 : 600;
+    // Pictures nobody used lately. The more there are, the sooner they go. Too many: those that waited longest, until there is
+    // room again. If all of them went, the next frames would send most of them once more.
+    const uint64_t patience = texture_bytes_ > (256ull << 20) ? 60 : 600;
     std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
+    if (texture_bytes_ > most_textures) {
+      std::vector<std::pair<uint64_t, uint64_t>> old;                  // when, and which
+      for (const auto& [key, t] : textures_) if (t.used + 2 < frame_) old.push_back({t.used, key});
+      std::sort(old.begin(), old.end());
+      for (const auto& [when, key] : old) {
+        if (texture_bytes_ <= most_textures / 8 * 7) break;
+        const auto it = textures_.find(key);
+        retire(it->second);
+        textures_.erase(it);
+      }
+    }
     std::erase_if(known_, [&](auto& k) { if (k.second.used + 600 >= frame_) return false; list(k.second, false); return true; });
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
     while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
@@ -846,12 +858,13 @@ public:
     char more[200];
     std::snprintf(more, sizeof more, "\nTIME inside our side, for each frame of %.0f: ", each);
     std::string out = std::string(text) + more + Phases::text(phases.milliseconds(), each) + " ms";
-    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known", double(phases.commands) / each, double(phases.changes) / each, known_.size());
+    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known, %.2f textures sent into an old one", double(phases.commands) / each, double(phases.changes) / each, known_.size(), double(count_.again) / each);
     return out + more + lines_text_;
   }
 
 private:
   static constexpr uint32_t sets = 2048;
+  static constexpr uint64_t most_textures = 512ull << 20;
   static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
   static constexpr VkFormatFeatureFlags drawable = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 #define X(name) PFN_##name name = nullptr;
@@ -875,8 +888,8 @@ private:
   struct Screen { Image image; bool taken = false; };
   // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
   // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
-  // `listed`: known_at_ has it, so that a change finds it.
-  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // `listed`: known_at_ has it, so that a change finds it. before: which pictures it was, the last one first.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint64_t, 4> before{}; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
   // A sum of every sixteenth piece of 256 bytes, from the given one on. Each piece is on a page of its own, where no
   // processor fetches ahead by itself: asking for them early takes a quarter of the time, or less when others use memory
   // too. Each has its own sum, so that the next one does not wait for it.
@@ -970,7 +983,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving, compiling, longest; uint64_t known; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving, compiling, longest; uint64_t known, again; } count_{};
   bool fills_ = false;
   uint32_t fill_ = 0;
   bool tiles_ = false;                           // pictures can be rearranged on the card
@@ -1001,6 +1014,8 @@ private:
   VkPipelineCache compiled_ = VK_NULL_HANDLE;
   std::vector<uint32_t> indices_;
   std::vector<uint8_t> scratch_;
+  std::vector<uint64_t> widened_;                // for a texture in a format that the card does not have
+  std::bitset<65536> worked_out_;
 
   bool fail(const char* why) { fault_ = why; return false; }
 
@@ -1870,6 +1885,7 @@ private:
       known.sure = part == known.parts[which];
       known.frame = frame_;
     }
+    uint64_t gone = 0;
     if (!known.sure) {
       uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
       for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
@@ -1885,7 +1901,14 @@ private:
         known.at[m] = l.at; known.bytes[m] = bytes;
         count_.looked += bytes;
       }
-      known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
+      key = mix(key, known.parts.data(), sizeof known.parts);
+      if (known.key && known.key != key) {                             // `gone` is what it was four changes ago
+        for (auto& k : known.before) if (k == key) k = 0;
+        gone = known.before.back();
+        std::copy_backward(known.before.begin(), known.before.end() - 1, known.before.end());
+        known.before.front() = known.key;
+      }
+      known.key = key; known.frame = frame_; known.sure = true;
       list(known, true);
     }
     auto& t = textures_[known.key];
@@ -1904,7 +1927,16 @@ private:
     if (!usable(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return fail("texture format this graphics card cannot read");
     // The number of levels must fit the size. The game may name more than that; the rest repeat the smallest.
     const uint32_t levels = std::min<uint32_t>(s.count_, (uint32_t)std::bit_width(std::max(width, height)));
-    if (!room(total) || !make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.kind_, s.levels_[0].planes)) return false;
+    if (!room(total)) return false;
+    // A game that writes a texture in every frame would leave hundreds of old ones here, and making them is slow. The one
+    // from four changes ago takes the new bytes, unless somebody still used it.
+    if (const auto old = gone ? textures_.find(gone) : textures_.end(); old != textures_.end() && old->second.image && old->second.used + 2 < frame_ && old->second.format == format && old->second.aspects == aspect && old->second.levels == levels &&
+        old->second.width == width && old->second.height == height && old->second.kind == s.kind_ && std::max(old->second.layers, old->second.depth) == std::max(s.levels_[0].planes, 1u)) {
+      texture_bytes_ -= old->second.bytes;
+      t = std::move(old->second);
+      textures_.erase(old);
+      t.version = ++versions_; ++count_.again;
+    } else if (!make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.kind_, s.levels_[0].planes)) return false;
     t.bytes = total; texture_bytes_ += total;
     ++count_.sent; count_.sent_bytes += total;
     for (unsigned m = 0; m < levels; ++m) for (unsigned face = 0; face < s.levels_[m].planes; ++face) {
@@ -1914,22 +1946,34 @@ private:
       auto* p = into(size_t(columns) * rows * each, at);
       if (!p) return fail("a picture too large to send");
       if (wider) {
-        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
+        auto widen = [&](unsigned x, unsigned y, uint64_t& w) {
           std::array<float, 4> v;
-          if (!s.raw(m, face, x, y, v)) return fail("texture layout");
-          auto* q = p + (size_t(y) * columns + x) * each;
-          if (each == 4) { const float z = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? std::clamp(v[0], 0.f, 1.f) : v[0]; std::memcpy(q, &z, 4); }
-          else { const bool sign = s.sign_; const uint64_t w = sign ? color::pack(wide(), v, true) : color::pack(color::RGBA16, v); std::memcpy(q, &w, 8); }
+          if (!s.raw(m, face, x, y, v)) return false;
+          if (each == 4) w = std::bit_cast<uint32_t>(aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? std::clamp(v[0], 0.f, 1.f) : v[0]);
+          else w = s.sign_ ? color::pack(wide(), v, true) : color::pack(color::RGBA16, v);
+          return true;
+        };
+        // What two bytes or one become only depends on them, and is slow to work out
+        const bool few = l.slice.bytes <= 2 && !surface::compressed(s.format_) && !l.owned;
+        const auto layout = s.plane(l, face);
+        if (few && !m && !face) { widened_.resize(65536); worked_out_.reset(); }
+        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
+          uint64_t w = 0;
+          if (const uint32_t from = few ? layout.offset(x, y) : 0; few && uint64_t(from) + l.slice.bytes <= l.slice.size() * l.slice.thickness()) {
+            uint16_t texel = 0;
+            std::memcpy(&texel, l.bytes + s.start_ + from, l.slice.bytes);
+            if (!worked_out_[texel]) { if (!widen(x, y, widened_[texel])) return fail("texture layout"); worked_out_.set(texel); }
+            w = widened_[texel];
+          } else if (!widen(x, y, w)) return fail("texture layout");
+          std::memcpy(p + (size_t(y) * columns + x) * each, &w, each);
         }
       } else {
         const auto layout = s.plane(l, face);
         const auto* bytes = l.bytes + s.start_;
-        const auto& slice = l.slice;
-        if (each == 4 && slice.bytes == 4 && slice.mode >= 2 && slice.thickness() == 1) {
-          auto copy = [&](size_t n, uint32_t at) { std::memcpy(p + n * 4, bytes + at, 4); };
-          if (slice.depth) layout.words<true>(columns, rows, copy);
-          else layout.words<false>(columns, rows, copy);
-        } else for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, bytes + layout.offset(x, y), each);
+        auto copy = [&]<size_t N>(std::integral_constant<size_t, N>) { layout.blocks(columns, rows, [&](size_t n, uint32_t at) { std::memcpy(p + n * N, bytes + at, N); }); };
+        if (l.slice.mode < 2) for (unsigned y = 0; y < rows; ++y) std::memcpy(p + size_t(y) * columns * each, bytes + layout.offset(0, y), size_t(columns) * each);
+        else if (each == 1) copy(std::integral_constant<size_t, 1>()); else if (each == 2) copy(std::integral_constant<size_t, 2>()); else if (each == 4) copy(std::integral_constant<size_t, 4>());
+        else if (each == 8) copy(std::integral_constant<size_t, 8>()); else copy(std::integral_constant<size_t, 16>());
       }
       copy_in(t, at, 0, m, aspect, std::max(width >> m, 1u), std::max(height >> m, 1u), face);
     }
@@ -2157,6 +2201,13 @@ private:
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
     if (d.indexed && !(p = ppc::span(d.indices, d.count * width, false))) return fail("unmapped index");
+    if (group == each) {                                               // the list as it is
+      indices_.resize(d.count);
+      const bool turned = d.index_format > 1;
+      if (!d.indexed) for (uint32_t i = 0; i < d.count; ++i) indices_[i] = d.first + i;
+      else if (width == 4 ? turned ? take_list<uint32_t, true>(packet, p) : take_list<uint32_t, false>(packet, p) : turned ? take_list<uint16_t, true>(packet, p) : take_list<uint16_t, false>(packet, p)) return fail("restart inside primitive list");
+      return true;
+    }
     indices_.resize(size_t(d.count) * 3 + 2);                        // no shape makes more
     uint32_t* out = indices_.data();
     const bool turned = d.index_format > 1;                            // the game's own byte order
@@ -2165,15 +2216,6 @@ private:
       const uint8_t* q = p + size_t(i) * 2;
       return turned ? q[0] << 8 | q[1] : q[1] << 8 | q[0];
     };
-    if (group == each) {                                               // the list as it is
-      for (uint32_t i = 0; i < d.count; ++i) {
-        const uint32_t index = d.indexed ? index_at(i) : i;
-        if (d.indexed && packet.restarts(index)) return fail("restart inside primitive list");
-        *out++ = index + d.first;
-      }
-      indices_.resize(d.count);
-      return true;
-    }
     Primitives shape(d.shape);
     auto put = [&](uint32_t i, uint32_t j, uint32_t k) {
       out[0] = i;
@@ -2198,6 +2240,22 @@ private:
     shape.end(put);
     indices_.resize(size_t(out - indices_.data()));
     return true;
+  }
+  // Indices as they are, many at once. True: there is a restart among them.
+  template <typename T, bool Swap> bool take_list(const DrawPacket& packet, const uint8_t* p) {
+    uint32_t* out = indices_.data();
+    const uint32_t n = packet.draw.count, first = packet.draw.first, one = packet.bindings.restart;
+    const bool either = packet.bindings.restart_set, other = either && packet.draw.short_restart;
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+      T v;
+      std::memcpy(&v, p + size_t(i) * sizeof(T), sizeof(T));
+      if constexpr (Swap) v = ppc::swapped(v);
+      const uint32_t index = v;
+      found |= uint32_t(either & (index == one)) | uint32_t(other & (index == 0xFFFF));
+      out[i] = index + first;
+    }
+    return found;
   }
   // How much of a uniform block a shader can reach
   // What it needs and what is there
@@ -2406,7 +2464,7 @@ private:
             if (k + a.bytes > from) std::memset(out + (std::max(k, from) - from), 0, v.bytes - std::max(k, from));
         continue;
       }
-      if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
+      if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at, true) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");
       table[latte::VERTEX_BUFFERS + i] = place(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back

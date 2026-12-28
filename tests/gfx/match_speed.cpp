@@ -2,8 +2,8 @@
 // textures, so it does not show what grows with them. Here: about 170 draws, 300 textures in 400 MB of which a frame uses
 // some 200, 60 programs, twelve characters bent by a vertex program, vertex buffers of 1 to 4 MB of which each draw uses a
 // small part, constants that are written again for every draw and announced with GX2Invalidate, a shadow map, a scene in
-// 1920x1080 with signs in ten bits, smaller pictures for a glow that share fast memory, textures that the game writes itself,
-// and both screens.
+// 1920x1080 with signs in ten bits, a mirror that is read in another form than it was drawn in, smaller pictures for a glow
+// that share fast memory, textures that the game writes itself, and both screens.
 // All of it is invented. The numbers of a match's log (draws, bytes looked at, bytes of data) were the model, nothing else.
 //
 // Usage: match_speed [frames]. "Ours" is the time inside of DrawBridge::submit, part by part (phases.h). At the end there
@@ -107,20 +107,22 @@ uint32_t vertex_shader(uint32_t extra, uint32_t streams = 0, bool plain = false)
   if (streams) set(at + 0x110, {1, STRIDE, 0, 0, 0});
   return at;
 }
-// textures one after another, then a comparison with the shadow map, then constants of block 1
-uint32_t pixel_shader(uint32_t textures, bool shadow, uint32_t extra) {
+// Textures one after another, then a comparison with the shadow map, then constants of block 1. mirror: the last texture is
+// a picture that this frame drew, in another form than it was drawn in.
+uint32_t pixel_shader(uint32_t textures, bool shadow, uint32_t extra, bool mirror = false) {
   const uint32_t at = next_shader; next_shader += 0x140;
   for (uint32_t i = 0; i < 0xE8; i += 4) wr32(at + i, 0);
   Code c;
   const uint32_t all = textures + shadow, sums = all + extra;
+  auto slot = [&](uint32_t i) { return i == textures ? 7u : mirror && i + 1 == textures ? 6u : i; };
   if (all) c.at(0, 8, 1u << 23 | (all - 1) << 10);
   c.at(all ? 1 : 0, 32 | 1u << 22 | 1u << 30, 8u << 26 | (sums * 4 - 1) << 18);
   c.at(all ? 2 : 1, 0, DONE | END | XYZW);
-  for (uint32_t i = 0; i < all; ++i) { const bool z = i == textures; c.at(8 + i * 2, (z ? 24u : 16u) | (z ? 7u : i) << 8, (1 + i) | XYZW << 9 | 3u << 28); c.at(9 + i * 2, 1u << 23 | (z ? 7u : i) << 15 | (z ? 2u << 29 : 0), 0); }
+  for (uint32_t i = 0; i < all; ++i) { const bool z = i == textures; c.at(8 + i * 2, (z ? 24u : 16u) | slot(i) << 8, (1 + i) | XYZW << 9 | 3u << 28); c.at(9 + i * 2, 1u << 23 | slot(i) << 15 | (z ? 2u << 29 : 0), 0); }
   for (uint32_t i = 0; i < all; ++i) c.fixed(32 + i * 4, 0, 0, 252, 1 + i);
   for (uint32_t i = 0; i < extra; ++i) c.mad(32 + (all + i) * 4, 0, 0, 128 + i % 12, 129 + i % 12);
   const uint32_t program = c.place(), table = next_program;
-  for (uint32_t i = 0; i < all; ++i) set(table + i * 12, {0, 1, i == textures ? 7 : i});
+  for (uint32_t i = 0; i < all; ++i) set(table + i * 12, {0, 1, slot(i)});
   next_program += 256;
   set(at + 0x10, {1, 5}); set(at + 0xA4, {c.bytes(), program, 0}); set(at + 0xD0, {all, table});
   return at;
@@ -144,7 +146,7 @@ void as_texture(uint32_t at) {
   set(at + 0x100 + 0x74, {0, os::rd32(at + 16), 0, 1, PLAIN});
   call("GX2InitTextureRegs", {at + 0x100});
 }
-enum Target : uint32_t { SCENE = TARGETS, GLOW1 = TARGETS + 0x200, GLOW2 = TARGETS + 0x400, GLOW3 = TARGETS + 0x600, DEPTH = TARGETS + 0x800, SHADOWS = TARGETS + 0xA00, TV = TARGETS + 0xC00, PAD = TARGETS + 0xE00, NORMALS = TARGETS + 0x1000 };
+enum Target : uint32_t { SCENE = TARGETS, GLOW1 = TARGETS + 0x200, GLOW2 = TARGETS + 0x400, GLOW3 = TARGETS + 0x600, DEPTH = TARGETS + 0x800, SHADOWS = TARGETS + 0xA00, TV = TARGETS + 0xC00, PAD = TARGETS + 0xE00, NORMALS = TARGETS + 0x1000, MIRROR = TARGETS + 0x1200, MIRROR_AS = TARGETS + 0x1400, GLOW1_AS = TARGETS + 0x1600 };
 void color_target(uint32_t at, uint32_t w, uint32_t h, uint32_t format, uint32_t image = 0) { surface_at(at, w, h, format, 3, 1, image, next_picture); call("GX2InitColorBufferRegs", {at}); as_texture(at); }
 void depth_target(uint32_t at, uint32_t w, uint32_t h, uint32_t format) { surface_at(at, w, h, format, 5, 1, 0, next_picture); call("GX2InitDepthBufferRegs", {at}); as_texture(at); }
 void use(uint32_t at, uint32_t slot, uint32_t sampler = 0) { call("GX2SetPixelTexture", {at, slot}); call("GX2SetPixelSampler", {SAMP + sampler * 12, slot}); }
@@ -172,7 +174,11 @@ int main(int argc, char** argv) {
   color_target(TV, WIDTH, HEIGHT, 0x1A); color_target(PAD, 854, 480, 0x1A); color_target(NORMALS, WIDTH, HEIGHT, 0x1A);
   depth_target(DEPTH, WIDTH, HEIGHT, 0x11); depth_target(SHADOWS, SHADOW, SHADOW, 0x80E);
 
-  // Textures: 24 large ones, and more of every smaller size. A quarter of them is never seen in these frames.
+  color_target(MIRROR, WIDTH / 2, HEIGHT / 2, 0x1A);
+  surface_at(MIRROR_AS, WIDTH / 2, HEIGHT / 2, 0x19, 3, 1, os::rd32(MIRROR + 36), next_picture); as_texture(MIRROR_AS);
+  surface_at(GLOW1_AS, WIDTH / 2, HEIGHT / 2, 0x1A, 3, 1, os::rd32(GLOW1 + 36), next_picture); as_texture(GLOW1_AS);
+
+  // Textures: 34 large ones, and more of every smaller size. A quarter of them is never seen in these frames.
   struct Kind { uint32_t upto, side, format, mips; };
   constexpr Kind KINDS[] = {{34, 2048, 0x33, 12}, {70, 2048, 0x31, 12}, {120, 1024, 0x33, 11}, {190, 512, 0x31, 10}, {250, 512, 0x33, 10}, {280, 256, 0x1A, 9}, {IMAGE_COUNT, 256, 0x1A, 1}};
   uint32_t next_image = IMAGES;
@@ -205,7 +211,7 @@ int main(int argc, char** argv) {
 
   // 30 programs for vertices, 30 for pixels, and those of the effects
   std::array<uint32_t, 30> vs, ps;
-  for (uint32_t i = 0; i < 30; ++i) { vs[i] = vertex_shader(1 + i % 10 + i / 10); ps[i] = pixel_shader(2 + i % 4, i % 3 != 0, 1 + i / 4); }
+  for (uint32_t i = 0; i < 30; ++i) { vs[i] = vertex_shader(1 + i % 10 + i / 10); ps[i] = pixel_shader(2 + i % 4, i % 3 != 0, 1 + i / 4, i % 2); }
   const uint32_t writer = vertex_shader(30, 1), plain = vertex_shader(0, 0, true), nothing = pixel_shader(0, false, 1), one = pixel_shader(1, false, 1), two = pixel_shader(2, false, 2);
   std::array<Mesh, MESHES> meshes;
   uint32_t index = INDICES;
@@ -296,11 +302,15 @@ int main(int argc, char** argv) {
       for (uint32_t b = 0; b + 8 <= bytes; b += 8) { v = v * 0x5851F42D4C957F2Dull + 0x14057B7EF767814Full; std::memcpy(p + b, &v, 8); }
       changed(0x42, image, bytes);
     }
+    // What a floor mirrors
+    call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    cover(MIRROR, WIDTH / 2, HEIGHT / 2, one, {NORMALS});
+    changed(0x12, os::rd32(MIRROR + 36), os::rd32(MIRROR + 32));
     // The scene
     changed(0x22, os::rd32(SHADOWS + 36), os::rd32(SHADOWS + 32));
     call("GX2SetTargetChannelMasks", {15, 0, 0, 0, 0, 0, 0, 0}); call("GX2ClearColor", {SCENE}, {0, 0, 0, 1}); call("GX2ClearDepthStencilEx", {DEPTH, 0, 3}, {1});
     call("GX2SetColorBuffer", {SCENE, 0}); call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 3}); look(WIDTH, HEIGHT);
-    use(SHADOWS + 0x100, 7, 3);
+    use(SHADOWS + 0x100, 7, 3); use(MIRROR_AS + 0x100, 6, 1);
     for (uint32_t m = 0; m < 76; ++m) mesh(m, true);
     for (uint32_t k = 0; k < CHARACTERS; ++k) character(k, true);
     // Smoke and sparks: vertices written for this frame, blended
@@ -314,7 +324,7 @@ int main(int argc, char** argv) {
     }
     // The glow, smaller each time, and back on the scene's picture
     call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2SetColorControl", {0xCC, 0, 0, 1});
-    cover(NORMALS, WIDTH, HEIGHT, one, {SCENE}); cover(GLOW1, WIDTH / 2, HEIGHT / 2, one, {SCENE}); cover(GLOW2, WIDTH / 4, HEIGHT / 4, one, {GLOW1}); cover(GLOW3, WIDTH / 2, HEIGHT / 2, one, {GLOW2});
+    cover(NORMALS, WIDTH, HEIGHT, one, {SCENE}); cover(GLOW1, WIDTH / 2, HEIGHT / 2, one, {SCENE}); cover(GLOW2, WIDTH / 4, HEIGHT / 4, one, {GLOW1_AS}); cover(GLOW3, WIDTH / 2, HEIGHT / 2, one, {GLOW2});
     cover(TV, WIDTH, HEIGHT, two, {NORMALS, GLOW3}); cover(PAD, 854, 480, two, {NORMALS, GLOW3});
     // What stands in front of it, on both screens
     call("GX2SetColorControl", {0xCC, 1, 0, 1});

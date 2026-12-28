@@ -14,6 +14,11 @@
 #ifdef _WIN32
 extern "C" __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo(void*, void*, unsigned long);
 extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+extern "C" __declspec(dllimport) int __stdcall QueryThreadCycleTime(void*, unsigned long long*);
+#else
+#include <ctime>
+#include <sys/resource.h>
 #endif
 
 namespace driver {
@@ -35,6 +40,7 @@ public:
   void after(uint64_t frame, const gfx::DrawBridge& bridge, gfx::Card* card, const Cost& cost) {
     const auto now = std::chrono::steady_clock::now();
     const auto spent = card ? card->spent() : gfx::Card::Spent{};
+    const Machine machine = Machine::now();
     if (last_ != std::chrono::steady_clock::time_point{}) {
       auto& b = blocks_[frame / block];
       const double ms = std::chrono::duration<double, std::milli>(now - last_).count(), waits = (spent.waited + spent.back - spent_.waited - spent_.back) * 1e3,
@@ -42,12 +48,14 @@ public:
       b.ms += ms; b.longest = std::max(b.longest, ms); ++b.frames;
       b.left_out += bridge.draws_left_out() - left_out_;
       b.memory = memory(); b.textures = card ? card->texture_bytes() : 0;
+      b.drawing += std::max(0., drawing - waits); b.waiting += waits; b.game += std::max(0., ms - drawing - writing);
+      b.faults += machine.faults - machine_.faults; b.worked += machine.worked - machine_.worked; b.passed += machine.passed - machine_.passed;
       if (whole_.size() < 1 << 20) {
         whole_.push_back((float)ms); drawing_.push_back((float)std::max(0., drawing - waits)); waiting_.push_back((float)waits); game_.push_back((float)std::max(0., ms - drawing - writing));
       }
     }
     if (bridge.draws_left_out() != left_out_ || bridge.left_out().size() != since_.size()) for (const auto& [why, n] : bridge.left_out()) since_.emplace(why, frame);
-    left_out_ = bridge.draws_left_out(); cost_ = cost; spent_ = spent;
+    left_out_ = bridge.draws_left_out(); cost_ = cost; spent_ = spent; machine_ = machine;
     last_ = now;
     auto& row = rows_[frame];
     row.swaps = unsigned(bridge.scan().swaps() - swaps_);
@@ -105,6 +113,10 @@ public:
     for (const auto& [n, b] : blocks_)
       std::fprintf(stderr, "PACE from frame %llu: %.1f a second, longest %.1f ms, %llu draws left out, %.0f MB of textures, %.0f MB in all\n", (unsigned long long)(n * block),
                    b.ms > 0 ? double(b.frames) * 1e3 / b.ms : 0., b.longest, (unsigned long long)b.left_out, double(b.textures) / 1e6, double(b.memory) / 1e6);
+    // Whether it was slow because of what we do, or because others had the processor or the memory
+    for (const auto& [n, b] : blocks_)
+      std::fprintf(stderr, "TIME from frame %llu, for each: the game %.1f ms, our side %.1f ms, waiting %.1f ms. This thread had a processor %.0f%% of the time, %.0f pages of memory were brought in\n", (unsigned long long)(n * block),
+                   b.game / double(b.frames), b.drawing / double(b.frames), b.waiting / double(b.frames), b.passed > 0 ? b.worked * 100 / b.passed : 0., double(b.faults) / double(b.frames));
     auto time = [](const char* what, const std::vector<float>& v) { std::fprintf(stderr, "TIME %s: %s\n", what, gfx::Spread::of(v).text().c_str()); };
     time("whole frames", whole_); time("the game, with its sums for the log", game_); time("our side of drawing", drawing_);
     time("waiting for the card, with pixels coming back", waiting_);
@@ -130,7 +142,26 @@ public:
   }
 
 private:
-  struct Block { double ms = 0, longest = 0; uint64_t frames = 0, left_out = 0, textures = 0, memory = 0; };
+  struct Block { double ms = 0, longest = 0, game = 0, drawing = 0, waiting = 0, worked = 0, passed = 0; uint64_t frames = 0, left_out = 0, textures = 0, memory = 0, faults = 0; };
+  // Since some start: how long this thread was at work and how much time passed, in the same unit, and the page faults of the program.
+  struct Machine {
+    double worked = 0, passed = 0; uint64_t faults = 0;
+    static Machine now() {
+#ifdef _WIN32
+      struct { unsigned long size, faults; size_t rest[8]; } m{};
+      m.size = sizeof m;
+      unsigned long long cycles = 0;
+      QueryThreadCycleTime(GetCurrentThread(), &cycles);
+      return {double(cycles), double(__builtin_ia32_rdtsc()), K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? m.faults : 0};
+#else
+      timespec t{};
+      clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+      rusage r{};
+      getrusage(RUSAGE_SELF, &r);
+      return {double(t.tv_sec) + double(t.tv_nsec) * 1e-9, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), uint64_t(r.ru_minflt + r.ru_majflt)};
+#endif
+    }
+  };
   std::map<uint64_t, Row> rows_;
   std::map<uint64_t, Block> blocks_;
   std::map<std::string, uint64_t> since_;                // what was left out, and the first frame with it
@@ -138,6 +169,7 @@ private:
   std::chrono::steady_clock::time_point last_{};
   Cost cost_;
   gfx::Card::Spent spent_;
+  Machine machine_;
   uint64_t swaps_ = 0, left_out_ = 0;
   void take(const std::vector<gfx::Look>& seen) { for (const auto& l : seen) if (const auto r = rows_.find(l.tag / 2); r != rows_.end()) r->second.screen[l.tag & 1] = {New, l}; }
   static std::string ranges(const std::vector<uint64_t>& frames) {

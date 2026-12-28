@@ -324,6 +324,30 @@ void tiled_words() {
         }
       }
 }
+// The same for elements of every size in every layout
+void tiled_blocks() {
+  using namespace gfx::aperture;
+  unsigned shapes = 0;
+  for (uint32_t mode = 0; mode <= 16; ++mode)
+    for (uint32_t bytes : {1u, 2u, 4u, 8u, 16u})
+      for (uint32_t depth : {0u, 1u})
+        for (uint32_t layer : {0u, 3u, 5u}) {
+          const Slice s{256, 128, bytes, mode, layer, 5, depth, 0};
+          if (!s.valid()) continue;
+          ++shapes;
+          const Addressing layout(s);
+          for (uint32_t width : {3u, 251u, 256u}) {
+            const uint32_t height = width == 256 ? 128 : 71;
+            std::vector<uint8_t> seen(width * height);
+            bool equal = true;
+            layout.blocks(width, height, [&](size_t n, uint32_t at) {
+              if (n >= seen.size() || seen[n]++ || at != layout.offset(n % width, n / width)) equal = false;
+            });
+            check(equal && std::find(seen.begin(), seen.end(), 0) == seen.end(), "tiled blocks: offsets and coverage");
+          }
+        }
+  check(shapes > 200, "tiled blocks: enough shapes");
+}
 void addresses() {
   using namespace gfx::aperture;
   unsigned shapes = 0;
@@ -358,6 +382,7 @@ void addresses() {
 }  // namespace
 int main() {
   tiled_words();
+  tiled_blocks();
   addresses();
   check(state::init(), "guest memory");
   layout();

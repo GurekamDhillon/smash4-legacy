@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -92,6 +93,27 @@ struct Addressing {
           for (unsigned i = 0; i < 8; ++i)
             visit(n + i, base + 4 * within(word, i, j));
         }
+      }
+      for (uint32_t j = y; j < std::min(rows, y + 8); ++j)
+        for (uint32_t i = x; i < columns; ++i)
+          visit(size_t(j) * columns + i, offset(i, j));
+    }
+  }
+
+  // The same for elements of any size, in any layout. A block of 8x8 has one bank and one pipe, so inside of it an element
+  // is where `within` says, in steps of 256 bytes of one channel.
+  template<typename F>
+  void blocks(uint32_t columns, uint32_t rows, F visit) const {
+    std::array<uint32_t, 64> inside;
+    for (uint32_t i = 0; s.mode >= 2 && i < 64; ++i) {
+      const uint32_t at = within(s, i & 7, i >> 3) * s.bytes;
+      inside[i] = s.mode < 4 ? at : (at & 255) + ((at >> 8) << 11);
+    }
+    for (uint32_t y = 0; y < rows; y += 8) {
+      uint32_t x = 0;
+      for (; s.mode >= 2 && x + 8 <= columns && y + 8 <= rows; x += 8) {
+        const uint32_t base = offset(x, y);
+        for (unsigned i = 0; i < 64; ++i) visit(size_t(y + (i >> 3)) * columns + x + (i & 7), base + inside[i]);
       }
       for (uint32_t j = y; j < std::min(rows, y + 8); ++j)
         for (uint32_t i = x; i < columns; ++i)
