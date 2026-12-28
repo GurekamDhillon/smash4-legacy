@@ -449,7 +449,20 @@ time to save pictures, and `SPEED` lines give the median, 95%, 99%, the longest 
 its frame, how many took more than 1/60 of a second and the longest row of those.
 Loading, the start of each match and the rest of it have a line each. Such a run waits for no
 window, so this is how long the work takes, not how evenly it is shown. A run that
-leaves frames out writes no `times.txt` and prints no `SPEED`.
+leaves frames out writes no `times.txt` and prints no `SPEED`, except for windows.
+
+`--draw-from-to 2673-3190,5400-6000` plays everything and draws every frame of these
+windows and nothing outside. Each window has a `SPEED` line of its own, which also
+splits the time into the game, our side and waiting for the card, and says whether the
+game's code was optimized (`--fast`). Without that the game's part is far too slow, and
+only our side and the waiting say something. The 60 frames before each window
+(`--warm-up`) are drawn and neither judged nor timed. `windows.txt` says what was drawn.
+
+What a window can and cannot show: when drawing starts again the renderer looks at all
+textures and buffers anew, because the game's notes about changes went by meanwhile.
+(`--sample-only` alone does not do that, and may show an old texture for up to 16 drawn
+frames.) What the game makes in every frame is there after one frame. What it makes once,
+long before the window, is missing in it.
 
 ### Checking for accumulated light
 
@@ -470,6 +483,44 @@ Both approaches can remove intentional history. The checker reports
 `SCENE CLEARS` and marks affected runs as diagnostic. Inspect the pictures
 separately. Strict rendering and CPU comparison retain the original contents.
 
-The rounding described above may be all that was wrong with the light. To find out, run
-the same match with `S4_SCENE_CLEARS=0` in the environment, which switches the
-provisional clears off. If the light stays right, they should go.
+The rounding described above may be all that was wrong with the light. To find out, play
+the same windows with the clears and without them. `--no-scene-clears` is the same as
+`S4_SCENE_CLEARS=0` in the environment.
+
+```powershell
+python tools/card_check.py private/complete "$env:WUA" --light-check --rematch-result
+python tools/card_check.py private/complete "$env:WUA" --light-check --no-scene-clears --same-light-as private/card-check-<the first>
+python tools/run_evidence.py private/card-check-<the first> private/card-check-<the second> --light
+```
+
+A run of single pictures cannot answer this. The light collects over frames in a row, and
+with three of them the target still holds a picture of hundreds of frames ago, so it would
+look wrong without the clears for that reason alone. `--light-check` draws all of these:
+
+| Frames | Warm-up from | What is there |
+|---|---|---|
+| 2,673-3,190 | 2,613, a black screen | The first match appears, its clock starts in 2,903 |
+| 5,400-6,000 | 5,340 | The middle of it |
+| 13,163-13,763 | 13,103, a black screen | The second match on another stage, its clock starts in 13,390 |
+
+Alone it plays 13,764 frames and draws 1,945. With `--rematch-result` it plays 25,501 and
+draws 2,059. Until 13,763 both draw the same frames, so only the clears can tell them apart.
+The last of the three commands judges two runs that are already there.
+
+`LIGHT` lines give, for each picture of both, the mean brightness, how much is nearly white
+or black, and how far the two are apart. The verdict for each window is one of these:
+
+- It stays: at most 1% of the pixels are more than 8 of 255 apart. Two equal runs were up
+  to 8 apart by rounding, so rounding alone never counts against a run.
+- It goes white (or black) from a frame on: a fifth of the picture or more, in the run
+  without the clears alone, in two samples at least and to the end of the window.
+- It gets brighter and brighter: the mean moves away by 4 of 255 or more, and upwards in
+  three steps of four. The light feeds back and is not white yet.
+- Unclear: anything else, such as the same distance all the time. Then either run may be
+  the wrong one. The clears can remove light that belongs there.
+
+Nothing is judged when the second run had clears or the first none, or when the inputs, the
+frame hashes up to the end of the shorter run, the windows or the frames drawn are not the
+same. It is a hint. Growth too slow to show in ten seconds stays unseen. Look at the
+pictures, and if the light stays right the clears should go. Nobody has run this on the
+real game yet.
