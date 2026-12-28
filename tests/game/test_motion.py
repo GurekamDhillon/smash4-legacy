@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import motion
 from scripts import encode, press
@@ -40,6 +41,13 @@ def captures(case, header, ref, pads):
 
 
 class Motion(unittest.TestCase):
+    def test_fixture_includes_both_dash_inputs_without_a_plan(self):
+        with patch.object(motion.subprocess, "run") as run:
+            motion.fixture(Path("contract"), Path("image"))
+        scripts = {p.stem for p in run.call_args.args[0][3::2]}
+        self.assertEqual(len(scripts), 26)
+        self.assertTrue({"dash-run-stop","dash-run-stop-left"} <= scripts)
+
     def sample(self, name="dash-run-stop"):
         for _, case, _, pads, header, ref in motion.schedule(plan(), Path()):
             if case.name == name:
@@ -67,6 +75,46 @@ class Motion(unittest.TestCase):
             (base / "input.txt").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "changed script"):
                 motion.compare(p, folder)
+
+    def test_mirrored_dash(self):
+        p = plan()
+        p["mirror_dash"] = 1
+        with self.assertRaisesRegex(ValueError, "mirror_dash"):
+            motion.validate(p)
+        p["mirror_dash"] = True
+        routes = [item for item in motion.schedule(p, Path()) if item[1].name.startswith("dash-run-stop")]
+        self.assertEqual(len(routes), 2 * len(motion.PILOTS))
+        self.assertNotEqual(routes[0][4]["script"], routes[1][4]["script"])
+        for sign, (_, case, _, pads, header, ref) in zip((1, -1) * len(motion.PILOTS), routes, strict=True):
+            self.assertEqual(header["setup"], "standing-right" if sign > 0 else "standing-left")
+            self.assertEqual([p[1] for p in pads], [0]*5 + [100*sign]*40 + [0]*15)
+            pair = captures(case, header, ref, pads)
+            for trace in pair:
+                for t, row in enumerate(trace["rows"]):
+                    row.update(facing=sign, grounded=True, y=0, vy=0, vx=sign if 5 <= t < 45 else 0,
+                               x=sign * min(40, max(0, t - 4)),
+                               events={5: ["dash"], 25: ["run"], 45: ["stop"]}.get(t, []))
+            args = (case, header, ref, p["candidate"], pads)
+            motion.check_case(*args, pair)
+            # A plausible-looking reference is insufficient if the candidate
+            # changes a single tick of startup, run speed, braking or rest.
+            for tick, change, field in ((5, dict(vx=0), "vx"), (25, dict(events=[]), "events"),
+                                        (30, dict(vx=2*sign), "vx"), (46, dict(vx=sign), "vx"),
+                                        (59, dict(x=41*sign), "x")):
+                changed = deepcopy(pair)
+                changed[1]["rows"][tick].update(change)
+                with self.assertRaisesRegex(ValueError, f"frame {tick} field {field}"):
+                    motion.check_case(*args, changed)
+            for tick, change, error in ((4, dict(facing=-sign), "setup"), (6, dict(grounded=False), "ground"),
+                                        (7, dict(events=["stop"]), "timing"), (24, dict(x=-sign), "direction"),
+                                        (28, dict(vx=-sign), "direction"), (46, dict(vx=-sign), "reversed"),
+                                        (47, dict(x=39*sign), "position reversed"),
+                                        (59, dict(vx=sign), "incomplete")):
+                both = deepcopy(pair)
+                for trace in both:
+                    trace["rows"][tick].update(change)
+                with self.assertRaisesRegex(ValueError, error):
+                    motion.check_case(*args, both)
 
     def test_rosters(self):
         for mode, expected in (("pilots", 6), ("veterans", 23), ("extended", 24)):

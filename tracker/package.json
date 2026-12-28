@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "node test-rules.mjs && node test-defense.mjs && node test-signals.mjs && node test-team.mjs && node test-live-team.mjs && node test-private.mjs && node test-pulls.mjs && node test-build.mjs && node test-refresh.mjs",
+    "test": "node test-rules.mjs && node test-defense.mjs && node test-signals.mjs && node test-team.mjs && node test-live-team.mjs && node test-private.mjs && node test-pulls.mjs && node test-build.mjs && node test-refresh.mjs && node test-blockers.mjs",
     "verify": "node verify.cjs"
   },
   "dependencies": { "three": "0.188.0" },

@@ -16,7 +16,7 @@ class CorrectionTests(unittest.TestCase):
                     *["reference "+row for row in rows],
                     "cost 3000 1 1 1 100 100 100 100 410 505 26 20 7",
                     "cost 3000 2 1 1 100 100 100 100 410 505 26 20 7",
-                    "slices 14 180", "bucket 2 00000000 00000000 11 100", "complete diagnostic only"]
+                    "slices 14 180", "bucket 2 00000000 00000000 14 180", "complete diagnostic only"]
 
     def read(self):
         return cost.analyze(self.log,self.trace,3000,1,8,1)
@@ -174,6 +174,30 @@ class CorrectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reference revision"):
             cost.analyze(self.log,self.trace,3000,1,8,1,allow_cross_revision=True)
 
+    def test_slice_key_order_and_accounting(self):
+        def bucket(index, count, ns):
+            return f"bucket {index} 00000000 00000000 {count} {ns}"
+        base = self.log[:-2]
+        for rows in ([bucket(2,11,100)], [bucket(2,14,179)],
+                     [bucket(2,7,90), bucket(2,7,90)],
+                     [bucket(2,14,180), bucket(3,0,0)],
+                     [bucket(2,7,80), bucket(3,7,100)]):
+            self.log = base + rows + ["complete diagnostic only"]
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.read()
+        self.log = base + [bucket(2,7,90), bucket(3,7,90), "complete diagnostic only"]
+        self.assertEqual(self.read()["top_slice_percent"], [50,50])
+
+    def test_slice_top_forty_can_omit_only_smaller_buckets(self):
+        for i in (10,11):
+            self.log[i] = self.log[i].removesuffix(" 7") + " 21"
+        self.log[-3:-1] = ["slices 42 168"] + [
+            f"bucket 2 00000000 {i:08X} 1 4" for i in range(40)]
+        self.assertEqual(self.read()["slice_wall_percent"],84)
+        self.log[12] = "slices 42 169"
+        with self.assertRaisesRegex(ValueError, "slice counters"):
+            self.read()
+
     def test_inert_replays_are_counted_separately(self):
         for i in (10, 11):
             self.log[i] = self.log[i].replace(" 1 1 100", " 1 0 100")
@@ -274,7 +298,7 @@ class SweepTests(unittest.TestCase):
             for port in (2, 1):
                 start = block[10][5:9]
                 block.insert(10+port, f"steps {start} {port} 1 " + "1 "*6 + str(11999892+port) + " 0"*7)
-            block[-1:-1] = ["slices 14 12000000", "bucket 2 00000000 00000000 11 100"]
+            block[-1:-1] = ["slices 14 12000000", "bucket 2 00000000 00000000 14 12000000"]
         self.blocks[1][11] = self.blocks[1][11].removesuffix(" 0"*7) + " 1 2 3 4 5 6 7"
         self.blocks[2][13] = self.blocks[2][13].removesuffix(" 0"*7) + " 9 9 9 9 0 9 9"
         result = self.read()

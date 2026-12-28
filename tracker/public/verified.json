@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T06:18:02.953Z",
+  "updated": "2026-12-28T06:46:52.733Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,9 +561,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T06:18:02.953Z",
-      "note": "On a partial CPU route the local option won 101 of 120 pairs. Median restore plus seven steps was 65.31 ms versus 92.88 ms. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile showed higher median cycles, 254.45M versus 233.38M. No proven CPU saving. Default unchanged.",
-      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "at": "2026-12-28T06:46:52.733Z",
+      "note": "Partial CPU route only. Restore plus seven steps took 62.62 ms median and 97.01 ms p95 on the baseline. The alternative took 70.03 and 133.84 ms and won 41 of 120 pairs. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile used 286.66M versus 271.57M median cycles. Kept the baseline. Real gameplay still required.",
+      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
       "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial"
     },
@@ -2107,6 +2107,20 @@
       "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
       "proof": "tests/game/shffl.cpp",
       "milestone": "integration"
+    },
+    "initial-dash": {
+      "state": "active",
+      "at": "2026-12-28T06:46:52.733Z",
+      "note": "Built the mirrored dash comparison for all six pilot slots. The isolated driver replayed 26 scripts twice. Synthetic controls catch the wrong facing, reversed movement, an airborne start or a one-tick startup difference. Real paired frame traces are still required.",
+      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "proof": "tests/game/test_motion.py"
+    },
+    "run-stop": {
+      "state": "active",
+      "at": "2026-12-28T06:46:52.733Z",
+      "note": "Both directions now reject a premature stop, reversed travel, an incomplete stop and single-tick differences in run timing, velocity, braking or position. The six pilot slots used synthetic traces. Reference and candidate captures from actual play remain open.",
+      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "proof": "tests/game/motion.py"
     }
   },
   "events": [
@@ -3589,6 +3603,46 @@
       "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
       "name": "Hero · Tightened the source audit and added a training replay case",
       "note": "Commented-out assertions and standalone messages no longer count in the checked cases. Of 95 checks, 63 have fixture links, four use scripts, three use harnesses and 25 have no direct case. This inventory does not measure playable coverage."
+    },
+    {
+      "at": "2026-12-28T06:46:52.733Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "name": "Hero · Ruled out a locked-cache shortcut",
+      "note": "Partial CPU route only. Restore plus seven steps took 62.62 ms median and 97.01 ms p95 on the baseline. The alternative took 70.03 and 133.84 ms and won 41 of 120 pairs. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile used 286.66M versus 271.57M median cycles. Kept the baseline. Real gameplay still required."
+    },
+    {
+      "at": "2026-12-28T06:46:52.733Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "name": "Hero · Reject incomplete scheduling profiles",
+      "note": "The analyzer checks the top 40 scheduler buckets for order, duplicates, counts and elapsed time. All 71 rollback tests passed, including legitimate truncated reports. No real match verified."
+    },
+    {
+      "at": "2026-12-28T06:46:52.733Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "name": "Hero · Check both directions from rest",
+      "note": "Built the mirrored dash comparison for all six pilot slots. The isolated driver replayed 26 scripts twice. Synthetic controls catch the wrong facing, reversed movement, an airborne start or a one-tick startup difference. Real paired frame traces are still required."
+    },
+    {
+      "at": "2026-12-28T06:46:52.733Z",
+      "id": "run-stop",
+      "author": "Hero",
+      "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "name": "Hero · Check run transitions, braking and final position",
+      "note": "Both directions now reject a premature stop, reversed travel, an incomplete stop and single-tick differences in run timing, velocity, braking or position. The six pilot slots used synthetic traces. Reference and candidate captures from actual play remain open."
+    },
+    {
+      "at": "2026-12-28T06:46:52.733Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
+      "name": "Hero · Link the tracker’s major blockers to current test evidence",
+      "note": "The panel now reads the latest applicable result, date and revision and links to the check. Verified live refresh, stale response rejection and the open row on 375 and 1,360 pixel layouts. PR file credit requires the current head, branch and update time. No sign-off changed."
     }
   ]
 }

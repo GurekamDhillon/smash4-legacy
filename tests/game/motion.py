@@ -41,7 +41,8 @@ def read(path):
 
 def validate(plan):
     keys = {"scope", "candidate", "frames", "stage", "fixed_hit", "fighters", "references"}
-    require(isinstance(plan, dict) and set(plan) == keys, "plan fields")
+    require(isinstance(plan, dict) and set(plan) - {"mirror_dash"} == keys, "plan fields")
+    require(type(plan.get("mirror_dash", False)) is bool, "mirror_dash must be boolean")
     require(integer(plan["frames"], 60, 3600), "invalid duration")
     require(identifier(plan["stage"]) and identifier(plan["fixed_hit"]), "stage or hit id")
     rev = plan["candidate"]
@@ -62,7 +63,7 @@ def validate(plan):
 def schedule(plan, folder):
     validate(plan)
     for code, fighter in sorted(plan["fighters"].items()):
-        for case in cases(fighter):
+        for case in cases(fighter, mirror_dash=plan.get("mirror_dash", False)):
             name = f"{code}/{case.name}"
             text, checksum, pads = encode(case.changes, plan["frames"])
             reference = case.source if code in VETERANS else "newcomer"
@@ -102,6 +103,29 @@ def frame(row, t, held, role):
             f"{at} events")
 
 
+def dash_evidence(rows, start):
+    # Applied inputs are already checked against the generated script.
+    sign = 1 if rows[start]["pads"][1] > 0 else -1
+    release = next(r["frame"] for r in rows[start:] if not r["pads"][1])
+    origin = rows[start - 1]
+    require(origin["facing"] == sign and origin["actionable"] and
+            all(r["vx"] == 0 and r["x"] == origin["x"] for r in rows[:start]), "dash setup")
+    require(all(r["grounded"] for r in rows), "dash left ground")
+    dash, run, stop = (next(r["frame"] for r in rows[start:] if e in r["events"])
+                       for e in ("dash", "run", "stop"))
+    require(dash < run < release <= stop, "dash/run/stop timing")
+    for begin, end in ((start, run), (run, release)):
+        segment = rows[begin:end]
+        require(all(r["vx"] * sign >= 0 for r in segment) and
+                any(r["vx"] * sign > 0 for r in segment) and
+                (segment[-1]["x"] - rows[begin - 1]["x"]) * sign > 0, "dash/run direction")
+    require(all(row["vx"] * sign >= 0 for row in rows[release:]), "reversed after release")
+    require(all((b["x"] - a["x"]) * sign >= 0 for a, b in zip(rows, rows[1:])),
+            "position reversed during grounded run")
+    require(rows[release - 1]["vx"] * sign > 0 and rows[-1]["vx"] == 0 and
+            rows[-1]["x"] == rows[-2]["x"] and rows[-1]["actionable"], "incomplete stop")
+
+
 def evidence(rows, case):
     # Only run this after comparing both sides. Errors in a changed candidate
     # must identify the first mismatching field, even if that breaks an event.
@@ -124,6 +148,8 @@ def evidence(rows, case):
     horizontal = any(r["x"] != origin["x"] for r in after) and any(r["vx"] for r in after)
     vertical = any(r["y"] != origin["y"] for r in after) and any(r["vy"] for r in after)
     require(horizontal or vertical, "stationary movement trace")
+    if case.name in {"dash-run-stop", "dash-run-stop-left"} and case.setup != "standing":
+        dash_evidence(rows, first_input)
     if case.setup == "fixed-hit":
         require(origin["damage"] == case.damage and any(r["damage"] > case.damage for r in after),
                 "fixed hit did not connect")
@@ -184,7 +210,7 @@ def fixture(executable, image):
                                                                     [6, 1, "none", 0, 0, 0, 0, 0, 0]])})
     with TemporaryDirectory() as folder:
         args = [executable, image, "120"]
-        for case in cases(fighter):
+        for case in cases(fighter, mirror_dash=True):
             text, checksum, _ = encode(case.changes, 120)
             path = Path(folder) / (case.name + ".txt")
             path.write_bytes(text.encode("ascii"))

@@ -70,7 +70,7 @@ class Case:
     setup: str = "standing"
 
 
-def movements(timing):
+def movements(timing, *, mirror_dash=False):
     """Request actions only. The captures must show that the requests actually succeeded."""
     require(isinstance(timing, dict) and set(timing) == {"jump", "descent", "attack", "run", "turn"},
             "expected jump, descent, attack, run and turn timing")
@@ -84,7 +84,11 @@ def movements(timing):
     full = [p(start, "x"), p(air + 1)]
     dash = [p(start, x=100)]
     turning = dash + [p(start + turn, x=-100)]
-    yield Case("dash-run-stop", dash + [p(start + run + 20)], ("dash", "run", "stop"))
+    yield Case("dash-run-stop", dash + [p(start + run + 20)], ("dash", "run", "stop"),
+               setup="standing-right" if mirror_dash else "standing")
+    if mirror_dash:
+        yield Case("dash-run-stop-left", [p(start, x=-100), p(start + run + 20)],
+                   ("dash", "run", "stop"), setup="standing-left")
     yield Case("short-hop", hop, ("short-hop", "land"))
     yield Case("full-hop", full, ("full-hop", "land"))
     yield Case("double-jump", full + [p(air + 4, "x"), p(air + 5)], ("full-hop", "air-jump", "land"))
@@ -121,9 +125,9 @@ def movements(timing):
                ("dash-attack", "up-smash"), "tech")
 
 
-def cases(fighter):
+def cases(fighter, *, mirror_dash=False):
     require(isinstance(fighter, dict) and set(fighter) == {"timing", "moves"}, "fighter plan")
-    yield from movements(fighter["timing"])
+    yield from movements(fighter["timing"], mirror_dash=mirror_dash)
     moves = fighter["moves"]
     require(isinstance(moves, dict) and moves and all(identifier(m) for m in moves), "move inventory")
     require(len({m.lower() for m in moves}) == len(moves), "move filename collision")

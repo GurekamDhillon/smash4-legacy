@@ -65,7 +65,7 @@ class CompareTests(unittest.TestCase):
         lines[:] = [row.replace("slices=0","slices=1") for row in lines]
         for i in reversed(range(len(lines))):
             if lines[i] == "complete diagnostic only":
-                lines[i:i] = ["slices 14 180","bucket 2 00000000 00000000 11 100"]
+                lines[i:i] = ["slices 14 180","bucket 2 00000000 00000000 14 180"]
         with self.assertRaisesRegex(ValueError,"profiling"):
             self.read()
 

@@ -58,7 +58,8 @@ python tests/game/test_motion.py -v
 python tests/game/motion.py fixture build/driver-fixture/out/motion_contract.exe build/driver-fixture/gen/image.bin
 ```
 
-The second check generates 24 movement scripts and a generic attack example.
+The second check generates 25 movement scripts including both initial dash
+directions and a generic attack example.
 The C++ parser must agree on every script ID. It runs each script twice for
 120 ticks from one checkpoint, comparing frame, swaps, memory, registered
 threads, graphics commands and audio. This synthetic guest has no fighters.
@@ -128,6 +129,16 @@ the intended comparison data. A partial pilot list fails validation.
 python tests/game/motion.py prepare private/plan.json private/run-01
 python tests/game/motion.py compare private/plan.json private/run-01
 ```
+
+For both initial dash directions and run-stop, set the optional top-level
+JSON field "mirror_dash" to true. This requests 25 movement scripts per
+fighter. Use a clear flat floor, standing-right for dash-run-stop (+X) and
+standing-left for dash-run-stop-left (-X). Start at rest facing forward in
+each direction. Keep the fighter grounded and record until fully stopped,
+actionable and position stable after release. Increase frames if needed.
+The comparator checks the dash and run intervals for forward motion and
+requires the stop event at or after release. Omitted or false retains the
+24-script schedule and original checks, which cannot verify both directions.
 
 Prepare creates a fresh directory with input.txt and request.json for each
 fighter and case. Run each script through the reference and candidate adapters

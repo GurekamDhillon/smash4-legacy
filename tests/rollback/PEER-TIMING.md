@@ -270,6 +270,48 @@ The lower wall times did not establish a CPU saving. Keep the portable
 default. Repeat on a quiet host with verified gameplay, matching inputs
 and a new reference. See [local CPU options](PROFILING.md#local-cpu-comparison).
 
+### Locked-cache access comparison
+
+A count-only trace of 420 corrected steps on the partial route recorded
+36,177,560 direct scalar accesses outside ordinary RAM. They were all
+four-byte locked-cache accesses, 17,712,900 reads and 18,464,660 writes.
+This count excludes span and DMA operations. It describes only these
+six windows. The private alternative specialized the four-byte region
+lookup. Both mappers passed 477 boundary probes and 30 transfers.
+
+We ran **separate uninstrumented** WATCH sweeps in baseline, alternative,
+alternative, baseline order. Each build processed the same 120 responsive
+corrections. All 1,920 reference points matched. The alternative won 41
+of 120 pairs, including only nine of the 60 matched cases in both orders.
+Every correction on both builds missed 12 ms. Keep the existing mapper.
+
+| Restore plus seven steps, ms | Baseline | Alternative |
+| --- | ---: | ---: |
+| Minimum | 42.63 | 42.09 |
+| p50 | 62.62 | 70.03 |
+| p95 | 97.01 | 133.84 |
+| p99 | 140.31 | 236.54 |
+| Maximum | 187.17 | 254.82 |
+
+The reverse-order run separately measured thread cycles with profiling
+enabled. It matched another 1,920 points. Median cycles over seven steps
+were 271.57 million on the baseline and 286.66 million on the alternative.
+The alternative used fewer cycles in 58 of 120 pairs. Host load reached
+100% during the repeat. These measurements do not establish a saving
+or predict real gameplay performance.
+
+The baseline median restore was 1.82 ms. The seven steps took 60.93 ms
+at the median and made up 97.05% of elapsed correction time at the median.
+Holding each restore fixed and dividing its simulation time by ten still
+leaves four misses. The worst trial had 1.9748 ms of restore and 185.197
+ms of simulation. It needs more than 18.47 times the simulation throughput
+to fit. This projection excludes capture, verification and display.
+
+When checking a scheduler profile, the analyzer now rejects duplicate or
+out-of-order buckets and requires all calls and time to be accounted for.
+Only a full list of 40 buckets can omit a tail. No omitted bucket may
+exceed the last printed duration. Times can tie, including at zero.
+
 ### Full-title owner check
 
 Keep the full US title, build products, controller inputs, proofs and
