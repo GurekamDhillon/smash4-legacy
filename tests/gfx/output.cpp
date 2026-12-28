@@ -873,9 +873,7 @@ void shapes() {
   }
   { Stage s; put({{1, 1, RED}}); draw(1, 1); s.refused("size of points never set"); }
   { Stage s; put({{1, 1, RED}, {5, 1, RED}}); draw(2, 2); s.refused("width of lines never set"); }
-  { Stage s; call("GX2SetPointSize", {}, {1, 2}); put({{1, 1, RED}}); draw(1, 1); s.refused("points that are not square"); }
   { Stage s; call("GX2SetPointSize", {}, {1, 1}); wr32(VS + 0x38, 1u << 16); put({{1, 1, RED}}); draw(1, 1); s.refused("points whose size the vertex program gives"); wr32(VS + 0x38, 0); }
-  { Stage s; draw(17, 3); s.refused("unsupported primitive type 17"); }
 }
 // How far a line is from everything that is not known of the console: between two pixels, or an end on a diamond's border.
 double known_by(const gfx::lines::Line& l, double width) {
@@ -980,10 +978,10 @@ Scene line_scene(uint32_t seed) {
     big(at, format, 2, image, 2); call("GX2InitColorBufferRegs", {at}); call("GX2ClearColor", {at}, {.1, .2, .3, 1}); call("GX2SetColorBuffer", {at, at == SECOND}); }
   big(DEPTH, deep, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 0, deep == 0x11 ? 3u : 1u}, {1}); call("GX2SetDepthBuffer", {DEPTH});
   call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0});
-  // Three inputs, all of them the color: as usual, from the first corner only, which a loop cannot have, and without perspective
+  // Three inputs, all of them the color: as usual, from the first corner only, and without perspective
   uint32_t first = 0, second = 0;
   auto program = [&](bool drops) {
-    set(PS + 0x10, {3, 5, shape == 18 ? 5 : 5 | 1u << 10, 5 | 1u << 12}); set(PS + 0xA4, {40, PROG + 64 * 8, 0});
+    set(PS + 0x10, {3, 5, 5 | 1u << 10, 5 | 1u << 12}); set(PS + 0xA4, {40, PROG + 64 * 8, 0});
     code(64, 4, ALU); code(65, first << 15, 39u << 23 | XYZW); code(66, 1 | second << 15, DONE | END | XYZW);
     code(68, 0 | 252u << 13 | LAST, drops ? 45u << 7 : 25u << 7);    // without those whose red is more than a half, or nothing
   };
@@ -1126,6 +1124,7 @@ void setting(const char* name, const char* value) {
 }
 void streams();
 void vertex_textures();
+void three_corners();
 void line_modes() {
   if (!card) return;
   const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
@@ -1157,7 +1156,7 @@ void line_modes() {
       bool ok = p;
       for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], seen && i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
       check(ok, name + ": a line with alpha to mask, " + (seen ? "all of it" : "nothing of it")); }
-    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); }
+    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); three_corners(); }
     card = other;
   }
   setting("S4_LINES", before.c_str());
@@ -2254,6 +2253,68 @@ void random_uses() {
   check(!wrong, "random ways to read one texture: " + std::to_string(wrong) + " of " + std::to_string(2 * seeds) + " wrong");
   for (uint32_t i = 0; i < 0x4000; i += 4) wr32(0x1A000000 + i, 0);
 }
+// Rectangles by three corners, flat colors and the offset of what has no back.
+void three_corners() {
+  struct At { float x, y; };
+  constexpr uint32_t MORE = 0x1A000000;
+  auto put = [](std::initializer_list<At> places, float z = 0, float w = 1, const std::function<Color(const At&)>& tint = [](const At& p) { return Color{p.x / 8, p.y / 8, 0, 1}; }) {
+    uint32_t at = VERTS; for (const auto& p : places) { const Color c = tint(p); floats(at, {(p.x / 4 - 1) * w, (1 - p.y / 4) * w, z * w, w, c.r, c.g, c.b, c.a}); at += 32; } };
+  auto draw = [](uint32_t shape, uint32_t count) { call("GX2DrawEx", {shape, count, 0, 1}); };
+  auto red = [](const At&) { return RED; };
+  auto level = [](uint32_t i) { return uint32_t((float(i) + .5f) / 8 * 255 + .5f); };
+  // The corner that both others have a side with can be any of the three, and any way round
+  const At a{2, 1}, b{2, 5}, c{6, 1}, d{6, 5};
+  for (const auto& all : {std::array{a, b, c}, std::array{b, a, c}, std::array{b, c, a}, std::array{a, b, d}, std::array{d, c, a}, std::array{c, d, b}, std::array{a, c, b}}) for (const float w : {1.f, 3.f}) {
+    Stage s; put({all[0], all[1], all[2]}, 0, w); draw(17, 3);
+    each_pixel(s, "a rectangle by three corners", [&](uint32_t x, uint32_t y) { return x > 1 && x < 6 && y > 0 && y < 5 ? level(x) << 24 | level(y) << 16 | 0xFF : K; }); }
+  { Stage s; put({{0, 0}, {0, 8}, {4, 0}, {4, 0}, {4, 8}, {8, 8}}, 0, 1, [](const At& p) { return p.x < 4 ? RED : GREEN; });
+    for (int i = 0; i < 3; ++i) floats(VERTS + 32 * i + 16, {1, 0, 0, 1}); for (int i = 3; i < 6; ++i) floats(VERTS + 32 * i + 16, {0, 1, 0, 1}); draw(17, 6); s.expect(R, G, "two rectangles"); }
+  { Stage s; call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); call("GX2SetColorControl", {0xCC, 1, 0, 1}); put({{.5f, .5f}, {.5f, 7.5f}, {7.5f, .5f}}, 0, 1, [](const At&) { return Color{.25f, 0, 0, 1}; }); draw(17, 3);
+    each_pixel(s, "every pixel of a rectangle once, with the upper and left edge", [](uint32_t x, uint32_t y) { return x < 7 && y < 7 ? 0x400000FFu : K; }); }
+  { Stage s; put({{0, 0}, {0, 8}, {4, 0}}, 0, 1, red); for (uint32_t i = 0; i < 6; ++i) wr32(STREAM + 0x40 + 4 * i, i % 3); call("GX2DrawIndexedEx", {17, 3, 9, STREAM + 0x40, 0, 1}); s.expect(R, K, "a rectangle by its indices"); }
+  { Stage s; const float v[4][8] = {{-1, 1, 0, 1, 0, 0, 0, 1}, {-1, -1, 0, 1, 0, 1, 0, 1}, {1, 1, 0, 1, 1, 0, 0, 1}, {}};
+    sampling(MORE, 0x1A, 1, SIDE, 1, 4, MORE + 0x8000); const uint32_t pitch = os::rd32(TEX + 60);
+    for (uint32_t i = 0; i < 64; ++i) wr32(MORE + (i / 8 * pitch + i % 8) * 4, (i % 8 * 32) << 24 | (i / 8 * 32) << 16 | 0xFF);
+    call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); call("GX2SetPixelSampler", {SAMP, 0});
+    for (int i = 0; i < 4; ++i) for (int k = 0; k < 8; ++k) wr32(VERTS + i * 32 + k * 4, std::bit_cast<uint32_t>(v[i][k])); draw(17, 3);
+    each_pixel(s, "a picture copied by a rectangle", [](uint32_t x, uint32_t y) { return x * 32 << 24 | y * 32 << 16 | 0xFF; }); }
+  { Stage s; depth_buffer(0x11, 0); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(GREEN, .5f); put({{0, 0}, {0, 8}, {4, 0}}, .25f, 1, red); draw(17, 3); s.expect(G, G, "a rectangle behind"); put({{0, 0}, {0, 8}, {4, 0}}, -.25f, 1, red); draw(17, 3); s.expect(R, G, "a rectangle before"); }
+  auto refused = [&](const char* why, auto change) { Stage s; put({{0, 0}, {0, 8}, {4, 0}}, 0, 1, red); change(); draw(17, 3); s.refused(why); };
+  refused("a rectangle that does not lie along the screen", [] { floats(VERTS + 32, {-.9f, -1}); });
+  refused("a rectangle that is not flat to the screen", [] { floats(VERTS + 32 + 8, {.5f}); });
+  refused("a rectangle that is not flat to the screen", [] { floats(VERTS + 32 + 12, {2}); });
+  refused("a rectangle while a side is not drawn", [] { call("GX2SetPolygonControl", {0, 0, 1, 0, 2, 2, 0, 0, 0}); });
+  refused("a rectangle past the depth limits", [] { for (int i = 0; i < 3; ++i) floats(VERTS + 32 * i + 8, {1.5f}); });
+  { Stage s; put({{0, 0}, {0, 8}, {4, 0}}, 1.5f, 1, red); call("GX2SetRasterizerClipControl", {1, 0}); draw(17, 3); s.expect(R, K, "a rectangle without depth limits"); }
+  { Stage s; put({{0, 0}, {0, 8}, {4, 0}, {4, 8}}); draw(17, 4); s.refused("invalid or oversized primitive batch"); }
+  { Stage s; draw(12, 6); s.refused("unsupported primitive type 12"); }
+  // Flat colors: line i of a loop has that of vertex i, also the last one, and triangle i of a fan that of vertex i + 1
+  const Color four[] = {RED, GREEN, BLUE, {1, 1, 1, 1}};
+  auto flat = [&](std::initializer_list<At> places) { put(places); for (int i = 0; i < 4; ++i) floats(VERTS + 32 * i + 16, {four[i].r, four[i].g, four[i].b, four[i].a}); wr32(PS + 0x14, 5 | 1u << 10); };
+  if (has_lines()) for (const bool closed : {false, true}) { Stage s; flat({{1.5f, 1.5f}, {1.5f, 6.5f}, {6.5f, 6.5f}, {6.5f, 1.5f}}); call("GX2SetLineWidth", {}, {1}); draw(closed ? 18 : 3, 4);
+    each_pixel(s, closed ? "flat colors around a loop" : "flat colors along a strip", [&](uint32_t x, uint32_t y) { return x == 1 && y > 0 && y < 6 ? R : y == 6 && x > 0 && x < 6 ? G : x == 6 && y > 1 && y < 7 ? B : closed && y == 1 && x > 1 && x < 7 ? 0xFFFFFFFF : K; }); }
+  { Stage s; flat({{4, 0}, {0, 0}, {0, 8}, {4, 8}}); draw(5, 4);        // red in the middle never shows. The first triangle is above the line from (0, 8) to (4, 0)
+    each_pixel(s, "flat colors in a fan", [](uint32_t x, uint32_t y) { return x > 3 ? K : 2 * (x + .5f) + (y + .5f) < 8 ? G : 2 * (x + .5f) + (y + .5f) > 8 ? B : B; }); }
+  { Stage s; flat({{4, 0}, {4, 4}, {0, 4}, {0, 0}}); call("GX2SetPrimitiveRestartIndex", {0xFFFF}); set(STREAM + 0x40, {0x00000001, 0x0002FFFF, 0x00030001, 0x00020000});
+    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 0}); call("GX2DrawIndexedEx", {5, 7, 4, STREAM + 0x40, 0, 1});
+    const auto* p = s.screen(); check(p && same((*p)[1 * 8 + 3], G) && same((*p)[2 * 8], 0xFFFFFFFF), "two fans with flat colors"); }
+  for (const uint32_t shape : {17u, 19u, 20u, 21u}) { Stage s; flat({{0, 0}, {0, 8}, {4, 0}, {4, 8}}); draw(shape, shape == 17 ? 3 : 4); s.refused("flat color of four corners or more"); }
+  Stage::plain();
+  // POLY_OFFSET_PARA_ENABLE: 16 steps nearer, or not
+  for (const uint32_t shape : {1u, 2u, 17u}) if (shape != 2 || has_lines()) for (const uint32_t on : {0u, 1u}) for (const uint32_t format : {5u, 0x11u, 0x80Eu}) {
+    const float step = format == 5 ? 1 / 65536.f : 1 / 16777216.f;
+    Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(GREEN, .5f);
+    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, !on, 1, on}); call("GX2SetPolygonOffset", {}, {-16, shape == 1 ? 5 : 0, 100, 0, 0}); call("GX2SetPointSize", {}, {8, 1}); call("GX2SetLineWidth", {}, {1});
+    if (shape == 17) put({{0, 2}, {0, 3}, {8, 2}}, 24 * step, 1, red); else if (shape == 1) put({{4, 2.5f}}, 24 * step, 1, red); else put({{-.75f, 2.5f}, {8.75f, 2.5f}}, 24 * step, 1, red);
+    draw(shape, shape == 17 ? 3 : shape); each_pixel(s, "an offset for shape " + std::to_string(shape) + (on ? "" : ", only for polygons") + ", format " + std::to_string(format), [&](uint32_t, uint32_t y) { return on && y == 2 ? R : G; }); }
+  if (has_lines()) { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 1}); call("GX2SetPolygonOffset", {}, {0, 1, 0, 0, 0}); call("GX2SetLineWidth", {}, {1});
+    put({{0, 2.5f}, {8, 2.5f}}, 0, 1, red); floats(VERTS + 8, {.5f}); draw(2, 2); s.refused("polygon offset by the slope of a line"); }
+  { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 1}); put({{0, 0}, {0, 8}, {4, 0}}, 0, 1, red); draw(17, 3); s.refused("polygon offset never set"); }
+  // Points with another height than width, and larger than a card may have them
+  { Stage s; call("GX2SetPointSize", {}, {4, 2}); put({{4, 4}}, 0, 1, red); draw(1, 1); each_pixel(s, "a point of four by two pixels", [](uint32_t x, uint32_t y) { return x > 1 && x < 6 && y > 2 && y < 5 ? R : K; }); }
+  { Stage s; call("GX2SetPointSize", {}, {4000, 4000}); put({{0, 0}}, 0, 1, red); draw(1, 1); s.expect(R, R, "a point of 4000 pixels"); }
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(MORE + i, 0);
+}
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
   auto draw_at = [](Stage& s, Form f, Color c) {
@@ -2840,7 +2901,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses}, {"three corners", three_corners},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();

@@ -237,10 +237,10 @@ public:
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     const unsigned corners = Primitives::corners(d.shape);
     if (!corners) return fail(latte::primitive(d.shape));
-    if (!wide_enough(packet, corners)) return false;
+    if (!wide_enough(packet, corners, to.depth)) return false;
     float bias[2][3]{};
     unsigned passes = 1;                                               // 2: the front of all triangles, then the back
-    if (corners == 3 && !offset(packet, to.depth, bias, passes)) return false;
+    if (!Primitives::upright(d.shape) && !offset(packet, to.depth, bias, passes)) return false;
     assume_ = to.assume;
 
     // Shaders
@@ -301,11 +301,18 @@ public:
     const uint32_t view_side = std::bit_ceil(std::max(width, height) + 2);
     if (by_pixel_) {
       phases.enter(Phases::Corners);
+      // The vertex program's textures: only whether one of them is being drawn. Their bytes are in memory.
+      const auto& s = packet.draw.shaders[0];
+      for (uint32_t i = 0; i < s.sampler_count && i < DrawPacket::sampler_slots; ++i) if (const auto* p = ppc::span(s.samplers + i * 12 + 8, 4, false)) {
+        latte::Sampler one;
+        one.later = true;
+        if (!one.prepare(b.stages[0], word(p), word(p), *to.textures, to.memory)) return fail(one.fault);
+      }
       const size_t corner = 4 + 4 * inputs.count, most = segment_ / 8 / (3 * corner) * (3 * corner);
       pixels_.assign(part_.begin(), part_.end());
       if (part_.empty()) {
         latte::Raster lines(packet);
-        if (!lines.pixels(width, height, view_side, to.memory, to.assume, pixels_)) return fail(lines.fault);
+        if (!lines.pixels(width, height, view_side, to.depth ? to.depth->pixels.kind : 0, to.memory, to.assume, pixels_)) return fail(lines.fault);
         if (pixels_.size() > most) {                                   // half of a batch and more: this draw in several parts
           const auto all = std::move(pixels_);
           bool ok = true;
@@ -2055,7 +2062,7 @@ private:
       const uint32_t input = word(p + 0x14 + i * 4);
       if (input & ~0x1FFFu) return fail("unsupported interpolation mode");
       to.how[i] = input >> 10 & 1 ? 1 : input >> 12 & 1 ? 2 : 0;
-      if (to.how[i] == 1 && !Primitives::flat(packet.draw.shape)) return fail("flat color in fans or quads");
+      if (to.how[i] == 1 && !Primitives::flat(packet.draw.shape)) return fail("flat color of four corners or more");
       bool matched = false;
       for (unsigned j = 0; j < std::min(16u, outputs * 4) && !matched; ++j)
         if ((input & 255) == (word(v + 0x10 + (j / 4) * 4) >> ((j & 3) * 8) & 255)) { to.parameter[i] = uint8_t(j); matched = true; }
@@ -2423,17 +2430,20 @@ private:
     return true;
   }
   // Points and lines have a width instead of sides.
-  bool wide_enough(const DrawPacket& packet, unsigned corners) {
-    size_ = 1; by_pixel_ = false;
+  // Rectangles by three corners go the processor's way too, since the card has none. So does what a card has no offset for.
+  bool wide_enough(const DrawPacket& packet, unsigned corners, const DepthSurface* depth) {
+    size_ = 1;
+    float height = 1;
+    by_pixel_ = Primitives::upright(packet.draw.shape) && ((moves(packet.bindings) && depth) || corners == 3);
     if (corners == 3) return true;
-    if (const char* why = thickness(packet, corners, size_)) return fail(why);
-    if (corners == 1) return size_ == 1 || (thick_[0] && size_ >= limits_.pointSizeRange[0] && size_ <= limits_.pointSizeRange[1]) || fail("points of this size on this graphics card");
+    if (const char* why = thickness(packet, corners, size_, height)) return fail(why);
+    if (corners == 1) { by_pixel_ |= size_ != height || (size_ != 1 && !(thick_[0] && size_ >= limits_.pointSizeRange[0] && size_ <= limits_.pointSizeRange[1])); return true; }
     int mode;
     if (!line_mode(size_, mode)) return false;
     if (mode == REFUSED) return fail("lines on this graphics card differ from the console's");
     // Vulkan has no alpha to mask for Bresenham lines, and its near and far limits are only switched off together.
     const auto& b = packet.bindings;
-    by_pixel_ = mode < 0 || (mode && b.alpha_to_mask) || (b.clip >> 26 & 1) != (b.clip >> 27 & 1);
+    by_pixel_ |= mode < 0 || (mode && b.alpha_to_mask) || (b.clip >> 26 & 1) != (b.clip >> 27 & 1);
     return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,

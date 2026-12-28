@@ -689,7 +689,7 @@ private:
     if (d.count < 3 || d.count > 6 || d.instances != 1 || (b.channel_masks >> (4 * target) & 15) != 15 || (b.color_control >> (8 + target) & 1) ||
         (b.color_control >> 16 & 255) != 0xCC || (b.alpha_test & 8) || b.alpha_to_mask || b.special || b.mode > 1 || !(b.scissor[0] >> 31) || (b.scissor[0] & 0x7FFF7FFF) ||
         (b.depth_control & 1) || ((b.depth_control & 2) && (b.depth_control >> 4 & 7) != 7) || (b.polygon >> 3 & 3)) return false;
-    if (Primitives::corners(d.shape) != 3) return false;
+    if (Primitives::corners(d.shape) != 3 || d.shape == RECTANGLES) return false;
     std::vector<unsigned> t;                     // the corners of its triangles
     Primitives shape(d.shape);
     for (unsigned i = 0; i < d.count; ++i) shape.add(i, [&](unsigned i, unsigned j, unsigned k) { t.insert(t.end(), {i, j, k}); return true; });
