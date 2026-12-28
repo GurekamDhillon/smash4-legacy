@@ -52,7 +52,9 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     }
     if(url.pathname==='/api/progress'){
      ticks++
-     return route.fulfill({json:{report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls:[],prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
+     const date=new Date(buildAt).toISOString()
+     const pulls=scoreOnly?[26,27,32].map(id=>({pr:true,id,date,mergedAt:date,merged:true,user:'GurekamDhillon',ref:'test/screens',base:'main',title:'Test receipt '+id})):[]
+     return route.fulfill({json:{report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls,prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
     }
     if(scoreOnly&&url.pathname==='/verified.json')return route.fulfill({json:older})
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
@@ -105,6 +107,12 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    }
    await crewFit()
    if(scoreOnly){
+    await page.evaluate(()=>{location.hash='crew'})
+    await page.waitForFunction(()=>Math.abs(document.querySelector('#crew').getBoundingClientRect().top-100)<5)
+    assert.deepEqual(await page.locator('#crew .pr-token').allTextContents(),['✓ #32','✓ #27','✓ #26'])
+    assert.equal(await page.locator('#crew .pr-token').first().getAttribute('href'),'https://github.com/seiiimy/smash4-legacy/pull/32')
+    await page.locator('#queue-jump').click()
+    await page.waitForFunction(()=>Math.abs(document.querySelector('#team-live').getBoundingClientRect().top-100)<5)
     const links=await page.locator('#crew .crew-checks').allTextContents()
     assert.equal(links.length,4)
     assert.equal(links.reduce((sum,s)=>sum+Number(s.match(/\/ (\d+) passed/)[1]),0),total)

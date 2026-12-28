@@ -269,6 +269,7 @@ function detail(c){
 function policy(){
   modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and T26 (15). Membership alone earns no credit.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. The 22 points cover the work already present in the first handoff. New progress earns a share of her remaining 14 points. Her card shows this gain separately. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. T26 has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Before review, a specific Relay topic can show 10% of an unstarted check. A matching PR file can show 15%, rising to 20% on merge. These estimates never verify a check or change its test status. Blocked checks and approvals cannot gain activity credit.</p><p><strong>Active checks start at 25% of their share.</strong> Reviewed work keeps its share when feeds go quiet. Implementation earns 40%, isolated tests 50%, integrated simulation 60% and partial title tests 70%. Open the check for the source revision. Only the higher of this stage and the activity estimate counts.</p><p>The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Starting from the same 25%, each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
+let pendingSection=true
 function route(resetScroll=true){
   if(!board)return
   const [slug,search]=location.hash.slice(1).split('?')
@@ -298,7 +299,14 @@ function route(resetScroll=true){
     $('#blockers').scrollIntoView()
   }
   else if(slug==='shootout')$('#shootout').scrollIntoView()
-  else if(slug==='team-live')$('#team-live').scrollIntoView()
+  else if(slug==='team-live'||slug==='crew'){
+    const section=$('#'+slug)
+    if(resetScroll)pendingSection=true
+    if(pendingSection&&!section.hidden){
+      section.scrollIntoView({block:'start'})
+      pendingSection=false
+    }
+  }
   else if(slug==='gallery')$('#gallery').scrollIntoView()
   else if(resetScroll&&!c)window.scrollTo(0,0)
 }

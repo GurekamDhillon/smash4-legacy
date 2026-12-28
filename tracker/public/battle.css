@@ -62,7 +62,7 @@
 .squad-heading h2{font:800 italic clamp(20px,3vw,29px)/1.1 var(--wide);text-transform:uppercase;letter-spacing:-.045em}
 .squad-heading h2:before{content:"";display:inline-block;vertical-align:middle;width:18px;height:.8em;transform:skew(-20deg);background:linear-gradient(90deg,#55edda 20%,transparent 20% 27%,#ffab73 27% 47%,transparent 47% 54%,#86bdff 54% 74%,transparent 74% 81%,#d4a4ff 81%);margin-right:10px}
 .squad-heading a{font:700 13px var(--wide);color:var(--aqua)}
-#team-live{scroll-margin-top:100px}
+#team-live,#crew{scroll-margin-top:100px}
 #crew{border:0;background:none;gap:12px;align-items:stretch;grid-template-columns:repeat(4,minmax(0,1fr))}
 #crew>div,#crew>div+div{isolation:isolate;position:relative;min-width:0;padding:18px 16px 14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--ink) 34%,#14233b);background:linear-gradient(118deg,color-mix(in srgb,var(--ink) 19%,#101f3b),#0d1930 72%);align-content:start;overflow:hidden;gap:6px 10px;grid-template-columns:minmax(0,1fr) auto}
 #crew>div:before{position:absolute;content:attr(data-player);right:-.04em;top:.11em;font:800 italic 94px/1 var(--wide);color:var(--ink);opacity:.08;pointer-events:none;z-index:-1}
