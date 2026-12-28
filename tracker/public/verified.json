@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T22:15:36.767Z",
+  "updated": "2026-12-28T23:53:06.890Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4197,6 +4197,30 @@
       "source": "ed6dd75b38f69e69783021acf7ed2bddcc6a14bb",
       "name": "Seimy · Profile three Vulkan windows and a scripted rematch",
       "note": "Seimy reports a headless rematch and return to character selection on UHD 630. Three continuous windows passed both lighting checks but missed the 16.67 ms budget. Remaining frames were sampled. Interactive play at 60 FPS is unverified."
+    },
+    {
+      "at": "2026-12-28T23:53:06.890Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "0d721dcbe4ae3290ae5b3323393c650466d23afb",
+      "name": "Hero · Prevent a stale button from triggering a rewind",
+      "note": "A later input revision can arrive behind its commit. It now retires obsolete future guesses without overriding the confirmed pad or penalizing trust. Reproduced before the fix. Both seats passed with both arrival orders and a newer sample present or absent. All 14 session tests passed."
+    },
+    {
+      "at": "2026-12-28T23:53:06.890Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "0d721dcbe4ae3290ae5b3323393c650466d23afb",
+      "name": "Hero · Check that both players can act in the measured window",
+      "note": "The preflight rejects idle or disconnected players, dual GamePads on a single channel, ignored inputs and activity confined to lookahead. All 86 rollback tests passed. A complete title and independent gameplay review remain required."
+    },
+    {
+      "at": "2026-12-28T23:53:06.890Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "0d721dcbe4ae3290ae5b3323393c650466d23afb",
+      "name": "Hero · Separate attack and landing script evidence",
+      "note": "The local audit matched 290 aerial links for 58 fighters. Six still need review. Four lack a landing script and two have no flag markers there. A landing marker cannot certify its attack. All 42 Hero source tests passed. No live timing approval."
     }
   ]
 }
