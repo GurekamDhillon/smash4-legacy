@@ -3,6 +3,7 @@
 // resolvers, never from an inferred state ID or a controller gesture alone.
 #pragma once
 #include "ground_motion.h"
+#include "air_drift.h"
 #include "techniques.h"
 #include "influence.h"
 #include "shield.h"
@@ -69,6 +70,9 @@ struct FighterEvents {
     struct Squat { JumpSource source; float frame; bool animation_done; };
     std::optional<Squat> squat{};
     std::optional<ground::Snapshot> ground_motion{};
+    // Ordinary falling only. speed must be horizontal self velocity before
+    // acceleration. This limit is independent of the stick target speed.
+    std::optional<float> drift_limit{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -93,6 +97,7 @@ struct FighterEffects {
     struct Takeoff { Jump velocity; bool short_hop, backward; };
     std::optional<Takeoff> takeoff{};
     std::optional<ground::Motion> ground_motion{};
+    std::optional<float> drift_acceleration{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -126,6 +131,9 @@ class RuntimeAdapter {
 
     bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.drift_limit && (!e.fall || e.dash.dash_attack || e.dash.grounded ||
+            !valid_drift(setup.players[port].stats,*e.drift_limit)))
+            return false;
         if (e.ground_motion && (e.fall || e.squat ||
             !ground::valid(setup.players[port].stats,*e.ground_motion))) return false;
         if (e.squat) {
@@ -326,6 +334,14 @@ class RuntimeAdapter {
         if (e.ground_motion && !busy && !jump && !e.dash.dash_attack &&
             out.turn == Turn::None && !out.press.buttons)
             out.ground_motion = ground::step(cfg.stats,*e.ground_motion,e.speed,main.x);
+        // A combined fall callback must apply both axes or neither. Leave
+        // older vertical-only callbacks unchanged.
+        if (e.drift_limit && out.fall) {
+            if (busy || jump || out.turn != Turn::None || out.press.buttons)
+                out.fall.reset();
+            else
+                out.drift_acceleration = air_drift(Profile::Legacy,cfg.stats,*e.drift_limit,e.speed,main.x);
+        }
     }
 
     bool process(uint64_t n, const driver::Pads& pads, const Events& event,

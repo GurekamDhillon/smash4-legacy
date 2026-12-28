@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {activityHours,openPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
+import {activityHours,openPulls,publicPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
 const first={pr:true,id:15,date:'2026-12-26T21:22:30Z',draft:true,ref:'fork/menus',base:'main',
   title:'Add\noptions',user:'fork-author',body:'private',files:['private'],url:'javascript:alert(1)'}
 const later={...first,date:'2026-12-26T21:23:30Z',draft:false}
@@ -24,6 +24,21 @@ assert.deepEqual(pullActivity(null),[])
 assert.deepEqual(pullActivity([null]),[])
 const peace={...first,user:'GurekamDhillon',title:'Menus'}
 const merged={...peace,merged:true,closed:true}
+const direct={...merged,head:'a'.repeat(40),files:undefined}
+const relay={...direct,files:['game/presentation/menu.cpp','private/secret'],areas:['tracker','unknown']}
+const closed={...relay,merged:false}
+for(const copy of [closed,relay,{...closed,closed:false}]){
+  for(const rows of [[direct,copy],[copy,direct]]){
+    assert.deepEqual(publicPulls(rows),[{...publicPulls([direct])[0],areas:['menus','tracker']}])
+  }
+}
+for(const change of [{head:'b'.repeat(40)},{head:undefined},{head:[direct.head]},{base:'other'},{base:'main '},{base:''}]){
+  assert.deepEqual(publicPulls([direct,{...closed,...change}]),publicPulls([direct]))
+}
+assert.deepEqual(publicPulls([{...direct,areas:['gameplay','menus']},relay])[0].areas,['menus','tracker','gameplay'])
+for(const rows of [[first,closed],[closed,first]])assert.deepEqual(publicPulls(rows),[])
+const reopened={...later,head:direct.head}
+for(const rows of [[reopened,closed],[closed,reopened]])assert.deepEqual(publicPulls(rows),publicPulls([reopened]))
 assert.equal(workSummary([peace,merged])[2].text,'0 open · 1 merged')
 assert.deepEqual(workSummary([peace,merged])[2].recent.map(p=>p.merged),[true])
 assert.deepEqual(workSummary([peace,{...first,id:16,title:'[T26] Seed'}])[3].recent,[])

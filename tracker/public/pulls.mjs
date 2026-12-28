@@ -18,12 +18,14 @@ const areas={
 
 export function publicPulls(items){
   const byId=new Map()
+  const areasByRevision=new Map()
   for(const p of Array.isArray(items)?items:[]){
     if(p?.pr!==true||!Number.isSafeInteger(p.id)||p.id<1||
        typeof p.date!=='string'||!Number.isFinite(Date.parse(p.date)))continue
     const earlier=byId.get(p.id)
     const closed=p.closed===true||p.merged===true
-    if(earlier&&(earlier.time>Date.parse(p.date)||earlier.time===Date.parse(p.date)&&earlier.closed))continue
+    const time=Date.parse(p.date),rank=p.merged===true?2:closed?1:0
+    if(earlier&&earlier.time>time)continue
     const title=clean(p.title,180),user=clean(p.user,64),ref=clean(p.ref,100),base=clean(p.base,100)
     if((!closed||p.merged===true)&&(!title||!user||!ref))continue
     const dates={}
@@ -32,13 +34,27 @@ export function publicPulls(items){
       (Array.isArray(p.areas)&&p.areas.includes(area))).map(([area])=>area)
     if(touched.length)dates.areas=touched
     for(const key of ['created','mergedAt'])if(typeof p[key]==='string'&&Number.isFinite(Date.parse(p[key])))dates[key]=new Date(p[key]).toISOString()
-    if(/^[a-f0-9]{40}$/.test(p.head))dates.head=p.head
-    byId.set(p.id,{closed,time:Date.parse(p.date),item:{
+    if(typeof p.head==='string'&&/^[a-f0-9]{40}$/.test(p.head))dates.head=p.head
+    // GitHub supplies status first, Relay supplies files. Share only allowlisted
+    // labels for the same snapshot. Base is a moving ref, so never carry across dates.
+    const revision=dates.head&&base&&base===p.base?JSON.stringify([p.id,time,dates.head,base]):null
+    if(revision&&touched.length){
+      const labels=areasByRevision.get(revision)||new Set()
+      for(const area of touched)labels.add(area)
+      areasByRevision.set(revision,labels)
+    }
+    // A newer reopening wins. Resolve simultaneous events by state, then source order.
+    if(earlier&&earlier.time===time&&earlier.rank>=rank)continue
+    byId.set(p.id,{closed,time,rank,revision,item:{
       ...dates,
       id:p.id,pr:true,date:new Date(p.date).toISOString(),draft:p.draft===true,merged:p.merged===true,user,ref,base,title
     }})
   }
-  return [...byId.values()].filter(p=>!p.closed||p.item.merged).sort((a,b)=>b.time-a.time).map(p=>p.item)
+  return [...byId.values()].filter(p=>!p.closed||p.item.merged).sort((a,b)=>b.time-a.time).map(({revision,item})=>{
+    const labels=areasByRevision.get(revision)
+    if(labels)item.areas=Object.keys(areas).filter(area=>labels.has(area))
+    return item
+  })
 }
 export const openPulls=items=>publicPulls(items).filter(p=>!p.merged)
 const authors=new Map([['hero88go','Hero'],['seiiimy','Seimy'],['gurekamdhillon','Peace']])

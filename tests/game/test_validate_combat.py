@@ -29,7 +29,9 @@ class Incremental(unittest.TestCase):
         files = [private / name for name in ("roster", "moves", "stats")]
         for path in files:
             path.touch()
-        args = ["validate_combat.py", "--incremental", "--sources", *map(str,files)]
+        disc = private / "reference.iso"
+        disc.touch()
+        args = ["validate_combat.py", "--incremental", "--sources", *map(str,files),"--drift-disc",str(disc)]
         with patch.object(sys,"argv",args), patch.object(shutil,"which",return_value=sys.executable), \
                 patch.object(subprocess,"run",return_value=subprocess.CompletedProcess([],0,"")) as run:
             for _ in range(2):
@@ -37,7 +39,8 @@ class Incremental(unittest.TestCase):
                 combat.main()
                 calls = [c.args[0] for c in run.call_args_list]
                 self.assertEqual(calls[0][1], "-j1")
-                self.assertEqual(len(calls[0][4:]),9)
+                self.assertEqual(len(calls[0][4:]),12)
+                self.assertEqual(sum("tests/game/air_drift.py" in cmd and cmd[-1]==disc for cmd in calls),1)
                 for binary in calls[0][4:]:
                     self.assertTrue(any(str(self.root / binary) in map(str,cmd) for cmd in calls[1:]))
                 self.assertEqual(sum("game/prepare.py" in cmd for cmd in calls),3)
