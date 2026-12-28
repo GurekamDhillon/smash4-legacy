@@ -83,7 +83,8 @@ export function workSummary(items,commits=[]){
     if(mine.length)stats.push(active+' open · '+(mine.length-active)+' merged')
     if(updates.size)stats.push(updates.size+' PR update'+(updates.size===1?'':'s'))
     if(tagged.length)stats.push(tagged.length+' tagged · author unconfirmed')
-    return {name,latest:mine[0]||tagged[0],commit:direct[0],text:stats.join(' · ')||
+    const recent=mine.slice().sort((a,b)=>Date.parse(b.mergedAt||b.date)-Date.parse(a.mergedAt||a.date)||b.id-a.id).slice(0,3)
+    return {name,recent,latest:mine[0]||tagged[0],commit:direct[0],text:stats.join(' · ')||
       (name==='T26'?'Peace’s models ready · no T26 submission seen':'No public changes seen')}
   })
 }

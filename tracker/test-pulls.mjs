@@ -25,6 +25,9 @@ assert.deepEqual(pullActivity([null]),[])
 const peace={...first,user:'GurekamDhillon',title:'Menus'}
 const merged={...peace,merged:true,closed:true}
 assert.equal(workSummary([peace,merged])[2].text,'0 open · 1 merged')
+assert.deepEqual(workSummary([peace,merged])[2].recent.map(p=>p.merged),[true])
+assert.deepEqual(workSummary([peace,{...first,id:16,title:'[T26] Seed'}])[3].recent,[])
+assert.deepEqual(workSummary([26,27,32,7].map(id=>({...merged,id})))[2].recent.map(p=>p.id),[32,27,26])
 assert.equal(workSummary([peace,{...first,id:16,title:'[T26] Seed'}])[3].text,'1 tagged · author unconfirmed')
 assert.equal(workSummary([{...first,user:'T26'}])[3].latest,undefined)
 assert.equal(workSummary([{...first,ref:'t26/modes'}])[3].latest.id,15)

@@ -109,9 +109,15 @@ function overview(){
   const retained=teamScore(board,{},latest.seimyOriginalPercent)
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+points*100/cap+'%"></i></div>').join('')
-  const focus=['rollback-budget','vulkan-output','menu-navigation','legal-stages']
+  const focus=['rollback-budget','vulkan-output','portrait-art','legal-stages']
   for(const [i,el] of $$('#crew>div').entries()){
     const work=teamWork[i], local=rows.find(r=>r.who===i)
+    el.dataset.player='P'+(i+1)
+    const recent=work.recent.map(p=>{
+      const state=p.merged?'Merged':p.draft?'Draft':'Open'
+      const hint=state+' #'+p.id+' · '+escape(p.title)+' · '+date(p.mergedAt||p.date,true)
+      return '<a class="pr-token" data-state="'+state+'" title="'+hint+'" aria-label="'+hint+'" target="_blank" rel="noopener" href="'+git+'/pull/'+p.id+'">'+(p.merged?'✓ ':state+' ')+'#'+p.id+'</a>'
+    }).join('')
     const history=hourly.get(work.name), volume=history.reduce((n,v)=>n+v,0)
     const peak=Math.max(1,...history)
     const old=previousActivity.get(work.name)
@@ -132,6 +138,7 @@ function overview(){
     el.insertAdjacentHTML('beforeend','<a class="crew-checks" href="'+scope+'" aria-label="'+work.name+' checks, '+tally+'">'+tally+icon('arrow')+'</a>'+
       (live>0?'<span class="point-split">'+base.toFixed(1)+' retained · +'+live.toFixed(1)+' from activity</span>':'')+
       (next?'<div class="assignment"><em>Next</em> <a href="'+scope+'&amp;check='+next.id+'">'+escape(next.name)+'</a></div>':'')+'<span>'+(prsAvailable?work.text:'Checking PR feed')+'</span>'+action+
+      (recent?'<div class="receipts">'+recent+'</div>':'')+
       (local?'<span>Relay · '+date(local.at,true)+'</span>':''))
   }
   $('#hero').style.setProperty('--point',percent+'%')
@@ -291,6 +298,7 @@ function route(resetScroll=true){
     $('#blockers').scrollIntoView()
   }
   else if(slug==='shootout')$('#shootout').scrollIntoView()
+  else if(slug==='team-live')$('#team-live').scrollIntoView()
   else if(slug==='gallery')$('#gallery').scrollIntoView()
   else if(resetScroll&&!c)window.scrollTo(0,0)
 }
@@ -393,6 +401,7 @@ function integration(data){
     '<div class="pr-queue">'+(data.prOnline?'':'Last known PRs · ')+current.length+' open '+
       current.map(p=>'<a href="'+git+'/pull/'+Number(p.id)+'" target="_blank" rel="noopener" title="'+escape(p.title)+'">#'+Number(p.id)+'</a>').join('')+'</div>'
   $('#team-live').hidden=!prs.length&&!relayFeed.length
+  $('#queue-jump').hidden=$('#team-live').hidden
   if(lastCards!==content){$('#pr-board').innerHTML=content;lastCards=content}
 }
 const reviewed={"2":"e51e01d53565134fe72f6887b8b93e6d9f691a1e","3":"95c716faad63dd3ee9dc9a6a75689bb412e7fcfa","4":"3a79b2af4cfa9b16769cd98b0d8f1a7960b2f720","5":"3665027d5f94891ccda7b87d599ef1544dc2788d","6":"07390753474d4f7a1721205e03e03dada1e30804","7":"054ef6d0514a70917ad23be7591cdb74523a013f","8":"ef9d4f92f2cb46e6d1ea03893fcad2a88cce58ea","9":"c42375db5e364bbc6c212c95f73d43b348d4cc45","11":"0d5e0a8a07640e66e1e309daf273f8e50ae2adec"}
