@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T03:33:51.199Z",
+  "updated": "2026-12-28T04:16:15.009Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,11 +561,11 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T01:53:26.229Z",
-      "revision": "e2c56cc9b4706d61f4a907803b48d0bc0e82603f",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "On the partial CPU match route the standard and tuned medians were 128.81 and 81.23 ms in one comparison. A separate rebuild measured 152.32 ms. All 150 trials missed 12 ms. The local experiment stays off by default. Full-title match and 10,000 corrections remain open.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
       "proof": "tests/rollback/PEER-TIMING.md",
-      "milestone": "partial",
-      "note": "Partial title only. Median restore plus seven steps fell from 78.28 to 58.83 ms across 60 trials per build. All 960 comparisons agreed. The CMake rebuild matched another 240 outputs at 54.82 ms median. All 150 trials missed 12 ms. Real-match timing remains open."
+      "milestone": "partial"
     },
     "input-buffer": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1607,11 +1607,11 @@
     },
     "fighter-roy": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Roy source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Roy source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. The stock selection table uses eight complete slots. The extra body has no selection slot.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tests/game/roster_landings.py",
+      "milestone": "integration"
     },
     "fighter-ryu": {
       "state": "active",
@@ -1703,11 +1703,11 @@
     },
     "roster-catalog": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/host/verify_layer.py",
-      "milestone": "integration",
-      "note": "All 58 rows have ten offline sources each. The first 580 include 442 originals, 108 additions and 30 Mii kits. No duplicate texture, portrait or stock payloads within any row. The five aerials per fighter cover only part of the move list. Eight source mappings still need review."
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "All 58 rows have ten offline sources each. The first 580 include 442 originals, 108 additions and 30 Mii kits. No duplicate texture, portrait or stock payloads within any row. The five aerials per fighter cover only part of the move list. Seven fighter rows still need review across modular Miis, missing flag clears and zero timing values.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tools/hero_roster.py",
+      "milestone": "integration"
     },
     "online-0ms": {
       "state": "active",
@@ -1823,11 +1823,11 @@
     },
     "legacy-match": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "tests/game/adapter_fixture.py",
-      "milestone": "fixture",
-      "note": "A synthetic guest changed motion under the Legacy adapter and matched 32 corrected frames. The profile tests checked automatic and manual landings. Real boot, menu flow and switching saves still need verification."
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Integrated restored fighter callbacks and replayed landing feedback over two processes. Legacy and Vanilla matched all 2,400 confirmed ticks in 20 simulated games, including rematches. The production host still needs real fighter reads and writes, physical controls and profile switching.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tests/session/session_trial.cpp",
+      "milestone": "integration"
     },
     "windows": {
       "state": "active",
@@ -2020,18 +2020,42 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-28T03:33:51.199Z",
-      "note": "Linked 1,034 of 1,044 exact ground action probes across 58 fighters to animation, parameter and script sources. Ten gaps and 74 signed fields remain under review. This inventory still needs independent timing, active intervals, recovery and action checks.",
-      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Linked 1,034 of 1,044 exact probes across 58 fighters. The script reader found 675 hitbox intervals in 485 scripts. Ten motion or body links and 74 signed fields still require review. Script ticks alone cannot establish live recovery or action timing.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
     "grab-throw": {
       "state": "active",
-      "at": "2026-12-28T03:33:51.199Z",
-      "note": "The source inspection linked 459 of 464 grab, pummel and throw probes across all rows. Five body scripts were absent. Release timing, escapes and knockback still require an independent match check.",
-      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Linked 459 of 464 exact grab and throw probes. Identified 165 throw application events and four additional weapon-side sources across all six Pikmin types. The latter are separate from body links. Live release, escapes and launch checks remain open.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
       "proof": "tools/hero_ground.py",
+      "milestone": "fixture"
+    },
+    "jump-squat": {
+      "state": "active",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "The Legacy adapter replayed 1,524 scripted jump starts and 46 corrections using 23 Melee fighter parameter rows on both ports. It checked the last release for a short hop, takeoff direction and Vanilla isolation. Live fighter reads, applied velocity and first airborne frames remain open.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tests/game/jump_squat.cpp",
+      "milestone": "integration"
+    },
+    "hitboxes": {
+      "state": "active",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Decoded 1,030 hitbox commands across 485 ground scripts. All 1,629 field comparisons against 12 labeled Zero Suit Samus scripts agreed, including 64 active hitbox instances. World position and hurtbox contact still need in-game verification.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tools/hero_hitboxes.py",
+      "milestone": "fixture"
+    },
+    "damage-angles": {
+      "state": "active",
+      "at": "2026-12-28T04:16:15.009Z",
+      "note": "Checked source damage and angle fields against labeled move scripts. Preserved 265 non-degree angle operands and six zero-damage cases. Special angle resolution, target damage and launch still require actual hits.",
+      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "proof": "tools/hero_hitboxes.py",
       "milestone": "fixture"
     }
   },
@@ -3267,6 +3291,54 @@
       "source": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
       "name": "Hero · Accelerated rematch image checks",
       "note": "All 45 tests passed. Reusing byte-identical fixture images and block comparisons reduced CPU time by about 2.3 times on two representative tests. The thresholds and in-game requirements remain the same."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Verified short-hop release timing on both ports",
+      "note": "The Legacy adapter replayed 1,524 scripted jump starts and 46 corrections using 23 Melee fighter parameter rows on both ports. It checked the last release for a short hop, takeoff direction and Vanilla isolation. Live fighter reads, applied velocity and first airborne frames remain open."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Checked 1,629 hitbox fields against labeled scripts",
+      "note": "Decoded 1,030 hitbox commands across 485 ground scripts. All 1,629 field comparisons against 12 labeled Zero Suit Samus scripts agreed, including 64 active hitbox instances. World position and hurtbox contact still need in-game verification."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "fighter-roy",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Resolved the extra Roy model against the selection table",
+      "note": "Reran 6,561 scripted pairings with 3,280,500 restores. The extra body is outside the eight selectable slots. Seven other fighters have open source questions. Live outfit and match checks remain open."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "legacy-match",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Matched both peers across 20 simulated games",
+      "note": "Integrated restored fighter callbacks and replayed landing feedback over two processes. Legacy and Vanilla matched all 2,400 confirmed ticks in 20 simulated games, including rematches. The production host still needs real fighter reads and writes, physical controls and profile switching."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Kept small stick changes that alter jumps and defense",
+      "note": "Covered 1,601 adjacent defense and fall threshold changes, plus short hops and tap jump. The combined one-PC simulations rescued 84 predictions and introduced four misses. All were corrected before confirmation. Physical latency remains open."
+    },
+    {
+      "at": "2026-12-28T04:16:15.009Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "799cc07f293047e972253055974f68826a7a6f35",
+      "name": "Hero · Measured each of seven steps and tested a CPU optimization",
+      "note": "On the partial CPU match route the standard and tuned medians were 128.81 and 81.23 ms in one comparison. A separate rebuild measured 152.32 ms. All 150 trials missed 12 ms. The local experiment stays off by default. Full-title match and 10,000 corrections remain open."
     }
   ]
 }
