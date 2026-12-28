@@ -329,12 +329,34 @@ class Tests(unittest.TestCase):
         d = self.dump()
         names, read = stages.legal(d, "melee/Field")
         second = "param/Field_01.lvd"
-        for key in ("starts", "respawns", "blast", "camera", "collisions"):
+        for key in ("starts", "respawns", "blast", "camera"):
             incomplete = level.read(lvd(), second)
             incomplete[key] = incomplete[key][:1] if key in ("starts", "respawns") else []
             with self.subTest(key), mock.patch.object(level, "read", side_effect=[level.read(lvd(), MAIN), incomplete]):
                 with self.assertRaisesRegex(dump.Invalid, key):
                     stages.geometry(names | {second}, lambda path: lvd() if path == second else read(path), "Field")
+
+    def test_further_file_without_collision(self):
+        """As Final Destination and four other stages have. It is allowed, but an alternate has to have the same."""
+        names, read = stages.legal(self.dump(), "melee/Field")
+        second = "param/Field_01.lvd"
+        parts = ("starts", "respawns", "blast", "camera", "collisions")
+
+        def export(*without, first=()):
+            files = [level.read(lvd(), MAIN), level.read(lvd(), second)]
+            for file, keys in zip(files, (first, without)):
+                file.update({key: [] for key in keys})
+            with mock.patch.object(level, "read", side_effect=files):
+                return stages.geometry(names | {second}, lambda path: lvd() if path == second else read(path), "Field")
+
+        spawns_only, nothing = export("collisions"), export(*parts)
+        self.assertIn(("1 pieces 0", 0), nothing["collision"])
+        self.assertEqual(stages.difference(nothing, export(*parts)), "")
+        for a, b in ((spawns_only, nothing), (nothing, spawns_only), (export(), spawns_only), (spawns_only, export("collisions", "blast"))):
+            self.assertNotEqual(stages.difference(a, b), "")
+        for first in (("collisions",), parts):
+            with self.assertRaisesRegex(dump.Invalid, "first form"):
+                export(first=first)
 
     def test_outfits(self):
         # Hero has nine bodies and eight stock icons. Dr. Mario's pictures have another name. The Mii is left out.

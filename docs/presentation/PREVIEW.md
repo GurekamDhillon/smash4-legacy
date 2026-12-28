@@ -1,7 +1,8 @@
 # What to draw
 
 `preview(menus)` gives the example renderer the screen, both player panels, the stage cursor and the match in one value.
-A full renderer also needs the roster, layout, option definitions and art. Legacy only.
+A full renderer also needs the roster, layout, option definitions and art. [SCREENS.md](SCREENS.md) has the layout and the
+words of every screen. Legacy only.
 
 **Simulation only.** A made-up renderer draws from it. No real one does yet.
 
@@ -17,11 +18,16 @@ if (now != last) draw(now);               // two equal snapshots look the same
 | `place` | Always | The screen. `Closed` in Vanilla, with everything else empty |
 | `players` | Every screen | Both panels, by port, updated from the most recent menu or end-of-game pads |
 | `entry` | Main menu | The lit entry |
+| `practice_available` | Main menu | Show Practice only when the menu offers it. Competitive sessions skip it. |
+| `practice` | Fighter select | It is for practice, where one player is enough |
+| `can_continue` | Fighter select | Start goes on to the stages |
+| `can_retry_stages` | Fighter select | Everyone is ready, but the last Start found no stage. Start looks again |
 | `stage` | Stage select | Where the cursor is |
 | `match` | Game, practice and results | What was confirmed |
 | `playing` | `Place::Play` | `Game`, `Practice` or `Replay` |
-| `score` | Results | Wins and ties of the session |
+| `score`, `outcome` | Results | Wins and ties of the session, and how the last game ended |
 | `options` | Options | Each player's page, setting and value |
+| `values` | Options | All values of each player, in the order of `presentation::options` |
 | `replays`, `replay` | Replays | The list with the state of each, and the row under the cursor |
 
 ## Player panels

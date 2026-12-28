@@ -68,10 +68,14 @@ def geometry(names, read, where):
     for number, name in enumerate(levels):
         one = level.read(read(name), f"{where}/{name}")
         # Count objects before flattening. One spawn includes several placement words.
-        for key in ("starts", "respawns"):
-            need(len(one[key]) >= PORTS, name, f"too few {key}")
-        for key in ("collisions", "camera", "blast"):
-            need(one[key], name, f"missing {key} in this form")
+        # Five stages of the game have further files without collision, such as the enemies of Final Destination. Nobody
+        # stands on those, so they may lack the rest too. They are compared like any other.
+        need(one["collisions"] or number, name, "missing collisions in the first form")
+        if one["collisions"]:
+            for key in ("starts", "respawns"):
+                need(len(one[key]) >= PORTS, name, f"too few {key}")
+            for key in ("camera", "blast"):
+                need(one[key], name, f"missing {key} in this form")
         models.update(one["models"])
         put("collision", f"{number} pieces", [len(one["collisions"])])
         put("collision", f"{number} rest", [one["rest"]])
