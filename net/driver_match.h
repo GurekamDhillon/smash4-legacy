@@ -6,6 +6,7 @@
 #include "rollback_session.h"
 #include "../host/confirmed_audio.h"
 #include "../host/input_events.h"
+#include "../host/landing_feedback.h"
 #include "../game/controls.h"
 #include <optional>
 
@@ -137,6 +138,29 @@ public:
     // A display tick can cover several different fighter states.
     template<class Observe, class Play, class Actions, class Hitlag>
     bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag) {
+        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state, uint32_t& digest) {
+            state.push(pads, hitlag(n));
+            digest = actions(n, state);
+            return true;
+        };
+        return advance_prepared(pad, observe, play, prepare);
+    }
+
+    // One provider per Legacy match. Read and apply are replay-safe guest
+    // operations. Only the observer may publish feedback.take(frame.number).
+    template<class Observe, class Play, class Read, class Apply>
+    bool advance_with_events(const os::Pad* pad, Observe observe, Play play,
+                             host::LandingFeedback<DriverMatch>& feedback, Read read, Apply apply) {
+        if (!controls || !feedback.belongs_to(*this)) return false;
+        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state, uint32_t& digest) {
+            return feedback.prepare(n, pads, state, read, apply, digest);
+        };
+        return advance_prepared(pad, observe, play, prepare);
+    }
+
+private:
+    template<class Observe, class Play, class Prepare>
+    bool advance_prepared(const os::Pad* pad, Observe& observe, Play& play, Prepare& prepare) {
         Bytes bytes;
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
         if (device && pad && !device->matches(bytes)) return false;
@@ -150,16 +174,15 @@ public:
         }
         uint32_t applied = 0;
         auto begin = [&](int n, const driver::Pads& pads) {
-            if (!ready || !audio.begin(n)) { ready = false; return; }
-            if (!controls) return;
+            if (!ready || !audio.begin(n)) return false;
+            if (!controls) return true;
             auto& history = *controls;
             const auto& before = history[(n - 1) % history.size()];
-            if (before.number != n - 1) { ready = false; return; }
+            if (before.number != n - 1) return false;
             auto& current = history[n % history.size()];
             current.number = n;
             current.state = before.state;
-            current.state.push(pads, hitlag(n));
-            applied = actions(n, current.state);
+            return prepare(n, pads, current.state, applied);
         };
         auto record = [&](int n) {
             if (!audio.finish()) ready = false;

@@ -125,22 +125,28 @@ visual parity, player feel or release readiness.
 
 ## Combined combat regression
 
-The default run includes synthetic ordinary fall and fast-fall boundaries.
+The default run includes synthetic jump squat, fall and fast-fall boundaries.
 For both ports on the 23 private veterans, use the table prepared by
 `game/prepare.py` and run from the repository root.
 
 ```text
 clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/fall.cpp -o private/fall.exe
 private/fall.exe private/params.txt
+clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/jump_squat.cpp -o private/jump_squat.exe
+private/jump_squat.exe private/params.txt
 ```
 
-These are scripted fighter events and a seven-tick input correction.
+Jump squat sweeps release ticks on both sides of takeoff in both facing
+directions with button, main stick and C-stick starts, then corrects the
+final eligible input. The fall test corrects seven ticks. Both use scripted
+fighter events.
 The game still needs to supply the real tilt timer, apply the output,
 and verify first grounded frames against independent match traces.
 
 With Clang on PATH, run `python -B tests/game/validate_combat.py` for the
 adapter, hitstun, guard and peer tests. Add `--sources ROSTER MOVES STATS`
-with paths under private/ to compare roster landings and veteran takeoffs.
+with paths under private/ to compare roster landings, jump squats, falls
+and veteran takeoffs. The synthetic fall and jump cases run first as controls.
 Use the local verified source inventory, linked move report and Melee rules
 JSON in that order. The suite checks scripted events and scalar outputs.
 It cannot certify a real match, collision timing or fighter parity.

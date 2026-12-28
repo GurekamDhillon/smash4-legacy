@@ -211,6 +211,39 @@ void trial(int local, unsigned mask, bool early, bool remote_success) {
     CHECK(published == last && !feedback.take(last+1));
 }
 
+void failed_binding(int mode) {
+    clock_frame = 0;
+    s4net::DriverPeer peer(0);
+    RuntimeAdapter actor;
+    mu_net::SessionDescriptor desc{};
+    desc.profile = Profile::Legacy;
+    CHECK(actor.start(desc,setup()));
+    host::LandingFeedback feedback(actor,peer);
+    Controls c{};
+    mu_net::InputTransport rx;
+    CHECK(rx.commit(1,sample(0,1,false).data()));
+    int reads = 0, writes = 0;
+    auto read = [&](int, const driver::Pads&) -> std::optional<Events> {
+        ++reads;
+        if (!mode) return {}; // no snapshot
+        Events e{};
+        e[0].present = true;
+        if (mode == 1) e[0].facing = 0; // invalid snapshot
+        return e;
+    };
+    auto apply = [&](int, const Controls&, const Effects&, uint32_t&) {
+        ++writes;
+        return false; // rejected guest write
+    };
+    auto begin = [&](int n, const driver::Pads& pads) {
+        uint32_t digest = 0;
+        return feedback.prepare(n,pads,c,read,apply,digest);
+    };
+    CHECK(!peer.tick(rx,begin,[](int){CHECK(false);},[](int){CHECK(false);}));
+    CHECK(clock_frame == 0 && peer.confirmed() == 0 && !feedback.take(1));
+    CHECK(reads == 1 && writes == (mode == 2));
+}
+
 void refusal() {
     struct Clock { int n = 0; int confirmed() const { return n; } } peer;
     RuntimeAdapter actor;
@@ -239,6 +272,7 @@ void refusal() {
 
 int main() {
     refusal();
+    for (int mode : {0,1,2}) failed_binding(mode);
     for (int local : {0,1}) for (unsigned mask=0; mask<4; ++mask)
         for (bool early : {false,true}) for (bool success : {false,true})
             trial(local,mask,early,success);

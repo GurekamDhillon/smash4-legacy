@@ -248,24 +248,34 @@ struct Trial {
     // Synthetic landing opportunities only. Pack an event (automatic, success,
     // miss) and the current tint into one byte for every corrected input tick.
     static gameplay::Controls::Hitlag hitlag(int n) {
+        // Script landing entry only on active ticks. RuntimeAdapter correctly
+        // suppresses both landing transitions and action consumption in hitlag.
+        if (n % 12 == 5) return {};
         return {n % 41 == 2, n % 41 == 14};
     }
     static uint32_t landing_sample(int n, gameplay::LCancel& state) {
-        uint32_t event = 0;
+        std::optional<float> lag;
         if (n % 12 == 5) {
             gameplay::Parameters p{};
             p.landingairn_lag = 19;
-            const float lag = state.land(p, gameplay::Aerial::Neutral);
-            const bool green = state.flash().g == 1 && state.flash().amount > 0;
-            event = !state.manual() ? 1 : green ? 2 : 3;
-            need(lag == (event == 3 ? 19 : 9), "landing duration disagrees with flash");
+            lag = state.land(p, gameplay::Aerial::Neutral);
         }
-        const auto tint = state.flash();
+        return landing_code(n,state.manual(),state.flash(),lag);
+    }
+    static uint32_t landing_code(int n, bool manual, const gameplay::LCancelFlash& tint,
+                                 std::optional<float> lag) {
+        need(lag.has_value() == (n % 12 == 5), "landing event presence");
+        uint32_t event = 0;
+        if (lag) {
+            const bool green = tint.g == 1 && tint.amount > 0;
+            event = !manual ? 1 : green ? 2 : 3;
+            need(*lag == (event == 3 ? 19 : 9), "landing duration disagrees with flash");
+        }
         if (tint.amount == 0) {
             need(event < 2, "manual landing produced no flash");
             return event;
         }
-        need(state.manual(), "automatic flash");
+        need(manual, "automatic flash");
         const auto intensity = uint32_t(std::lround(tint.amount * 4 / .85f));
         need(intensity >= 1 && intensity <= 4, "invalid flash level");
         return event | (intensity << 2) | (tint.r == 1 ? 32u : 0u);
@@ -281,6 +291,17 @@ struct Trial {
             need(!std::make_unique<s4net::DriverMatch>(session, wrong)->start(), "wrong seat started");
         s4net::DriverMatch match(session, slot);
         need(match.start(), "match start");
+        gameplay::RuntimeAdapter actor;
+        host::LandingFeedback feedback(actor,match);
+        if (legacy) {
+            gameplay::MatchSetup setup{};
+            setup.rules.air_dodge_speed = 3;
+            for (auto& p : setup.players) {
+                p.flick = .7f;
+                p.stats.landingairn_lag = 19;
+            }
+            need(actor.start(session.descriptor(),setup), "fixture adapter");
+        }
         // Formatting and blocking pipe writes are diagnostics, not simulation.
         // Hold only the fixture hashes and counters, never pixels or audio.
         struct Tick { int depth, stall; uint64_t cost, late; };
@@ -310,18 +331,34 @@ struct Trial {
             if (n % 4 != 0 || !buttons.take(os::PAD_A | os::PAD_B | os::PAD_X, press)) return 0;
             return press.buttons | (press.age << 4);
         };
-        auto actions = [&](int n, gameplay::Controls& state) {
+        // Scripted guest events only. The independent linear oracle below
+        // still exercises the individual controls without RuntimeAdapter.
+        auto events = [&](int n, const driver::Pads&) -> std::optional<gameplay::Events> {
+            need(legacy, "Legacy events used in Vanilla");
+            gameplay::Events e{};
+            for (int i : {0,1}) {
+                e[i].present = true;
+                e[i].hitlag = hitlag(n)[i];
+                if (n % 4 == 0) e[i].eligible_press = os::PAD_A | os::PAD_B | os::PAD_X;
+                if (n % 12 == 5) e[i].landing = gameplay::Aerial::Neutral;
+            }
+            return e;
+        };
+        auto actions = [&](int n, const gameplay::Controls& state,
+                           const gameplay::Effects& effects, uint32_t& combined) {
             need(legacy, "Legacy action callback ran in Vanilla");
             const auto& s = state.switches;
             need(s.jump_grab && !s.jump_up_smash && s.glide_toss && !s.teeter_cancel && s.taunt_cancel &&
                  state.buttons[0].frames() == 3 && state.buttons[1].frames() == 10, "negotiated controls");
-            uint32_t combined = 0;
+            combined = 0;
             for (int i = 0; i < 2; ++i) {
                 need(state.l_cancel[i].manual() == bool(manual_mask() & (1u << i)), "manual timing changed");
-                combined |= consume(n, state.buttons[i]) << (8*i);
-                combined |= landing_sample(n, state.l_cancel[i]) << (16 + 8*i);
+                const auto& effect = effects[i];
+                combined |= (effect.press.buttons | (effect.press.age << 4)) << (8*i);
+                combined |= landing_code(n,state.l_cancel[i].manual(),effect.flash,effect.landing_lag)
+                            << (16 + 8*i);
             }
-            return combined;
+            return true;
         };
         auto confirmed = [&](const s4net::Completed& f) {
             need(f.number == ++count, "nonconsecutive release");
@@ -329,19 +366,17 @@ struct Trial {
                 const auto pad = script.at(f.number - 1).player[slot];
                 linear.push(pad);
                 linear_landing.push(pad, hitlag(f.number)[slot]);
-                need(consume(f.number, linear) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
+                need((hitlag(f.number)[slot] ? 0 : consume(f.number, linear)) == ((f.actions >> (slot * 8)) & 255), "press history diverged");
                 need(landing_sample(f.number, linear_landing) == ((f.actions >> (16 + slot * 8)) & 255),
                      "landing history diverged");
+                const auto landed = feedback.take(f.number);
+                need(landed && landed->players[slot] == linear_landing.flash(), "confirmed tint diverged");
             } else {
                 need(!f.actions, "Legacy action leaked into Vanilla");
             }
             released.push_back(f);
         };
         auto muted = [&](sound::Device d, const int16_t*) { ++sound[d]; };
-        auto get_hitlag = [&](int n) {
-            need(legacy, "Legacy hitlag callback ran in Vanilla");
-            return hitlag(n);
-        };
         while (match.local() < frames || !match.synced()) {
             need(Clock::now() < start + 30s + std::chrono::milliseconds(50 * frames), "match timeout");
             std::this_thread::sleep_until(deadline);
@@ -350,7 +385,11 @@ struct Trial {
             os::Pad current = script.at(n).player[slot];
             const auto before = match.counts();
             const auto begin = Clock::now();
-            if (!match.advance(commit ? &current : nullptr, confirmed, muted, actions, get_hitlag)) {
+            const auto* input = commit ? &current : nullptr;
+            const bool advanced = legacy
+                ? match.advance_with_events(input, confirmed, muted, feedback, events, actions)
+                : match.advance(input, confirmed, muted);
+            if (!advanced) {
                 auto c = session.counters();
                 if (mode == "desync" && c.desync && c.checksum_mismatches) {
                     refused("state");

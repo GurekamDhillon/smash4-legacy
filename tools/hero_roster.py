@@ -19,6 +19,7 @@ sys.path[:0] = [str(ROOT / x) for x in ("tools/presentation", "tools", "game")]
 import legacy_te_inventory as te
 import outfits
 import prepare
+import tables as css
 from dump import Dump, Invalid
 
 DLC = {"roy", "lucas", "mewtwo", "ryu", "kamui", "cloud", "bayonetta"}
@@ -155,7 +156,7 @@ def actions(motion, game):
     return result
 
 
-def inspect_fighter(dump, code, pictures, bodies, tables, members, refs, criterion):
+def inspect_fighter(dump, code, pictures, bodies, tables, members, refs, criterion, css_count=None):
     name = outfits.NAMES[code]
     alias = outfits.OTHER_NAME.get(code, code)
     base = "fighter/" + code + "/"
@@ -177,21 +178,40 @@ def inspect_fighter(dump, code, pictures, bodies, tables, members, refs, criteri
 
     mii = code.startswith("mii")
     complete = []
-    slots = bodies[code] | set(pictures[alias])
+    picture_slots = set(pictures[alias])
+    slots = bodies[code] | picture_slots
+    # The stock table is authoritative for the number of selectable costumes.
+    # A physical body beyond that range can still be required by other modes.
+    spare = []
+    if css_count is not None:
+        require(type(css_count) is int and 1 <= css_count <= css.SLOTS)
+        slots |= set(range(css_count))
+    roy_spare = (code == "roy" and css_count == 8 and bodies[code] == set(range(9))
+                 and picture_slots == set(range(8)))
+    if mii and css_count is not None and (css_count != 1 or picture_slots != {0}):
+        missing["shared_portraits"] = "unexpected modular picture slots"
+
     for slot in sorted(slots):
         prefix = f"c{slot:02}/"
         for ext, magic in (("nud", b"NDP3"), ("nut", b"NTWU"), ("vbn", b" NBV")):
             check(prefix + ext, base + "model/body/" + prefix + "model." + ext, magic)
-        if mii:
+        if roy_spare and slot == 8:
+            if not any(k.startswith(prefix) for k in missing):
+                spare.append(slot)
+            continue
+        if mii and slot != 0:
             continue
         for view in outfits.PICTURES:
-            paths = pictures[alias][slot][view]
+            paths = pictures[alias].get(slot, {}).get(view, [])
             if len(paths) != 1:
                 missing[prefix + view] = "missing" if not paths else "ambiguous"
             else:
                 check(prefix + view, paths[0], b"NTWU")
-        if not any(k.startswith(prefix) for k in missing):
+        if not mii and not any(k.startswith(prefix) for k in missing):
             complete.append(slot)
+    if not mii and css_count is not None and complete != list(range(css_count)):
+        missing["selectable_slots"] = "stock table and complete outfits disagree"
+    modular_sources = mii and css_count == 1 and not missing and set(range(outfits.LEAST)) <= bodies[code]
     check("motion_package", base + "motion/body/main.pac", b"KCAP")
     # Dr. Mario's portrait alias also has a different, shorter parameter
     # table in the dump. The body uses its own fighter code for this lookup.
@@ -213,6 +233,7 @@ def inspect_fighter(dump, code, pictures, bodies, tables, members, refs, criteri
     if name not in refs:
         gaps.append("newcomer movement tuning")
     return dict(name=name, check=criterion, dlc=code in DLC, modular=mii, body_indices=sorted(bodies[code]),
+                stock_css_slots=css_count, extra_body_indices=spare, modular_sources=modular_sources,
                 native_source_sets=complete, additional_sets_needed=max(0, 10-len(complete)),
                 source_findings=missing, legacy_reference=legacy_row(code, name, tables, members),
                 action_keys=probes, motion_parameters_aligned=aligned,
@@ -231,11 +252,14 @@ def scan(args):
             bodies[m[1]].add(int(m[2]))
         if (m := outfits.PICTURE.fullmatch(path)) and m[1] in outfits.PICTURES and int(m[3]):
             pictures[m[2].lower()][int(m[3])-1][m[1]].append(path)
-    rows = [inspect_fighter(dump, k, pictures, bodies, tables, members, refs, criteria[name])
+    stock = css.characters(dump.read(css.CHARACTERS))
+    rows = [inspect_fighter(dump, k, pictures, bodies, tables, members, refs, criteria[name], stock[k][css.COUNT][2])
             for k, name in outfits.NAMES.items()]
     dlc = args.dlc / "content" if (args.dlc / "content").is_dir() else args.dlc
     files = [x for d in dlc.iterdir() if d.is_dir() for x in d.iterdir() if x.is_file()]
     summary = dict(fighters=len(rows), native_sets=sum(len(r["native_source_sets"]) for r in rows),
+                   extra_bodies=sum(len(r["extra_body_indices"]) for r in rows),
+                   modular_sources=sum(r["modular_sources"] for r in rows),
                    additional_sets=sum(r["additional_sets_needed"] for r in rows),
                    native_at_least_ten=sum(len(r["native_source_sets"]) >= 10 for r in rows),
                    dlc_with_source_sets=sum(bool(r["native_source_sets"]) and r["dlc"] for r in rows),

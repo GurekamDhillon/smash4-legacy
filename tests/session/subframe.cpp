@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../host/input_events.h"
+#include "../../game/shield.h"
 #include "../../net/input_transport.h"
 #include <cstdio>
 #include <cstdlib>
@@ -70,7 +71,122 @@ static void adapter_events() {
     TEST(input.latch(5, pad) && !pad.buttons && sent.size() == 4);
 }
 
+// A normal analog refinement would wait 2 ms after an edge. A change
+// crossing a gameplay decision must be eligible even one microsecond later.
+static void decision_edges() {
+    using namespace gameplay;
+    auto send_now = [](Values before, Values after) {
+        Stream s;
+        std::vector<Bytes> sent;
+        auto emit = [&](int frame, const Bytes& b) {
+            TEST(frame == 2);
+            sent.push_back(b);
+            return true;
+        };
+        TEST(s.committed(1, 1, wire({3})));
+        TEST(s.observe({1, 2, 1, 100}, wire(before), emit) == Result::Sent);
+        TEST(s.observe({1, 2, 2, 101}, wire(after), emit) == Result::Sent);
+        TEST(s.observe({1, 2, 3, 102}, wire(before), emit) == Result::Sent);
+        TEST(sent.size() == 3 && sent[1] == wire(after) && sent[2] == wire(before));
+    };
+    send_now({3,0,{0,-66}}, {3,0,{0,-67}});
+    send_now({3,0,{0,66}}, {3,0,{0,67}});
+    send_now({3,0,{0,30}}, {3,0,{0,29}});
+    send_now({3,0,{0,0,0,30}}, {3,0,{0,0,0,29}});
+    TEST(!crossed({3,0,{11}}, {3,0,{12}}));
+    TEST(!crossed({3,0,{0,0,12}}, {3,0,{0,0,13}}));
+    TEST(!crossed({3,0,{0,-29}}, {3,0,{0,-30}}));
+    for (int side : {-1, 1}) {
+        send_now({3,0,{13*side}}, {3,0,{12*side}});
+        send_now({3,0,{13*side}}, {3,0,{-13*side}});
+        send_now({3,0,{69*side,50}}, {3,0,{70*side,50}});
+        send_now({3,0,{20,69*side}}, {3,0,{20,70*side}});
+        send_now({3,0,{0,0,69*side,20}}, {3,0,{0,0,70*side,20}});
+    }
+    // Enumerate all one-unit changes of either stick. Use the gameplay
+    // callbacks to decide whether a deflection or shield shift qualifies.
+    auto decisions = [](const Values& v) {
+        crouch::Stick main{v.axes[0]/100.f, v.axes[1]/100.f};
+        crouch::Stick c{v.axes[2]/100.f, v.axes[3]/100.f};
+        crouch::DamageShift damage;
+        damage.begin({});
+        const bool displaced = damage.exit(main, c) != crouch::Stick{};
+        shield::Reaction guard;
+        guard.step({shield::Tick::Impact}, 0, true);
+        const auto shift = guard.step({shield::Tick::Release, crouch::Stick{0,1}}, main.x, true).shift;
+        return int(displaced) | (int(shift.x != 0) << 1) | (int(main.y <= -.6625f) << 2);
+    };
+    int changes = 0;
+    for (int axis = 0; axis < 4; ++axis) {
+        for (int other = -100; other <= 100; ++other) for (int x = -100; x < 100; ++x) {
+            Values a{3};
+            a.axes[axis] = x;
+            a.axes[axis ^ 1] = other;
+            Values b = a;
+            ++b.axes[axis];
+            if (decisions(a) != decisions(b)) {
+                ++changes;
+                TEST(crossed(a,b) && crossed(b,a));
+                send_now(a,b);
+            }
+        }
+    }
+    TEST(changes == 1601);
+    // In-band one-unit drift still observes the normal analog throttle.
+    Stream quiet;
+    TEST(quiet.committed(1, 1, wire({3})));
+    auto emit = [](int, const Bytes&) { return true; };
+    TEST(quiet.observe({1,2,1,100}, wire({3,0,{70,50}}), emit) == Result::Sent);
+    TEST(quiet.observe({1,2,2,101}, wire({3,0,{71,50}}), emit) == Result::Quiet);
+    std::printf("PASS %d gameplay decision changes among 160800 adjacent axis pairs, both directions\n", changes);
+}
+
+// A late packet claiming the stick is still held cannot undo the release.
+// A real commitment can, even when the predictive sample looked plausible.
+static void jump_wire() {
+    for (int axis : {1,3}) {
+        Values v{3};
+        v.axes[axis] = 30;
+        const auto held = wire(v);
+        v.axes[axis] = 29;
+        const auto released = wire(v);
+        Stream s;
+        mu_net::InputTransport tx, rx;
+        tx.reset(16683);
+        rx.reset(16683);
+        rx.set_accept_samples(true);
+        using Packet = std::vector<uint8_t>;
+        Packet commit, ack;
+        std::vector<Packet> hints;
+        auto send = [&](int n, const Bytes& pad) {
+            tx.build_sample(n, pad.data(), hints.emplace_back());
+            return !hints.back().empty();
+        };
+        auto deliver = [&](const Packet& p, uint64_t us) {
+            TEST(rx.on_message(p.data(), p.size(), us, ack));
+        };
+        TEST(tx.commit(1, released.data()) && s.committed(1,1,released));
+        tx.build_commit(1,commit);
+        deliver(commit,10);
+        TEST(s.observe({1,2,1,100},held,send) == Result::Sent);
+        TEST(s.observe({1,2,2,101},released,send) == Result::Sent);
+        TEST(hints.size() == 2);
+        deliver(hints[1],110);
+        deliver(hints[0],111);
+        const auto* sample = rx.samples().best(2,1);
+        TEST(sample && !std::memcmp(sample->pad,released.data(),size));
+        TEST(rx.remote_latest() == 1 && rx.stats().samples_ignored == 1);
+        TEST(tx.commit(2,held.data()) && s.committed(1,2,held));
+        tx.build_commit(120,commit);
+        deliver(commit,130);
+        Bytes actual{};
+        TEST(rx.remote_pad(2,actual.data()) && actual == held);
+    }
+}
+
 int main() {
+    jump_wire();
+    decision_edges();
     adapter_events();
     Stream sender;
     mu_net::InputTransport a, b;

@@ -1,6 +1,8 @@
 """Synthetic ground action sources only. No private inputs are needed."""
 from pathlib import Path
+import json
 import struct
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -91,6 +93,115 @@ class TestGround(unittest.TestCase):
         self.data[self.dump.params] = self.data[self.dump.params][:-1]
         with self.assertRaises(ValueError):
             self.row()
+
+
+def timer(op, n):
+    return struct.pack(">If", op, n)
+
+
+HIT = words(0xB738EABD, *([ground.CLEAR]*24))
+END = words(ground.moves.END)
+CLEAR = words(ground.CLEAR)
+
+
+class TestLinear(unittest.TestCase):
+    def test_half_open_and_refresh(self):
+        script = (HIT + timer(ground.ABS, 2) + CLEAR + timer(ground.ABS, 5)
+                  + HIT + timer(ground.WAIT, 2) + HIT + timer(ground.ABS, 9) + CLEAR + END)
+        self.assertEqual(ground.linear(script)[0], [(1, 2), (5, 9)])
+
+    def test_invalid_or_conditional_scripts_never_yield_partial_windows(self):
+        start = timer(ground.ABS, 3) + HIT + timer(ground.WAIT, 1)
+        for suffix in (END, CLEAR, CLEAR+END+END, CLEAR+words(123)+END, CLEAR+HIT[:36]+END,
+                       timer(ground.ABS, 2)+CLEAR+END, timer(ground.WAIT, 1.5)+CLEAR+END,
+                       timer(ground.ABS, float("nan"))+CLEAR+END, timer(ground.ABS, 4096)+CLEAR+END):
+            with self.subTest(size=len(suffix)):
+                self.assertIsNone(ground.linear(start + suffix))
+        self.assertIsNone(ground.linear(HIT+timer(ground.WAIT, 3)+CLEAR+END))
+
+    def test_anchor_rejects_different_ticks_and_commands(self):
+        key = zlib.crc32(b"attackdash")
+        reports = {ground.moves.bindings.COMMANDS: [
+            dict(file=ground.moves.bindings.BODY+"/game.bin", hash=key,
+                 commands=["Hitbox(" + ",".join(["x"]*24) + ")", "Asynchronous_Timer(Frames=2)",
+                           "Remove_All_Hitboxes()", "Script_End()"])]}
+        ticks = [dict(t=1, hitboxes=[{}]), dict(t=2, hitboxes=[])]
+        default = dict(conditions={}, anomalies=[], uses_frame_speed_change=False, tick_count=2, ticks=ticks,
+                       hitbox_timing_same_in_other_clock_modes=dict(exact=True, f32acc=True))
+        motion = dict(name="AttackDash", owner="body", hash_decimal=key, motion_table_index=0,
+                      raw_action_values=[0]*6, variants=dict(default=default))
+        data = HIT + timer(ground.ABS, 2) + CLEAR + END
+        args = ("AttackDash", motion, [key], bytes(26), data, reports)
+        ground.verify_anchor(*args)
+        with patch.dict(ticks[1], hitboxes=[{}]), self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+        with patch.dict(motion, owner="article"), self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+        reports[ground.moves.bindings.COMMANDS][0]["commands"][0] = "Special_Hitbox()"
+        with self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+
+    def test_throw_command_without_collateral_hitbox(self):
+        spec = words(ground.SPECIFY, *([ground.APPLY]*17))
+        apply = words(ground.APPLY, *([ground.CLEAR]*5))
+        script = spec + timer(ground.ABS, 4) + words(ground.REVERSE) + apply + END
+        windows, _, events = ground.linear(script)
+        self.assertEqual((windows, events), ([], [4]))
+        for bad in (apply+END, spec+apply+apply+END, spec+apply[:8]+END, spec+END):
+            self.assertIsNone(ground.linear(bad))
+
+    def test_duplicate_rows_are_not_unique_actions(self):
+        key = zlib.crc32(b"attack11")
+        params = bytes(37)
+        anim = {b"fitrockmanbodymainc00attack11.omo": [True]}
+        scripts = {key: words(1, ground.moves.END)}
+        self.assertTrue(ground.duplicate_jab([key]*2, params, anim, scripts))
+        self.assertFalse(ground.duplicate_jab([key]*2, params[:26]+b"x"+params[27:], anim, scripts))
+        self.assertFalse(ground.duplicate_jab([key], params, anim, scripts))
+        self.assertEqual(ground.action("rockman", "attack11", "c00", [key]*2, params, anim, scripts),
+                         "ambiguous_motion")
+
+    def test_article_does_not_replace_body(self):
+        key = zlib.crc32(b"throwhi")
+        name = b"fitpikminymaine01throwhi.omo"
+        status = {k: "no_body_script" for k in ("catchattack", "throwf", "throwhi", "throwlw")}
+        missing = set()
+
+        def read(path):
+            if path.endswith("motion.mtable"):
+                return words(key)
+            if path.endswith("main.pac"):
+                return b"KCAP"+words(0, 1, 0, 28, 29+len(name), 4)+name+b"\0OMO "
+            entry = 42 if path.split("/")[-2] in missing else key
+            return b"ACMD"+words(2, 1, 0, entry, 24, 1, ground.moves.END)
+
+        self.assertEqual(ground.pikmin_articles(read, status), ["throwhi"])
+        self.assertEqual(status["throwhi"], "no_body_script")
+        missing.add("yellow")
+        self.assertEqual(ground.pikmin_articles(read, status), [])
+
+    def test_one_action_with_both_signals_counted_once(self):
+        evidence = {"szerosuit": dict(status={"throwb": "review_field_2"}, intervals={"throwb": [(1, 3)]},
+                                      throw_applications={"throwb": [3]})}
+        summary = ground.interval_summary(evidence)
+        self.assertEqual(summary["nonpositive_with_event"], 1)
+
+    def test_private_output(self):
+        evidence = {"szerosuit": dict(status={"pummel": "review_field_2"}, intervals={"pummel": [(2, 3)]})}
+        summary = ground.interval_summary(evidence)
+        self.assertEqual(summary["nonpositive_field_scripts"], 1)
+        self.assertNotIn("szerosuit", json.dumps(summary))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "private").mkdir()
+            path = root / "private/report.json"
+            with patch.object(ground.moves.roster, "ROOT", root):
+                ground.write_private(path, summary, evidence)
+                self.assertIn("szerosuit", json.loads(path.read_text())["fighters"])
+                with self.assertRaises(FileExistsError):
+                    ground.write_private(path, summary, evidence)
+                with self.assertRaises(ValueError):
+                    ground.write_private(root / "public.json", summary, evidence)
 
 
 if __name__ == "__main__":

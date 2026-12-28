@@ -28,10 +28,28 @@ inline bool crossed(const Values& a, const Values& b) {
     if (a.kind != b.kind || a.buttons != b.buttons) return true;
     for (int i = 0; i < 4; ++i)
         if (band(a.axes[i], i % 2) != band(b.axes[i], i % 2)) return true;
+    // Keep MU's early +/-66 above. On the hundredth grid +67 clears
+    // .6625 for tap jump, and either stick can release below .30 in squat.
+    // Monitor both facings for a backward launch at signed tilt <= -.125.
+    if ((a.axes[1] >= 67) != (b.axes[1] >= 67) ||
+        (a.axes[1] >= 30) != (b.axes[1] >= 30) ||
+        (a.axes[3] >= 30) != (b.axes[3] >= 30) ||
+        (a.axes[0] >= 13) != (b.axes[0] >= 13) ||
+        (a.axes[0] <= -13) != (b.axes[0] <= -13)) return true;
+    // On the committed hundredth grid, -.67 is the first value below
+    // -.6625 (fast fall). Shield shifts test horizontal tilt, not magnitude.
+    if ((a.axes[1] <= -67) != (b.axes[1] <= -67) ||
+        (std::abs(a.axes[0]) >= 70) != (std::abs(b.axes[0]) >= 70)) return true;
     for (int i = 0; i < 2; ++i) {
+        // Keep the original radial edge. Damage SDI and ASDI also test
+        // magnitude after zeroing each component through .28. For example,
+        // (.69,.20) and (.70,.20) both clear the raw radius but only the
+        // second clears the filtered one. Never modify the actual wire pad.
         auto radius = [i](const Values& v) {
             const int x = v.axes[i*2], y = v.axes[i*2+1];
-            return x*x + y*y >= 4900;
+            if (x*x + y*y < 4900) return 0;
+            const int fx = std::abs(x) > 28 ? x : 0, fy = std::abs(y) > 28 ? y : 0;
+            return fx*fx + fy*fy >= 4900 ? 2 : 1;
         };
         if (radius(a) != radius(b) || (a.triggers[i] > 30) != (b.triggers[i] > 30)) return true;
     }

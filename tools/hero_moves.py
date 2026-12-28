@@ -88,12 +88,20 @@ def scripts(game):
     return {key: game[off:ends[off]] for key, off in index.items()}
 
 
-def probe(script):
+def signature(script):
     need(len(script) >= 8 and len(script) % 4 == 0, "empty or truncated script")
     words = struct.unpack(f">{len(script)//4}I", script)
     need(words[0] not in (0, END) and words[-1] == END, "script boundary or terminator")
     markers = [words[i:i+2] for i in range(len(words)-1)]
-    return SET in markers and CLEAR in markers[markers.index(SET)+1:]
+    if SET not in markers:
+        return "clear_only" if CLEAR in markers else "neither"
+    if CLEAR not in markers:
+        return "set_only"
+    return "paired" if CLEAR in markers[markers.index(SET)+1:] else "reverse_only"
+
+
+def probe(script):
+    return signature(script) == "paired"
 
 
 def link(actor, label, ids, params, names, commands):
@@ -140,7 +148,7 @@ def audit_fighter(dump, actor, refs, row, zss):
             attack, fields, script = link(actor, "attackair"+side, ids, params, names, commands)
             landing, landing_fields, extra = link(actor, "landingair"+side, ids, params, names, commands)
             need(attack != landing and script is not None, "missing attack body script")
-            paired = probe(script)
+            flag = signature(script)
             if extra is not None:
                 probe(extra)
             need(math.isfinite(native[n]) and native[n] > 0, "invalid native landing lag")
@@ -149,7 +157,8 @@ def audit_fighter(dump, actor, refs, row, zss):
                 for index, linked in ((attack, fields), (landing, landing_fields)):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
             move.update(attack=attack, landing=landing, landing_script=extra is not None,
-                        flag13_set_then_clear_signature=paired, native_landing_lag=native[n],
+                        flag13_set_then_clear_signature=flag == "paired", flag13_signature=flag,
+                        native_landing_lag=native[n],
                         attack_field_2=fields[2], attack_timing_review=fields[2] <= 0)
             if name in refs:
                 target = refs[name]["landingair"+side+"_lag"]
@@ -166,6 +175,7 @@ def summarize(rows):
     return dict(fighters=len(rows), linked=len(good), missing_links=5*len(rows)-len(good),
                 landing_scripts=sum(m["landing_script"] for m in good),
                 signature_review=sum(not m["flag13_set_then_clear_signature"] for m in good),
+                set_only=sum(m["flag13_signature"] == "set_only" for m in good),
                 attack_timing_review=sum(m["attack_timing_review"] for m in good),
                 veteran_comparisons=sum("native_minus_melee" in m for m in good),
                 native_longer=sum(m.get("native_minus_melee", 0) > 0 for m in good),

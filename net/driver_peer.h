@@ -4,9 +4,11 @@
 #pragma once
 #include "input_transport.h"
 #include "../host/driver_pad.h"
+#include "../host/subframe.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <type_traits>
 
 namespace s4net {
 using host::pad_wire::Bytes;
@@ -91,7 +93,11 @@ public:
                 used_exact[n % used.size()] = early && link.samples().best(n,link.remote_latest())->target == n;
             // restore() retained the first checkpoint, including its undo data.
             if (!depth || n != first) driver::capture();
-            begin(n, pads);
+            // A failed host binding must stop before a guest step, output
+            // recording or confirmation. Existing void hooks are infallible.
+            if constexpr (std::is_same_v<decltype(begin(n, pads)), bool>) {
+                if (!begin(n, pads)) return false;
+            } else begin(n, pads);
             if (driver::step(pads) != driver::Step::Done || driver::frame() != origin + n) return false;
             observe(n);
         }
@@ -132,10 +138,11 @@ private:
             !link.remote_pad(link.remote_latest(),held.data()) || before != held) return false;
         host::pad_wire::Values a{}, b{};
         if (!host::pad_wire::decode(before.data(), a) || !host::pad_wire::decode(after.data(), b)) return false;
-        // Full-scale changes on a reliable stream remain immediate. One
-        // quantization step of stick drift alone need not trigger a rollback.
+        // On a reliable stream, coalesce one step of drift only within a
+        // decision band. A one-step release can change the jump itself.
         if (!link.samples().recent_harm() &&
-            (std::abs(a.axes[0]-b.axes[0]) > 1 || std::abs(a.axes[1]-b.axes[1]) > 1)) return false;
+            (std::abs(a.axes[0]-b.axes[0]) > 1 || std::abs(a.axes[1]-b.axes[1]) > 1 ||
+             host::subframe::crossed(a,b))) return false;
         a.axes[0] = b.axes[0];
         a.axes[1] = b.axes[1];
         return a == b;

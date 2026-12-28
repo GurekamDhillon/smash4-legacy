@@ -26,3 +26,44 @@ Pass -DS4_LOCAL_HOT_UNITS=ON to CMake on the test host to tune five translation 
 ## Profile-guided compilation diagnostic after PR 56
 
 Trained the five local units on a single partial-title window at 3000, then compared a separate profile-use build with the local CPU option across starts 3000, 3060 and 3120. Each build matched 240 reference points. All 60 restore-plus-seven samples missed 12 ms. Profile-use median and p95 were 115.17 and 304.04 ms. Local CPU median and p95 were 117.70 and 161.14 ms. Other work overlapped and the trial was sequential, so the small median difference does not establish an improvement. The first window overlaps training. Keep the experiment private and leave defaults unchanged.
+
+## Seven steps on the CPU match route after a1cba17
+
+The partial archive route has a scripted two-player fight visible in the CPU
+preview. Rebuilding its headless reference matched 220 consecutive frames
+from 2940 and all 31 restores. This test has no live pads, network or display.
+Windows x64 on an i9-9900K used Clang 23.1.7, optimized code, checked
+returns, source slots and WATCH. Starts were 3000, 3060 and 3120, both ports,
+one warmup and five measured repeats per port. Each correction checked
+eight outputs including the forward step against the straight run.
+
+The extra step profiler showed a distributed cost. On the paired RAM run,
+median step times in order were 8.77, 9.52, 9.69, 9.99, 9.45, 8.28 and
+8.91 ms. These are separate position medians. The 30 observed sums with
+restore had a median of 68.95 ms. Every instrumented configuration missed.
+
+Two separate uninstrumented comparisons ran in baseline, candidate,
+candidate, baseline order. Values are nearest-rank milliseconds over 60
+trials per row. The first three times include one restore and seven steps.
+The full tick includes the checkpoint and hash work and the forward step.
+
+| Comparison | Configuration | Median | P95 | Maximum | Full tick median | Misses |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| RAM | Standard | 99.66 | 158.93 | 472.18 | 168.59 | 60 |
+| RAM | Paired RAM only | 114.46 | 148.49 | 184.63 | 201.55 | 60 |
+| Combined | Standard | 128.81 | 229.88 | 276.20 | 221.56 | 60 |
+| Combined | Local CPU, paired RAM and rounding | 81.23 | 122.65 | 148.30 | 142.46 | 60 |
+
+All 1,920 compared points agreed. Host load varied. The fastest standard
+sample in the combined comparison was 54.14 ms, faster than the fastest
+candidate at 57.67 ms. The second comparison changes CPU flags as well
+as the helpers. Neither comparison isolates a reliable production gain.
+Both local options remain off by default. See [profiling](PROFILING.md)
+for the opt-in build. A complete title, independent peers and the real
+10,000-correction test are still outstanding.
+
+Recompiling just the seven affected objects with the final CMake flags
+and linking against the unchanged optimized objects matched another 240
+points. That separate run measured 152.32 ms median, 208.22 ms p95 and
+255.30 ms maximum. It missed in all 30 cases. The lower combined median
+above did not hold across runs.
