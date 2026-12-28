@@ -21,6 +21,7 @@ if (now != last) draw(now);               // two equal snapshots look the same
 | `practice_available` | Main menu | Show Practice only when the menu offers it. Competitive sessions skip it. |
 | `practice` | Fighter select | It is for practice, where one player is enough |
 | `can_continue` | Fighter select | Start goes on to the stages |
+| `can_retry_stages` | Fighter select | Everyone is ready, but the last Start found no stage. Start looks again |
 | `stage` | Stage select | Where the cursor is |
 | `match` | Game, practice and results | What was confirmed |
 | `playing` | `Place::Play` | `Game`, `Practice` or `Replay` |

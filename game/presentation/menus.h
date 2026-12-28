@@ -44,6 +44,7 @@ class Menus {
     Place at = Place::Closed;
     MainEntry entry = MainEntry::Versus;
     bool stages_open = false, replaying = false, practicing = false;
+    bool stage_open_failed = false;
     Matchup launched;
     Outcome result = Outcome::NoContest;                    // of the last versus game
 
@@ -107,7 +108,10 @@ class Menus {
         for (auto e : events) if (e == Event::Back) return to(Place::Main);
         if (pressed == MENU_RANDOM && ready()) {
             // Opened once, so the cursor stays where it was. Without a stage to offer nobody leaves.
-            if (!stages_open) stages_open = stages.open(*stage_source, setup.alternates, setup.seed);
+            if (!stages_open) {
+                stages_open = stages.open(*stage_source, setup.alternates, setup.seed);
+                stage_open_failed = !stages_open;
+            }
             if (stages_open) return to(Place::Stages);
         }
         return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
@@ -188,7 +192,8 @@ public:
     MainEntry focus() const { return entry; }
     // On fighter select: whether it is for practice, and whether Start goes on to the stages.
     bool practice() const { return at == Place::Fighters && practicing; }
-    bool can_continue() const { return at == Place::Fighters && ready(); }
+    bool can_continue() const { return at == Place::Fighters && !stage_open_failed && ready(); }
+    bool can_retry_stages() const { return at == Place::Fighters && stage_open_failed && ready(); }
     bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
