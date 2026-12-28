@@ -56,3 +56,43 @@
  html:not(.paused) .keyart .rays:before{animation:glint 4s ease-in-out alternate infinite}
  html:not(.paused) #runner:after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--aqua);animation:baton 2.5s infinite;pointer-events:none}
 }
+
+/* Keep each player's recent PRs next to their work and score. */
+.squad-heading{display:flex;align-items:center;justify-content:space-between;margin:25px 0 12px;gap:8px}
+.squad-heading h2{font:800 italic clamp(20px,3vw,29px)/1.1 var(--wide);text-transform:uppercase;letter-spacing:-.045em}
+.squad-heading h2:before{content:"";display:inline-block;vertical-align:middle;width:18px;height:.8em;transform:skew(-20deg);background:linear-gradient(90deg,#55edda 20%,transparent 20% 27%,#ffab73 27% 47%,transparent 47% 54%,#86bdff 54% 74%,transparent 74% 81%,#d4a4ff 81%);margin-right:10px}
+.squad-heading a{font:700 13px var(--wide);color:var(--aqua)}
+#team-live,#crew{scroll-margin-top:100px}
+#crew{border:0;background:none;gap:12px;align-items:stretch;grid-template-columns:repeat(4,minmax(0,1fr))}
+#crew>div,#crew>div+div{isolation:isolate;position:relative;min-width:0;padding:18px 16px 14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--ink) 34%,#14233b);background:linear-gradient(118deg,color-mix(in srgb,var(--ink) 19%,#101f3b),#0d1930 72%);align-content:start;overflow:hidden;gap:6px 10px;grid-template-columns:minmax(0,1fr) auto}
+#crew>div:before{position:absolute;content:attr(data-player);right:-.04em;top:.11em;font:800 italic 94px/1 var(--wide);color:var(--ink);opacity:.08;pointer-events:none;z-index:-1}
+#crew>div:after{position:absolute;inset:0 0 auto 0;content:"";height:4px;background:linear-gradient(110deg,var(--ink) 0 37%,transparent 37% 39%,var(--ink) 39% 43%,transparent 43% 45%,var(--ink) 45% 47%,transparent 47%)}
+#crew strong{font-size:22px;letter-spacing:-.045em}
+#crew strong small{font-size:12px;letter-spacing:0}
+#crew .work-hours{height:25px;gap:4px}
+#crew i{height:8px;position:relative;overflow:hidden}
+#crew i:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),#07112675 calc(10% - 2px) 10%)}
+#crew .receipts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding-top:6px}
+#crew .pr-token{display:inline-flex;align-items:center;padding:6px 9px;color:#ffdc90;border:1px solid #ffd18555;border-radius:6px;background:#15243b;font:700 12px var(--wide);text-decoration:none}
+#crew .pr-token[data-state=Merged]{color:var(--ink);background:color-mix(in srgb,var(--ink) 11%,#071126);border-color:color-mix(in srgb,var(--ink) 34%,#14233b)}
+#crew .pr-token:hover,#crew .pr-token:focus-visible{background:var(--ink);color:#091427}
+#live-strip:not([hidden]){border-bottom:1px solid #304971;border-radius:0 0 14px 14px}
+#proof-items a{padding-block:6px}
+@media(max-width:1100px){#crew{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+ #crew{grid-template-columns:minmax(0,1fr)}
+ #crew>div,#crew>div+div{padding:14px}
+ .squad-heading h2{font-size:18px}
+ .squad-heading a{font-size:12px}
+ #live-strip span{white-space:normal;overflow-wrap:anywhere}
+ #crew .pr-token{min-height:36px;padding-inline:14px}
+ .head{flex-wrap:wrap;gap:8px;align-items:flex-start}
+ .head .by{text-align:left;width:100%}
+ .head .by>div:first-child{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;justify-content:space-between}
+ .head .by small{max-width:none;white-space:normal;font-size:10px}
+ .head h1{font-size:clamp(27px,7.8vw,35px)}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.paused) #crew .fresh-work .pr-token:first-child{animation:receipt-in .68s ease-out}
+}
+@keyframes receipt-in{from{translate:-6px 0;background:var(--ink);color:#081426}}

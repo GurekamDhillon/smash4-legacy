@@ -131,6 +131,7 @@ complete
                 report = json.loads((folder / "result.json").read_text())
                 self.assertEqual(report["scope"], "partial-title-diagnostic" if partial else "external-unverified")
                 self.assertIs(report["task7_accepted"], False)
+                self.assertIs(report["archive_supplied"], True)
                 self.assertIn("No match or performance approval", report["diagnostic"])
 
     def test_identical_incomplete_logs_are_not_accepted(self):
@@ -139,6 +140,10 @@ complete
                         self.good.replace("from 5", "from 4"), self.good.replace("1011223344556677", "bad")]:
             with self.subTest(variant=variant), self.assertRaises(verify.Failed):
                 self.read(variant)
+
+    def test_zero_duration_cannot_satisfy_budget(self):
+        with self.assertRaisesRegex(verify.Failed, "invalid timing percentile"):
+            verify.validate_timings(dict(samples=1, p50=0, p95=0, p99=0, max=0, at_or_over_12=0), 1)
 
     def test_first_disagreement_is_localized(self):
         left = self.read(self.good)
@@ -194,6 +199,17 @@ class FixtureTests(unittest.TestCase):
     def trial(self):
         return subprocess.run([self.bin / ("rollback_trial" + self.ext), self.image, self.script, self.trace],
                               text=True, capture_output=True, timeout=90)
+
+    def test_wrong_revision_or_build(self):
+        self.headless(1)
+        trace = self.trace.read_text(encoding="ascii")
+        for key in ("revision", "build"):
+            with self.subTest(key=key):
+                altered = trace.replace(key + " ", key + " mismatch-", 1)
+                self.trace.write_text(altered, encoding="ascii")
+                result = self.trial()
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(key + " mismatch", result.stderr)
 
     def test_short_windows_and_last_confirmation(self):
         for n in [1, 6, 7, 8, 15]:

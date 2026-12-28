@@ -27,17 +27,17 @@ PULLS = "https://api.github.com/repos/seiiimy/smash4-legacy/pulls?state=all&sort
 LIMIT = 4_000_000
 ROLES = {
     "hero": ("Gameplay, rollback, networking, host devices and release",
-             "Reproduce the controlled match and compare corrected frames. Profile restore and replay separately.",
-             "Obtain Seimy’s Vulkan surface contract, Peace’s menu model and T26’s restore evidence."),
-    "seimy": ("Vulkan renderer, swapchain and pacing",
-              "Compare continuous CPU and Vulkan output through pause and results. Isolate the first bad draw.",
-              "Hero owns the host window, device hooks, corrections and output confirmation."),
+             "Test both player orders through the merged menu and Legacy mount. Verify base completeness before profiling real depth-seven corrections.",
+             "Consume Seimy’s confirmed surfaces, Peace’s preview and T26’s restore evidence. Keep Vanilla isolated."),
+    "seimy": ("Vulkan renderer, swapchain, visual evidence and pacing",
+              "Compare continuous CPU and Vulkan output through the second result. Identify the first missing, stale or divergent surface.",
+              "Use Peace’s merged screen layers. Leave device routing, rollback and the launcher to Hero."),
     "peace": ("Menus, outfits, settings and accessibility",
-              "Complete player two, publish the preview contract and test settings persistence and host navigation.",
-              "Give Hero stable view IDs and T26 the existing stage, friendlies, practice and replay models."),
+              "Exercise player-two reconnects, settings persistence, missing portraits and slot fallback against the merged preview.",
+              "Keep the view IDs stable for Seimy and Hero. T26 consumes the existing stage, friendlies, practice and replay models."),
     "t26": ("Mode adapters, deterministic restore and compatibility",
-            "Test stage selection across processes, then friendlies, practice and replay restart.",
-            "Build on Peace’s presentation models and request missing host hooks from Hero."),
+            "Test seeded stage selection across two fresh processes in tests/modes, then friendlies, practice and replay restart.",
+            "Consume Peace’s presentation models. Publish portable tests in a [T26] PR. No game files required."),
 }
 AUTHORS = {"hero88go": "hero", "seiiimy": "seimy", "gurekamdhillon": "peace"}
 # Only these fixed strings can appear as topic names in shared output.
@@ -265,7 +265,16 @@ def summarize(data, role, review_dir=None):
     activity = dict(minutes=len(buckets), commits=sum(x["commits"] for x in buckets),
                     updates=sum(x["updates"] for x in buckets),
                     latest=stamp(max((x["at"] for x in buckets), default=None)))
-    return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency,
+    # PR links indicate shared work, never presence or ownership of unobserved work.
+    lanes = {}
+    for key, (scope, task, needs) in ROLES.items():
+        def belongs(item):
+            return item["owner"].split()[0] == key
+        lanes[key] = dict(scope=scope, next_action=task, dependencies=needs,
+                          active=[p["id"] for p in active if belongs(p)],
+                          latest_merged=next((p["id"] for p in merged if belongs(p)), None),
+                          tentative=key == "t26" and any(belongs(p) for p in active + merged))
+    return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
                 active=active, merged=merged, overlaps=overlaps, commits=branches,
                 relayActivity=activity, handoff=TEMPLATE if role == "shared" else TEMPLATE.replace("ROLE", role.upper()))
@@ -279,7 +288,16 @@ def markdown(result):
              "Unavailable or unknown at snapshot time: " +
              (", ".join(k for k, v in result["sources"].items() if not v) or "none"),
              f"Relay | {r['commits']} local commits and {r['updates']} updates in {r['minutes']} reported minute buckets. "
-             f"Latest {r['latest'] or 'unknown'}.", "## Possible overlap"]
+             f"Latest {r['latest'] or 'unknown'}.", "## Team queue"]
+    for key, lane in result["lanes"].items():
+        links = ["open #" + str(n) for n in lane["active"]]
+        if lane["latest_merged"]:
+            links.append("merged #" + str(lane["latest_merged"]))
+        status = ", ".join(links) or "no linked PR in snapshot"
+        if lane["tentative"]:
+            status += " (tag only, identity unconfirmed)"
+        lines.append(f"- {key.upper()} · {status} · {lane['next_action']}")
+    lines.append("## Possible overlap")
     lines.extend(result["overlaps"] or ["No matches in this snapshot."])
     for key in ("active", "merged"):
         lines.append("## " + key.capitalize() + " PRs")

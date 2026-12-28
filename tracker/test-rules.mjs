@@ -23,6 +23,14 @@ const previous = '76543210fedcba9876543210fedcba9876543210'
 const finish = 'release-approval'
 const empty = { version: 1, course: digest, updated, events: [], results: {} }
 const trial = { frames: 10000, depth: 7, restores: 10000, differences: 0 }
+const timing = {samples:10000, p50:5, p95:8, p99:10, max:11.99, at_or_over_12:0}
+const receipt = {
+  scope:'external-unverified', archive_supplied:true, task7_accepted:false, headless:{revision,build:'clang -O2'},
+  straight_processes:2, straight_rows_each:10006, first_confirmed:32, last_confirmed:10031,
+  confirmed:10000, depth:7, replayed_endpoints:10000, predicted_steps:70000,
+  changed_draws:240, differences:0, load_plus_seven_ms:timing, all_windows_under_12_ms:true
+}
+const matchTrial = {...trial,scope:'real-pc-match',playable:true,players:2,completeBase:true,receipt}
 const pair = { players: 2, frames: 600, desyncs: 0 }
 const playable = { playable: true, frames: 600, pictures: 600, inputs: 100, runs: 2, differences: 0 }
 const early = { provisional: 240, corrected: true }
@@ -46,8 +54,8 @@ const metrics = {
   'generated-compile': { files: 1525, compiled: 1525, errors: 0, linked: true },
   'import-coverage': { requested: 841, resolved: 841, missing: 0 },
   'vanilla-match': playable, 'legacy-match': playable, 'first-match': playable, 'match-input': playable, 'repeat-match': playable,
-  'rewind-windows': trial, 'rewind-linux': trial, 'rewind-match': trial,
-  'rollback-budget': { ...trial, maxMs: 11.99, misses: 0 },
+  'rewind-windows': trial, 'rewind-linux': trial, 'rewind-match': matchTrial,
+  'rollback-budget': { ...matchTrial, maxMs: 11.99, misses: 0 },
   'simulated-delay': { ...pair, delays: [0, 40, 80, 120] },
   'native-loopback': { ...pair, delays: [0, 40, 80, 120] },
   'simulated-loss': { ...pair, drops: 8, duplicates: 5, reordered: 2 },
@@ -173,6 +181,22 @@ for (const id of ['rewind-windows', 'rewind-linux', 'rewind-match', 'rollback-bu
   wrong(id, { depth: 6 })
   wrong(id, { differences: 1 })
 }
+invalid('rewind-match', {metrics: trial})
+invalid('rollback-budget', {metrics: {...trial, maxMs: 11.99, misses: 0}})
+for(const id of ['rewind-match','rollback-budget']){
+  for(const changes of [{scope:'simulation'},{completeBase:false},{playable:false},{players:1},{receipt:null}])
+    wrong(id,changes)
+  for(const changes of [{scope:'synthetic'},{scope:'partial-title-diagnostic'},{diagnostic:'preview'},{archive_supplied:false},
+      {headless:{...receipt.headless,revision:previous}},{straight_processes:1},{straight_rows_each:10000},
+      {first_confirmed:-1},{last_confirmed:9999},{confirmed:9999},{depth:6},{replayed_endpoints:9999},
+      {predicted_steps:69999},{differences:1},{changed_draws:0},{changed_draws:10001},{task7_accepted:true}])
+    wrong(id,{receipt:{...receipt,...changes}})
+}
+for(const changes of [{samples:9999},{p50:0},{p95:null},{p99:7},{p99:NaN},{max:11},{at_or_over_12:1}])
+  wrong('rollback-budget',{receipt:{...receipt,load_plus_seven_ms:{...timing,...changes}}})
+wrong('rollback-budget',{receipt:{...receipt,all_windows_under_12_ms:false}})
+wrong('rollback-budget',{receipt:{...receipt,headless:{revision,build:'clang generated-code-O0'}}})
+wrong('rollback-budget',{maxMs:12,receipt:{...receipt,load_plus_seven_ms:{...timing,max:12}}})
 wrong('rollback-budget', { maxMs: 12 })
 wrong('rollback-budget', { maxMs: NaN })
 wrong('rollback-budget', { misses: 1 })
@@ -222,6 +246,8 @@ for (const id of Object.keys(draft)) {
   delete missing[id]
   assert.throws(() => run(missing), /Sign-off/, 'Signed with missing check ' + id)
   const stale = { ...results, [id]: { ...results[id], revision: previous } }
+  if(id==='rewind-match'||id==='rollback-budget')
+    stale[id].metrics={...results[id].metrics,receipt:{...receipt,headless:{...receipt.headless,revision:previous}}}
   if(id==='live-crossplay')stale[id].metrics={...results[id].metrics,crossplay:{...crossplay,revision:previous}}
   if(id==='candidate-review')stale[id].metrics={shootout:{...shootout,revision:previous}}
   assert.throws(() => run(stale), /Sign-off/, 'Signed across revisions for ' + id)

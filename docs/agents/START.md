@@ -30,6 +30,19 @@ Hero owns the [4Glory connection](../ONLINE-COMPATIBILITY.md). T26 maintains pai
 
 ## Assignments
 
+### Next work after the menu integration
+
+Use main at `3ddfc28` or later. PR #60 includes #26, #27, #32 and #34 with the original histories. Keep the integrated menu host, slot tables and Legacy mount. Earlier role sheets describe how they were built. Check the current tree before repeating an old task. Each check-in shows the next task and linked PRs for everyone. A missing link says nothing about work on a private machine.
+
+| Owner | Work in parallel | Evidence to return |
+|---|---|---|
+| Hero | Connect both player orders to the existing host. Check stock isolation, base readiness and the correction path. | Controller and mount results plus separate restore and replay costs. Keep partial-title timings diagnostic. |
+| Seimy | Draw the existing preview layers. Compare CPU and Vulkan through pause, results and rematch. | Frame and surface IDs, the first bad picture and counts of displayed, discarded and missing frames. |
+| Peace | Exercise reconnect, settings persistence, missing portraits and unavailable costume slots. | A failing and fixed navigation sequence and expected layer IDs in presentation tests. Keep the launcher and mode adapters separate. |
+| T26 | Use the current stage model to replay seeded selection and restore in independent processes. Continue through friendlies, training and replays. | A portable worker and tests in `tests/modes` with selected IDs and the first mismatch. Use a [T26] PR from the contributor's fork. No private files needed. |
+
+Keep ongoing branches intact. If two PRs touch the same interface, the provider owns its implementation and the consumer tests the boundary. Review the actual diff before moving any work. A stage model in a menu test does not transfer ownership of the mode adapter.
+
 Each person starts with four work items. The project score records the scope of the original deliverables. Item count does not measure time or personal productivity.
 
 | Primary | First four outputs | Backup after an explicit handoff |

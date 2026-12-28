@@ -58,8 +58,9 @@ struct Trace {
         };
         if (partial && !field("diagnostic incomplete base title").empty()) invalid("partial title marker");
         if (!field("s4 frame log 1").empty()) invalid("trace version");
-        for (auto k : {"revision ", "build ", "platform "})
-            if (field(k).empty()) invalid("missing metadata");
+        if (field("revision ") != S4_REVISION) invalid("revision mismatch");
+        if (field("build ") != S4_BUILD) invalid("build mismatch");
+        if (field("platform ").empty()) invalid("missing metadata");
         initial = number(field("start_memory "), 16);
         script = number(field("script "), 16);
         time = number(field("start_time "));

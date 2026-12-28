@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T02:48:37.954Z",
+  "updated": "2026-12-28T03:01:27.415Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -640,11 +640,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-27T04:14:46.100Z",
-      "revision": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
-      "proof": "runtime/gfx/vulkan_draw.cpp",
+      "at": "2026-12-28T03:01:27.415Z",
+      "revision": "968557a36d66484b3ac40ce24090e04c0649c726",
+      "proof": "runtime/driver/pictures.h",
       "milestone": "partial",
-      "note": "In PR #36 Seimy reports a headless match through results on 0a6f0d2, before the tracker merge. All 3,650 shared simulation records matched. Of 24 captures, 22 matched exactly. Frame 3,520 differed on both outputs. Hero checked the merged surface code and evidence validators separately. Visible output, pause recovery and complete draw coverage still need testing."
+      "note": "Seimy reports 43,128 draws and no omissions across the sampled run at fe7e490. Six black frames per screen occurred in transitions. Continuous output, speed and visible play remain open."
     },
     "main-menu": {
       "state": "active",
@@ -855,11 +855,11 @@
     },
     "repeat-match": {
       "state": "active",
-      "at": "2026-12-27T05:27:35.564Z",
-      "revision": "7b842f5d6d0640b56007ae789007d7036b6a80be",
-      "proof": "tools/card_check.py",
+      "at": "2026-12-28T03:01:27.415Z",
+      "revision": "968557a36d66484b3ac40ce24090e04c0649c726",
+      "proof": "tools/run_evidence.py",
       "milestone": "partial",
-      "note": "The extended script reached frame 12,100 with the partial installation and logged 9,161 states. All 220 frames shared with the earlier diagnostic matched. The script attempts to resume after pause and continue through results. It cannot establish a playable rematch or full-game determinism."
+      "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
     },
     "rewind-match": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -998,12 +998,12 @@
       "note": "All 864 confirmed rows matched across 12 partial-title runs. With early inputs the peers replayed 78 more frames in total. Both settings saw 8 stalls. Replay differences at 0, 40, 80 and 120 ms one way were 0, 5, 20, 33. At 40/120 and 120/40 ms with jitter, loss, duplicates and reordering they were 12 and 8. One-PC UDP relay with scripted samples. Two-PC timing and full matches remain open."
     },
     "standard-pad": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The Windows session reads each player separately, clears stale input on disconnect and requires a neutral commit on fast reconnect. An isolated substitute exercised the controller path. Physical pads still need a live match.",
+      "at": "2026-12-28T03:01:27.415Z",
+      "note": "All 485 synthetic menu checks passed, including 112 new checks covering both connection orders, loss of either slot and reconnects. Physical controllers still need a match.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/session_fake.py"
+      "revision": "b9a9274b9ac4e3651c523be8d814cb32b15cd48f",
+      "proof": "tests/host/menu_bridge.cpp"
     },
     "match-input": {
       "state": "active",
@@ -3091,6 +3091,46 @@
       "source": "8221153b81cb24fe9ccbf28994f75d57e06dad63",
       "name": "Hero · #34 paired the Legacy mount with Peace’s work",
       "note": "114 Windows tests passed on the combined tree. Six additional malformed slot cases now pass in the recolor suite. No live match yet."
+    },
+    {
+      "at": "2026-12-28T03:01:27.415Z",
+      "id": "repeat-match",
+      "author": "Seimy",
+      "source": "968557a36d66484b3ac40ce24090e04c0649c726",
+      "name": "Seimy · #59 tracked a second result",
+      "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
+    },
+    {
+      "at": "2026-12-28T03:01:27.415Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "968557a36d66484b3ac40ce24090e04c0649c726",
+      "name": "Seimy · #59 checked 61 pairs of screen captures",
+      "note": "Seimy reports 43,128 draws and no omissions across the sampled run at fe7e490. Six black frames per screen occurred in transitions. Continuous output, speed and visible play remain open."
+    },
+    {
+      "at": "2026-12-28T03:01:27.415Z",
+      "id": "standard-pad",
+      "author": "Hero",
+      "source": "b9a9274b9ac4e3651c523be8d814cb32b15cd48f",
+      "name": "Hero · checked both controller orders",
+      "note": "All 485 synthetic menu checks passed, including 112 new checks covering both connection orders, loss of either slot and reconnects. Physical controllers still need a match."
+    },
+    {
+      "at": "2026-12-28T03:01:27.415Z",
+      "id": "repeat-match",
+      "author": "Hero",
+      "source": "b9a9274b9ac4e3651c523be8d814cb32b15cd48f",
+      "name": "Hero · caught gaps in rematch evidence",
+      "note": "Two new regressions showed missing or stale frames could look consecutive. Both now interrupt the sequence. The 45 rematch tests passed."
+    },
+    {
+      "at": "2026-12-28T03:01:27.415Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "b9a9274b9ac4e3651c523be8d814cb32b15cd48f",
+      "name": "Hero · blocked fixture timings from approval",
+      "note": "The tracker now requires a complete reviewed match and a revision-linked depth-seven receipt with every window under 12 ms. Diagnostic runs remain unapproved."
     }
   ]
 }

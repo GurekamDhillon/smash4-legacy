@@ -262,6 +262,18 @@ class Judge(Folder):
         self.assertIsNotNone(first, said)
         self.assertNotEqual(kind, "a match", said)
 
+    def test_missing_pictures_break_the_run(self):
+        kind, said, first = self.judge(lambda f: match(f) if f in (13430, 13650, 13955) else None)
+        self.assertIsNotNone(first, said)
+        self.assertNotEqual(kind, "a match", said)
+
+    def test_old_pictures_break_the_run(self):
+        rows = {f: {s: ("old" if f in AFTER and f not in (13430, 13650, 13955) else "new", 1, 1)
+                    for s in ("tv", "gamepad")} for f in LOOK}
+        kind, said, first = self.judge(match, rows=rows)
+        self.assertIsNotNone(first, said)
+        self.assertNotEqual(kind, "a match", said)
+
     def test_other_ways_to_get_stuck(self):
         for scene, want, words in ((lambda f: black(f) if f > 13000 else selection(f), ("black", 13010), "black to the end"),
                                    (lambda f: stage_screen(f) if f > 13000 else selection(f), ("the stage screen", 13010), "ends in the stage screen"),

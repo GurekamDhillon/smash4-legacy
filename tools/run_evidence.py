@@ -476,7 +476,10 @@ def judge_rematch(folder, rows, samples, route=REMATCH, gamepad=True, everything
     seen = [f for f in samples if of(f)]
     chosen = min((f for f in seen if f > route["over"] and of(f) == SELECTION), default=None)
     run, best = [], []
-    for before, f in zip([None] + seen, seen):
+    for before, f in zip([None] + samples, samples):
+        if not of(f):  # Missing or stale pictures interrupt the sequence.
+            run = []
+            continue
         if everything or f >= (chosen or route["over"]):
             out.append(look.text(before, f))
         if f > route["again"] and of(f) == MATCH and chosen is not None and f > chosen:

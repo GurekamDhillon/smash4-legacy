@@ -46,6 +46,22 @@ class AgentSyncTests(unittest.TestCase):
                 file.write_text(broken)
                 self.assertNotIn("Walter", render())
 
+    def test_queue_is_shared_and_does_not_reassign_unobserved_work(self):
+        self.data["pulls"].extend([
+            dict(self.pr, id=26, user="GurekamDhillon", title="[T26] menus", merged=True, mergedAt=self.date),
+            dict(self.pr, id=27, user="other", title="[T26] restore", draft=False)])
+        result = sync.summarize(self.data, "hero")
+        queue = result["lanes"]
+        self.assertEqual(queue, sync.summarize(self.data, "peace")["lanes"])
+        self.assertEqual(queue["seimy"]["active"], [12])
+        self.assertEqual(queue["peace"]["latest_merged"], 26)
+        self.assertEqual(queue["t26"]["active"], [27])
+        self.assertTrue(queue["t26"]["tentative"])
+        self.assertIn("tag only", sync.markdown(result))
+        empty = sync.markdown(sync.summarize({}, "shared"))
+        self.assertIn("T26 · no linked PR in snapshot", empty)
+        self.assertNotIn("inactive", empty)
+
     def test_overlap_alias_and_tentative(self):
         self.data["pulls"].extend([
             dict(self.pr, id=2, user="GurekamDhillon", title="[T26] player options", labels=[{"name": "host"}]),
