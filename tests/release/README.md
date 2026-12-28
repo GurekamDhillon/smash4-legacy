@@ -116,6 +116,12 @@ A planned platform outside the target list may be marked `untested` with its
 
 Each tested row has the following shape with the actual 40-character lowercase
 revision and the exact build line value from the native headless log.
+Boot builds, slice instrumentation and host-specific CPU experiments cannot
+stand in for a portable release. The audit rejects their build markers before
+comparing platforms. For `legacy-cpu`, use an x64 row with the single
+`-march=x86-64` target and `-ffp-contract=off`. Keep the separate
+[older processor comparison](../rollback/README.md#older-x64-processors)
+and actual machine evidence. A build label alone cannot prove compatibility.
 
 ~~~json
 {

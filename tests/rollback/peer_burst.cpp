@@ -93,11 +93,27 @@ void run(const char* image, const Trace& expected, int seat, int split) {
         };
         CHECK(audio.publish(n,consume) && heard==expected[n].hashes.heard);
     };
+    // In-order commits with an optional one-tick gap after a skipped
+    // save. Both the shadow pages and the saved thread state must be
+    // current on the very first speculative tick after this prefix.
+    const auto& counts=peer.counts();
+    if (split == 0 || split == -1) {
+        const bool gap = split == -1;
+        for (int n=1;n<=end;++n) {
+            commit(rx,n,seat);
+            if (!gap || n != 5) batch(n);
+            CHECK(peer.tick(rx,begin,record,confirm));
+            CHECK(published == (gap && n == 5 ? 4 : n));
+            CHECK(counts.captures == (n+1)/2 + int(gap && n>=6));
+        }
+        CHECK(blocks>0 && driver::frame()==end && counts.rewinds==int(gap) &&
+              counts.replayed==int(gap) && counts.first_predictions==int(gap));
+        return;
+    }
     for (int n=1;n<end;++n) {
         commit(rx,n,seat);
         CHECK(peer.tick(rx,begin,record,confirm));
     }
-    const auto& counts=peer.counts();
     CHECK(!published && counts.captures==7 && driver::frame()==7);
     batch(split);
     commit(rx,end,seat);
@@ -117,7 +133,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     const auto expected=linear(argv[1]);
-    for (int seat : {0,1}) for (int split=1;split<end;++split) run(argv[1],expected,seat,split);
+    for (int seat : {0,1}) for (int split=-1;split<end;++split) run(argv[1],expected,seat,split);
     CHECK(!state::stats.digest_fallback);
-    std::puts("PASS 14 synthetic bursts, seven-step rewind, residual correction, 112 confirmed outputs");
+    std::puts("PASS 14 synthetic bursts, 4 steady/gapped runs, 144 confirmed outputs");
 }

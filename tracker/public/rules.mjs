@@ -96,6 +96,10 @@ function qualifies(c,r) {
   if(c.kind==='network' && (m.independent!==true || m.players!==2 || !count(m.frames) || m.desyncs!==0))return false
   if(c.id.startsWith('fighter-') && c.id!=='fighter-select' && (m.outfits<10 || !count(m.outfits,10) || m.icons!==m.outfits || m.portraits!==m.outfits || !count(m.moves) || m.failures!==0))return false
   switch(c.id){
+    case 'input-latency':
+      return m.physical===true && m.matchedSetup===true && m.revision===r.revision &&
+        sha(m.referenceRevision) && m.referenceRevision!==r.revision && count(m.presses,30) &&
+        count(m.muP95Us) && count(m.s4P95Us) && m.s4P95Us<=m.muP95Us
     case 'live-crossplay':return crossplayPassed(m,r.revision)
     case 'candidate-review':return shootoutPassed(m.shootout,r.revision)
     case 'vanilla-match':case 'legacy-match':case 'first-match':case 'match-input':case 'repeat-match':

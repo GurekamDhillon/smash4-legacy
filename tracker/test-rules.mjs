@@ -60,6 +60,8 @@ const metrics = {
   'native-loopback': { ...pair, delays: [0, 40, 80, 120] },
   'simulated-loss': { ...pair, drops: 8, duplicates: 5, reordered: 2 },
   'early-input-off': { ...pair, provisional: 0 },
+  'input-latency': {physical:true,matchedSetup:true,revision,referenceRevision:previous,
+                    presses:30,muP95Us:16000,s4P95Us:16000},
   'early-input-fixture': { ...pair, ...early },
   'vanilla-direct': { corrections: 12, rematches: 1, stock: true, differences: 0 },
   'legacy-direct': { corrections: 12, rematches: 1, stock: false, differences: 0 },
@@ -216,6 +218,8 @@ for (const field of ['drops', 'duplicates', 'reordered']) {
   wrong('simulated-loss', { [field]: 0 })
 }
 wrong('early-input-off', { provisional: 1 })
+for(const bad of [{physical:false},{matchedSetup:false},{revision:previous},{referenceRevision:revision},
+                  {presses:29},{s4P95Us:16001},{muP95Us:Infinity},{s4P95Us:0}])wrong('input-latency',bad)
 wrong('live-rollback', { corrections: 0 })
 wrong('live-rollback', { differences: 1 })
 for (const id of ['early-input-fixture', 'live-subframe']) {
@@ -246,6 +250,7 @@ for (const id of Object.keys(draft)) {
   delete missing[id]
   assert.throws(() => run(missing), /Sign-off/, 'Signed with missing check ' + id)
   const stale = { ...results, [id]: { ...results[id], revision: previous } }
+  if(id==='input-latency')stale[id].metrics={...results[id].metrics,revision:previous,referenceRevision:revision}
   if(id==='rewind-match'||id==='rollback-budget')
     stale[id].metrics={...results[id].metrics,receipt:{...receipt,headless:{...receipt.headless,revision:previous}}}
   if(id==='live-crossplay')stale[id].metrics={...results[id].metrics,crossplay:{...crossplay,revision:previous}}

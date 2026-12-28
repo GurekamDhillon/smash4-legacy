@@ -99,3 +99,29 @@ four-port decoding, stale input clearing, timeout bounds, setup failure,
 contention, unplug, cleanup, reacquisition, two-player menu selection and
 independent early, revised and final samples. Physical driver compatibility,
 polling latency and end-to-end device behavior remain unverified.
+
+## Compare switch closure to first visible response
+
+Use a common clock for the physical switch and photodiode. Keep the same PC,
+probe, controller, display, refresh, screen position, action and settings.
+Vary press phase across the frame. Record every trial, including slow ones.
+Keep timestamps and device IDs private. Export one CSV per game with this header.
+
+```
+game,revision,capture,probe,controller,display,refresh_mHz,action,trial,press_us,photon_us
+```
+
+Use `mu` and `s4`, full lowercase commit IDs, distinct capture IDs, refresh
+in millihertz and non-overlapping integer microsecond edges. Number the
+same count of presses from 1 in each file, at least 30. A missed response
+invalidates the capture. Keep the raw recording for independent review.
+
+```
+python tests/devices/latency.py private/mu.csv private/s4.csv
+```
+
+Positive deltas mean slower response. Review the median and worst case as
+well as the p95 comparison. The histogram uses the shootout format.
+The report cannot verify the physical setup. Only after reviewing the raw
+captures may a reviewer add `physical: true` and `matchedSetup: true` to
+the comparison metrics for the tracker. A higher p95 blocks the check.

@@ -42,10 +42,12 @@ EXPECTED = {
 }
 
 
-def _plain(path, directory):
-    """Match the extracted mount's link, reparse point and file size limits."""
+def _entry(path, directory):
+    """Distinguish missing entries from invalid ones for layer precedence."""
     try:
         info = path.lstat()
+    except FileNotFoundError:
+        return None
     except OSError:
         return False
     if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -55,15 +57,29 @@ def _plain(path, directory):
     return stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 0xffffffff
 
 
-def _has(root, relative):
-    if root is None or not _plain(root, True):
+def _plain(path, directory):
+    return _entry(path, directory) is True
+
+
+def _layer_entry(root, relative):
+    """None allows a lower layer. False means an invalid entry hides it."""
+    if root is None:
+        return None
+    if not _plain(root, True):
         return False
     parts = relative.rstrip("/").split("/")
     for i, part in enumerate(parts):
         root = root / part
-        if not _plain(root, i < len(parts)-1 or relative.endswith("/")):
-            return False
+        # extracted.h merges directories, but an existing file or a
+        # wrong-kind ancestor in the update takes precedence over the base.
+        state = _entry(root, i < len(parts)-1 or relative.endswith("/"))
+        if state is not True:
+            return state
     return True
+
+
+def _has(root, relative):
+    return _layer_entry(root, relative) is True
 
 
 def _title(root):
@@ -161,11 +177,15 @@ def inspect(game, archives=None):
 
     loose = Path(archives) if archives is not None else None
     gaps = [name for name in ARCHIVES if not _has(loose, name)]
+    shadowed = ["content/" + name for name in ARCHIVES
+                if _layer_entry(selected["update"], "content/" + name) is False]
+    for path in shadowed:
+        issues.append("Invalid update entry masks " + path)
     # A probe mounts the update directory alone. The four loose files may
     # satisfy that special route, never the base title's own directory checks.
     partial = (not titles["base"] and len(titles["update"]) == 1 and
                update["version"] == 304 and update["rpx_matches_target"] and
-               not update["missing_or_invalid"] and not gaps)
+               not update["missing_or_invalid"] and not gaps and not shadowed)
     candidate = not issues and all(not report[k]["missing_or_invalid"] for k in ("base", "update"))
     base = selected["base"]
     missing_base = report["base"]["missing_or_invalid"]
@@ -177,8 +197,10 @@ def inspect(game, archives=None):
     unchecked = [p for p in missing_base if p != "content/" and p not in available]
     media = {}
     for path in STARTUP_MEDIA:
-        media[path] = next((layer for layer in ("update", "base")
-                            if _has(selected[layer], path)), "missing")
+        upper = _layer_entry(selected["update"], path)
+        media[path] = "update" if upper else "missing"
+        if upper is None and _has(base, path):
+            media[path] = "base"
     return {
         "route": "layout_candidate" if candidate else "partial_probe_only" if partial else "blocked",
         "titles": report,

@@ -151,6 +151,28 @@ class Matrix(unittest.TestCase):
             with self.assertRaises(audit.Invalid):
                 audit.platforms(d, inventory(), REV)
 
+    def test_portable_build_identity(self):
+        base = "clang 23.1.7 config=Release -O3 -ffp-contract=off -fno-strict-aliasing "
+        standard = base + "-march=x86-64-v3"
+        legacy = base + "-march=x86-64 legacy-cpu"
+        d = results()
+        d["windows-x64"]["build"] = standard
+        d["linux-x64"]["build"] = legacy
+        self.assertEqual(audit.platforms(d, inventory(), REV), 4)
+        for flag in ("generated-code-O0", "profiled-slices", "local-hot-units", "local-step-math",
+                     "local-single-transfer", "-march=native", "-mcpu=native", "legacy-cpu"):
+            d["windows-x64"]["build"] = standard + " " + flag
+            with self.subTest(flag=flag), self.assertRaises(audit.Invalid):
+                audit.platforms(d, inventory(), REV)
+        for bad in (legacy + " -march=x86-64-v3", legacy.replace("=off", "=fast"),
+                    legacy + " -ffp-contract=fast", base + "legacy-cpu"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(audit.Invalid, "baseline"):
+                audit.check_build("linux-x64", bad)
+        for platform in ("mac-arm64", "ios-arm64"):
+            for wrong in (legacy, standard):
+                with self.subTest(platform=platform, wrong=wrong), self.assertRaises(audit.Invalid):
+                    audit.check_build(platform, wrong)
+
     def test_defects_and_stale_reviews(self):
         d = records()
         d["checks"]["licenses"]["failed"] = 1

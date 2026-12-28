@@ -192,6 +192,25 @@ def motion(report, doc, revision):
     return total
 
 
+def check_build(platform, build):
+    # Comparing identical logs does not catch two runs of the same diagnostic
+    # executable. Check the declared flags before normalizing platform labels.
+    tokens = build.split()
+    local = {"local-hot-units", "local-step-math", "local-single-transfer",
+             "-march=native", "-mcpu=native"}
+    need(not local.intersection(tokens), platform, "host-specific CPU experiment")
+    need(not {"generated-code-O0", "profiled-slices"}.intersection(tokens),
+         platform, "boot or instrumented build")
+    arches = [t for t in tokens if t.startswith("-march=")]
+    if platform.endswith("-arm64"):
+        need(not any(a.startswith("-march=x86-64") for a in arches),
+             platform, "x64 target on ARM64")
+    if "legacy-cpu" in tokens:
+        need(platform.endswith("-x64") and arches == ["-march=x86-64"] and
+             [t for t in tokens if t.startswith("-ffp-contract=")] == ["-ffp-contract=off"],
+             platform, "inconsistent baseline x64 build")
+
+
 def platforms(report, doc, revision):
     exact(report, PLATFORMS, "platforms.json")
     tested = 0
@@ -204,6 +223,7 @@ def platforms(report, doc, revision):
         exact(row, ("status", "revision", "build", "scope", "runs"), platform)
         need(row["status"] == "passed" and row["scope"] == "real-match" and text(row["build"]),
              platform, "missing real-match platform evidence")
+        check_build(platform, row["build"])
         exact(row["runs"], doc["regressions"], platform)
         for name, run in row["runs"].items():
             exact(run, ("frames", "differences"), platform + "/" + name)
