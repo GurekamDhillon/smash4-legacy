@@ -35,6 +35,7 @@ def prepare(roster, moves, ids, *, reasons=None):
     rows = []
     for fighter in moves["fighters"]:
         source = by_name.pop(fighter["name"])
+        require("error" not in source and "error" not in fighter, "incomplete fighter")
         key = source["check"]["id"]
         require(key in ids and ids[key] == source["name"] and key not in checked, "unexpected fighter ID")
         checked.add(key)
@@ -51,20 +52,23 @@ def prepare(roster, moves, ids, *, reasons=None):
             issues.add("modular_outfit_review" if source.get("modular_sources") is True else "no_native_set")
         native, target = [], []
         require(tuple(m["side"] for m in fighter["moves"]) == SIDES, "missing, reordered or duplicate aerial")
+        used = set()
         for m in fighter["moves"]:
+            require("error" not in m and type(m.get("landing_script")) is bool, "incomplete aerial")
             for action in ("attack", "landing"):
                 link = source["action_keys"][action + "air" + m["side"]]
-                require(type(m[action]) is int and m[action] >= 0 and
-                        link["motion_indices"] == [m[action]], "different motion directory")
-            require(m["attack"] != m["landing"], "one action used twice")
-            if "flag13_signature" in m:
-                require(m["flag13_signature"] in ("set_only", "clear_only", "neither", "reverse_only", "paired")
-                        and m["flag13_set_then_clear_signature"] is (m["flag13_signature"] == "paired"),
-                        "contradictory flag signatures")
-            if "attack_field_2" in m:
-                require(type(m["attack_field_2"]) is int and -128 <= m["attack_field_2"] <= 127
-                        and m["attack_timing_review"] is (m["attack_field_2"] <= 0),
-                        "contradictory action timing")
+                indices = link["motion_indices"]
+                require(type(m[action]) is int and m[action] >= 0 and m[action] not in used
+                        and indices == [m[action]] and type(indices[0]) is int, "different motion directory")
+                used.add(m[action])
+                expected = True if action == "attack" else m["landing_script"]
+                require(link.get("game_script") is expected, "different body script directory")
+            require(m.get("flag13_signature") in ("set_only", "clear_only", "neither", "reverse_only", "paired")
+                    and m["flag13_set_then_clear_signature"] is (m["flag13_signature"] == "paired"),
+                    "missing or contradictory flag signatures")
+            require(type(m.get("attack_field_2")) is int and -128 <= m["attack_field_2"] <= 127
+                    and m["attack_timing_review"] is (m["attack_field_2"] <= 0),
+                    "missing or contradictory action timing")
             if m["flag13_set_then_clear_signature"] is not True:
                 issues.add("flag_signature")
             if m["attack_timing_review"] is not False:

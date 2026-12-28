@@ -2029,7 +2029,7 @@
     "grab-throw": {
       "state": "active",
       "at": "2026-12-28T04:16:15.009Z",
-      "note": "Linked 459 of 464 exact grab and throw probes. Identified 165 throw application events and four additional weapon-side sources across all six Pikmin types. The latter are separate from body links. Live release, escapes and launch checks remain open.",
+      "note": "Linked 459 of 464 exact grab and throw probes. Identified 165 throw application events and four additional weapon-side sources in the common Pikmin directory and five color-specific directories. Those sources are separate from body links. Live release, escapes and launch checks remain open.",
       "revision": "799cc07f293047e972253055974f68826a7a6f35",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"

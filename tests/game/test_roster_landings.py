@@ -12,6 +12,7 @@ class RosterLandings(unittest.TestCase):
     def setUp(self):
         moves = [dict(side=s, attack=i, landing=5+i, native_landing_lag=10+i,
                       melee_landing_lag=9+i, native_minus_melee=1, auto_reference=(9+i)//2,
+                      landing_script=False, flag13_signature="paired", attack_field_2=1,
                       flag13_set_then_clear_signature=True, attack_timing_review=False)
                  for i, s in enumerate(SIDES)]
         self.moves = {"accepted": False, "fighters": [
@@ -19,7 +20,8 @@ class RosterLandings(unittest.TestCase):
         self.roster = {"accepted": False, "fighters": [
             dict(name="A", check={"id": "a"}, melee_parameter_input_valid=True,
                  motion_parameters_aligned=True, source_findings=[], native_source_sets=[0],
-                 action_keys={kind+"air"+m["side"]: {"motion_indices": [m[kind]]}
+                 action_keys={kind+"air"+m["side"]: {"motion_indices": [m[kind]],
+                                                    "game_script": kind == "attack"}
                               for kind in ("attack", "landing") for m in moves})]}
 
     def check(self):
@@ -29,7 +31,7 @@ class RosterLandings(unittest.TestCase):
         rows, review = self.check()
         self.assertEqual(rows, [[10, 11, 12, 13, 14], [9, 10, 11, 12, 13]])
         self.assertEqual(review, set())
-        self.moves["fighters"][0]["moves"][0]["attack_timing_review"] = True
+        self.moves["fighters"][0]["moves"][0].update(attack_timing_review=True, attack_field_2=0)
         self.assertEqual(self.check()[1], {"a"})
 
     def test_overlapping_review_reasons_and_inconsistent_reports(self):
@@ -49,6 +51,46 @@ class RosterLandings(unittest.TestCase):
                 data["fighters"][0]["moves"][0].update(change)
                 with self.assertRaises(ValueError):
                     prepare(self.roster, data, {"a": "A"})
+
+    def test_both_script_directories_must_agree(self):
+        keys = self.roster["fighters"][0]["action_keys"]
+        for key, value in (("attackairn", False), ("attackairn", 1), ("landingairn", True),
+                           ("landingairn", 0), ("attackairn", None)):
+            with self.subTest(key=key, value=value):
+                source = copy.deepcopy(self.roster)
+                link = source["fighters"][0]["action_keys"][key]
+                if value is None:
+                    del link["game_script"]
+                else:
+                    link["game_script"] = value
+                with self.assertRaises(ValueError):
+                    prepare(source, self.moves, {"a": "A"})
+        keys["landingairn"]["game_script"] = True
+        self.moves["fighters"][0]["moves"][0]["landing_script"] = True
+        self.assertEqual(self.check()[1], set())
+
+    def test_incomplete_evidence(self):
+        for field in ("attack_field_2", "flag13_signature", "landing_script"):
+            data = copy.deepcopy(self.moves)
+            del data["fighters"][0]["moves"][0][field]
+            with self.assertRaises(ValueError):
+                prepare(self.roster, data, {"a": "A"})
+        for record in (self.roster["fighters"][0], self.moves["fighters"][0],
+                       self.moves["fighters"][0]["moves"][0]):
+            record["error"] = "incomplete"
+            with self.assertRaises(ValueError):
+                self.check()
+            del record["error"]
+
+    def test_no_bool_or_reused_motion_index(self):
+        link = self.roster["fighters"][0]["action_keys"]["attackairf"]
+        link["motion_indices"] = [True]
+        with self.assertRaises(ValueError):
+            self.check()
+        link["motion_indices"] = [0]
+        self.moves["fighters"][0]["moves"][1]["attack"] = 0
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_rejects_inconsistent_records(self):
         for change in ({"landing": 4}, {"side": "lw"}, {"attack": -1}, {"native_landing_lag": True},
