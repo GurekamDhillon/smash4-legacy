@@ -29,8 +29,8 @@ teeter-cancel	fixture	gesture_fixture.switches	Cancel::Teeter	Independent off/on
 taunt-cancel	fixture	gesture_fixture.switches	Cancel::Taunt	Independent off/on eligibility
 movement-interactions	fixture	gesture_fixture.mixed	finish[i].reversed && !finish[i].dacus	Overlapping special and dash attack requests
 wavedash-matrix	fixture	gesture_fixture.correction	DodgeLanding::Wavedash	Corrected dodge input, follow-ups open
-training-fixture training-slots training-tech	fixture	rollback/training_contract.slots	CPU choices changed after reload	Local slot restore and CPU choice replay
-training-colors	gap	-	-	Training hitstun and actionable overlays
+training-fixture training-slots training-tech	fixture	rollback/training_contract.slots	check(driver::hashes() == branch && sequence == tr.state.sequence,	Local slot restore and CPU choice replay
+training-colors	fixture	training_feedback.transitions	sample(corrected, early, -1, extra) == oracle	Scripted recovery and hitstun colors after correction on both seats. Actual rendered overlays unverified
 attack-timing hitboxes damage-angles grab-throw special-moves	gap	-	-	Source scripts alone cannot establish contact or actor transitions
 fixed-hit	script	launch-{damage}	yield Case(f"launch-{damage}"	Three fixed damage levels
 launch-decay	fixture	launch_decay.main	same(direct.velocity(), replay.velocity())	Cardinal airborne vectors, freeze, stop and replay

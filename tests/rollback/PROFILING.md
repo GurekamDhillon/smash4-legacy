@@ -138,17 +138,26 @@ on a partial title.
 ### Local CPU comparison
 
 Use separate optimized builds on one x86-64 PC. The normal build script
-resets both local options. `--local-hot-units` tunes the five profiled
+resets all three local options. `--local-hot-units` tunes the five profiled
 units. `--local-step-math` also enables the two exact rounding helpers
 on those units and a two-lane unquantized RAM transfer in the engine.
 With CMake, set both `S4_LOCAL_HOT_UNITS` and `S4_LOCAL_STEP_MATH` to ON
 for the latter experiment. Check for the `-localcpu-stepmath` suffix.
-Keep both experimental configurations local. Preserve the original
+To compare load and store predicates against that build, use
+`--local-single-transfer`. This implies the previous options. The equivalent
+CMake configuration enables all three, including `S4_LOCAL_SINGLE_TRANSFER`.
+Check for `-localcpu-stepmath-transfer`. The predicates move finite single
+loads, including subnormals, onto the same cast as before. Exponent 255
+still takes the bit path. Stores keep the original extraction for zero
+and magnitude at least 2^-126, with both tiny-value flush modes unchanged.
+Only the five local units use these replacements.
+
+Keep all experimental configurations local. Preserve the original
 reference, floating-point flags, return checks and page-digest mode.
 Do not compare different revisions without explicitly checking the same
 input and all reference rows.
 
-Run the two fast-path tests from the root, then repeat the diagnostic
+Run the three fast-path tests from the root, then repeat the diagnostic
 without the step profiler in both orders on the same route.
 
 ```powershell
@@ -156,6 +165,8 @@ clang++ -std=c++20 -O3 -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc test
 private/rounding.exe
 clang++ -std=c++20 -DS4_LOCAL_STEP_MATH -O3 -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc tests/oracle/paired_memory.cpp runtime/ppc/ppc_runtime.cpp -o private/pairs.exe
 private/pairs.exe
+clang++ -std=c++20 -DS4_LOCAL_STEP_MATH -O3 -march=native -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc tests/oracle/single_transfer.cpp -o private/transfer.exe
+private/transfer.exe
 ```
 
 * FULL is the default. It scans all used or dirty pages.

@@ -44,7 +44,7 @@ def _add_profile(summary, step_rows):
     summary["seven_step_cycles"] = distribution(sum(row[2]) for row in step_rows if all(row[2]))
 
 
-def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision):
+def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision, straight_reference=False):
     require(windows > 0 and repeats > 0 and first >= 0 and stride >= 8 and
             windows * repeats <= 10000, "invalid diagnostic range")
     starts = range(first, first + windows * stride, stride)
@@ -56,13 +56,19 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     require(len(reference) >= 13 and reference[0] == "s4 frame log 1" and
             reference[10] == "frame pictures memory threads drawn heard" and reference[-1] == "complete",
             "incomplete reference")
-    require(re.fullmatch(r"restores \d+ different 0", reference[-2]), "reference restore failure")
+    footer = 1 if straight_reference else 2
+    if straight_reference:
+        require(not partial and not allow_cross_revision and reference[1] != "revision unknown"
+                and re.fullmatch(r"build .+", reference[2]) and re.fullmatch(r"platform .+", reference[3]),
+                "invalid straight reference")
+    else:
+        require(re.fullmatch(r"restores \d+ different 0", reference[-2]), "reference restore failure")
     start = re.fullmatch(r"from (\d+)", reference[7])
     end = re.fullmatch(r"frames (\d+)", reference[8])
     require(start and end and reference[9] == "system_functions_missing 0", "invalid reference settings")
     lo, hi = int(start[1]), int(end[1])
-    require(hi - lo == len(reference)-13 and lo <= frames[0] and frames[-1] < hi, "reference range")
-    for n, row in enumerate(reference[11:-2], lo):
+    require(hi - lo == len(reference)-11-footer and lo <= frames[0] and frames[-1] < hi, "reference range")
+    for n, row in enumerate(reference[11:-footer], lo):
         require(ROW.fullmatch(row) and row.startswith(f"{n} "), f"invalid reference frame {n}")
     require(bool(lines and lines[0] == PARTIAL) == partial, "diagnostic title mismatch")
     if partial:
@@ -181,7 +187,8 @@ def ranked_ms(times):
                 p99=rank(99), max=rank(100), at_or_over_12=sum(x >= LIMIT_NS for x in ordered))
 
 
-def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False):
+def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False,
+                  straight_reference=False):
     """Check six complete diagnostics, preserving their independent predictions and warmups."""
     require(windows == 3 and first >= 0 and stride >= 23 and first + 2*stride + 8 <= 100000000
             and 1 <= repeats <= 1000 and 6*repeats <= 10000, "invalid match sweep range")
@@ -203,7 +210,8 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
         block = lines[cursor:end]
         cursor = end
         report, values, rows, totals = _analyze(block, reference, start, 1, stride, repeats,
-                                               allow_cross_revision=allow_cross_revision)
+                                               allow_cross_revision=allow_cross_revision,
+                                               straight_reference=straight_reference)
         step_rows.extend(rows)
         if totals:
             slice_ns += totals[1]
@@ -235,14 +243,55 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
         _add_profile(summary, step_rows)
     if slice_ns:
         summary["slice_wall_percent"] = round(100*slice_ns/sum(phases["steps"]),2)
+    if straight_reference:
+        summary["reference_kind"] = "straight-no-restores"
     summary["by_start"] = details
     return summary
 
 
+def verified_straight(path):
+    """Only the pair and receipt produced by verify.py on the full route."""
+    import json
+    import verify
+    require(path.name == "straight-0.txt", "expected verifier trace")
+    receipt = json.loads(path.with_name("result.json").read_text("utf-8"))
+    n, start = receipt["confirmed"], receipt["first_confirmed"]
+    require(type(n) is int and 1 <= n <= 100000 and type(start) is int and
+            0 <= start <= 100000000-n-verify.DEPTH+1, "invalid verifier range")
+    end = start+n+verify.DEPTH-1
+    counts = ("straight_processes", "straight_rows_each", "last_confirmed", "depth", "replayed_endpoints",
+              "predicted_steps", "differences", "changed_draws")
+    require(all(type(receipt[k]) is int for k in counts), "invalid verifier counts")
+    require(receipt["scope"] == "external-unverified" and receipt["archive_supplied"] is True and
+            receipt["task7_accepted"] is False and "diagnostic" not in receipt and
+            receipt["straight_processes"] == 2 and receipt["straight_rows_each"] == end-start and
+            receipt["last_confirmed"] == start+n-1 and receipt["depth"] == verify.DEPTH and
+            receipt["replayed_endpoints"] == n and receipt["predicted_steps"] == n*verify.DEPTH and
+            receipt["differences"] == 0 and 0 < receipt["changed_draws"] <= n, "invalid verifier receipt")
+    other = path.with_name("straight-1.txt")
+    require(not path.samefile(other), "missing independent trace")
+    try:
+        verify.validate_timings(receipt["load_plus_seven_ms"],n)
+        require(receipt["all_windows_under_12_ms"] is (receipt["load_plus_seven_ms"]["at_or_over_12"] == 0),
+                "timing status mismatch")
+        first = verify.read_trace(path,start,end,0)
+        require(first[0] == receipt["headless"] and first[0]["system_functions_missing"] == "0"
+                and not first[0]["revision"].casefold().startswith("unknown"), "verifier metadata mismatch")
+        verify.compare(first,verify.read_trace(other,start,end,0))
+    except verify.Failed as exc:
+        raise ValueError("invalid verifier trace pair") from exc
+    # Use only the exact parsed rows; no extra read, fabricated footer or restore count.
+    meta, rows = first
+    return ["s4 frame log 1", *(key+" "+meta[key] for key in verify.HEADERS),
+            " ".join(verify.FIELDS), *(" ".join(row) for row in rows), "complete"]
+
+
 if __name__ == "__main__":
     import json
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__)
     parser.add_argument("--match-sweep", action="store_true", help="check all six match sweep windows")
+    parser.add_argument("--straight-reference", action="store_true",
+                        help="same-revision sweep with verify.py's two straight traces and receipt")
     parser.add_argument("--allow-cross-revision", action="store_true",
                         help="compare different revisions explicitly and label the result")
     for key in ("log", "reference"):
@@ -252,9 +301,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         reader = analyze_sweep if args.match_sweep else analyze
-        print(json.dumps(reader(args.log.read_text().splitlines(), args.reference.read_text().splitlines(),
+        if args.straight_reference and (not args.match_sweep or args.allow_cross_revision):
+            parser.error("--straight-reference requires a same-revision --match-sweep")
+        reference = verified_straight(args.reference) if args.straight_reference else args.reference.read_text().splitlines()
+        options = {"straight_reference":True} if args.straight_reference else {}
+        print(json.dumps(reader(args.log.read_text().splitlines(), reference,
                                 args.first, args.windows, args.stride, args.repeats,
-                                allow_cross_revision=args.allow_cross_revision)))
-    except (ValueError, OSError) as exc:
+                                allow_cross_revision=args.allow_cross_revision, **options)))
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        if args.straight_reference:
+            parser.exit(1, "Invalid local straight reference, verifier receipt or sweep.\n")
         print(str(exc),file=sys.stderr)
         sys.exit(1)

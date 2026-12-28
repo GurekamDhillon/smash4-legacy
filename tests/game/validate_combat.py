@@ -99,7 +99,7 @@ def main():
             parser.error("Expected three local source reports under private/")
     targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases",
                "peer_controls", "launch_decay", "attack_modifiers", "air_drift",
-               "shffl", "dash_dance"]
+               "shffl", "dash_dance", "training_feedback"]
     if args.sources:
         targets.extend(["roster_pairs", "roster_motion"])
     build = ROOT / "build"

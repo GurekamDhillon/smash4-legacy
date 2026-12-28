@@ -107,6 +107,59 @@ void single_unit(int slot, float x, float y, float dx, float dy, bool immediate)
     t.tick();
     CHECK(published == 2 && packed(history[2].player[1-slot]) == packed(held));
 }
+// The fixed-lag matrix always delivered its hints and commits in order.
+// A skipped target can retreat from 3 to 2. A delayed frame-3 revision
+// must not supersede that correction, even if frame 2's COMMIT is lost.
+void retreat_and_recover(int slot, LateHints policy, bool enabled) {
+    Trial t(slot,enabled,policy);
+    const os::Pad idle{os::PadKind::GameCube};
+    auto press = idle;
+    press.buttons = os::PAD_A;
+    auto wrong = idle;
+    wrong.buttons = os::PAD_B;
+    auto remote = [&](int n) { return packed(history[n].player[1-slot]); };
+    Packet first, stale, newest, lost, recovery;
+    CHECK(t.rx.commit(1,packed(idle).data()) && t.tx.commit(1,packed(idle).data()));
+    t.tx.build_commit(1,first);
+    t.deliver(first);
+    t.tick();
+    CHECK(head == 1 && published == 1);
+    t.tx.build_sample(3,packed(wrong).data(),stale);
+    t.tx.build_sample(2,packed(press).data(),newest);
+    t.deliver(newest);
+    t.deliver(stale);
+    t.deliver(newest);
+    CHECK(t.rx.stats().samples_received == unsigned(enabled));
+    CHECK(t.rx.stats().samples_ignored == (enabled ? 2u : 3u));
+    CHECK(t.tx.commit(2,packed(press).data()));
+    t.tx.build_commit(2,lost);
+    CHECK(!lost.empty()); // Deliberately never delivered.
+    for (int n : {2,3}) {
+        CHECK(t.rx.commit(n,packed(idle).data()));
+        t.tick();
+        CHECK(head == n && published == 1 && t.rx.remote_latest() == 1);
+        CHECK(remote(n) == packed(enabled ? press : idle));
+    }
+    CHECK(t.peer.counts().rewinds == 0);
+    CHECK(t.tx.commit(3,packed(idle).data()));
+    t.tx.build_commit(3,recovery);
+    t.deliver(recovery); // The unacknowledged frame 2 is in the history.
+    t.tick();
+    CHECK(head == 3 && published == 3 && t.rx.remote_latest() == 3);
+    CHECK(remote(2) == packed(press) && remote(3) == packed(idle));
+    t.deliver(recovery);
+    t.deliver(first);
+    t.deliver(stale);
+    t.deliver(newest);
+    t.tick();
+    const auto& c = t.peer.counts();
+    CHECK(t.rx.samples().entries().empty() && t.rx.samples().judged() == unsigned(enabled));
+    CHECK(t.rx.stats().samples_ignored == (enabled ? 4u : 5u));
+    CHECK(c.rewinds == 1 && c.replayed == (enabled ? 1 : 2));
+    CHECK(c.first_predictions == 2 && c.first_early == (enabled ? 2 : 0));
+    CHECK(c.rescued == int(enabled) && c.introduced == int(enabled));
+    CHECK(head == 3 && published == 3 && remote(2) == packed(press) && remote(3) == packed(idle));
+}
 void edges(int slot) {
     Trial t(slot,true,LateHints::CoalesceLeftStick);
     const int other = 1-slot;
@@ -210,6 +263,8 @@ Counts run(Route route, int ms, bool early, LateHints policy) {
 int main() {
     for (int slot : {0,1}) {
         edges(slot);
+        for (auto policy : {LateHints::Immediate,LateHints::CoalesceLeftStick})
+            for (bool enabled : {false,true}) retreat_and_recover(slot,policy,enabled);
         single_unit(slot,.11f,0,.01f,0,false);
         single_unit(slot,.12f,0,.01f,0,true);
         single_unit(slot,-.13f,0,.01f,0,true);

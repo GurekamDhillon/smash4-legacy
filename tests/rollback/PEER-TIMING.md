@@ -244,6 +244,32 @@ uninterrupted path ran first and was faster 37 times. This fixed order
 and host contention prevent attributing the difference to write tracking.
 Do not omit captures or hashes from peer verification.
 
+### Local transfer comparison
+
+On the same partial two-seat CPU route we ran the factor build, two
+transfer runs and the factor build again. Both builds used WATCH mode.
+The only code change under comparison was the single transfer helper
+in five hot units. The 120 responsive pairs matched 1,920 reference
+points. The transfer build won 101 pairs on restore plus seven steps.
+
+| Time in ms | Factor | Transfer |
+| --- | ---: | ---: |
+| Seven steps p50 | 89.60 | 63.02 |
+| Restore plus steps p50 | 92.88 | 65.31 |
+| Restore plus steps p95 | 213.20 | 112.01 |
+| Restore plus steps maximum | 272.71 | 184.14 |
+| Seven-step interval including capture and verification p50 | 131.00 | 93.13 |
+
+All 240 corrections missed 12 ms. CPU load changed considerably and
+memory pressure interrupted the series before the first transfer run.
+In a separate reverse-order run with the step profiler on, the same
+1,920 checks matched. The transfer build used fewer thread cycles in
+only 47 of 120 pairs. Median seven-step cycles rose from 233.38 million
+to 254.45 million. All seven individual step medians also increased.
+The lower wall times did not establish a CPU saving. Keep the portable
+default. Repeat on a quiet host with verified gameplay, matching inputs
+and a new reference. See [local CPU options](PROFILING.md#local-cpu-comparison).
+
 ### Full-title owner check
 
 Keep the full US title, build products, controller inputs, proofs and
@@ -262,7 +288,12 @@ current availability locally. Never send the archive.
    diagnostic only, use `--diagnostic` with a shorter reviewed range.
 3. Inspect the printed plan locally. Add `--run` only to execute a trusted
    build. It runs two straight traces, a rewind trial and a six-window
-   sweep. A WUA directory listing cannot prove a successful mount. A
+   sweep. The analyzer uses `--straight-reference` with `--match-sweep`
+   to check both fresh straight logs and the trial receipt against one
+   another. It requires a full-route receipt and a matching revision.
+   Straight logs end in `complete` without a restore count. Keep the
+   original restore footer requirement for independent restore checks.
+   A WUA directory listing cannot prove a successful mount. A
    complete layout and a matching log cannot establish match identity.
 4. Share only revision, environment, reviewed range, controller roles,
    aggregate timings, changed inputs and any first failing frame. Keep

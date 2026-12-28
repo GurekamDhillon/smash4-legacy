@@ -210,3 +210,9 @@ It revises the descent repeatedly and checks each port with automatic
 and manual landing reduction. Aerial eligibility, tilt age and contact
 are scripted. Confirm those transitions on the live fighter before
 accepting either check.
+
+The training feedback test tracks both players across hitstun, release
+and their first eligible action. It replays an incorrect knockback value
+from the impact tick and compares all nine corrected tints to a straight
+run. The impact and action windows are scripted. Verify the colors on the
+rendered training overlay separately.
