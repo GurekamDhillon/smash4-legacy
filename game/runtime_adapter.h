@@ -55,6 +55,9 @@ struct FighterEvents {
     shield::Event guard{};
     // Windows supplied by the fighter resolver, never inferred from a stick alone.
     bool can_redash = false, can_extend_dash = false, can_pivot_grab = false;
+    // Ordinary reaction only. Supply post-armor, post-crouch KB at impact.
+    // Other damage states keep the guest's own action timing.
+    std::optional<float> resolved_knockback{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -73,6 +76,7 @@ struct FighterEffects {
     crouch::Stick shift{};
     std::optional<influence::Velocity> launch{};
     shield::Result guard{};
+    int hitstun_ticks = 0;
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -90,6 +94,7 @@ class RuntimeAdapter {
         shield::Reaction guard{};
     };
     struct State {
+        std::array<int,driver::PLAYERS> stun{};
         uint64_t frame = 0; // completed driver frames, zero before the first tick
         uint64_t presentation = 0; // local image identity, excluded from match checks
         Controls controls{};
@@ -102,8 +107,11 @@ class RuntimeAdapter {
     bool started = false, legacy = false;
     uint64_t issued = 0; // never rewind or reuse a discarded picture's identity
 
-    static bool valid(const FighterEvents& e, const os::Pad& p) {
+    bool valid(const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.resolved_knockback && (e.damage != DamageTick::Impact ||
+            setup.rules.hitstun_per_knockback != .4f ||
+            !(*e.resolved_knockback >= 0 && *e.resolved_knockback * .4f < 0x1p31f))) return false;
         if (e.facing != -1 && e.facing != 1) return false;
         if (!std::isfinite(e.speed) || !std::isfinite(e.velocity.x) || !std::isfinite(e.velocity.y))
             return false;
@@ -172,7 +180,15 @@ class RuntimeAdapter {
         case DamageTick::Interrupt: f.reaction.reset(); break;
         }
 
-        bool busy = damage || guarding || e.hitlag;
+        // Truncate once at action entry. Count ordinary action ticks only,
+        // never hitlag, the release callback or a change of pad type.
+        auto& stun = state.stun[i];
+        if (e.damage == DamageTick::Impact)
+            stun = e.resolved_knockback ? int(*e.resolved_knockback * setup.rules.hitstun_per_knockback) : 0;
+        if (e.damage == DamageTick::Interrupt || guarding) stun = 0;
+        if (!damage && !e.hitlag && stun > 0) --stun;
+        out.hitstun_ticks = stun;
+        bool busy = damage || guarding || e.hitlag || stun > 0;
         if (!busy) {
             switch (e.dodge) {
             case DodgeTick::Begin:
@@ -257,6 +273,7 @@ class RuntimeAdapter {
             const auto& p = pads.player[i];
             auto& f = state.fighter[i];
             const bool reset = e.new_stock || !e.present || p.kind != f.kind;
+            if (e.new_stock || !e.present) state.stun[i] = 0;
             if (reset) {
                 f = {};
                 controls.reset(i);
