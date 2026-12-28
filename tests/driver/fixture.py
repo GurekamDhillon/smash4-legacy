@@ -10,6 +10,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -55,6 +56,17 @@ def main():
         run(program, "--image", OUT / "gen/image.bin", "--script", OUT / "input.txt", "--frames", "600", "--log", log, "--check-restore", "7")
     if logs[0].read_bytes() != logs[1].read_bytes() or not logs[0].read_bytes().endswith(b"different 0\ncomplete\n"):
         sys.exit("BAD: the two runs differ")
+    # Two pictures between regular progress reports. Exclude lead-in frames and continuous runs.
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        for sparse in (True, False):
+            args = ["--sample-only"] if sparse else []
+            result = subprocess.run([program, "--image", OUT / "gen/image.bin", "--script", OUT / "input.txt",
+                                     "--frames", "12", "--log", "short.txt", "--draw", "cpu", "--pictures", "3,9", *args],
+                                    cwd=directory, check=True, stderr=subprocess.PIPE, text=True)
+            samples = [line for line in result.stderr.splitlines() if line.startswith("SAMPLE ")]
+            expected = [f"SAMPLE through frame {f}: 0 drawn, 0 approximate, 0 left out, 0 scene clears" for f in (3, 9)]
+            if samples != (expected if sparse else []) or "DRAWN 0 of 0 draws" not in result.stderr:
+                sys.exit("BAD: missing or unexpected sample counters")
     print("PASS: built, and two runs of 600 frames are the same. Everything is in", OUT)
 
 

@@ -301,6 +301,16 @@ class Verdict(Folder):
         self.assertNotIn("SPEED", self.run_it(change=times, sample_only=True)[1])
         self.assertNotIn("SPEED not measured", said)
 
+    def test_speed_rejects_times_outside_the_run(self):
+        def extra(run):
+            (run / "times.txt").write_text(evidence.TIMES + "\n" + "".join(
+                f"{f} {5 if f < 3530 else 50}.000 1.000 1.000 1.000\n" for f in range(3522, 3545)))
+        for known in (True, False):
+            result, said = self.run_it(change=extra, script_is_known=known)
+            self.assertEqual(result, 0, said)
+            self.assertIn("SPEED not measured", said)
+            self.assertNotIn("p95", said)
+
     def test_scene_clearing_never_reports_a_normal_pass(self):
         result, said = self.run_it(clear_signed_scene=True, console=("SCENE CLEARS 3, diagnostic only",))
         self.assertEqual(result, 0, said)

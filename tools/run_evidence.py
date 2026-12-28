@@ -479,9 +479,11 @@ def judge_rematch(folder, rows, samples, route=REMATCH, gamepad=True, everything
     for before, f in zip([None] + seen, seen):
         if everything or f >= (chosen or route["over"]):
             out.append(look.text(before, f))
-        if f > route["again"] and of(f) == MATCH and chosen is not None:
+        if f > route["again"] and of(f) == MATCH and chosen is not None and f > chosen:
             run = run + [f] if run and look.moves(run[-1], f) else [f]
             best = max(best, run, key=len)
+        else:
+            run = []
     after = [f for f in seen if f > route["again"]]
     ones = [f for f in after if of(f) == MATCH]
     name = lambda frames: ", ".join(map(str, frames))
@@ -544,7 +546,10 @@ def judge_result(folder, rows, samples, route=REMATCH, gamepad=True):
     out += [look.text(before, f) for before, f in zip([None] + seen, seen) if f >= up - 100]
     rest = [f for f in seen if f > ones[-1]]                      # after the last picture of a match
     late = [f for f in ones if f >= up + 200]
-    results = [f for f in rest if of(f) == RESULTS]
+    # This route plays through the timer. A results-like image before it
+    # expires cannot establish that the timed match finished.
+    results = [f for f in rest if f >= up and of(f) == RESULTS]
+    early = [f for f in rest if f < up and of(f) == RESULTS]
     chosen = [f for f in rest if of(f) == SELECTION]
     after = [f for f in chosen if results and f > results[0]]
     if late and rest:
@@ -567,6 +572,8 @@ def judge_result(folder, rows, samples, route=REMATCH, gamepad=True):
             kind, since, why = MATCH, (late or ones[-1:])[0], f"still in a match at the end, although the time was up at {up}"
     elif results:
         kind, since, why = RESULTS, rest[-1], f"the results came, and the selection after them did not: the run ends in {of(rest[-1])}"
+    elif early:
+        kind, since, why = "unclear", early[0], f"results only before the time of the second match was up at {up}"
     elif chosen:
         kind, since, why = SELECTION, rest[0], "the selection came back, and no picture before it looks like the first results: another winner, or a picture that is wrong"
     elif all(of(f) == "black" for f in rest):

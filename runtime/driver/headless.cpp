@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
       if (!drawing) pictures->skipped();
-      else if (s == driver::Step::Done) pictures->after(f);
+      else if (s == driver::Step::Done) pictures->after(f, sample_only);
       if (s != driver::Step::Done || (f + 1) % 600 == 0 || f + 1 == frames) pictures->report();
       if (s != driver::Step::Done || f + 1 == frames) pictures->finish();
     }
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
     if (f < from && !checking) continue;
     last = driver::hashes();
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
-    if (f % 600 == 0 || options.probe_update_only) std::fflush(log);
+    if (f % 600 == 0 || options.probe_update_only || (sample_only && drawing)) std::fflush(log);
     if (checking) {
       if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }
       for (int i = 0; i < 7; ++i) { driver::capture(); if (driver::step(script.at(driver::frame())) != driver::Step::Done) break; }
