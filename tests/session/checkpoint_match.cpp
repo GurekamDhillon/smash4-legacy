@@ -55,7 +55,13 @@ namespace driver {
 uint64_t frame() { return guest.tick; }
 Hashes hashes() { return guest.hashes(); }
 uint32_t pictures() { return uint32_t(frame()/2); }
-void capture() { saved.at(size_t(frame()-origin)) = guest; ++captures; }
+void capture() {
+    // Seven original checkpoints plus the forward step. No intermediate
+    // recaptures when all seven inputs have just become authoritative.
+    CHECK(frame() == origin + unsigned(captures));
+    saved.at(size_t(frame()-origin)) = guest;
+    ++captures;
+}
 bool restore(uint64_t n) {
     CHECK(n == origin && frame() == origin+7 && saved[0].tick == n);
     guest = saved[0];
@@ -159,7 +165,8 @@ void run(int seat,GameplayProfile profile) {
         const auto pad=sample(seat,end);
         CHECK(m->advance(&pad,observe,play,actions));
         CHECK(m->confirmed()==end && shown==end && audio==end && callbacks==(legacy?15:0));
-        CHECK(steps==15 && captures==14 && restores==1 && driver::frame()==origin+end);
+        CHECK(steps==15 && captures==8 && restores==1 && driver::frame()==origin+end);
+        CHECK(m->counts().captures == captures);
         CHECK(m->counts().largest==7 && m->counts().replayed==7);
         const auto final = oracle(end);
         const s4net::Completed expected{end,uint32_t(final.tick/2),final.hashes(),0};

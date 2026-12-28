@@ -11,7 +11,7 @@ namespace {
 using namespace s4net;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL %d %s\n",__LINE__,#x); std::exit(1); } } while (0)
 constexpr int frames = 120;
-int head, published;
+int head, published, captures;
 driver::Pads history[frames+1];
 bool saved[frames+1];
 Bytes packed(const os::Pad& pad) {
@@ -42,7 +42,7 @@ os::Pad pad(int t, int slot) {
 }
 namespace driver {
 uint64_t frame() { return head; }
-void capture() { saved[head] = true; }
+void capture() { saved[head] = true; ++captures; }
 bool restore(uint64_t n) {
     CHECK(n >= unsigned(published) && n < frame() && frame()-n <= horizon && saved[n]);
     while (frame() > n) saved[head--] = false;
@@ -61,13 +61,14 @@ struct Totals {
     int hints{}, expired{}, same_tick{}, after_use{}, age4{};
     int rewinds{}, replay{}, spec{}, spec_steps{}, drain{}, drain_steps{};
     int rescued{}, introduced{}, stalls{};
+    int captures{}, baseline{};
 };
 struct Trace {
     Bytes first[frames+1];
     int confirmed_at[frames+1];
 };
 void run(int slot, int delay_us, Totals& stats, LateHints policy, Trace& trace) {
-    head = published = 0;
+    head = published = captures = 0;
     std::fill_n(saved,frames+1,false);
     DriverPeer peer(slot,0,policy);
     mu_net::InputTransport rx,tx;
@@ -137,6 +138,13 @@ void run(int slot, int delay_us, Totals& stats, LateHints policy, Trace& trace) 
         tx.set_floor(published);
         int depth = peer.counts().replayed - before.replayed;
         CHECK(peer.counts().rewinds - before.rewinds == int(depth>0));
+        const int old_cost = head-prev + std::max(0,depth-1);
+        const int locked = std::min(prev,committed) - (prev-depth+1);
+        CHECK(peer.counts().captures == captures);
+        CHECK(captures-before.captures == old_cost-std::max(0,locked));
+        // Any unconfirmed input may still change, including on a drain.
+        for (int f=published; f<head; ++f) CHECK(saved[f]);
+        stats.baseline += old_cost;
         // An authoritative mismatch must precede any purely speculative one.
         if (depth && prev-depth+1 > committed) {
             ++stats.spec;
@@ -154,6 +162,7 @@ void run(int slot, int delay_us, Totals& stats, LateHints policy, Trace& trace) 
     stats.rescued += c.rescued;
     stats.introduced += c.introduced;
     stats.stalls += c.stalls;
+    stats.captures += captures;
 }
 
 // Establish a previously harmful hint first. The strict policy must still
@@ -248,6 +257,10 @@ int main() {
                 for (int i=0; i<3; ++i) run(slot,ms*1000+extra,totals[i],policies[i],trace);
             }
         auto& t = totals[0];
+        for (const auto& b : totals) {
+            CHECK(b.captures<=b.baseline);
+            std::printf("captures=%d/%d ",b.captures,b.baseline);
+        }
         CHECK(t.hints > 0 && !t.expired && t.same_tick && (!ms || t.spec) && t.drain <= t.spec);
         for (int i : {1,2}) {
             const auto& b = totals[i];
