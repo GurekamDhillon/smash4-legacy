@@ -25,6 +25,7 @@
 #include "game.h"
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -168,6 +169,9 @@ int main(int argc, char** argv) {
   const auto t0 = std::chrono::steady_clock::now();
   uint64_t restores = 0, different = 0;
   driver::Hashes last{};
+  using Clock = std::chrono::steady_clock;
+  const bool profile = std::getenv("S4_FRAME_PHASES") != nullptr;
+  auto stamp = [&] { return profile ? Clock::now() : Clock::time_point{}; };
   while (driver::frame() < frames) {
     const uint64_t f = driver::frame();
     if (every) driver::capture();
@@ -175,7 +179,9 @@ int main(int argc, char** argv) {
     const bool drawing = pictures && (windows ? windows.drawn(f) || (sample_only && pictures->near_sample(f)) : !sample_only || pictures->near_sample(f));
     if (pictures) { gfx::sink = probe_pictures ? inspect_and_draw : draw; pictures->drawing = drawing; }
     if (drawing) pictures->before(f);
+    const auto start_step = stamp();
     const driver::Step s = driver::step(script.at(f));
+    const auto end_step = stamp();
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
       if (!drawing) pictures->skipped();
@@ -199,7 +205,14 @@ int main(int argc, char** argv) {
     // capturing every frame so the first rollback can cross the log boundary.
     const bool checking = every && driver::frame() % every == 0;
     if (f < from && !checking) continue;
+    const auto start_hash = stamp();
     last = driver::hashes();
+    if (profile && drawing) {
+      const auto end_hash = stamp();
+      auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+      std::fprintf(stderr, "PHASE %llu step_with_draw_ms %.4f after_step_ms %.4f hashes_ms %.4f\n",
+                   (unsigned long long)f, ms(end_step - start_step), ms(start_hash - end_step), ms(end_hash - start_hash));
+    }
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0 || options.probe_update_only || (sample_only && drawing)) std::fflush(log);
     if (checking) {

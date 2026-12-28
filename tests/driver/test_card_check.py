@@ -16,6 +16,22 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.dont_write_bytecode = True
 import card_check
 import run_evidence as evidence
+import frame_phases
+
+
+class PhaseTests(unittest.TestCase):
+    lines = ["PHASE 4 step_with_draw_ms 1 after_step_ms 2 hashes_ms 5",
+             "PHASE 5 step_with_draw_ms 12 after_step_ms 3 hashes_ms 90"]
+    times = ["frame ms game drawing waiting", "5 17 10 6 1"]
+
+    def test_previous_hash_is_in_the_current_interval(self):
+        self.assertEqual(frame_phases.phases(self.lines, self.times)[5], (17, 5, 5, 6, 1, 12, 3))
+
+    def test_reject_incomplete_or_invalid_measurements(self):
+        for records in (self.lines[1:], self.lines * 2, [self.lines[0] + "0", self.lines[1]],
+                        [self.lines[0], self.lines[1].replace("12", "nan")]):
+            with self.assertRaises(ValueError):
+                frame_phases.phases(records, self.times)
 
 SCRIPT = (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text()
 CONTROL = (ROOT / "tools/native-preview/control-no-first-plus.txt").read_text()

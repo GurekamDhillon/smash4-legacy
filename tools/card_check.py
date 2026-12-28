@@ -57,6 +57,11 @@ seen the game take that yet.
 
 Exit code: 0 all good, 1 not yet, 3 no usable graphics card.
 
+--profile-restore saves each frame and checks one restore at the end. For a timed window, use at least one warm-up
+frame, then run python tools/frame_phases.py private/card-check-... to split out the previous frame's checksums.
+This uses the build's current page digest mode (see frames.txt). It does not select WATCH. To profile without
+captures, set S4_FRAME_PHASES=1 instead. Both are diagnostic runs and include log verification overhead.
+
 --fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
 plan reckons with a bit over two hours of one core, shared between the ones it may use (--jobs). It runs at low priority,
 can be stopped and goes on where it was. The build given is only read. The game must play exactly as in the other one.
@@ -539,6 +544,8 @@ def arguments(argv=None):
     parser.add_argument("--static", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to stand still")
     parser.add_argument("--black", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to be black")
     parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
+    parser.add_argument("--profile-restore", action="store_true",
+                        help="time frame phases with a capture every frame and one seven-frame replay at the end. Uses the build's existing digest mode")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args(argv)
@@ -592,6 +599,8 @@ def arguments(argv=None):
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
+    if args.profile_restore and not 7 <= args.frames <= 1000000:
+        parser.error("--profile-restore needs 7 to 1000000 frames")
     if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
         parser.error("use a positive frame count and comma-separated picture numbers")
     samples = [int(f) for f in args.pictures.split(",") if int(f) < args.frames]
@@ -658,6 +667,10 @@ def main():
             drawn.update(f - n for f in samples for n in range(3) if f >= n)
         print(f"Drawing every frame of {', '.join(f'{a}-{b}' for a, b in args.windows)}, after a warm-up of {args.warm_up} frames each that is neither judged nor timed: {len(drawn)} frames in all.")
     environment = dict(os.environ)
+    if args.profile_restore:
+        command += ["--check-restore", str(args.frames)]
+        environment["S4_FRAME_PHASES"] = "1"
+        print("Profiling with captures and a final restore. See tools/frame_phases.py for phase times.")
     if args.no_scene_clears:
         environment["S4_SCENE_CLEARS"] = "0"
         print("The provisional scene clears are switched off.")
