@@ -108,6 +108,21 @@ assert.deepEqual(gateSignals([{...targeted,merged:true}]),{'legal-stages':20,'pl
 assert.deepEqual(gateSignals([{...targeted,implemented:[targeted.files[0]]}]),{'legal-stages':15})
 assert.deepEqual(gateSignals([{...targeted,implemented:[]}]),{})
 assert.deepEqual(gateSignals([{...targeted,closed:true}]),{})
+// GitHub supplies updated_at/head.sha/base.ref. Relay alone supplies the diff.
+const raw={...targeted,base:'main',baseSha:'c'.repeat(40),implemented:[targeted.files[0]]}
+const live={...targeted,base:'main',date:new Date(raw.date).toISOString(),files:undefined}
+for(const pair of [[raw,live],[live,raw],[raw]]){
+  assert.deepEqual(gateSignals(pair),{'legal-stages':15})
+  assert.deepEqual(gateSignals([{...live,merged:true,closed:true},...pair]),{'legal-stages':20})
+}
+for(const mismatch of [{base:'other'},{base:undefined},{head:undefined},{closed:true},
+                      {date:new Date(Date.parse(live.date)-1000).toISOString()},
+                      {implemented:['tests/modes/not-in-this-diff.cpp']}]){
+  assert.deepEqual(pullEvidence(publicPulls([live]),[{...raw,...mismatch}])[0].files?.length||0,0)
+}
+assert.deepEqual(gateSignals([live,{...raw,base:'other'}]),{})
+assert.deepEqual(gateSignals([live,{...raw,head:undefined}]),{})
+assert.deepEqual(gateSignals([live,{...raw,implemented:undefined},{...raw,implemented:[]}]),{})
 for(const state of ['blocked','failed','pass'])assert.deepEqual(gateSignals([targeted],namedGates,[],state),{})
 console.log('PASS T26 targeted test files and topics, no credit for generic work or titles on pending matches')
 

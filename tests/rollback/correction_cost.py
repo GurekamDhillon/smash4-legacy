@@ -89,6 +89,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     values = {key: [] for key in FIELDS}
     totals = None
     buckets = []
+    bucket_keys = set()
     step_rows = []
     pending = None
     for line in lines[1:-1]:
@@ -124,16 +125,29 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
         elif re.fullmatch(r"slices \d+ \d+", line) and slices == "1" and totals is None:
             totals = [int(x) for x in line.split()[1:]]
         elif re.fullmatch(r"bucket \d+ [0-9A-F]{8} [0-9A-F]{8} \d+ \d+", line) and totals:
-            buckets.append(tuple(map(int, line.split()[-2:])))
+            _, thread, entry, lr, count, ns = line.split()
+            key = (int(thread), entry, lr)
+            calls, elapsed = int(count), int(ns)
+            require(key[0] < 2**32 and key not in bucket_keys and 0 < calls < 2**64
+                    and elapsed < 2**64 and (not buckets or elapsed <= buckets[-1][1]),
+                    "invalid or unordered slice bucket")
+            bucket_keys.add(key)
+            buckets.append((calls, elapsed))
         else:
             raise ValueError("unexpected diagnostic row")
     require(not pending, "missing seven-step record")
     require(samples == expected and refs == frames, "missing or unordered correction measurements")
     require((slices == "1") == bool(totals), "missing slice counters")
     if totals:
+        # summary() prints every distinct key up to 40, sorted by elapsed time.
+        # Only at that cap may unreported calls remain. Each omitted bucket
+        # contains at least one call and cannot exceed the last printed time.
+        missing = totals[0] - sum(n for n, _ in buckets)
+        remainder = totals[1] - sum(t for _, t in buckets)
         require(totals[0] == sum(values["switches"]) and 0 < totals[1] <= sum(values["steps"])
-                and 0 < len(buckets) <= 40 and sum(n for n, _ in buckets) <= totals[0]
-                and sum(t for _, t in buckets) <= totals[1], "inconsistent slice counters")
+                and max(totals) < 2**64 and 0 < len(buckets) <= 40 and missing >= 0
+                and (missing == 0 or len(buckets) == 40)
+                and 0 <= remainder <= missing * buckets[-1][1], "inconsistent slice counters")
     # A deliberately wrong stick can leave the game unchanged (menus, hitlag).
     # Preserve those timings but distinguish an inert replay from a correction.
     summary = dict(revision=revision, reference_revision=reference_revision,

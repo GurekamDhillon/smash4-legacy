@@ -121,9 +121,16 @@ function targets(item){
 // for scoring and discard lists from superseded revisions of the same PR.
 export function pullEvidence(pulls,items){
   return pulls.map(p=>{
-    const source=items.find(r=>r?.pr===true&&r.id===p.id&&Array.isArray(r.files)&&r.files.length&&
-      (r.head&&p.head?r.head===p.head:Date.parse(r.date)===Date.parse(p.date)))
-    return {...p,files:source?.implemented??source?.files,removedOnly:source?.implemented?.length===0}
+    // A retarget or base update can change the diff without changing the head.
+    // Keep older snapshots with no base only when both sides omit that field.
+    const matches=items.filter(r=>r?.pr===true&&r.id===p.id&&(!r.closed||r.merged)&&
+      p.head&&r.head===p.head&&(r.base??'')===(p.base??'')&&Date.parse(r.date)===Date.parse(p.date)&&
+      Array.isArray(r.files)&&r.files.length)
+    // Prefer a known additions list (even an empty one) over raw changed paths.
+    const source=matches.find(r=>Array.isArray(r.implemented))||matches[0]
+    const additions=new Set(Array.isArray(source?.implemented)?source.implemented:[])
+    const files=source?.implemented==null?source?.files:source.files.filter(file=>additions.has(file))
+    return {...p,files,removedOnly:files?.length===0}
   })
 }
 export function localRows(people,activity,now){
