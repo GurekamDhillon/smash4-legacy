@@ -961,14 +961,15 @@ void random_lines() {
 // Lines with everything else that a draw can have, between two draws of triangles. Compared with the processor, all of it
 // has to come out the same: the pixels of two targets, and the depths, which the last triangles make visible.
 struct Scene { std::vector<uint32_t> pixels; std::string what; bool waited = false; };
-Scene line_scene(uint32_t seed) {
+// others: points and rectangles instead, and lines whose depth is moved.
+Scene line_scene(uint32_t seed, bool others = false) {
   constexpr uint32_t WIDE = 64, PLACE = 0x1A000000, ALU = 8u << 26, LAST = 1u << 31;
   uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
   auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
   auto real = [&](float low, float high) { return low + (high - low) * roll(4096) / 4095; };
   Scene out;
   Stage s;
-  const uint32_t deep = (const uint32_t[]){0x11, 5, 0x80E, 0x81C}[roll(4)], shape = (const uint32_t[]){2, 3, 18}[roll(3)], count = 2 * (2 + roll(6));
+  const uint32_t deep = (const uint32_t[]){0x11, 5, 0x80E, 0x81C}[roll(4)], shape = others ? (const uint32_t[]){1, 17, 17, 2, 18}[roll(5)] : (const uint32_t[]){2, 3, 18}[roll(3)], count = shape == 17 ? 3 * (1 + roll(4)) : 2 * (2 + roll(6));
   const float width = (const float[]){1, 1, 1.5f, 2, 3, 5, 8.25f}[roll(7)];
   // One line over another is rounded each time, and a card may do that its own way. Half floats hide that.
   const uint32_t blend = roll(3), format = blend ? 0x820 : 0x1A;
@@ -981,7 +982,7 @@ Scene line_scene(uint32_t seed) {
   // Three inputs, all of them the color: as usual, from the first corner only, and without perspective
   uint32_t first = 0, second = 0;
   auto program = [&](bool drops) {
-    set(PS + 0x10, {3, 5, 5 | 1u << 10, 5 | 1u << 12}); set(PS + 0xA4, {40, PROG + 64 * 8, 0});
+    set(PS + 0x10, {3, 5, shape == 17 ? 5 : 5 | 1u << 10, 5 | 1u << 12}); set(PS + 0xA4, {40, PROG + 64 * 8, 0});
     code(64, 4, ALU); code(65, first << 15, 39u << 23 | XYZW); code(66, 1 | second << 15, DONE | END | XYZW);
     code(68, 0 | 252u << 13 | LAST, drops ? 45u << 7 : 25u << 7);    // without those whose red is more than a half, or nothing
   };
@@ -1006,14 +1007,22 @@ Scene line_scene(uint32_t seed) {
   call("GX2SetRasterizerClipControlEx", {1, limits != 0, half});
   first = roll(3); second = roll(3); program(drops);
   call("GX2SetLineWidth", {}, {width});
+  if (others) {
+    call("GX2SetPointSize", {}, {width * real(1, 3), roll(3) ? width * real(1, 3) : width});
+    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, roll(2), roll(2), roll(3) != 0}); call("GX2SetPolygonOffset", {}, {real(-3e6f, 3e6f) / (deep == 5 ? 256 : 1), shape == 1 || shape == 17 ? 4 : 0, 7e6, 3, roll(3) ? 0 : real(-.05f, .05f)});
+  }
   uint32_t at = PLACE;
   for (uint32_t i = 0; i < count; ++i) {                             // farther than one is behind the limits, and past the sides
     const float w = eye == 1 ? 1 : i % 2 ? real(1, eye) : real(1 / eye, 1);
     floats(at, {real(-1.6f, 1.6f) * (eye > 20 ? 1 : w), real(-1.6f, 1.6f) * (eye > 20 ? 1 : w), real(-1.3f, 1.3f) * w, w, real(0, 1), real(0, 1), real(0, 1), real(0, 1)}); at += 32; }
+  if (shape == 17) for (uint32_t i = 0; i < count; i += 3) {           // the middle corner anywhere among the three
+    const float w = eye > 20 ? 1 : real(1 / eye, eye), z = real(half ? .01f : -.99f, .99f) * w, x[] = {real(-1.6f, 1.6f) * w, real(-1.6f, 1.6f) * w}, y[] = {real(-1.6f, 1.6f) * w, real(-1.6f, 1.6f) * w};
+    const uint32_t turn = roll(3);
+    for (uint32_t k = 0; k < 3; ++k) floats(PLACE + 32 * (i + (k + turn) % 3), {x[k == 1], y[k == 2], z, w}); }
   auto back = [&] { uint64_t n = s.bridge.scan().vertices_back(); for (const auto& [why, k] : s.bridge.scan().read_back()) n += k; return n; };
   const uint64_t before = back();
   call("GX2SetAttribBuffer", {0, 32 * count, 32, PLACE}); call("GX2DrawEx", {shape, count, 0, times});
-  call("GX2SetRasterizerClipControl", {1, 1});
+  call("GX2SetRasterizerClipControl", {1, 1}); if (others) call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 0});
   // Half of it once more, between the depths that are there, then colors for what is nearer than the middle
   call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0}); call("GX2SetDepthOnlyControl", {1, 1, 1});
   whole(-1, 0, .5f, -.6f, {.9f, .1f, .5f, .7f});
@@ -1033,18 +1042,18 @@ void line_scenes() {
   const char* more = std::getenv("S4_SEEDS");
   const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 4000 : 400;
   unsigned wrong = 0, waited = 0;
-  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+  for (const bool others : {false, true}) for (uint32_t seed = first; seed < first + seeds; ++seed) {
     auto* const real = std::exchange(card, nullptr);
-    const auto want = line_scene(seed);
+    const auto want = line_scene(seed, others);
     card = real;
     if (want.pixels.empty() && ++wrong < 6) std::fprintf(stderr, "  on the processor: %s\n", want.what.c_str());
-    const auto got = line_scene(seed);
+    const auto got = line_scene(seed, others);
     waited += got.waited;
     size_t bad = got.pixels.size() == want.pixels.size() ? 0 : 1, where = 0;
     for (size_t i = 0; i < got.pixels.size() && i < want.pixels.size(); ++i) if (!same(got.pixels[i], want.pixels[i])) { if (!bad++) where = i; }
     if (bad && ++wrong < 6) std::fprintf(stderr, "  %s: %zu pixels, first (%zu, %zu) of target %zu: %08X and not %08X\n", got.what.c_str(), bad, where % 64, where / 64 % 64, where / 4096, got.pixels.empty() ? 0 : got.pixels[where], want.pixels[where]);
   }
-  check(!wrong, "lines with depth, blending and tests: " + std::to_string(wrong) + " of " + std::to_string(seeds) + " pictures wrong");
+  check(!wrong, "lines, points and rectangles with depth, blending and tests: " + std::to_string(wrong) + " of " + std::to_string(2 * seeds) + " pictures wrong");
   check(!waited, "and nothing comes back from the card for them: " + std::to_string(waited) + " did");
   for (uint32_t i = 0; i < 0x400; i += 4) wr32(0x1A000000 + i, 0);
 }
@@ -2156,6 +2165,21 @@ void several_samplers() {
       if (card && more) s.refused("more textures and samplers together than bindings"); else each_pixel(s, "one texture through " + std::to_string(all.size()) + " samplers", [&](uint32_t x, uint32_t y) { return value(x, y) << 24 | 0xFF; }); } }
   for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + i, 0);
 }
+// A table of constants in registers, read by a number that was worked out.
+void tables_in_registers() {
+  constexpr uint32_t LAST = 1u << 31, WRITE = 1u << 4, MOVE = 25u << 7, TO_ADDRESS = 22u << 7, MOVED = 512;
+  for (const uint32_t registers : {0u, 6u}) for (const bool twice : {false, true}) {
+    Stage s;
+    uint32_t at = PIXEL_CODE + 4;
+    for (const auto& [to, v] : {std::pair{1u, .25f}, std::pair{2u, .5f}, std::pair{3u, 1.f}}) { code(at++, 253 | LAST, WRITE | MOVE | to << 21); code(at++, std::bit_cast<uint32_t>(v), 0); }
+    code(at++, 0 | LAST, TO_ADDRESS); code(at++, 1 | MOVED | LAST, WRITE | MOVE | 5u << 21);
+    if (twice) code(at++, 2 | MOVED | 5u << 13 | 1u << 25 | LAST, WRITE | 5u << 21);              // the one after it, less the first
+    code(PIXEL_CODE, 4, 8u << 26 | (at - PIXEL_CODE - 5) << 18); code(PIXEL_CODE + 1, 5u << 15, DONE | END | (0 | 4u << 3 | 4u << 6 | 5u << 9));
+    set(PS, {registers}); set(PS + 0xA4, {(at - PIXEL_CODE) * 8, PROG + PIXEL_CODE * 8, 0}); set(PS + 0xD0, {0, 0});
+    quad(0, twice ? 2 : 3, 0, 0);
+    each_pixel(s, "a table in registers", [&](uint32_t x, uint32_t) { const uint32_t one[] = {64, 128, 255}; return (twice ? one[x / 4] : one[(2 * x + 1) * 3 / 16]) << 24 | 0xFF; }); }
+  set(PS, {0});
+}
 void vertex_textures() {
   constexpr uint32_t IMG = 0x190B0000, PAPER = 0x190C0000, LEVELS = 0x190D0000;
   constexpr auto SET = "GX2SetVertexTexture"; constexpr auto SAMPLER = "GX2SetVertexSampler";
@@ -2978,7 +3002,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"tables in registers", tables_in_registers}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();
