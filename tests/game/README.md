@@ -15,6 +15,15 @@ NTSC 1.02 Melee disc data. The independent speed limit is missing from
 the exported stats, so the disc is needed for this optional comparison.
 Keep it local. These checks do not establish live move or hitbox behavior.
 
+`throw_launch.cpp` exercises the two victim slots with supplied release
+velocities. It checks a crouched hit interrupted by a grab, steering,
+unsteerable launches with C-stick displacement, duplicate releases and
+seven-tick corrections. The generic move timer observes the attacking
+fighter. A passing attack window alone cannot demonstrate a throw.
+Live validation needs the grab and release callbacks, the victim's
+pre-hit pose, damage, velocity, forced state and first tumble tick at
+both low and high percent under the same controls.
+
 For repeated local combat checks, run `python tests/game/validate_combat.py --incremental`.
 The optional `--sources` still requires three reports under `private/`.
 Ninja builds one object at a time under `build/combat-ninja/` and tracks

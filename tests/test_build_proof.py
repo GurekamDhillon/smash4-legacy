@@ -71,6 +71,44 @@ class Proof(unittest.TestCase):
                     self.assertEqual(source.read_bytes(), b"local synthetic program")
         self.assertIn("Input: RPX only", (self.root / "evidence/report.txt").read_text())
 
+    def test_legacy_cpu_is_explicit_and_reversible_for_both_build_trees(self):
+        for flags, value in ((["--legacy-cpu"], "ON"), ([], "OFF")):
+            with patch.object(build, "run", side_effect=self.fake_run) as runner:
+                self.assertEqual(0, self.call("--build-only", *flags))
+            configs = [c.args[0] for c in runner.call_args_list if c.args[0][:2] == ["cmake", "-S"]]
+            self.assertEqual(len(configs), 2)
+            for command in configs:
+                self.assertIn("-DS4_LEGACY_CPU=" + value, command)
+            for name in ("HOT_UNITS", "STEP_MATH", "SINGLE_TRANSFER"):
+                self.assertIn("-DS4_LOCAL_" + name + "=OFF", configs[-1])
+            report = (self.root / "evidence/report.txt").read_text()
+            self.assertEqual("CPU target: legacy-cpu" in report, value == "ON")
+            self.assertIn("Revision: " + "a" * 40, report)
+
+    def test_legacy_cpu_rejects_local_experiments_before_running_tools(self):
+        with patch.object(build, "run") as runner, patch.object(sys, "stderr"):
+            for flag in ("--local-hot-units", "--local-step-math", "--local-single-transfer"):
+                with self.subTest(flag=flag), self.assertRaises(SystemExit) as rejected:
+                    self.call("--legacy-cpu", flag)
+                self.assertEqual(rejected.exception.code, 2)
+            runner.assert_not_called()
+
+    def test_legacy_cpu_requires_matching_log_identity(self):
+        path = self.root / "trace"
+        prefix = "s4 frame log 1\nrevision abc\nbuild clang "
+        suffix = ("\nplatform synthetic\nstart_memory 0000000000000000\nscript 0000000000000000\n"
+                  "start_time 0\nfrom 0\nframes 1\nsystem_functions_missing 0\n"
+                  "frame pictures memory threads drawn heard\n0 1" + " 0000000000000000"*4 + "\ncomplete\n")
+        flags = "-O3 -ffp-contract=off -fno-strict-aliasing -march=x86-64 legacy-cpu"
+        path.write_text(prefix + flags + suffix, encoding="ascii")
+        self.assertIsNone(build.compare(path, path, legacy_cpu=True))
+        self.assertIsNotNone(build.compare(path, path))
+        for bad in (flags.replace(" legacy-cpu", ""), flags.replace("x86-64", "x86-64-v3"),
+                    flags.replace("contract=off", "contract=fast"), flags + " local-hot-units",
+                    flags + " -march=native"):
+            path.write_text(prefix + bad + suffix, encoding="ascii")
+            self.assertIsNotNone(build.compare(path, path, legacy_cpu=True))
+
     def test_both_routes_reject_wrong_digest_before_recompiling(self):
         for args in (("--game", str(self.game)), ("--rpx", str(self.game), "--build-only")):
             with patch.object(build, "run", side_effect=self.fake_run) as runner:

@@ -79,7 +79,7 @@ def git(*args):
         return ""
 
 
-def compare(a, b, expected=None, revision=None):
+def compare(a, b, expected=None, revision=None, *, legacy_cpu=False):
     """None if both logs are complete and the same, otherwise what is wrong."""
     x, y = (p.read_text("ascii").splitlines() for p in (a, b))
     for n, (p, q) in enumerate(zip(x, y)):
@@ -97,6 +97,14 @@ def compare(a, b, expected=None, revision=None):
         return "missing or incorrect frame log header"
     if revision is not None and x[1] != "revision " + revision:
         return "frame log comes from a different revision"
+    flags = x[2].split()
+    if not legacy_cpu and "legacy-cpu" in flags:
+        return "unexpected legacy-cpu frame log"
+    if legacy_cpu:
+        if (flags[:1] != ["build"] or "legacy-cpu" not in flags or "-ffp-contract=off" not in flags
+                or [f for f in flags if f.startswith("-march=")] != ["-march=x86-64"]
+                or {"local-hot-units", "local-step-math", "local-single-transfer"} & set(flags)):
+            return "frame log does not identify the requested baseline x86-64 build"
     if not re.fullmatch(r"from [0-9]{1,9}", x[7]) or not re.fullmatch(r"frames [0-9]{1,9}", x[8]):
         return "missing frame range"
     start, end = int(x[7].split()[1]), int(x[8].split()[1])
@@ -230,6 +238,7 @@ def main():
     ap.add_argument("--game", type=pathlib.Path, help="your .wua or extracted base and update directory")
     ap.add_argument("--rpx", type=pathlib.Path, help="program only, requires --build-only and excludes --game")
     ap.add_argument("--boot-build", action="store_true", help="compile generated units without optimization for first boot")
+    ap.add_argument("--legacy-cpu", action="store_true", help="target baseline x86-64 without v3 or native CPU tuning")
     ap.add_argument("--local-hot-units", action="store_true", help="tune five units for local x86-64 timing only")
     ap.add_argument("--local-step-math", action="store_true",
                     help="use local hot units plus experimental paired RAM and exact rounding paths")
@@ -252,6 +261,8 @@ def main():
     args = ap.parse_args()
     step_math = args.local_step_math or args.local_single_transfer
     local_cpu = args.local_hot_units or step_math
+    if args.legacy_cpu and local_cpu:
+        ap.error("--legacy-cpu cannot be combined with local CPU experiments")
     if local_cpu and args.boot_build:
         ap.error("local timing requires an optimized build")
     p = args.folder.resolve()
@@ -299,6 +310,8 @@ def main():
     report["Generated code"] = "boot build (-O0)" if args.boot_build else "optimized"
     report["Source slots"] = "requested" if args.source_slots else "off"
     report["Return checks"] = "off" if args.fast else "on"
+    if args.legacy_cpu:
+        report["CPU target"] = "legacy-cpu (baseline x86-64, not hardware validated)"
     if local_cpu:
         report["Local CPU experiment"] = "hot units and step math" if step_math else "hot units"
         if args.local_single_transfer:
@@ -315,6 +328,7 @@ def main():
         t = time.time()
         build = p / "build"
         common = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
+        common.append("-DS4_LEGACY_CPU=" + ("ON" if args.legacy_cpu else "OFF"))
         rpx = program(args, p, common, report)
         step("1. program found and checked", t)
 
@@ -376,7 +390,7 @@ def main():
         done = [line.split() for line in a.read_text("ascii").splitlines() if line[:1].isdigit()]
         report["Frames completed"] = int(done[-1][0]) + 1 if done else 0
         report["Pictures shown by the game"] = int(done[-1][1]) if done else 0
-        wrong = compare(a, b, (args.from_frame, args.frames), revision)
+        wrong = compare(a, b, (args.from_frame, args.frames), revision, legacy_cpu=args.legacy_cpu)
         step("4. played twice", t)
         if any(codes) or wrong:
             last = tail(logs / "run1.txt", 40)
