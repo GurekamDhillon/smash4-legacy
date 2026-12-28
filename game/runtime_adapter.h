@@ -141,7 +141,6 @@ class RuntimeAdapter {
         bool redash_ready = false;
         Dacus dacus{};
         AirDodgeSlide dodge{};
-        influence::Reaction reaction{};
         shield::Reaction guard{};
     };
     struct State {
@@ -149,6 +148,7 @@ class RuntimeAdapter {
         std::array<platform::Latch,driver::PLAYERS> drops{};
         std::array<defense_input::State,driver::PLAYERS> defense{};
         std::array<int,driver::PLAYERS> stun{};
+        std::array<influence::Reaction,driver::PLAYERS> reactions{};
         std::array<std::optional<AirLaunch>,driver::PLAYERS> launches{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         uint64_t frame = 0; // completed driver frames, zero before the first tick
@@ -312,18 +312,22 @@ class RuntimeAdapter {
             f.guard = {};
         else
             out.guard = f.guard.step(e.guard, main.x, e.can_sdi);
+        auto& reaction = state.reactions[i];
+        const bool connected = pad.kind != os::PadKind::None;
+        const auto damage_stick = connected ? main : crouch::Stick{};
         switch (e.damage) {
         case DamageTick::Impact:
             out.impact = {crouch::knockback(e.pre_hit, e.base_knockback),
                           crouch::victim_hitlag(e.pre_hit, e.damage_points,
                                                 e.hitlag_multiplier, e.minimum_hitlag)};
-            f.reaction.begin(main);
+            reaction.begin(damage_stick);
             break;
         case DamageTick::Frozen:
-            out.shift = f.reaction.tick(main, e.can_sdi);
+            out.shift = reaction.tick(damage_stick, e.can_sdi);
             break;
         case DamageTick::Release: {
-            const auto release = f.reaction.release(main, secondary, e.velocity, e.can_steer);
+            const auto release = reaction.release(damage_stick, connected ? secondary : crouch::Stick{},
+                                                  e.velocity, e.can_steer);
             if (release.consumed) {
                 out.shift = release.shift;
                 out.launch = release.launch;
@@ -331,7 +335,7 @@ class RuntimeAdapter {
             break;
         }
         case DamageTick::None:
-        case DamageTick::Interrupt: f.reaction.reset(); break;
+        case DamageTick::Interrupt: reaction.reset(); break;
         }
 
         auto& airborne = state.launches[i];
@@ -531,8 +535,12 @@ class RuntimeAdapter {
                 state.drops[i] = {};
                 state.defense[i] = {};
                 state.stun[i] = 0;
+                state.reactions[i].reset();
                 state.launches[i].reset();
                 state.short_hop[i] = false;
+            } else if (reset) {
+                state.reactions[i].rebind(p.kind == os::PadKind::None ? crouch::Stick{} :
+                                          crouch::Stick{p.left_x, p.left_y});
             }
             if (reset) {
                 f = {};

@@ -242,10 +242,16 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
     """Check six complete diagnostics, preserving their independent predictions and warmups."""
     require(windows == 3 and first >= 0 and stride >= 23 and first + 2*stride + 8 <= 100000000
             and 1 <= repeats <= 1000 and 6*repeats <= 10000, "invalid match sweep range")
-    require(len(lines) >= 2 and re.fullmatch(r"match sweep 1 [0-9A-F]{16} [0-9A-F]{16}", lines[0]) and
-            lines[-1] == "complete match sweep diagnostic only", "incomplete match sweep")
-    memory, script = lines[0].split()[-2:]
+    require(len(lines) >= 2 and lines[-1] == "complete match sweep diagnostic only", "incomplete match sweep")
+    header_match = re.fullmatch(r"match sweep ([12]) ([0-9A-F]{16}) ([0-9A-F]{16})(?: build (.+))?", lines[0])
+    require(header_match, "incomplete match sweep")
+    version, memory, script, build = header_match.groups()
+    require((version == "2") == bool(build), "invalid sweep build header")
     origin = int(bool(reference and reference[0] == PARTIAL))
+    if straight_reference:
+        require(build and not build.strip().casefold().startswith("unknown") and build.strip()
+                and reference[origin+2:origin+3] == [f"build {build}"],
+                "missing or mismatched sweep build")
     require(reference[origin+4:origin+7] == [f"start_memory {memory}", f"script {script}", "start_time 0"],
             "sweep start state or input script mismatch")
     cursor = 1
@@ -295,6 +301,7 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
         summary["slice_wall_percent"] = round(100*slice_ns/sum(phases["steps"]),2)
     if straight_reference:
         summary["reference_kind"] = "straight-no-restores"
+        summary["build"] = build
     summary["by_start"] = details
     return summary
 

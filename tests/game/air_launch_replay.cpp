@@ -49,6 +49,66 @@ void run(int port, Axis direction, int dx, int dy) {
     e = air; step();
     CHECK(!f.decayed_launch); // existing release does not opt in
 
+    // The victim keeps the hit through pad replacement. A held replacement
+    // stick cannot synthesize SDI, but the next genuine flick still works.
+    auto& pad = pads.player[port];
+    const auto original = pad;
+    const auto replacement = port ? os::PadKind::GameCube : os::PadKind::Pro;
+    FighterEvents frozen{};
+    frozen.present = frozen.hitlag = frozen.can_sdi = true;
+    frozen.damage = DamageTick::Frozen;
+    pad.left_x = -1;
+    e = impact; step();
+    const auto after_hit = host.frame();
+    pad = os::Pad{replacement};
+    pad.left_x = 1;
+    e = frozen; step();
+    CHECK(f.shift == crouch::Stick{} && f.hitstun_ticks == 6);
+    step();
+    CHECK(f.shift == crouch::Stick{});
+    pad.left_x = -1;
+    step();
+    CHECK(f.shift.x == -6 && !f.shift.y);
+    pad.left_x = 0;
+    e = release; step();
+    CHECK(f.launch == vector(v) && f.hitstun_ticks == 6);
+    e = air; step();
+    CHECK(f.decayed_launch == vector(v-.051f));
+
+    // Correct the predicted replacement to a disconnect on release.
+    // Even stale axes in an unplugged local sample must not apply ASDI.
+    pad = {};
+    pad.kind = os::PadKind::None;
+    pad.left_x = pad.right_y = 1;
+    e = release; e.secondary_available = true;
+    Controls unplugged{};
+    unplugged.push(pads);
+    CHECK(host.corrected(int(after_hit+1),unplugged,events,fx));
+    CHECK(f.launch == vector(v) && f.shift == crouch::Stick{} && f.hitstun_ticks == 6);
+    pad = original;
+    e = air; step();
+    CHECK(f.decayed_launch == vector(v-.051f));
+
+    // A disconnect during freeze and reconnection on release must not
+    // discard the pending hit or turn the old stick into a fresh flick.
+    CHECK(host.restore(after_hit));
+    pad = {}; pad.kind = os::PadKind::None;
+    e = frozen; step();
+    CHECK(f.shift == crouch::Stick{});
+    pad = original;
+    e = release; step();
+    CHECK(f.launch == vector(v) && f.shift == crouch::Stick{});
+    for (int reason=0;reason<3;++reason) {
+        e = impact; step();
+        e = frozen;
+        if (reason==0) e.present = false;
+        if (reason==1) e.new_stock = true;
+        if (reason==2) e.damage = DamageTick::Interrupt;
+        step();
+        e = release; step();
+        CHECK(!f.launch && !f.decayed_launch);
+    }
+
     auto start = [&] {
         e = impact; step();
         e = release; step();

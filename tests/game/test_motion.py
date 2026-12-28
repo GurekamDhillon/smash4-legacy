@@ -112,6 +112,32 @@ class Motion(unittest.TestCase):
                                events={5: ["dash"], 25: ["run"], 45: ["stop"]}.get(t, []))
             args = (case, header, ref, p["candidate"], pads)
             motion.check_case(*args, pair)
+            # The transition can lag behind the input. It still needs its
+            # own physical movement, not displacement borrowed from startup.
+            delayed = deepcopy(pair)
+            for trace in delayed:
+                rows = trace["rows"]
+                rows[5].update(events=[], vx=0, x=0)
+                rows[6]["events"] = ["dash"]
+            motion.check_case(*args, delayed)
+            for fault in ("before-dash", "split", "wrong-stick"):
+                bad = deepcopy(pair)
+                for trace in bad:
+                    rows = trace["rows"]
+                    if fault == "before-dash":
+                        rows[5]["events"] = []
+                        rows[24].update(events=["dash"], vx=0, x=rows[23]["x"])
+                    elif fault == "split":
+                        # Positive speed only while stationary, displacement
+                        # only when speed is zero. Net movement still looks right.
+                        for row in rows[5:25]:
+                            row.update(vx=sign if row["frame"] == 5 else 0,
+                                       x=0 if row["frame"] == 5 else sign)
+                    else:
+                        rows[5]["pads"][1] *= -1
+                error = "frame 5 reference applied pads" if fault == "wrong-stick" else "dash/run direction"
+                with self.assertRaisesRegex(ValueError, error):
+                    motion.check_case(*args, bad)
             # A plausible-looking reference is insufficient if the candidate
             # changes a single tick of startup, run speed, braking or rest.
             for tick, change, field in ((5, dict(vx=0), "vx"), (25, dict(events=[]), "events"),
@@ -121,7 +147,11 @@ class Motion(unittest.TestCase):
                 changed[1]["rows"][tick].update(change)
                 with self.assertRaisesRegex(ValueError, f"frame {tick} field {field}"):
                     motion.check_case(*args, changed)
-            for tick, change, error in ((4, dict(facing=-sign), "setup"), (6, dict(grounded=False), "ground"),
+            for tick, change, error in ((0, dict(facing=-sign), "setup"), (4, dict(facing=-sign), "setup"),
+                                        (2, dict(events=["dash"]), "repeated transition"),
+                                        (29, dict(events=["run"]), "repeated transition"),
+                                        (51, dict(events=["stop"]), "repeated transition"),
+                                        (6, dict(grounded=False), "ground"),
                                         (7, dict(events=["stop"]), "timing"), (24, dict(x=-sign), "direction"),
                                         (28, dict(vx=-sign), "direction"), (46, dict(vx=-sign), "reversed"),
                                         (47, dict(x=39*sign), "position reversed"),
@@ -201,6 +231,19 @@ class Motion(unittest.TestCase):
                         [press(2, "a+a")], [press(4, x=101)], [press(5, rt=-1)], [press(20)], [press(5)]):
             with self.assertRaises(ValueError):
                 encode(changes, 20)
+
+    def test_revision_aliases(self):
+        p = plan()
+        for label in p["references"]:
+            bad = deepcopy(p)
+            bad["references"][label] = "Aa" * 20
+            with self.assertRaisesRegex(ValueError, "reference ids"):
+                motion.validate(bad)
+        p["references"].update(movement="b" * 40, tech="B" * 40)
+        with self.assertRaisesRegex(ValueError, "separate technique"):
+            motion.validate(p)
+        p["references"].update(tech="C" * 40)
+        motion.validate(p)
 
     def test_header_identity(self):
         values = dict(build="b" * 40, setup="wrong", stage="elsewhere", fixed_hit="wrong",

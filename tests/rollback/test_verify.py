@@ -253,6 +253,12 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(report["samples"], 60)
         self.assertEqual(report["compared_points"], 480)
         self.assertEqual(report["revision"], result["headless"]["revision"])
+        self.assertEqual(report["build"], result["headless"]["build"])
+        wrong = timing.read_text().splitlines()
+        wrong[0] += " mismatched-compiler-flags"
+        with self.assertRaisesRegex(ValueError, "mismatched sweep build"):
+            correction_cost.analyze_sweep(wrong, reference.read_text().splitlines(),
+                                          *map(int, sweep), straight_reference=True)
         self.assertFalse(report["cross_revision"])
 
     def test_last_replay_and_first_confirmation_faults(self):

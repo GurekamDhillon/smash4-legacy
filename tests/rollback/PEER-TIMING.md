@@ -366,6 +366,21 @@ current availability locally. Never send the archive.
    aggregate timings, changed inputs and any first failing frame. Keep
    hardware, two-PC networking and release sign-off separate.
 
+Rebuild `headless`, `rollback_trial` and `correction_cost` together.
+The version 2 sweep header records the compiler, build configuration and
+selected options. A full-route check requires these to match the straight
+logs as well as the revision. Older version 1 sweeps remain usable for
+diagnostic comparisons. A switch to the fallback digest fails the trial.
+
+Read the timing fields separately. `trial_ms` measures the continuous
+restore and seven replay steps in the independent trial. The additional
+60-sample sweep reports the sum of the isolated restore and simulation
+intervals in `sweep_ms`. Its `phase_ms.seven` includes checkpoint captures,
+hashes and checks between steps, and `phase_ms.full` includes the next
+forward frame too. Each reports its own count at or above 12 ms.
+`responsive_sweep` counts wrong predictions that changed the observed
+output. Read `inert_sweep` beside it before interpreting these times.
+
 ## Reading paired sweep results
 
 `compare_sweeps.py` pairs the same frame, seat and repeat in both run

@@ -16,8 +16,11 @@ ignores all fighter events and passes the original pad object to the driver.
 
 Supply one `FighterEvents` record per player per simulated tick. Set
 `present` only for a mapped fighter. Missing actors, a new stock and a
-controller change clear that player's previous edges and effects. The action
-buffer age and manual L-cancel choice survive a reset.
+controller change clear that player's previous input edges. The action
+buffer age and manual L-cancel choice survive a reset. A controller change
+preserves the fighter's pending damage reaction. The replacement stick
+establishes a fresh SDI baseline. A disconnected pad contributes neutral
+damage inputs. Removal, a new stock or an interrupt still ends the reaction.
 
 | Signal supplied by the game | Effect returned to the simulation |
 | --- | --- |
@@ -306,9 +309,14 @@ timeout start the 30-update cooldown here. Snapshot these values separately
 per fighter for corrections. See ftCo_CliffWait, ftCo_CliffAttack,
 ftCo_CliffEscape, ftCo_CliffJump, ftCo_CliffClimb and Fighter_procUpdate.
 
-The isolated tests cover both facings and the 100% boundary. They leave
-simultaneous claims, option intangibility, ledgedash timing and integration
-with stage contacts for independent verification.
+The isolated tests cover both facings and the 100% boundary.
+[Support cases](../tests/game/support.cpp) compose a drop, ordinary air
+jump and directional dodge, then correct seven ticks across the landing.
+The test uses point feet on a synthetic segment. Its release and jump
+ticks, initial position and protection clock are fixture inputs. It also
+checks floor crossings, lip misses and hitstun after losing support.
+Confirm actual contact geometry, simultaneous claims, action timing and
+grounded actionable intangibility with in-game captures.
 
 ## Hit resolution during a correction
 

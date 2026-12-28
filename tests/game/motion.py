@@ -47,10 +47,15 @@ def validate(plan):
     require(identifier(plan["stage"]) and identifier(plan["fixed_hit"]), "stage or hit id")
     rev = plan["candidate"]
     require(isinstance(rev, str) and re.fullmatch("[0-9a-f]{40}", rev) and int(rev, 16), "candidate revision")
+    # A full revision written in upper/mixed case is still the same build.
+    # Preserve case-sensitive opaque labels and the original header spelling.
+    def identity(label):
+        return label.lower() if re.fullmatch("[0-9a-fA-F]{40}", label) else label
+
     refs = plan["references"]
     require(isinstance(refs, dict) and set(refs) == {"movement", "moves", "tech", "newcomer"} and
-            all(identifier(x) and x != rev for x in refs.values()), "reference ids")
-    require(refs["movement"] != refs["tech"], "pin a separate technique reference")
+            all(identifier(x) and identity(x) != rev for x in refs.values()), "reference ids")
+    require(identity(refs["movement"]) != identity(refs["tech"]), "pin a separate technique reference")
     fighters = plan["fighters"]
     require(isinstance(fighters, dict) and all(identifier(c) for c in fighters), "fighter ids")
     ids = set(fighters)
@@ -107,18 +112,23 @@ def dash_evidence(rows, start):
     # Applied inputs are already checked against the generated script.
     sign = 1 if rows[start]["pads"][1] > 0 else -1
     release = next(r["frame"] for r in rows[start:] if not r["pads"][1])
-    origin = rows[start - 1]
-    require(origin["facing"] == sign and origin["actionable"] and
-            all(r["vx"] == 0 and r["x"] == origin["x"] for r in rows[:start]), "dash setup")
     require(all(r["grounded"] for r in rows), "dash left ground")
-    dash, run, stop = (next(r["frame"] for r in rows[start:] if e in r["events"])
-                       for e in ("dash", "run", "stop"))
-    require(dash < run < release <= stop, "dash/run/stop timing")
-    for begin, end in ((start, run), (run, release)):
+    # One stick hold and release requests exactly one of each transition.
+    # A matching pair can otherwise hide stale events or reuse a second dash.
+    edges = [[r["frame"] for r in rows if e in r["events"]] for e in ("dash", "run", "stop")]
+    require(all(len(edge) == 1 for edge in edges), "dash/run/stop timing: repeated transition")
+    dash, run, stop = (edge[0] for edge in edges)
+    require(start <= dash < run < release <= stop, "dash/run/stop timing")
+    require(rows[start - 1]["actionable"] and all(r["facing"] == sign and r["vx"] == 0
+            and r["x"] == rows[0]["x"] for r in rows[:start]), "dash setup")
+    # Permit delayed startup, but count only the reported dash as dash motion.
+    for begin, end in ((dash, run), (run, release)):
         segment = rows[begin:end]
         require(all(r["vx"] * sign >= 0 for r in segment) and
-                any(r["vx"] * sign > 0 for r in segment) and
+                any(r["vx"] * sign > 0 and (r["x"] - rows[r["frame"] - 1]["x"]) * sign > 0
+                    for r in segment) and
                 (segment[-1]["x"] - rows[begin - 1]["x"]) * sign > 0, "dash/run direction")
+    require(all(r["vx"] * sign >= 0 for r in rows[start:dash]), "reversed before dash")
     require(all(row["vx"] * sign >= 0 for row in rows[release:]), "reversed after release")
     require(all((b["x"] - a["x"]) * sign >= 0 for a, b in zip(rows, rows[1:])),
             "position reversed during grounded run")
