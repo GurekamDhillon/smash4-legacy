@@ -1,4 +1,4 @@
-"""What card_check --rematch and its two short forms ask of the game, and what they say about made-up pictures of it.
+"""What card_check --rematch, --rematch-result and the short forms ask of the game, and what they say about made-up pictures of it.
 Run: python tests/driver/test_rematch.py
 SPDX-License-Identifier: GPL-3.0-or-later"""
 import contextlib
@@ -16,6 +16,8 @@ from test_card_check import Folder, card_check, evidence, log, screens
 
 LOOK = [int(f) for f in card_check.LOOK_SAMPLES.split(",")]
 AFTER = [f for f in LOOK if f > card_check.REMATCH]
+END = [int(f) for f in card_check.arguments(["x", "--rematch-result"])[1].pictures.split(",")]
+UP = card_check.UP
 BUTTONS = {"none", *"a b x y l r zl zr plus minus home up down left right sl sr".split()}
 
 
@@ -44,6 +46,16 @@ def stage_screen(frame):
 
 def results(frame):
     return (30, 120, 60), tiles(17, 40, 170)
+
+
+def first_results(frame):
+    """Three views: the winner, the points and the way out. What they share is not enough to know them all by one."""
+    return (30, 120, 60), tiles(17 if frame < 11000 else 23 if frame < 11450 else 31, 40, 170) + [(150 + frame % 40, 10, 16, 20, (255, 255, 255))]
+
+
+def second_results(frame):
+    """The same, as the A presses bring them. Before the first of those the winner stays."""
+    return first_results(frame - card_check.LATER if frame > card_check.LATER + 10940 else 10850)
 
 
 def black(frame):
@@ -90,7 +102,7 @@ class Inputs(unittest.TestCase):
         self.assertEqual({x[0] for x in first} - {x[0] for x in again}, {40, 46})
 
     def test_the_game_can_read_them(self):
-        for text in (card_check.timed_inputs(True), card_check.short_inputs()):
+        for text in (card_check.timed_inputs(True), card_check.timed_inputs(True, True), card_check.short_inputs()):
             lines = text.splitlines()
             self.assertEqual(lines[0], "s4 input script 1")
             frames, held = [], {}
@@ -102,6 +114,49 @@ class Inputs(unittest.TestCase):
                 self.assertTrue(set(buttons.split("+")) <= BUTTONS and all(-100 <= int(v) <= 100 for v in sticks), line)
             self.assertEqual(frames, sorted(frames))
             self.assertEqual(set(held.values()), {("none",) + ("0",) * 6})
+
+    def test_the_end_changes_nothing_that_earlier_runs_did(self):
+        """Up to frame 14600 every byte is the one of the runs that are already there, so they can be compared frame by frame."""
+        both, end = card_check.timed_inputs(True), card_check.timed_inputs(True, True)
+        self.assertEqual(hashlib.sha256(both.encode()).hexdigest(), "ae06e4558f944002f155adf687a3161061e5231514cdba8f00d2be582aa26fa0")
+        self.assertTrue(end.startswith(both))
+        self.assertGreater(min(int(line.split()[0]) for line in end[len(both):].splitlines()), 14600)
+        self.assertEqual(card_check.timed_inputs(False, True), card_check.timed_inputs())
+
+    def test_when_the_time_is_up(self):
+        """Four readings of the second clock agree on its start to a frame, and the first match on what follows from one."""
+        for frame, seconds in ((13430, 119.33), (13540, 117.50), (13650, 115.66), (14600, 99.83)):
+            self.assertAlmostEqual(frame - (120 - seconds) * 60, evidence.REMATCH["clock"], delta=0.7)
+        self.assertEqual(UP, evidence.REMATCH["clock"] + 7200)
+        pauses = [int(line.split()[0]) for line in card_check.timed_inputs().splitlines()[1:] if "plus" in line and int(line.split()[0]) > 2903]
+        self.assertEqual(pauses, [3190, 3400, 3460, 3650])
+        first = 2903 + 7200 + (3400 - 3190) + (3650 - 3460)
+        self.assertTrue(10440 < first < evidence.REMATCH["over"], first)
+        self.assertEqual(dict((name, last) for name, _, last in card_check.PARTS)["first match"], first - 1)
+
+    def test_what_is_pressed_at_the_end(self):
+        text = card_check.timed_inputs(True, True)
+        end = [line.split() for line in text[len(card_check.timed_inputs(True)):].splitlines()]
+        presses = lambda button, player: [int(l[0]) for l in end if button in l[3].split("+") and l[1] == player]
+        self.assertEqual({b for l in end for b in l[3].split("+")}, {"a", "b", "none"}, "a Plus pauses, or starts a third match")
+        self.assertLess(max(presses("b", "1") + presses("b", "2")), UP, "on the selection B goes back")
+        first = min(f for f in presses("a", "1") if f > UP)
+        self.assertGreater(first - UP, 900, "a sudden death needs room")
+        leaving = [f - first for f in presses("a", "1") if f >= first]
+        self.assertEqual(leaving[:10], [f - 10940 for f in (10940, 11200, 11500, 11840, *range(12180, 12800, 120))], "as in the first match")
+        self.assertEqual(presses("a", "2")[-20:], presses("a", "1")[-20:], "then both at once")
+        for line in end:                                                    # from the first A on it can be the selection
+            self.assertTrue(int(line[0]) < first or line[4:] == ["0"] * 6, line)
+        # In no stretch of 300 frames nobody moves, until the time is up
+        busy = [int(l[0]) for l in end if (l[3] != "none" or l[4] != "0") and int(l[0]) < UP]
+        self.assertLess(max(b - a for a, b in zip([14600] + busy, busy + [UP])), 300)
+
+    def test_the_two_do_not_tie_on_purpose(self):
+        """In the last 40 seconds only the second player runs, always to the same side."""
+        end = [line.split() for line in card_check.timed_inputs(True, True).splitlines()[1:] if 18000 <= int(line.split()[0]) < UP]
+        self.assertEqual({l[4] for l in end if l[1] == "1"}, {"0"})
+        self.assertEqual({l[4] for l in end if l[1] == "2"}, {"0", "100"})
+        self.assertGreater(sum(l[4] == "100" for l in end), 15)
 
     def test_the_short_one_quits_from_the_pause(self):
         lines = card_check.short_inputs().splitlines()
@@ -137,6 +192,27 @@ class Options(unittest.TestCase):
         args, samples, _ = self.ask()
         self.assertEqual((args.frames, ",".join(map(str, samples))), (3530, card_check.SHOWN))
 
+    def test_the_end_alone_draws_some_pictures(self):
+        args, samples, _ = self.ask("--rematch-result")
+        self.assertTrue(args.timed_match and args.rematch and args.gamepad and args.sample_only)
+        self.assertEqual((args.frames, samples), (25501, END))
+        self.assertEqual(samples, sorted(set(samples)))
+        self.assertTrue({*LOOK, 10650, 10850, 11100, 11400, 11800} <= set(samples), "everything the earlier look has")
+        self.assertLess(max(b - a for a, b in zip(samples, samples[1:]) if a >= 20300), 401)
+        # The way back is seen at the same moments as in the first match, and after an odd and an even number of late presses
+        self.assertTrue({f + card_check.LATER for f in (11100, 11400, 11800, 12100, 12600, 12880)} <= set(samples))
+        late = [int(l.split()[0]) for l in card_check.timed_inputs(True, True).splitlines()[1:] if " 1 gamepad a " in l and int(l.split()[0]) > 23800]
+        self.assertEqual({sum(p < f for p in late) % 2 for f in samples if f > late[0]}, {0, 1})
+        self.assertLess(late[-1] + 10, samples[-1])
+
+    def test_the_end_with_every_frame(self):
+        args, samples, _ = self.ask("--timed-match", "--rematch", "--rematch-result")
+        self.assertEqual((args.frames, args.sample_only, args.gamepad, args.black), (25501, False, False, [(UP + 1, 25501)]), "black only after the time is up")
+        self.assertEqual(samples, sorted(set(samples)))
+        whole = self.ask("--timed-match", "--rematch")[1]
+        self.assertEqual(samples[:len(whole)], whole)
+        self.assertEqual(vars(self.ask("--timed-match", "--rematch-result")[0]), vars(args))
+
     def test_a_full_rematch_excuses_no_black_picture(self):
         args, samples, _ = self.ask("--timed-match", "--rematch")
         self.assertEqual((args.frames, args.black, args.sample_only), (14601, [], False))
@@ -146,10 +222,13 @@ class Options(unittest.TestCase):
         _, samples, said = self.ask("--timed-match", "--rematch", "--sample-only", "--pictures", "14400,14600,12880")
         self.assertEqual(samples, [2940, 3050, 3160, 12600, 12880, 14400, 14600])
         self.assertIn("Pictures added to know the screens of the rematch by: 12600, 2940, 3050, 3160", said)
+        _, samples, said = self.ask("--rematch-result", "--pictures", "21000,24000")
+        self.assertEqual(samples, [2940, 3050, 3160, 10650, 10850, 11100, 11400, 11800, 12600, 12880, 21000, 24000])
 
     def test_what_does_not_go_together(self):
         for given in (["--rematch"], ["--rematch-look", "--timed-match"], ["--rematch-look", "--script", "x"], ["--rematch-look", "--fixture"],
-                      ["--rematch-look", "--rematch-short-untried"]):
+                      ["--rematch-look", "--rematch-short-untried"], ["--rematch-result", "--rematch-look"], ["--rematch-result", "--script", "x"],
+                      ["--rematch-result", "--rematch-short-untried"], ["--rematch-result", "--fixture"], ["--rematch-result", "--rematch"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.ask(*given)
 
@@ -239,8 +318,128 @@ class Judge(Folder):
                 evidence.main(wrong)
 
 
+def ending(after, up=UP, stage=1):
+    """known() with other results, then the second match up to a frame and what comes after it."""
+    def shown(frame):
+        if frame <= 12900:
+            return first_results(frame) if 10580 < frame < 11900 else known(frame)
+        return stage_screen(frame) if frame < 13100 else match(frame, stage) if frame <= up else after(frame)
+    return shown
+
+
+def back(frame):
+    """Results, some black, and the selection."""
+    return second_results(frame) if frame < 22700 else black(frame) if frame < 23000 else selection(frame)
+
+
+class TheEnd(Folder):
+    def setUp(self):
+        super().setUp()
+        self.seen, small = {}, evidence.Small                              # the same picture is often there: look at it once
+
+        def once(path):
+            data = path.read_bytes()
+            return self.seen.setdefault(data, None) or self.seen.update({data: small(path)}) or self.seen[data]
+        patch = mock.patch.object(evidence, "Small", once)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def judge(self, shown, samples=END, pad=None, rows=None):
+        for f in samples:
+            for screen, what in (("tv", shown), ("gamepad", pad or shown)):
+                paint(self.at / f"pictures/{f}-{screen}.bmp", *what(f))
+        kind, lines, first = evidence.judge_result(self.at, rows, samples)
+        return kind, "\n".join(lines), first
+
+    def test_results_and_the_selection(self):
+        kind, said, first = self.judge(ending(back, UP + 20))
+        self.assertEqual((kind, first), ("the results", None), said)
+        self.assertIn("20737: tv the results (100%), gamepad the results (100%)", said)
+        self.assertIn("22950: tv black, gamepad black", said)
+        self.assertIn("hint: the second match ended, 13 pictures from 20650 on look like the first results, and the selection came back by 23010. Look at 20607, 20650, 22650, 23010", said)
+        self.assertNotIn("sudden death", said)
+
+    def test_a_tie_and_sudden_death(self):
+        def after(until, then):
+            return lambda f: black(f) if f < UP + 250 else match(f, stage=1) if f < until else then(f)
+        for until, then in ((21500, back), (23600, lambda f: first_results(10850) if f < 24100 else first_results(11800) if f < 24500 else selection(f))):
+            kind, said, first = self.judge(ending(after(until, then)))
+            self.assertEqual((kind, first), ("the results", None), said)
+            self.assertIn("although the time was up at 20590: sudden death, it seems", said)
+            self.assertIn("and the selection came back by", said)
+        kind, said, first = self.judge(ending(after(10 ** 9, back)))
+        self.assertEqual((kind, first[0]), ("a match", 20860), said)
+
+    def test_it_stays_in_the_match(self):
+        kind, said, first = self.judge(ending(back, 10 ** 9))
+        self.assertEqual((kind, first), ("a match", (20860, "still in a match at the end, although the time was up at 20590")), said)
+        kind, said, first = self.judge(ending(back), [f for f in END if f <= 20300])
+        self.assertEqual((kind, first), ("a match", (20300, "the last picture is 20300, and the time of the second match is up at 20590")), said)
+
+    def test_paused(self):
+        kind, said, first = self.judge(ending(lambda f: match(17000, 1), 17000))
+        self.assertEqual((kind, first), ("standing still", (17500, "the second match stands still to the end: paused, or something else")), said)
+
+    def test_black(self):
+        kind, said, first = self.judge(ending(black))
+        self.assertEqual((kind, first), ("black", (20607, "black to the end after the second match")), said)
+        self.assertIn("Look at 20607, 20650, 20737, 20860", said)
+
+    def test_results_without_the_selection(self):
+        for end, words in ((second_results, "the results"), (lambda f: black(f) if f > 22700 else second_results(f), "black"), (lambda f: stage_screen(f) if f > 22700 else second_results(f), "the stage screen")):
+            kind, said, first = self.judge(ending(end))
+            self.assertEqual((kind, first), ("the results", (25500, "the results came, and the selection after them did not: the run ends in " + words)), said)
+
+    def test_other_ends(self):
+        other = lambda f: ((200, 40, 40), tiles(41, 40, 170))
+        kind, said, first = self.judge(ending(lambda f: other(f) if f < 23000 else selection(f)))
+        self.assertEqual((kind, first[0]), ("the selection", 20607), said)
+        self.assertIn("another winner, or a picture that is wrong", first[1])
+        kind, said, first = self.judge(ending(other))
+        self.assertEqual((kind, first), ("unclear", (20607, "the second match ended, and nothing after it looks like the first results or the selection")), said)
+        def some(f):                                                      # a few boxes are at the same place, that is all
+            back, boxes = first_results(10850)
+            return other(f)[0], boxes[:30] + other(f)[1][30:]
+        kind, said, first = self.judge(ending(some))
+        self.assertEqual((kind, first[0]), ("unclear", 20607), said)
+        kind, said, first = self.judge(ending(lambda f: selection(f) if f < 21700 else second_results(f)))
+        self.assertEqual((kind, first[0]), ("the results", 25500), "a selection before the results is not the one after them: " + said)
+        kind, said, first = self.judge(lambda f: ending(back)(f) if f <= 12900 else selection(f))
+        self.assertEqual((kind, first), ("unclear", (12980, "no second match to see the end of")), said)
+
+    def test_the_first_results_must_be_known(self):
+        for scene in (selection, black, match):                              # what those frames show if that match went another way
+            kind, said, first = self.judge(lambda f: scene(f) if 10580 < f < 11900 else ending(back)(f))
+            self.assertEqual((kind, first), ("nothing", (UP, "the end of the second match cannot be judged from these pictures")), said)
+        self.setUp()
+        self.assertEqual(self.judge(ending(back), [f for f in END if not 10580 < f < 11900])[0], "nothing")
+
+    def test_an_old_picture_is_no_evidence(self):
+        rows = {f: {s: ("old" if f > UP else "new", 1, 1) for s in ("tv", "gamepad")} for f in END}
+        kind, said, first = self.judge(ending(back), rows=rows)
+        self.assertEqual((kind, first[0]), ("a match", 20560), said)
+
+    def test_the_gamepad_may_show_something_else(self):
+        kind, said, first = self.judge(ending(back), pad=lambda f: ending(back)(f) if not UP < f < 23000 else ((9, 9, 90), tiles(3, 60, 100)))
+        self.assertEqual((kind, first), ("the results", None), said)
+
+    def test_alone_on_an_earlier_run(self):
+        self.judge(ending(back))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(evidence.main([str(self.at), "--rematch-result"]), 0)
+        self.assertIn("REMATCH END hint: the second match ended", said.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(evidence.main([str(self.at), "--rematch"]), 0, "it goes on moving long after three pictures")
+        self.judge(ending(black))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(evidence.main([str(self.at), "--rematch-result"]), 1)
+        for wrong in ([str(self.at), str(self.at), "--rematch-result"], [str(self.at), "--rematch", "--rematch-result"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                evidence.main(wrong)
+
+
 class Verdict(Folder):
-    def run_it(self, shown, *given, change=lambda run: None):
+    def run_it(self, shown, *given, change=lambda run: None, whole=False):
         """main() with a made-up program in place of the game."""
         private = self.at / "private"
         for name in ("complete/build/game/build.ninja", "complete/generated/image.bin", "x.wua"):
@@ -254,7 +453,7 @@ class Verdict(Folder):
             (cwd / "screens.txt").write_text(screens(frames, keep=near.__contains__ if "--sample-only" in command else lambda f: True))
             for f in samples:
                 for screen in ("tv", "gamepad"):
-                    paint(cwd / f"pictures/{f}-{screen}.bmp", *(shown if f > 12900 else known)(f))
+                    paint(cwd / f"pictures/{f}-{screen}.bmp", *(shown if f > 12900 or whole else known)(f))
             stdout.write(b"drawing on A Card\nDRAWN 9 of 9 draws, x\n")
             change(cwd)
             return mock.Mock(returncode=0)
@@ -289,6 +488,41 @@ class Verdict(Folder):
         code, said = self.run_it(lambda f: black(f) if f == 13250 else match(f), "--timed-match", "--rematch")
         self.assertEqual(code, 1, said)
         self.assertIn("frame 13250: tv picture is blank", said)
+
+    def test_the_end_of_the_second_match(self):
+        code, said = self.run_it(ending(back), "--rematch-result", whole=True)
+        self.assertEqual(code, 0, said)
+        self.assertIn("REMATCH hint: a match like the first one", said)
+        self.assertIn("REMATCH END hint: the second match ended", said)
+        self.assertIn("DIAGNOSTIC ONLY", said)
+        self.assertNotIn("PASS", said)
+        self.assertNotIn("SPEED", said, "some pictures have no speed")
+        code, said = self.run_it(ending(black), "--rematch-result", whole=True)
+        self.assertEqual(code, 1, said)
+        self.assertIn("First failure: frame 20607: black to the end after the second match", said)
+
+    def test_the_end_with_every_frame(self):
+        given = "--timed-match", "--rematch", "--rematch-result", "--gamepad"
+        def times(run):
+            (run / "times.txt").write_text(evidence.TIMES + "\n" + "".join(f"{f} {40 if f == 15000 else 10}.000 1.000 1.000 1.000\n" for f in range(1, 25501)))
+        code, said = self.run_it(ending(back), *given, whole=True, change=times)
+        self.assertEqual(code, 0, said)
+        self.assertIn("PASS", said)
+        self.assertIn("PLAYING 13430-20560, tv: 7131 frames, 7131 new pictures", said)
+        self.assertIn("SPEED second match, frames 13990-20589: p50 10.00, p95 10.00, p99 10.00 ms, longest 40.00 ms in frame 15000, 1 of 6600 above 16.67 ms (0.0%), at most 1 in a row from frame 15000", said)
+        self.assertIn("SPEED first match, frames 3650-10502: p50 10.00, p95 10.00, p99 10.00 ms, longest 10.00 ms in frame 3650, 0 of 6853 above 16.67 ms (0.0%)\n", said)
+        cut = lambda run: (run / "frames.txt").write_text(log(25501, end="", keep=lambda f: f < 25000))
+        code, said = self.run_it(ending(back), *given, whole=True, change=cut)
+        self.assertIn("REMATCH END hint: the second match ended", said)
+        self.assertEqual(code, 1, "a good end excuses nothing")
+        self.assertNotIn("PASS", said)
+        self.assertIn("SPEED not measured", said)
+        dark = lambda run: (run / "screens.txt").write_text(screens(25501, tv=lambda f: ("new", 0 if f == 18000 else 700, 1)))
+        code, said = self.run_it(ending(back), *given, whole=True, change=dark)
+        self.assertIn("First failure: frame 18000: tv is black", said)
+        code, said = self.run_it(lambda f: black(f) if f == 15500 else ending(back)(f), *given, whole=True)
+        self.assertIn("frame 15500: tv picture is blank", said)
+        self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":

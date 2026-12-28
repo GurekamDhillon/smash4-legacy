@@ -3,8 +3,9 @@
     python tools/run_evidence.py private/card-check-a private/card-check-b                 # the same route: all must agree
     python tools/run_evidence.py private/card-check-a private/card-check-b --until 3190    # routes that part at frame 3190
     python tools/run_evidence.py private/card-check-a --rematch                            # what its pictures say about the second match
+    python tools/run_evidence.py private/card-check-a --rematch-result                     # and about the end of it
 
-Reads frames.txt, screens.txt and pictures/ of each folder. Prints numbers and names, never pictures.
+Reads frames.txt, screens.txt, times.txt and pictures/ of each folder. Prints numbers and names, never pictures.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
@@ -143,6 +144,47 @@ def read_screens(folder):
             return None
         rows[int(c[0])] = {"swaps": int(c[1]), "tv": (c[2], int(c[3]), int(c[4])), "gamepad": (c[5], int(c[6]), int(c[7]))}
     return rows
+
+
+TIMES = "frame ms game drawing waiting"
+TICK = 1000 / 60
+
+
+def read_times(folder):
+    """times.txt: {frame: milliseconds}, with the sums for the log and without the time to save pictures. None: a run with gaps
+    leaves none, and what is not whole counts as none."""
+    try:
+        lines = (Path(folder) / "times.txt").read_text(encoding="utf8").splitlines()
+    except (OSError, UnicodeError):
+        return None
+    if len(lines) < 2 or lines[0] != TIMES:
+        return None
+    times = {}
+    for line in lines[1:]:
+        if not re.fullmatch(r"[0-9]{1,20}( [0-9]{1,12}\.[0-9]{3}){4}", line):
+            return None
+        frame, ms, *_ = line.split()
+        if times and int(frame) != last + 1:
+            return None
+        last = int(frame)
+        times[last] = float(ms)
+    return times
+
+
+def speed(times, parts, tick=TICK):
+    """How long the frames of each part took: parts = [(name, first, last)]. The percentiles are those of gfx::Spread."""
+    out = []
+    for name, first, last in parts:
+        frames = [f for f in range(first, last + 1) if f in times]
+        if not frames:
+            continue
+        took = sorted(times[f] for f in frames)
+        at = lambda percent: took[(len(took) * percent + 99) // 100 - 1]
+        late = [f for f in frames if times[f] > tick]
+        text = (f"{name}, frames {frames[0]}-{frames[-1]}: p50 {at(50):.2f}, p95 {at(95):.2f}, p99 {at(99):.2f} ms, longest {took[-1]:.2f} ms in frame "
+                f"{max(frames, key=times.get)}, {len(late)} of {len(frames)} above {tick:.2f} ms ({len(late) / len(frames):.1%})")
+        out.append(text + (f", at most {longest(late)} in a row from frame {run_start(late, longest(late))}" if late else ""))
+    return out
 
 
 def stretches(script, first, last):
@@ -318,6 +360,11 @@ class Small:
         self.blocks = list(zip(*planes))
         self.black = sum(max(b) >= 8 for b in self.blocks) * 1000 < BLACK * len(self.blocks)
 
+    def share(self, other, places):
+        """How many of these blocks have the same color in both, as a part of 1."""
+        a, b = self.blocks, other.blocks
+        return sum(max(abs(x - y) for x, y in zip(a[i], b[i])) <= 20 for i in places) / len(places)
+
     def alike(self, other, far=20):
         """For each block, whether both pictures have the same color there."""
         if (self.wide, self.high) != (other.wide, other.high):
@@ -326,7 +373,7 @@ class Small:
 
 
 # The match may come back on another stage, so only the strip with the fighters' portraits and damage speaks for it.
-MATCH, SELECTION, STAGES = "a match", "the selection", "the stage screen"
+MATCH, SELECTION, STAGES, RESULTS = "a match", "the selection", "the stage screen", "the results"
 STRIP = 0.78
 MARKS = 12                                                     # with fewer blocks of its own a screen cannot be told from the others
 ENOUGH = {MATCH: 0.3, SELECTION: 0.6, STAGES: 0.6}             # share of them. On another stage some of a match's do not hold
@@ -365,58 +412,75 @@ def what_it_shows(picture, known):
     return best
 
 
-# The route of card_check --timed-match --rematch: where its screens are known from a run that somebody looked at.
-REMATCH = dict(selection=(12600, 12880), stages=(2490, 2520), match=((2940, 3189), (3700, 10440)), over=10580, again=12900)
+# The route of card_check --timed-match --rematch --rematch-result: where its screens are known from a run that somebody looked at. The second
+# clock was read four times: 1:59.33 at 13430, 1:57.50 at 13540, 1:55.66 at 13650 and 1:39.83 at 14600. At 60 a second it started
+# at 13390, and nothing pauses it, so the time is up at 13390 + 120 * 60. (In the first match: 2903 + 7200 + pauses of 210 and 190.)
+REMATCH = dict(selection=(12600, 12880), stages=(2490, 2520), match=((2940, 3189), (3700, 10440)), over=10580, again=12900,
+               results=(10700, 11900), clock=13390, up=20590)
+
+
+class Look:
+    """What the pictures of a run show, compared with those of its frames whose screens are known."""
+
+    def __init__(self, folder, rows, samples, route, gamepad):
+        self.samples, self.small, self.shows, self.lines = sorted(samples), {}, {}, []
+        self.wanted = {SELECTION: route["selection"], STAGES: route["stages"],
+                       MATCH: [f for f in self.samples if any(a <= f <= b for a, b in route["match"])]}
+        self.screens = ("tv", "gamepad") if gamepad else ("tv",)
+        for screen in self.screens:
+            for frame in self.samples:
+                if rows and (frame not in rows or rows[frame][screen][0] != "new"):
+                    continue                                     # an old picture says nothing about this frame
+                try:
+                    self.small[frame, screen] = Small(Path(folder) / "pictures" / f"{frame}-{screen}.bmp")
+                except (OSError, ValueError):
+                    continue                                     # whoever asked for it reports that
+            known = marks({name: self.known(screen, frames) for name, frames in self.wanted.items()})
+            clear = [name for name, (_, places) in known.items() if len(places) >= MARKS]
+            self.lines.append(f"{screen} knows " + (", ".join(f"{name} by {len(known[name][1])} blocks" for name in clear) or "no screen apart from the others"))
+            if MATCH in clear and SELECTION in clear:
+                for frame in self.samples:
+                    if (frame, screen) in self.small:
+                        self.shows[frame, screen] = what_it_shows(self.small[frame, screen], known)
+
+    def known(self, screen, frames):
+        return [self.small[f, screen] for f in frames if (f, screen) in self.small and not self.small[f, screen].black]
+
+    def of(self, frame):                                         # the TV leads. The GamePad only speaks alone or against it
+        tv, pad = (self.shows.get((frame, s), (None,))[0] for s in ("tv", "gamepad"))
+        return "something else" if {tv, pad} >= {SELECTION, MATCH} else tv or pad
+
+    def moves(self, a, b):
+        for screen in self.screens:
+            if (a, screen) in self.shows and (b, screen) in self.shows:
+                same = self.small[a, screen].alike(self.small[b, screen], 8)
+                if (len(same) - sum(same)) * 200 >= len(same):
+                    return True
+        return False
+
+    def text(self, before, f):
+        shows = [(s, *self.shows[f, s]) for s in self.screens if (f, s) in self.shows]
+        text = ", ".join(f"{s} {what}" + (f" ({share:.0%})" if share and what != "black" else "") for s, what, share in shows)
+        return f"{f}: {text}" + (", moved" if before is not None and self.of(before) == self.of(f) == MATCH and self.moves(before, f) else "")
 
 
 def judge_rematch(folder, rows, samples, route=REMATCH, gamepad=True, everything=False):
     """A hint about the second match from the saved pictures alone: they are compared with the pictures of the same run whose
     screens are known. Returns (what was seen, lines, first bad frame with its reason or None). Only a match that comes after
     the selection and moves in three pictures in a row is good. It can fail a run and never excuses another failure."""
-    out, small, shows, samples = [], {}, {}, sorted(samples)
-    wanted = {SELECTION: route["selection"], STAGES: route["stages"],
-              MATCH: [f for f in samples if any(a <= f <= b for a, b in route["match"])]}
-    screens = ("tv", "gamepad") if gamepad else ("tv",)
-    for screen in screens:
-        for frame in samples:
-            if rows and (frame not in rows or rows[frame][screen][0] != "new"):
-                continue                                         # an old picture says nothing about this frame
-            try:
-                small[frame, screen] = Small(Path(folder) / "pictures" / f"{frame}-{screen}.bmp")
-            except (OSError, ValueError):
-                continue                                         # whoever asked for it reports that
-        known = marks({name: [small[f, screen] for f in frames if (f, screen) in small and not small[f, screen].black] for name, frames in wanted.items()})
-        clear = [name for name, (_, places) in known.items() if len(places) >= MARKS]
-        out.append(f"{screen} knows " + (", ".join(f"{name} by {len(known[name][1])} blocks" for name in clear) or "no screen apart from the others"))
-        if MATCH in clear and SELECTION in clear:
-            for frame in samples:
-                if (frame, screen) in small:
-                    shows[frame, screen] = what_it_shows(small[frame, screen], known)
-    if not shows:
+    look = Look(folder, rows, samples, route, gamepad)
+    out, of, samples, wanted = look.lines, look.of, look.samples, look.wanted
+    if not look.shows:
         return "nothing", out + ["hint: not judged. It needs good pictures of " + " and ".join(
             f"{name} ({', '.join(map(str, wanted[name])) or 'the first one, like ' + str(route['match'][0][0])})" for name in (SELECTION, MATCH))], (route["again"], "the rematch cannot be judged from these pictures")
-
-    def of(frame):                                               # the TV leads. The GamePad only speaks alone or against it
-        tv, pad = (shows.get((frame, s), (None,))[0] for s in ("tv", "gamepad"))
-        return "something else" if {tv, pad} >= {SELECTION, MATCH} else tv or pad
-
-    def moves(a, b):
-        for screen in screens:
-            if (a, screen) in shows and (b, screen) in shows:
-                same = small[a, screen].alike(small[b, screen], 8)
-                if (len(same) - sum(same)) * 200 >= len(same):
-                    return True
-        return False
-
     seen = [f for f in samples if of(f)]
     chosen = min((f for f in seen if f > route["over"] and of(f) == SELECTION), default=None)
     run, best = [], []
     for before, f in zip([None] + seen, seen):
         if everything or f >= (chosen or route["over"]):
-            text = ", ".join(f"{s} {shows[f, s][0]}" + (f" ({shows[f, s][1]:.0%})" if shows[f, s][1] and shows[f, s][0] != "black" else "") for s in screens if (f, s) in shows)
-            out.append(f"{f}: {text}" + (", moved" if before is not None and of(before) == of(f) == MATCH and moves(before, f) else ""))
+            out.append(look.text(before, f))
         if f > route["again"] and of(f) == MATCH and chosen is not None:
-            run = run + [f] if run and moves(run[-1], f) else [f]
+            run = run + [f] if run and look.moves(run[-1], f) else [f]
             best = max(best, run, key=len)
     after = [f for f in seen if f > route["again"]]
     ones = [f for f in after if of(f) == MATCH]
@@ -442,21 +506,94 @@ def judge_rematch(folder, rows, samples, route=REMATCH, gamepad=True, everything
     return kind, out, (since, why)
 
 
+LIT, SURE = 40, 0.6                                            # a darker block says nothing about the results. Share of the others that must agree
+
+
+def judge_result(folder, rows, samples, route=REMATCH, gamepad=True):
+    """A hint about the end of the second match, made like the one of judge_rematch: whether it ended, whether a picture after
+    it looks like one of the results of the first match, and whether the selection came back after them. All three are good.
+    A match that is still on screen well after the time was up is told as such: sudden death. It can fail a run and never
+    excuses another failure. Another winner may change the results too much to know them again: then a person has to look."""
+    look = Look(folder, rows, samples, route, gamepad)
+    out, of, up = [], look.of, route["up"]
+    name = lambda frames: ", ".join(map(str, frames))
+    # Each picture of the first results speaks for itself, by its lit blocks that no other known screen has: there are several views
+    first = {s: [] for s in look.screens}
+    for screen in look.screens:
+        others = [p for frames in look.wanted.values() for p in look.known(screen, frames)]
+        for f in look.samples:
+            if route["results"][0] <= f <= route["results"][1] and look.shows.get((f, screen), ("",))[0] == "something else":
+                own = [max(b) >= LIT for b in look.small[f, screen].blocks]
+                for other in others:
+                    own = [o and not a for o, a in zip(own, look.small[f, screen].alike(other))]
+                if sum(own) >= MARKS:
+                    first[screen].append((f, [i for i, o in enumerate(own) if o]))
+    if not look.shows or not any(first.values()):
+        return "nothing", look.lines + ["hint: not judged. It needs good pictures of a match, of the selection (" + name(route["selection"]) + f") and of the first results ({route['results'][0]} to {route['results'][1]})"], (up, "the end of the second match cannot be judged from these pictures")
+    for screen in look.screens:
+        out.append(f"{screen} knows the results by the pictures {name(f for f, _ in first[screen]) or 'of the other screen only'}")
+        for f in (f for f in look.samples if f > route["again"]):
+            if first[screen] and look.shows.get((f, screen), ("black",))[0] != "black":
+                share = max(look.small[known, screen].share(look.small[f, screen], places) for known, places in first[screen])
+                if share >= SURE and share > look.shows[f, screen][1]:
+                    look.shows[f, screen] = RESULTS, share
+    seen = [f for f in look.samples if f > route["again"] and of(f)]
+    ones = [f for f in seen if of(f) == MATCH]
+    if not ones:
+        return "unclear", out + ["hint: no second match, so no end of it"], (seen[0] if seen else route["again"], "no second match to see the end of")
+    out += [look.text(before, f) for before, f in zip([None] + seen, seen) if f >= up - 100]
+    rest = [f for f in seen if f > ones[-1]]                      # after the last picture of a match
+    late = [f for f in ones if f >= up + 200]
+    results = [f for f in rest if of(f) == RESULTS]
+    chosen = [f for f in rest if of(f) == SELECTION]
+    after = [f for f in chosen if results and f > results[0]]
+    if late and rest:
+        out.append(f"a match is on screen at {name(late[:4])} although the time was up at {up}: sudden death, it seems. The last picture of it is {late[-1]}")
+    if results and after:
+        out.append(f"hint: the second match ended, {len(results)} pictures from {results[0]} on look like the first results, and the selection came back by {after[0]}. "
+                   f"Look at {name([ones[-1], results[0], results[-1], after[0]])}" + (f". The run ends in {of(seen[-1])}" if of(seen[-1]) != SELECTION else ""))
+        return RESULTS, out, None
+    if not rest and seen[-1] < up:
+        kind, since, why = MATCH, seen[-1], f"the last picture is {seen[-1]}, and the time of the second match is up at {up}"
+    elif not rest:
+        still = [seen[-1]]
+        for a, b in zip(reversed(seen[:-1]), reversed(seen)):
+            if of(a) != MATCH or look.moves(a, b):
+                break
+            still.insert(0, a)
+        if len(still) >= 3:
+            kind, since, why = "standing still", still[0], "the second match stands still to the end: paused, or something else"
+        else:
+            kind, since, why = MATCH, (late or ones[-1:])[0], f"still in a match at the end, although the time was up at {up}"
+    elif results:
+        kind, since, why = RESULTS, rest[-1], f"the results came, and the selection after them did not: the run ends in {of(rest[-1])}"
+    elif chosen:
+        kind, since, why = SELECTION, rest[0], "the selection came back, and no picture before it looks like the first results: another winner, or a picture that is wrong"
+    elif all(of(f) == "black" for f in rest):
+        kind, since, why = "black", rest[0], "black to the end after the second match"
+    else:
+        kind, since, why = "unclear", rest[0], "the second match ended, and nothing after it looks like the first results or the selection"
+    out.append(f"hint: {why}. Look at {name([f for f in seen if f >= since][:4])}")
+    return kind, out, (since, why)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Where two runs of the game part ways.")
     parser.add_argument("one", type=Path)
     parser.add_argument("two", type=Path, nargs="?")
     parser.add_argument("--until", type=int, help="the inputs are the same only before this frame")
     parser.add_argument("--rematch", action="store_true", help="look only at the pictures of one run of card_check --rematch, finished or not, and say which screens they show")
+    parser.add_argument("--rematch-result", action="store_true", help="the same for a run of card_check --rematch-result: whether the second match ended, with results and the selection after them")
     args = parser.parse_args(argv)
-    if args.rematch != (args.two is None):
-        parser.error("--rematch takes one run, and a comparison takes two")
-    if args.rematch:
+    if (args.rematch or args.rematch_result) != (args.two is None) or args.rematch and args.rematch_result:
+        parser.error("--rematch and --rematch-result take one run, and a comparison takes two")
+    if args.two is None:
         names = [re.fullmatch(r"([0-9]{1,9})-tv", p.stem) for p in (args.one / "pictures").glob("*.bmp")]
         rows = read_screens(args.one)
-        kind, lines, _ = judge_rematch(args.one, rows, sorted(int(m[1]) for m in names if m), everything=True)
-        print("\n".join("REMATCH " + line for line in ([] if rows else ["no screens.txt: an old picture would not be noticed"]) + lines))
-        return 0 if kind == MATCH else 1
+        samples = sorted(int(m[1]) for m in names if m)
+        kind, lines, bad = judge_result(args.one, rows, samples) if args.rematch_result else judge_rematch(args.one, rows, samples, everything=True)
+        print("\n".join(("REMATCH END " if args.rematch_result else "REMATCH ") + line for line in ([] if rows else ["no screens.txt: an old picture would not be noticed"]) + lines))
+        return 1 if bad else 0
     if args.one.resolve() == args.two.resolve():
         parser.error("use two runs")
     good, lines, _ = compare_logs(Log(args.one / "frames.txt"), Log(args.two / "frames.txt"), args.until is None, args.until)

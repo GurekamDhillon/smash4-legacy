@@ -96,7 +96,7 @@ public:
   void finish() {
     if (bridge_->surfaces().clear_signed_scene || bridge_->surfaces().scene_clears)
       std::fprintf(stderr, "SCENE CLEARS %llu, diagnostic only\n", (unsigned long long)bridge_->surfaces().scene_clears);
-    watch_.report(card_.get(), "screens.txt");
+    watch_.report(card_.get(), "screens.txt", "times.txt");
     if (const auto bytes = compiled_.empty() || !card_ ? std::vector<uint8_t>{} : card_->compiled(); !bytes.empty()) {
       FILE* f = std::fopen((compiled_ + ".new").c_str(), "wb");      // a stop in the middle must not leave half a file
       const bool ok = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
