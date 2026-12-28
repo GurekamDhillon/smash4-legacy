@@ -247,14 +247,31 @@ Vulkan's Bresenham mode an Intel UHD 630 on Windows also drew the pixel each lin
 ends in, which the console leaves out. So nothing here goes by the name of a card.
 Before the first line of each width the card draws 54 lines whose pixels are known,
 in the Bresenham mode and then in its default one, and the first mode without a
-wrong pixel is used (`line_mode`). When both modes disagree at width one,
-the CPU rasterizer draws those lines and the next Vulkan draw picks up its
-color and depth changes. Larger unsupported widths are still refused. The
-report says so once, in a line that begins with `LINES`. A game without lines never
-gets there. For tests `S4_LINES=bresenham` or `default` names the only mode that
-seems right. The test setting `cpu` exercises the fallback on any card and
-`none` explicitly exercises refusal. A simulated native mode with incorrect
-physical coverage is reported as simulated and uses the CPU for width one.
+wrong pixel is used (`line_mode`). When there is none, as on that Intel, or the card
+has no lines of this width, they are drawn pixel by pixel. So are lines with alpha to
+mask where the mode would be Bresenham's, since Vulkan does not allow both, and lines
+with only one of the two depth limits.
+
+Pixel by pixel means that the processor runs the vertex program of this draw and the
+CPU rasterizer says which pixels each line has (`latte::Raster::pixels`): the same code
+that draws lines without a card, so nothing depends on how a driver covers them. The
+card gets a small triangle for each pixel. It lies around that pixel's centre and holds
+no other, with an eighth of a pixel or more to spare, and its corners are whole eighths,
+which every card can tell apart. Depth is the same in all of it. Colors and coordinates
+are right at the centre and go on to the next pixel as they do along the line, so a
+texture gets its level. The pixel program, the tests and the blending are the usual ones
+of the card, and no picture comes back. Only vertices that the card itself streamed do,
+because the processor needs them then. A line of 1000 pixels with two inputs takes about
+150 kB of the batch, and a draw with more than fits is made in several parts.
+
+The report says which way it is once for each width, in a line that begins with
+`LINES`: `Bresenham mode`, `default mode` or `pixel by pixel` and why. A game without
+lines never gets there. For tests `S4_LINES=bresenham` or `default` names the only mode
+that seems right. If the card has it wrong all the same, the report says that this is
+only a setting and draws pixel by pixel. With `exact` neither seems right, and with
+`none` all lines are refused by name. `--output --card` runs every test of lines with
+`exact` as well, and 400 random pictures with lines between triangles: depth, blending,
+scissor, clipping, alpha test, dropped pixels, two targets and all three kinds of inputs.
 
 Two things are worked out in the shader because cards disagree about them:
 sines, and the upper half of an integer product. An Intel UHD 630 on Windows

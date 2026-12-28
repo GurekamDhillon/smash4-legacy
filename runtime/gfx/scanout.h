@@ -85,7 +85,6 @@ public:
   Phases phases;                                 // where the time of everything between DrawBridge and here goes
   virtual bool draw(const DrawPacket& packet, const CardDraw& to) = 0;
   bool approximate = false;                      // something in the last draw follows a rule that is not proven
-  virtual bool cpu_lines(const DrawPacket&) { return false; }
   virtual const char* fault() const = 0;
   virtual bool read(ColorSurface& c) = 0;        // the card's pixels into ours
   virtual bool read(DepthSurface& d) = 0;
@@ -371,11 +370,10 @@ private:
     ++clock_;
     // Textures first: a surface that a texture sees in another way goes to memory. The targets of this draw come after,
     // so sampling one of them is refused.
-    const bool cpu_lines = card && Primitives::corners(packet.draw.shape) == 2 && card->cpu_lines(packet);
     for (uint32_t i = 0; i < packet.draw.shaders[1].sampler_count && i < DrawPacket::sampler_slots; ++i) {
       const auto* entry = ppc::span(packet.draw.shaders[1].samplers + i * 12 + 8, 4, false);
       const uint32_t slot = entry ? read(entry) : DrawPacket::sampler_slots;
-      if (slot < DrawPacket::sampler_slots && !expose(b.stages[1].textures[slot], cpu_lines)) return block("line texture readback");
+      if (slot < DrawPacket::sampler_slots) expose(b.stages[1].textures[slot]);
     }
     latte::Targets targets;
     std::array<Color*, 8> color{};
@@ -412,10 +410,6 @@ private:
     if (depth && !depth->address) return block("depth and color targets share memory");
     if (!depth && std::none_of(color.begin(), color.end(), [](auto* c) { return c != nullptr; })) return true;   // no effect
 
-    if (cpu_lines) {
-      for (auto* c : color) if (c && !sync(*c, "line color target")) return block("line color readback");
-      if (depth && !sync(*depth, "line depth target")) return block("line depth readback");
-    }
     std::array<latte::Sampler::Picture, colors + depths> pictures;
     latte::Sampler::Targets ranges{};
     static_assert(colors + depths <= std::tuple_size_v<latte::Sampler::Targets>);
@@ -429,14 +423,14 @@ private:
     // Looking at the depth buffer in use is fine as long as this draw does not change it.
     const bool changes = (b.depth_control & 6) == 6 || ((b.depth_control & 1) && ((b.stencil_masks[0] | b.stencil_masks[1]) >> 16 & 255));
     for (size_t i = 0; i < depths_.size(); ++i) if (const auto& d = depths_[i]; d.address) {
-      const bool drawn = &d == depth && changes, picture = card && !cpu_lines && !drawn && card->can_sample(d);
+      const bool drawn = &d == depth && changes, picture = card && !drawn && card->can_sample(d);
       if (picture) pictures[colors + i] = {nullptr, d.address | d.swizzle << 8, d.pixels.width, d.pixels.height, depth_format(d.pixels.kind), d.mode, colors + i + 1, true};
       ranges[colors + i] = {d.address, d.bytes, picture ? &pictures[colors + i] : nullptr, !d.dirty && !drawn};
     }
     targets.textures = &ranges;
     targets.memory = &memory_;
     targets.assume = keep_going;
-    if (card && !cpu_lines) {
+    if (card) {
       CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_, keep_going};
       for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
       // Test whether a prior frame's postprocessing is fed back into an
@@ -465,9 +459,8 @@ private:
     }
     latte::Raster raster(packet);
     if (!raster.submit(targets)) return block(raster.fault);
-    for (auto* c : color) if (c) changed(*c);
-    if (depth && changes) changed(*depth);
-    else if (depth && !card) depth->dirty = true;
+    for (auto* c : color) if (c) { c->dirty = true; wrote(*c); }
+    if (depth) { depth->dirty = true; if (changes) wrote(*depth); }
     fragments_ += raster.fragments;
     approximate_ += raster.approximate();
     return true;
@@ -843,13 +836,13 @@ private:
     return true;
   }
   // A texture may look at a surface we hold. Unless it is exactly that surface, it reads it through memory.
-  bool expose(const std::array<uint32_t, 7>& t, bool cpu_lines) {
-    if (!t[2]) return true;
+  void expose(const std::array<uint32_t, 7>& t) {
+    if (!t[2]) return;
     const uint32_t format = t[1] >> 26;
     const uint32_t pitch = (1 + (t[0] >> 8 & 2047)) * 8, mode = t[0] >> 3 & 15, last = t[5] & 15;
     const uint32_t dim = t[0] & 7, slices = dim == surface::CUBE ? 6 : 1 + (t[1] >> 13 & 0x1FFF);
     const bool plain = !last && dim == surface::D2, macro = surface::macro_tiled(mode);
-    if (dim > surface::D2_ARRAY) return true;                        // the sampler refuses it
+    if (dim > surface::D2_ARRAY) return;                             // the sampler refuses it
     // Exactly what the sampler will read: a neighbour in memory must not be dragged along
     const surface::Shape shape{dim, 1 + (t[0] >> 19), latte::Sampler::is_line(t) ? 1 : 1 + (t[1] & 8191), slices, format, 0, mode, (t[0] & 128) != 0, false};
     const auto& levels = latte::Levels::of(shape, last < 14 ? last : 0, last && last < 14 && macro ? t[3] & 0x700 : 0);
@@ -866,20 +859,17 @@ private:
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }
       for (const auto& d : depths_) carried_ += d.other && d.address && touches(at, bytes, d.address, d.bytes);
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) {
-        if (plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode) {
-          if (!whole(c, shape.width, shape.height) && cpu_lines) return false;
-          if (cpu_lines && !sync(c, "line texture")) return false;
-        } else if (!store(c) && cpu_lines) return false;
+        if (plain && c.s.base() == t[2] && c.s.pitch == pitch && c.s.rows == top.height && c.s.format == format && c.s.mode == mode) whole(c, shape.width, shape.height);
+        else store(c);
       }
       for (auto& d : depths_) if (d.address && touches(at, bytes, d.address, d.bytes)) {
         // The runtime does not pass on the bank and pipe bits of a depth buffer. The texture knows them, and they stay
         // the same for the next depth buffer there.
         const bool same = plain && (t[0] & 128) && d.address == (t[2] & ~2047u) && d.pixels.width == pitch && d.pixels.height == top.height && d.mode == mode && depth_format(d.pixels.kind) == format;
         if (same && surface::macro_tiled(mode)) swizzles_[d.address] = d.swizzle = t[2] >> 8 & 7;
-        if ((!same || !card || cpu_lines || !card->can_sample(d)) && !store(d) && cpu_lines) return false;
+        if (!same || !card || !card->can_sample(d)) store(d);
       }
     }
-    return true;
   }
 
   // ---- clears, copies and the screen ----

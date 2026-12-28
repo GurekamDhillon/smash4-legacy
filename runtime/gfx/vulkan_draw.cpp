@@ -12,12 +12,16 @@
 #define VK_NO_PROTOTYPES
 #include "../../third_party/vulkan/vulkan_core.h"
 #include "vulkan_draw.h"
+#include "latte_raster.h"
 #include "latte_spirv.h"
 #include "lines.h"
 #include "retile_spirv.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
+#include <span>
+#include <tuple>
 #include <unordered_map>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -218,12 +222,6 @@ public:
 
   const char* fault() const override { return fault_; }
 
-  bool cpu_lines(const DrawPacket& packet) override {
-    float width;
-    int mode;
-    if (thickness(packet, 2, width) || width != 1 || !line_mode(width, mode)) return false;
-    return cpu_thin_ && !(mode > 0 && packet.bindings.alpha_to_mask);
-  }
   bool draw(const DrawPacket& packet, const CardDraw& to) override {
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
@@ -252,15 +250,18 @@ public:
     // Blended ones are rounded before somebody reads their alpha: see `rough`.
     coarse_ = 0;
     for (unsigned i = 0; i < 8; ++i) if (to.color[i] && to.sign[i] && to.color[i]->s.format == color::RGB10A2 && !(b.color_control >> (8 + i) & 1)) coarse_ |= 1u << i;
-    const Shader *vertex = shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
+    const Shader *vertex = by_pixel_ ? ready_corners(inputs.count) : shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
     if (!vertex || !pixel) return false;
     // Anything the game can see that is still on the card comes back now, because that ends the batch.
     // Streamed vertices this draw takes whole stay there.
 
     // Indices, always as separate triangles, lines or points with the first corner first
     phases.enter(Phases::Corners);
-    if (!list_corners(packet, corners)) return false;
-    if (indices_.empty()) return true;
+    pixels_.clear();
+    if (!by_pixel_) {
+      if (!list_corners(packet, corners)) return false;
+      if (indices_.empty()) return true;
+    }
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
     phases.enter(Phases::Data);
@@ -289,13 +290,36 @@ public:
       if (!(depth = target(*to.depth))) return false;
       width = std::min(width, depth->width); height = std::min(height, depth->height);
     }
+    // Lines pixel by pixel: the processor says where they go and what comes in, and the card does the rest. The view
+    // is a little more than the picture and a power of two, so every place is a whole number of eighths of a pixel there.
+    const uint32_t view_side = std::bit_ceil(std::max(width, height) + 2);
+    if (by_pixel_) {
+      phases.enter(Phases::Corners);
+      const size_t corner = 4 + 4 * inputs.count, most = segment_ / 8 / (3 * corner) * (3 * corner);
+      pixels_.assign(part_.begin(), part_.end());
+      if (part_.empty()) {
+        latte::Raster lines(packet);
+        if (!lines.pixels(width, height, view_side, to.memory, to.assume, pixels_)) return fail(lines.fault);
+        if (pixels_.size() > most) {                                   // half of a batch and more: this draw in several parts
+          const auto all = std::move(pixels_);
+          bool ok = true;
+          for (size_t i = 0; ok && i < all.size(); i += most) { part_ = std::span(all).subspan(i, std::min(most, all.size() - i)); ok = draw(packet, to); }
+          part_ = {};
+          return ok;
+        }
+      }
+      indices_.resize(pixels_.size() / corner);
+      std::iota(indices_.begin(), indices_.end(), 0u);
+      if (indices_.empty()) return true;
+    }
     // Data. After the pictures, because sending those can empty the buffer.
     phases.enter(Phases::Data);
-    if (!room(need(packet, *vertex, pixel), "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
+    if (!room(need(packet, *vertex, pixel) + pixels_.size() * 4, "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     uint32_t base = 0;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
     bool from_card = false;
     if (!upload(packet, *vertex, pixel, *to.memory, low, table, from_card)) return false;
+    if (by_pixel_) table[latte::VERTEX_BUFFERS] = place(pixels_.data(), pixels_.size() * 4) / 4;
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
@@ -338,11 +362,12 @@ public:
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
+    if (by_pixel_) { const VkViewport all{0, 0, float(view_side), float(view_side), 0, 1}; vkCmdSetViewport(command_, 0, 1, &all); }
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     for (unsigned i = 0; i < passes; ++i) {
       vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline[i]);
       vkCmdSetDepthBias(command_, bias[i][0], bias[i][1], bias[i][2]);
-      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
+      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), by_pixel_ ? 1 : d.instances, 0, 0, 0);
     }
     for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
       c->drawn = true; c->version = ++versions_;
@@ -971,8 +996,11 @@ private:
   bool assume_ = false, limits_offset_ = false, plain_lines_ = false;
   bool thick_[2]{};                              // points and lines wider than one pixel
   float size_ = 1;                               // of the points or lines of this draw
-  std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or -1
-  bool cpu_thin_ = false;                       // read back one-pixel line targets if neither native mode matches
+  enum { BY_PIXEL = -1, REFUSED = -2 };
+  std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or one of these
+  bool by_pixel_ = false;                        // the lines of this draw
+  std::vector<float> pixels_;                    // and their pixels, see latte::Raster::pixels
+  std::span<const float> part_;                  // those that are drawn now, if they are too many for one go
   std::string lines_text_;                       // the same for the report
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
@@ -2064,13 +2092,22 @@ private:
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }
-      if (!s.from.fault) {
-        if (check_shaders) write_down(s.from.code, std::to_string(s.id));
-        VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        m.codeSize = s.from.code.size() * 4; m.pCode = s.from.code.data();
-        if (vkCreateShaderModule(device_, &m, nullptr, &s.module)) s.from.fault = "the graphics driver refused a shader";
-      }
+      compile(s);
     }
+    if (s.from.fault) { fail(s.from.fault); return nullptr; }
+    return &s;
+  }
+  void compile(Shader& s) {
+    if (s.from.fault) return;
+    if (check_shaders) write_down(s.from.code, std::to_string(s.id));
+    VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    m.codeSize = s.from.code.size() * 4; m.pCode = s.from.code.data();
+    if (vkCreateShaderModule(device_, &m, nullptr, &s.module)) s.from.fault = "the graphics driver refused a shader";
+  }
+  // The vertex program for corners that the processor made, with so many inputs of the pixel program
+  const Shader* ready_corners(unsigned inputs) {
+    auto& s = shaders_[mix(7, &inputs, sizeof inputs)];
+    if (!s.id) { s.id = next_id_++; s.from = latte::Translator({}, 0).ready(inputs); compile(s); }
     if (s.from.fault) { fail(s.from.fault); return nullptr; }
     return &s;
   }
@@ -2112,12 +2149,12 @@ private:
     // CB_SHADER_MASK: a target that the program has no color for keeps what it has
     key.masks = b.channel_masks;
     for (unsigned i = 0; i < 8; ++i) if (!(pixel.from.exported >> i & 1)) key.masks &= ~(15u << 4 * i);
-    key.corners = Primitives::corners(packet.draw.shape);
-    if (key.corners == 3) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
+    key.corners = by_pixel_ ? 3 : Primitives::corners(packet.draw.shape);   // lines have no back, and those triangles show their front
+    if (key.corners == 3 && !by_pixel_) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
     if (key.corners == 2) key.width = std::bit_cast<uint32_t>(size_);
-    if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
+    if (!by_pixel_ && (b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
     key.coverage = b.alpha_to_mask;
-    key.clamp = b.clip >> 26 & 1;
+    key.clamp = by_pixel_ || (b.clip >> 26 & 1);
     if (depth) { key.depth = depth->format; key.control = b.depth_control; }
     auto& out = pipelines_[mix(5, &key, sizeof key)];
     if (out) return out;
@@ -2343,53 +2380,48 @@ private:
     retire(picture);
     return p;
   }
-  // How lines of this width are drawn here, or -1 when every way gives them other pixels than the console. Cards and even
-  // versions of a driver differ in the ends of a line, so the card draws some whose pixels are known. Once for each width, and
-  // never in a game without lines.
+  // How lines of this width are drawn here. Cards and even versions of a driver differ in the ends of a line, so the card
+  // draws some whose pixels are known, once for each width and never in a game without lines. When no mode of its own gives
+  // them the console's pixels, or it has no lines of this width, each pixel is drawn by itself: see latte::Raster::pixels.
   bool line_mode(float width, int& mode) {
     if (const auto it = line_modes_.find(width); it != line_modes_.end()) { mode = it->second; return true; }
     const auto all = lines::known();
     const auto want = lines::picture(all, width, lines::SIDE);
-    // For tests: S4_LINES is the only mode that comes out right, bresenham or default, or none. The others then get the pixel
-    // each line ends in as well, as the Bresenham mode of an Intel UHD 630 on Windows does.
+    const float* range = limits_.lineWidthRange;
+    const bool has = width == 1 || (thick_[1] && width >= range[0] && width <= range[1]);
+    // For tests: S4_LINES names the only mode that seems right, bresenham or default. With exact none does, and with none
+    // lines are refused.
     const char* only = check_shaders ? std::getenv("S4_LINES") : nullptr;
-    mode = -1;
-    for (const auto& [name, way] : {std::pair{"bresenham", VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT}, std::pair{"default", VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT}}) {
-      if (way && !plain_lines_) continue;
+    if (only && !*only) only = nullptr;
+    mode = only && !std::strcmp(only, "none") ? REFUSED : BY_PIXEL;
+    const char* name = nullptr;
+    for (const auto& [setting, called, way] : {std::tuple{"bresenham", "Bresenham mode", VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT}, std::tuple{"default", "default mode", VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT}}) {
+      if (!has || (way && !plain_lines_) || (only && std::strcmp(only, setting))) continue;
       std::vector<bool> got;
       if (!trace(all, width, way, got)) return false;
-      // A simulated choice cannot make a real driver cover different pixels.
-      const bool exact = got == want;
-      if (only && *only) got = lines::picture(all, width, lines::SIDE, std::strcmp(only, name));
-      if (got != want) continue;
-      if (!exact && width == 1) cpu_thin_ = true;
-      mode = way;
+      if (got == want) mode = way; else if (!only) continue;           // a setting cannot make it right
+      name = called;
       break;
     }
-    // S4_LINES=none explicitly tests the refusal path. S4_LINES=cpu simulates
-    // the common case where neither of the two native modes fits.
-    if (width == 1 && mode < 0 && (!only || std::strcmp(only, "none"))) cpu_thin_ = true;
     line_modes_[width] = mode;
-    char text[100];
-    const bool cpu = width == 1 && cpu_thin_;
-    const char* label = mode < 0 ? (cpu ? "CPU rasterization (native coverage differs)" : "refused, this card gives them other pixels than the console")
-                                 : mode ? "Bresenham mode" : "default mode";
-    std::snprintf(text, sizeof text, "\nLINES %g wide: %s%s", width, label, cpu && mode >= 0 ? " (simulated, CPU rasterization)" : "");
+    char text[160];
+    std::snprintf(text, sizeof text, "\nLINES %g wide: %s%s", width, name ? name : mode == REFUSED ? "refused" : "pixel by pixel",
+                  mode >= 0 ? "" : name ? " (only as a setting: pixel by pixel)" : only ? ", as a setting says" : has ? ", this card gives them other pixels than the console" : ", this card has none of this width");
     lines_text_ += text;
     return true;
   }
   // Points and lines have a width instead of sides.
   bool wide_enough(const DrawPacket& packet, unsigned corners) {
-    size_ = 1;
+    size_ = 1; by_pixel_ = false;
     if (corners == 3) return true;
     if (const char* why = thickness(packet, corners, size_)) return fail(why);
-    const float* range = corners == 1 ? limits_.pointSizeRange : limits_.lineWidthRange;
-    if (size_ != 1 && (!thick_[corners - 1] || size_ < range[0] || size_ > range[1])) return fail(corners == 1 ? "points of this size on this graphics card" : "lines of this width on this graphics card");
-    if (corners == 1) return true;
+    if (corners == 1) return size_ == 1 || (thick_[0] && size_ >= limits_.pointSizeRange[0] && size_ <= limits_.pointSizeRange[1]) || fail("points of this size on this graphics card");
     int mode;
     if (!line_mode(size_, mode)) return false;
-    if (mode < 0) return fail("lines on this graphics card differ from the console's");
-    if (mode && packet.bindings.alpha_to_mask) return fail("alpha to mask for lines on this graphics card");   // Vulkan does not allow it
+    if (mode == REFUSED) return fail("lines on this graphics card differ from the console's");
+    // Vulkan has no alpha to mask for Bresenham lines, and its near and far limits are only switched off together.
+    const auto& b = packet.bindings;
+    by_pixel_ = mode < 0 || (mode && b.alpha_to_mask) || (b.clip >> 26 & 1) != (b.clip >> 27 & 1);
     return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,
