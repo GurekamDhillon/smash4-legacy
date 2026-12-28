@@ -2237,6 +2237,44 @@ void keep_going() {
 }
 // What headless --draw does with a frame, up to the file on disk.
 driver::Pictures* listening = nullptr;
+// Two frames are drawn, one is only looked at, and so on. The texel that the game changes meanwhile is there in the next picture.
+void drawn_windows() {
+  constexpr uint32_t PAPER = 0x19090000;
+  constexpr unsigned rounds = 16;
+  std::string why, windows = "0-1", wanted;
+  for (unsigned r = 1; r <= rounds; ++r) { const auto first = std::to_string(r * 3); windows += "," + first + "-" + std::to_string(r * 3 + 1); wanted += (r > 1 ? "," : "") + first; }
+  std::filesystem::remove_all("pictures");
+  driver::Pictures p;
+  p.windows.warm_up = 0;
+  check(p.windows.read(windows, rounds * 3 + 2, why) && p.open(card ? "card" : "cpu", wanted, why) && !p.outside(), "windows " + why);
+  listening = &p;
+  const auto before = gfx::sink;
+  gfx::sink = [](const uint32_t* w, size_t n) { listening->command(w, n); };
+  unsigned old = 0;
+  { Stage s;
+    for (uint32_t i = 0; i < 64; ++i) wr32(PAPER + i * 4, ppc::swapped(R));
+    sampling(PAPER, 0x1A, 2);
+    for (uint64_t f = 0; f < rounds * 3 + 2; ++f) {
+      p.drawing = p.windows.drawn(f);
+      if (p.drawing) p.before(f);
+      const uint32_t at = PAPER + uint32_t(f / 3 * 37 % 64) * 4;
+      if (f % 3 == 2) { wr32(at, G); call("GX2Invalidate", {0x42, PAPER, 256}); }
+      textured_full(s);
+      call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
+      const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+      p.command(swap, 1);
+      if (p.drawing) p.after(f); else p.skipped();
+      if (f % 3 || !f) continue;
+      std::vector<uint8_t> file(54 + SIDE * SIDE * 4);
+      if (FILE* in = std::fopen(("pictures/" + std::to_string(f) + "-tv.bmp").c_str(), "rb")) { if (std::fread(file.data(), 1, file.size(), in) != file.size()) file.assign(file.size(), 0); std::fclose(in); }
+      unsigned green = 0;
+      for (size_t i = 54; i < file.size(); i += 4) green += file[i + 1] == 255 && !file[i + 2];
+      old += green != f / 3;                                         // one more in each round
+    } }
+  gfx::sink = before; listening = nullptr;
+  check(!old && p.saved == rounds, "what changed while nothing was drawn is seen when drawing goes on: " + std::to_string(old) + " old pictures");
+  check(std::all_of(p.windows.all.begin(), p.windows.all.end(), [](const auto& w) { return w.frames == 2; }), "each window counts its frames");
+}
 void picture_files() {
   namespace fs = std::filesystem;
   const fs::path back = fs::current_path(), folder = fs::temp_directory_path() / ("s4-pictures-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -2272,6 +2310,7 @@ void picture_files() {
   fs::remove_all("pictures"); fs::create_directory("pictures/"); fs::create_directory("pictures/9-tv.bmp");
   p.after(9);
   check(p.saved == 1 && p.unwritten == 1, "a file that cannot be written is noticed");
+  drawn_windows();
   fs::current_path(back); fs::remove_all(folder);
 }
 // The picture on its way to a window. Here nobody sees it, but the card goes through every step.
