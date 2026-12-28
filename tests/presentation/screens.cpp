@@ -71,6 +71,35 @@ void practice_availability() {
         CHECK(fits(now(h)));
     }
 }
+void missing_stages() {
+    Content content;
+    const auto stages = content.list;
+    content.list.clear();
+    Host h(content);
+    go(h, {PAD_A, PAD_A});
+    h.tap(PAD_A, PAD_A);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        h.tap(PAD_PLUS, 0);
+        const auto calls = content.calls;
+        h.step();
+        const auto v = preview(h.menus);
+        CHECK(v.place == Place::Fighters && !v.can_continue && v.can_retry_stages);
+        CHECK(fighter_status(v).id == "No stages. Press Start to retry");
+        CHECK(content.calls == calls);
+    }
+    h.held.player[1].kind = PadKind::None;
+    h.step();
+    CHECK(fighter_status(preview(h.menus)).id == "Player 2: connect a controller");
+    h.held.player[1].kind = PadKind::Pro;
+    h.step();
+    if (preview(h.menus).players[1].state == PlayerPanel::Choosing) h.tap(0, PAD_A);
+    CHECK(preview(h.menus).can_retry_stages);
+    content.list = stages;
+    h.tap(0, PAD_PLUS);
+    CHECK(h.menus.place() == Place::Stages && !preview(h.menus).can_retry_stages);
+    h.tap(0, PAD_B);
+    CHECK(fighter_status(preview(h.menus)).id == "Press Start to choose a stage");
+}
 void fighter_status_line() {
     const auto status = [](Host& h) { return fighter_status(preview(h.menus)).id; };
     const auto plug = [](Host& h, bool one, bool two) {
@@ -288,6 +317,7 @@ void any_frame() {
 
 int main() {
     return run_cases("screen", {{"title and main menu", title_and_main}, {"practice availability", practice_availability},
-        {"fighter select status", fighter_status_line}, {"options", option_pages}, {"replays", replay_rows}, {"stage select", stage_grid}, {"hidden stage", hidden_stage},
+        {"fighter select status", fighter_status_line}, {"missing stages", missing_stages},
+        {"options", option_pages}, {"replays", replay_rows}, {"stage select", stage_grid}, {"hidden stage", hidden_stage},
         {"results", after_a_game}, {"any frame", any_frame}});
 }

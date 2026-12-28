@@ -195,6 +195,7 @@ inline Sprite fighter_status(const Preview& v) {
     }
     const auto player = [](int i) { return "Player " + std::to_string(i + 1); };
     if (v.can_continue) s.id = "Press Start to choose a stage";
+    else if (v.can_retry_stages) s.id = "No stages. Press Start to retry";
     else if (absent.size() == PORTS) s.id = v.practice ? "Connect a controller" : "Connect two controllers";
     else if (!absent.empty() && !v.practice) s.id = player(absent[0]) + ": connect a controller";
     else if (choosing.size() == PORTS) s.id = "Both players: press A when ready";

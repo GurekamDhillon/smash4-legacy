@@ -55,6 +55,7 @@ struct Preview {
     bool practice_available = false;                // uses the same rule as main menu navigation
     bool practice = false;                          // on fighter select: one player is enough
     bool can_continue = false;                      // on fighter select: Start goes on to the stages
+    bool can_retry_stages = false;                  // on fighter select: the last Start found no stage, and another one looks again
     bool operator==(const Preview&) const = default;
 };
 
@@ -86,6 +87,7 @@ inline Preview preview(const Menus& menus) {
     case Place::Fighters:
         out.practice = menus.practice();
         out.can_continue = menus.can_continue();
+        out.can_retry_stages = menus.can_retry_stages();
         break;
     case Place::Stages:
         out.stage.pick = menus.stage_screen().view();
