@@ -281,7 +281,7 @@ class Verdict(Folder):
         change(run)
         args = argparse.Namespace(where="card", frames=frames, fixture=False, script_is_known=True, gamepad=False, sample_only=False, timed_match=False, static=[], black=[], before=None, same_as=None, shares_start_with=None)
         vars(args).update(k)
-        lines = ["drawing on A Card", "DRAWN 90 of 100 draws, 5 streamed vertices, 1.0 s spent drawing", "APPROXIMATE 4 draws with an anisotropic filter", "SINCE frame 1501 left out: something", *console]
+        lines = ["drawing on A Card", "DRAWN 90 of 100 draws, 5 streamed vertices, 1.0 s spent drawing", "APPROXIMATE 4 draws with an anisotropic filter or four texels of exchanged channels", "SINCE frame 1501 left out: something", *console]
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             result = card_check.verdict(run, args, code, SCRIPT, list(samples), lines)
