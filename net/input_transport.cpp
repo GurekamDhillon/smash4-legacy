@@ -137,7 +137,8 @@ void InputTransport::build_sample(int32_t target, const uint8_t pad[kPadWireSize
   w.i32(base_ + target);
   w.u8(0);   // the sender's slot: one remote player today, so it is not needed to tell them apart
   w.bytes(pad, kPadWireSize);
-  w.u32(++sample_revision_);   // its place in this side's order (bytes a build before it sends as zero)
+  if (++sample_revision_ == 0) ++sample_revision_;  // zero denotes an unversioned sender
+  w.u32(sample_revision_);
   static const uint8_t reserved[kSampleSize - 19] = {};
   w.bytes(reserved, sizeof reserved);
   ++stats_.samples_sent;
@@ -340,10 +341,15 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       }
       if (wire <= base_ || wire - base_ >= kGameFrameSpan) { ++stats_.other_game; return true; }
       const int32_t frame = wire - base_;
-      if (frame <= remote_latest_ || frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
+      if (frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
       if (!host::pad_wire::valid(pad)) break;
       if (frame <= resume_after_ ||
           (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_)) {
+        ++stats_.samples_ignored;
+        return true;
+      }
+      if (frame <= remote_latest_) {
+        samples_.retire_revision(revision);
         ++stats_.samples_ignored;
         return true;
       }

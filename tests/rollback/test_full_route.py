@@ -44,7 +44,8 @@ class RouteTests(unittest.TestCase):
         for name in ("image","proof"):
             (p/name).write_bytes(b"test"+name.encode())
         self.script = p/"input"
-        self.script.write_text("s4 input script 1\n20 1 pro a 0 0 0 0 0 0\n21 2 gamepad x 0 0 0 0 0 0\n")
+        self.script.write_text("s4 input script 1\n19 2 gamepad none 0 0 0 0 0 0\n"
+                               "20 1 pro a 0 0 0 0 0 0\n21 2 gamepad x 0 0 0 0 0 0\n")
         self.args = argparse.Namespace(game=str(self.game),image="private/image",script="private/input",
             bin_dir="private/bin",review="private/review.json",out="private/new")
         self.review = dict(first=20,last=10025,sweepFirst=21,stride=23,completeBase=True,playable=True,
@@ -101,7 +102,8 @@ class RouteTests(unittest.TestCase):
                       task7_accepted=False, first_confirmed=20, last_confirmed=10019,
                       straight_processes=2, differences=0, confirmed=10000,
                       replayed_endpoints=10000, headless={"revision":"abc","build":"clang config=Release"},
-                      changed_draws=12, load_plus_seven_ms={"max":30,"private":str(self.root)})
+                      changed_draws=12, load_plus_seven_ms=dict(samples=10000,p50=2,p95=5,p99=8,
+                                                               max=30,at_or_over_12=1,private=str(self.root)))
         def times(maximum, misses):
             return dict(samples=60, min=1, p50=6, p95=9, p99=maximum, max=maximum,
                         at_or_over_12=misses, private=str(self.root))
@@ -146,6 +148,15 @@ class RouteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"incomplete trial"):
                 route.execute(self.args)
             self.assertEqual(launched.call_count,16)
+            for n, bad in enumerate((dict(changed_draws=0), dict(changed_draws=True),
+                                     dict(changed_draws=10001), dict(load_plus_seven_ms=times(11,0)),
+                                     dict(load_plus_seven_ms={"max":1}),
+                                     dict(load_plus_seven_ms={**report["load_plus_seven_ms"], "at_or_over_12":0}))):
+                self.args.out = f"private/bad-trial-{n}"
+                output = self.root / self.args.out
+                with patch.dict(report, confirmed=10000, **bad), self.assertRaisesRegex(ValueError, "trial"):
+                    route.execute(self.args)
+                self.assertEqual(launched.call_count, 17+n)
 
     def test_separate_proof_cannot_alias_input(self):
         proof = self.root/"private/alias"
@@ -277,6 +288,42 @@ class RouteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid script"):
                 sample(f"21 2 pro {buttons} 0 0 0 {axes} 0\n")
         self.assertFalse(sample("21 2 pro a+x -100 100 0 +05 0 100\n")["task7_accepted"])
+
+    def test_both_seats_active_before_lookahead_and_connected_through_it(self):
+        original = self.script.read_text()
+        def run(text):
+            self.script.write_text(text)
+            return self.plan(script_sha256=route.digest(self.script))
+        neutral = "21 +02 gamepad none +00 -0 0 0 0 0\n"
+        for bad in (original + neutral, original.replace("gamepad x", "gamepad plus+home"),
+                    original.replace("pro a", "pro none"), original.replace("21 2", "10020 2"),
+                    original.replace("19 2", "21 2").replace("20 1", "21 1"),
+                    original + "10025 1 none none 0 0 0 0 0 0\n"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "both players"):
+                run(bad)
+        # Last confirmed tick counts. An unplug after the lookahead is irrelevant.
+        for sample in ("gamepad none -70 0 0 0 0 0", "gamecube none 0 0 0 0 0 60"):
+            run(original + neutral + f"10019 2 {sample}\n10026 1 none none 0 0 0 0 0 0\n")
+
+    def test_reader_visible_samples(self):
+        original = self.script.read_text()
+        def run(text):
+            self.script.write_text(text)
+            return self.plan(script_sha256=route.digest(self.script))
+        # Slot 2 carries a GamePad over from preroll. Only a final assignment
+        # at the same tick can avert a hidden pad on that first reviewed tick.
+        conflict = original.replace("20 1 pro", "20 1 gamepad")
+        for bad in (conflict, original + "10025 1 gamepad a 0 0 0 0 0 0\n"):
+            with self.assertRaisesRegex(ValueError, "one GamePad"):
+                run(bad)
+        run(conflict.replace("21 2", "20 1 pro a 0 0 0 0 0 0\n21 2"))
+        for sample in ("gamepad none 0 0 0 0 100 0", "pro none 0 0 0 0 0 90",
+                       "gamecube zl+sl+sr 0 0 0 0 0 0", "gamecube none 0 0 -1 1 0 0"):
+            with self.subTest(sample=sample), self.assertRaisesRegex(ValueError, "both players active"):
+                run(original + f"21 2 {sample}\n")
+        for sample in ("gamecube none 0 0 -2 0 0 0", "gamecube zr 0 0 0 0 0 0",
+                       "gamecube none 1 0 0 0 0 0", "pro zl 0 0 0 0 0 0"):
+            run(original + f"21 2 {sample}\n")
 
     def test_runtime_script_shape(self):
         original = self.script.read_text()

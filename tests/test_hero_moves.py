@@ -81,6 +81,34 @@ class TestMoves(unittest.TestCase):
         f.data[g] = f.data[g].replace(words(*moves.CLEAR), words(1, 2), 1)
         checks = moves.summarize([f.inspect()])
         self.assertEqual((checks["signature_review"], checks["linked"]), (1, 5))
+        self.assertEqual(checks["review_landing_absent"], 1)
+
+    def test_landing_clear_cannot_complete_attack_or_double_count_review(self):
+        for pattern, kind in ((moves.CLEAR, "clear_only"), ((1, 2), "neither")):
+            with self.subTest(landing=kind):
+                f = Fixture("mario")
+                g = f.body+"game.bin"
+                original = f.data[g]
+                # Expand the directory to six entries and shift all five attacks.
+                entries = struct.iter_unpack(">II", original[16:56])
+                index = b"".join(words(key, off+8) for key, off in entries)
+                landing = zlib.crc32(("landingair"+moves.SIDES[0]).encode())
+                index += words(landing, len(original)+8)
+                attacks = original[56:].replace(words(*moves.CLEAR), words(1, 2), 1)
+                f.data[g] = b"ACMD"+words(2, 6, 0)+index+attacks+words(*pattern, moves.END)
+                params = bytearray(f.data[f.params])
+                params[18] = 0
+                f.data[f.params] = bytes(params)
+                row = f.inspect()
+                action = row["moves"][0]
+                self.assertEqual(action["landing_flag13_signature"], kind)
+                self.assertEqual(action["flag13_signature"], "set_only")
+                self.assertFalse(action["flag13_set_then_clear_signature"])
+                counts = moves.summarize([row])
+                self.assertEqual((counts["attack_timing_review"], counts["signature_review"],
+                                  counts["actions_for_review"]), (1, 1, 1))
+                self.assertEqual(counts["review_landing_absent"], 0)
+                self.assertEqual(counts["review_landing_no_markers"], int(kind == "neither"))
 
     def test_marker_order_without_execution_assumptions(self):
         for expected, pattern in (("set_only", moves.SET), ("clear_only", moves.CLEAR),
