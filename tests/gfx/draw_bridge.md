@@ -195,7 +195,7 @@ A depth target can be one slice of several or one side of a cube, with its banks
 turned as for colors.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
-loops counted by a loop constant, subroutines, textures
+subroutines, textures
 with several samples or several cubes, a slice chosen by a fraction, adjacency, points
 with a size from the vertex program, drawing into thick tiles, dual-source blending and
 logic operations. What a game might still ask for, as we judge it without having seen one do it:
@@ -203,8 +203,10 @@ logic operations. What a game might still ask for, as we judge it without having
 | Refused as | Would come from | Likely? |
 |---|---|---|
 | `unsupported raster state` | A geometry shader: particles or outlines | Possible, and the largest gap |
-| `unsupported control flow` | A loop with a constant number of turns that the compiler did not unroll, a subroutine | Possible in blurs and lights |
-| `relative ALU write ...` | An array of temporary values that is written by index. Reading one works | Possible, rare |
+| `unsupported control flow` | A subroutine, or an instruction for geometry shaders | Rare |
+| `loop index that may be negative`, `loop index outside a loop that has one` | A loop that counts down through a table, or an index used in a loop of the other two kinds | Rare |
+| `loops with too many turns` | More than 4096 turns for all the loops around each other, multiplied | Very rare |
+| `relative ALU write outside the registers` | A table of temporary values with an index past its end (CPU only: the card writes nothing) | Rare |
 | `unsupported OP2 n`, `unsupported OP3 n` | Integer division, `lit`, predicates that push | Possible, rare |
 | `color target layout or memory` | Drawing into a 3D texture, which GX2 gives thick tiles: a color table | Possible, once a scene |
 | `flat color of four corners or more` | Quads with an input that is not interpolated | Rare |
@@ -218,6 +220,14 @@ logic operations. What a game might still ask for, as we judge it without having
 | `a rectangle ...`, `polygon offset by the slope of a line` | See above | Very rare |
 | `a level from the screen in a vertex program` | A shader that forgot its level, with a sampler that adds one | Very rare |
 | `more textures and samplers together than bindings` | More than 18 pairs in one program | Very rare |
+
+Loops count by a constant (`LOOP_START`, `LOOP_START_NO_AL`) or go round until a break
+(`LOOP_START_DX10`). The constants are the `GX2LoopVar`s of the shader: turns in bits 0 to
+11, the first index in 12 to 23, what a turn adds to it from 24 on. No turns skips the
+loop. Mesa's 0x1000FFF for "4095 turns, step 1" fits that order. Whether the last two have a sign is not known here, so an index with their highest bit
+is refused; the count alone works. Only `LOOP_START` has an index, for operands and results.
+That the place in a `GX2LoopVar` is in bytes follows decaf (`gx2_shaders.cpp`), where it is
+added to a register's address. No game has confirmed it.
 
 `FETCH4` (instruction 15) gives one channel of the four texels that a filter would mix.
 AMD's R700 manual only names it, so the rules come from other places:

@@ -1134,6 +1134,7 @@ void setting(const char* name, const char* value) {
 void streams();
 void vertex_textures();
 void three_corners();
+void rectangle_sources();
 void line_modes() {
   if (!card) return;
   const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
@@ -1165,7 +1166,7 @@ void line_modes() {
       bool ok = p;
       for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], seen && i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
       check(ok, name + ": a line with alpha to mask, " + (seen ? "all of it" : "nothing of it")); }
-    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); three_corners(); }
+    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); three_corners(); rectangle_sources(); }
     card = other;
   }
   setting("S4_LINES", before.c_str());
@@ -2180,6 +2181,62 @@ void tables_in_registers() {
     each_pixel(s, "a table in registers", [&](uint32_t x, uint32_t) { const uint32_t one[] = {64, 128, 255}; return (twice ? one[x / 4] : one[(2 * x + 1) * 3 / 16]) << 24 | 0xFF; }); }
   set(PS, {0});
 }
+// Loops that count by a constant, their index, and results whose register is worked out.
+void counted_loops() {
+  constexpr uint32_t LAST = 1u << 31, WRITE = 1u << 4, MOVE = 25u << 7, ADD = 0, TO_ADDRESS = 22u << 7, MOVED = 512, INDEX = 4u << 26, TO_MOVED = 1u << 28, VARS = 0x19081000;
+  constexpr uint32_t WITH_INDEX = 4u << 23, WITHOUT = 7u << 23, BREAKS = 6u << 23, CLOSE = 5u << 23, RED = 0 | 4u << 3 | 4u << 6 | 5u << 9;
+  auto loop = [](uint32_t turns, uint32_t first, uint32_t step) { return turns | first << 12 | step << 24; };
+  auto place = [](uint32_t x) { return float(2 * x + 1) / 16; };
+  auto half = [](float v) { return std::bit_cast<uint32_t>(v); };
+  // The program: a clause before the loops, the flow given here, and a color from r5.x
+  uint32_t flow = 0, at = 0;
+  auto begin = [&] { flow = PIXEL_CODE; at = PIXEL_CODE + 16; };
+  auto clause = [&](std::initializer_list<std::pair<uint32_t, uint32_t>> words, uint32_t type = 8) {
+    code(flow++, at - PIXEL_CODE, type << 26 | uint32_t(words.size() - 1) << 18); for (const auto& [a, b] : words) code(at++, a, b); };
+  auto open = [&](uint32_t kind, uint32_t constant) { code(flow++, 0, kind | constant << 3); return flow - PIXEL_CODE; };
+  auto close = [&](uint32_t start) { code(flow++, start, CLOSE); };
+  auto finish = [&](uint32_t registers = 12) { code(flow++, 5u << 15, DONE | END | RED); set(PS, {registers}); set(PS + 0xA4, {(at - PIXEL_CODE) * 8, PROG + PIXEL_CODE * 8, 0}); set(PS + 0xD0, {0, 0}); };
+  auto constants = [&](std::initializer_list<uint32_t> words) { set(VARS, words); set(PS + 0xC8, {uint32_t(words.size() / 2), VARS}); };
+  auto all = [](uint32_t red) { return [red](uint32_t, uint32_t) { return red << 24 | 0xFF; }; };
+  const std::pair<uint32_t, uint32_t> clear{248 | LAST, WRITE | MOVE | 5u << 21}, literal_eighth{half(.125f), 0}, one_more{5 | 253u << 13 | LAST, WRITE | ADD | 5u << 21};
+  // Turns: none, some, and a pixel that leaves early. The same program with another constant is another result.
+  for (const uint32_t kind : {WITH_INDEX, WITHOUT}) for (const uint32_t turns : {0u, 1u, 5u, 8u}) {
+    Stage s; begin(); constants({4, loop(1, 0, 1), 12, loop(turns, 0, 1)});
+    clause({clear}); const uint32_t start = open(kind, 3); clause({one_more, literal_eighth}); close(start); finish(); quad(0, 1, 0, 0);
+    each_pixel(s, "a loop of " + std::to_string(turns) + " turns", all(uint32_t(float(turns) / 8 * 255 + .5f))); }
+  { Stage s; begin(); constants({0, loop(8, 0, 1)});                   // stay while x > sum
+    clause({clear}); const uint32_t start = open(WITH_INDEX, 0); clause({{0 | 5u << 13 | LAST, 33u << 7 | 4}}, 14); clause({one_more, literal_eighth}); close(start); finish(); quad(0, 1, 0, 0);
+    each_pixel(s, "a loop that counts and is left early", [&](uint32_t x, uint32_t) { return uint32_t(float(x + 1) / 8 * 255 + .5f) << 24 | 0xFF; }); }
+  { Stage s; begin(); constants({0, loop(2, 0, 1), 4, loop(3, 0, 1)}); // 2 * 3 turns of the inner one, which starts again each time
+    clause({clear}); const uint32_t outer = open(WITH_INDEX, 0), inner = open(WITH_INDEX, 1); clause({one_more, literal_eighth}); close(inner); close(outer); finish(); quad(0, 1, 0, 0);
+    each_pixel(s, "a loop in a loop", all(191)); }
+  // r6 to r8 get 1/8, 2/8, 3/8 by the index 0, 1, 2 or 2, 4 (r6 + index), and are read again by it
+  { Stage s; begin(); constants({0, loop(3, 1, 2)});                   // index 1, 3, 5: r7, r9, r11
+    clause({clear, {248 | LAST, WRITE | MOVE | 4u << 21}, {249 | LAST, WRITE | MOVE | 6u << 21}, {249 | LAST, WRITE | MOVE | 8u << 21}, {249 | LAST, WRITE | MOVE | 10u << 21}});
+    const uint32_t start = open(WITH_INDEX, 0);
+    clause({{4 | 253u << 13 | LAST, WRITE | ADD | 4u << 21}, literal_eighth, {4 | INDEX | LAST, WRITE | MOVE | 6u << 21 | TO_MOVED}, {5 | (6 | MOVED) << 13 | INDEX | LAST, WRITE | ADD | 5u << 21}});
+    close(start); clause({{5 | 11u << 13 | 1u << 25 | LAST, WRITE | ADD | 5u << 21}}); finish(); quad(0, 1, 0, 0);      // 1 + 2 + 3 less r11 = 3
+    each_pixel(s, "registers by the index of a loop", all(uint32_t(3.f / 8 * 255 + .5f))); }
+  // By an address register: x * 3 says which of r1 to r3 becomes 1. The rest stay 0.25 and r5 is r2.
+  for (const uint32_t registers : {0u, 6u}) { Stage s; begin();
+    clause({{253 | LAST, WRITE | MOVE | 1u << 21}, {half(.25f), 0}, {1 | LAST, WRITE | MOVE | 2u << 21}, {1 | LAST, WRITE | MOVE | 3u << 21}, {0 | LAST, TO_ADDRESS}, {249 | LAST, WRITE | MOVE | 1u << 21 | TO_MOVED}, {2 | LAST, WRITE | MOVE | 5u << 21}});
+    finish(registers); quad(0, 3, 0, 0);
+    each_pixel(s, "a register written by a number", [&](uint32_t x, uint32_t) { return (uint32_t(place(x) * 3) == 1 ? 255u : 64u) << 24 | 0xFF; }); }
+  // The same under a predicate: only where x > 0.5
+  { Stage s; begin();
+    clause({{248 | LAST, WRITE | MOVE | 1u << 21}, {248 | LAST, WRITE | MOVE | 2u << 21}, {249 | LAST, TO_ADDRESS}, {0 | 252u << 13 | LAST, 33u << 7 | 8}, {249 | 3u << 29 | LAST, WRITE | MOVE | 1u << 21 | TO_MOVED}, {2 | LAST, WRITE | MOVE | 5u << 21}});
+    finish(6); quad(0, 1, 0, 0); each_pixel(s, "a register written by a number under a predicate", [](uint32_t x, uint32_t) { return x > 3 ? R : K; }); }
+  // What stays refused
+  auto refused = [&](const std::string& why, uint32_t kind, uint32_t constant, std::initializer_list<uint32_t> given, bool uses) {
+    Stage s; begin(); constants(given); clause({clear}); const uint32_t start = open(kind, constant);
+    if (uses) clause({{249 | INDEX | LAST, WRITE | MOVE | 5u << 21 | TO_MOVED}}); else clause({one_more, literal_eighth});
+    close(start); finish(); quad(0, 1, 0, 0); s.refused(why); };
+  refused("loop constant that the shader does not give", WITH_INDEX, 2, {4, loop(1, 0, 1)}, false);
+  refused("loop index outside a loop that has one", WITHOUT, 1, {4, loop(1, 0, 1)}, true);
+  refused("loop index that may be negative", WITH_INDEX, 1, {4, loop(1, 0, 255)}, true);
+  { Stage s; begin(); constants({0, loop(100, 0, 1)}); clause({clear}); const uint32_t outer = open(WITH_INDEX, 0), inner = open(WITH_INDEX, 0); clause({one_more, literal_eighth}); close(inner); close(outer); finish(); quad(0, 1, 0, 0); s.refused("loops with too many turns"); }
+  set(PS, {0}); set(PS + 0xC8, {0, 0});
+}
 void vertex_textures() {
   constexpr uint32_t IMG = 0x190B0000, PAPER = 0x190C0000, LEVELS = 0x190D0000;
   constexpr auto SET = "GX2SetVertexTexture"; constexpr auto SAMPLER = "GX2SetVertexSampler";
@@ -2338,6 +2395,21 @@ void three_corners() {
   { Stage s; call("GX2SetPointSize", {}, {4, 2}); put({{4, 4}}, 0, 1, red); draw(1, 1); each_pixel(s, "a point of four by two pixels", [](uint32_t x, uint32_t y) { return x > 1 && x < 6 && y > 2 && y < 5 ? R : K; }); }
   { Stage s; call("GX2SetPointSize", {}, {4000, 4000}); put({{0, 0}}, 0, 1, red); draw(1, 1); s.expect(R, R, "a point of 4000 pixels"); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(MORE + i, 0);
+}
+// What the card gets from the processor: rectangles always show their front, whichever way their corners go, and a vertex
+// program for them reads its textures from guest memory, so what was just drawn has to be there.
+void rectangle_sources() {
+  for (int way = 0; way < 4; ++way) {
+    Stage s; depth_buffer(0x11, 0); call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5}); call("GX2SetDepthStencilControl", {0, 0, 7, 1, 1, 7, 2, 2, 2, 0, 0, 0, 0});     // always in front, never behind
+    const float x = way & 1 ? 1.f : -1.f, y = way & 2 ? -1.f : 1.f; const float at[3][2] = {{x, y}, {x, -y}, {-x, y}};
+    for (int i = 0; i < 3; ++i) floats(VERTS + i * 32, {at[i][0], at[i][1], 0, 1, 1, 0, 0, 1});
+    call("GX2DrawEx", {17, 3, 0, 1}); s.expect(R, R, "a rectangle shows its front, way " + std::to_string(way)); }
+  auto draw = [](float w) { for (int i = 0; i < 3; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, 3.5f / 8, 5.5f / 8, 0, w}); call("GX2DrawEx", {17, 3, 0, 1}); };
+  { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); call("GX2ClearColor", {OWN_TEX}, {0, 1, 0, 1}); call("GX2SetVertexShader", {VS}); Stage::plain();
+    picture_at("GX2SetVertexTexture", TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at("GX2SetVertexSampler", 0, 0, 2); vertex_fetches({{FIRST_LEVEL}}); draw(0); s.expect(G, G, "a finished picture in a vertex program for a rectangle"); }
+  { Stage s; depth_buffer(0x80E, 0, 1, .5); picture_at("GX2SetVertexTexture", TEX, ZIMAGE, 0x80E, 4, SIDE, 4); sampler_at("GX2SetVertexSampler", 0, 0, 2);
+    vertex_fetches({{FIRST_LEVEL, 0, 0 | 7u << 3 | 7u << 6 | 5u << 9}}); draw(0); s.expect(0x800000FF, 0x800000FF, "a depth buffer in a vertex program for a rectangle"); }
+  for (uint32_t i = 0; i < 0x1000; i += 4) wr32(0x19050000 + i, 0);
 }
 // A row of depth buffers, as shadows of several distances use them: cleared and drawn one by one, then compared in one texture.
 void depth_slices() {
@@ -3002,7 +3074,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"tables in registers", tables_in_registers}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"tables in registers", tables_in_registers}, {"counted loops", counted_loops}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();
