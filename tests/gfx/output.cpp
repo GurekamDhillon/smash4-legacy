@@ -1134,6 +1134,7 @@ void setting(const char* name, const char* value) {
 void streams();
 void vertex_textures();
 void three_corners();
+void rectangle_sources();
 void line_modes() {
   if (!card) return;
   const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
@@ -1165,7 +1166,7 @@ void line_modes() {
       bool ok = p;
       for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], seen && i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
       check(ok, name + ": a line with alpha to mask, " + (seen ? "all of it" : "nothing of it")); }
-    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); three_corners(); }
+    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); vertex_textures(); three_corners(); rectangle_sources(); }
     card = other;
   }
   setting("S4_LINES", before.c_str());
@@ -2394,6 +2395,21 @@ void three_corners() {
   { Stage s; call("GX2SetPointSize", {}, {4, 2}); put({{4, 4}}, 0, 1, red); draw(1, 1); each_pixel(s, "a point of four by two pixels", [](uint32_t x, uint32_t y) { return x > 1 && x < 6 && y > 2 && y < 5 ? R : K; }); }
   { Stage s; call("GX2SetPointSize", {}, {4000, 4000}); put({{0, 0}}, 0, 1, red); draw(1, 1); s.expect(R, R, "a point of 4000 pixels"); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(MORE + i, 0);
+}
+// What the card gets from the processor: rectangles always show their front, whichever way their corners go, and a vertex
+// program for them reads its textures from guest memory, so what was just drawn has to be there.
+void rectangle_sources() {
+  for (int way = 0; way < 4; ++way) {
+    Stage s; depth_buffer(0x11, 0); call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5}); call("GX2SetDepthStencilControl", {0, 0, 7, 1, 1, 7, 2, 2, 2, 0, 0, 0, 0});     // always in front, never behind
+    const float x = way & 1 ? 1.f : -1.f, y = way & 2 ? -1.f : 1.f; const float at[3][2] = {{x, y}, {x, -y}, {-x, y}};
+    for (int i = 0; i < 3; ++i) floats(VERTS + i * 32, {at[i][0], at[i][1], 0, 1, 1, 0, 0, 1});
+    call("GX2DrawEx", {17, 3, 0, 1}); s.expect(R, R, "a rectangle shows its front, way " + std::to_string(way)); }
+  auto draw = [](float w) { for (int i = 0; i < 3; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, 3.5f / 8, 5.5f / 8, 0, w}); call("GX2DrawEx", {17, 3, 0, 1}); };
+  { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); call("GX2ClearColor", {OWN_TEX}, {0, 1, 0, 1}); call("GX2SetVertexShader", {VS}); Stage::plain();
+    picture_at("GX2SetVertexTexture", TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at("GX2SetVertexSampler", 0, 0, 2); vertex_fetches({{FIRST_LEVEL}}); draw(0); s.expect(G, G, "a finished picture in a vertex program for a rectangle"); }
+  { Stage s; depth_buffer(0x80E, 0, 1, .5); picture_at("GX2SetVertexTexture", TEX, ZIMAGE, 0x80E, 4, SIDE, 4); sampler_at("GX2SetVertexSampler", 0, 0, 2);
+    vertex_fetches({{FIRST_LEVEL, 0, 0 | 7u << 3 | 7u << 6 | 5u << 9}}); draw(0); s.expect(0x800000FF, 0x800000FF, "a depth buffer in a vertex program for a rectangle"); }
+  for (uint32_t i = 0; i < 0x1000; i += 4) wr32(0x19050000 + i, 0);
 }
 // A row of depth buffers, as shadows of several distances use them: cleared and drawn one by one, then compared in one texture.
 void depth_slices() {
