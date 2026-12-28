@@ -257,6 +257,11 @@ class Judge(Folder):
         kind, said, first = self.judge(selection)
         self.assertEqual((kind, first), ("the selection", (12980, "still on the selection in every picture of the rematch")), said)
 
+    def test_match_evidence_must_be_consecutive(self):
+        kind, said, first = self.judge(lambda f: match(f) if f in (13430, 13650, 13955) else stage_screen(f))
+        self.assertIsNotNone(first, said)
+        self.assertNotEqual(kind, "a match", said)
+
     def test_other_ways_to_get_stuck(self):
         for scene, want, words in ((lambda f: black(f) if f > 13000 else selection(f), ("black", 13010), "black to the end"),
                                    (lambda f: stage_screen(f) if f > 13000 else selection(f), ("the stage screen", 13010), "ends in the stage screen"),
@@ -276,6 +281,8 @@ class Judge(Folder):
         kind, said, first = self.judge(match, samples, route=route, before=seen)
         self.assertNotEqual(kind, "a match", said)
         self.assertIsNotNone(first)
+        kind, said, first = self.judge(lambda f: selection(f) if f >= 6000 else match(f), samples, route=route, before=seen)
+        self.assertIsNotNone(first, "a later selection cannot turn an earlier match into a rematch: " + said)
         kind, said, first = self.judge(match, samples, route=route, before=lambda f: selection(f) if f > 4300 else seen(f))
         self.assertEqual((kind, first), ("a match", None), said)
 
@@ -389,6 +396,11 @@ class TheEnd(Folder):
         for end, words in ((second_results, "the results"), (lambda f: black(f) if f > 22700 else second_results(f), "black"), (lambda f: stage_screen(f) if f > 22700 else second_results(f), "the stage screen")):
             kind, said, first = self.judge(ending(end))
             self.assertEqual((kind, first), ("the results", (25500, "the results came, and the selection after them did not: the run ends in " + words)), said)
+
+    def test_results_before_time_expires_do_not_confirm_a_full_match(self):
+        kind, said, first = self.judge(ending(lambda f: second_results(f) if f < 19500 else selection(f), 17500))
+        self.assertIsNotNone(first, said)
+        self.assertNotIn("hint: the second match ended,", said)
 
     def test_other_ends(self):
         other = lambda f: ((200, 40, 40), tiles(41, 40, 170))
