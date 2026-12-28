@@ -229,7 +229,7 @@ public:
     const auto& d = packet.draw;
     const Phases::In timing(&phases, Phases::Shaders);
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
-    ++serial_;
+    ++serial_; approximate = false;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     const unsigned corners = Primitives::corners(d.shape);
@@ -271,7 +271,7 @@ public:
     std::array<Image*, DrawPacket::sampler_slots> sampled{};
     phases.enter(Phases::Textures);
     for (unsigned i = 0; i < DrawPacket::sampler_slots; ++i) if (pixel->from.textures[i]) {
-      if (!texture(packet, i, pixel->from.samplers[i], pixel->from.compared[i], to, views[i], sampled[i])) return false;
+      if (!texture(packet, i, pixel->from, to, views[i], sampled[i])) return false;
     }
 
     // Targets
@@ -1696,12 +1696,18 @@ private:
     return i;
   }
 
-  bool texture(const DrawPacket& packet, unsigned slot, unsigned sampler, bool compared, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
+  bool texture(const DrawPacket& packet, unsigned slot, const latte::Translation& code, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
+    const unsigned sampler = code.samplers[slot];
+    const bool compared = code.compared[slot];
     latte::Sampler s;
     s.later = true;                                                    // the bytes only when they are needed
     const auto& words = packet.bindings.stages[1].textures[slot];
     if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory)) return fail(s.fault);
     if (const char* why = beyond(s)) return fail(why);
+    if (code.four[slot] && s.exchanged()) {                            // FETCH4 takes the channels as they are stored
+      if (code.other[slot]) return fail("four texels of a texture with other channels first");
+      s.channels_ = {0, 1, 2, 3}; approximate = true;
+    }
     const auto& top = s.levels_[0];
     // What the picture on the card has to be. Formats it does not have become wider ones.
     VkFormat format = format_of(s.format_);

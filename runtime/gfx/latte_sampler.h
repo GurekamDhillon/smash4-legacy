@@ -41,6 +41,7 @@ public:
   Kind kind() const { return kind_; }
   bool cube() const { return kind_ == CUBE; }
   bool line() const { return line_; }
+  bool exchanged() const { return channels_[0] != 0; }    // the game's first channel is not the first one stored
   std::array<float, 2> shift{};                  // texels of whichever level is read, added to where it is read
   // One texel by its number, as the game sees it.
   bool load(uint32_t x, uint32_t y, uint32_t z, uint32_t index, Pixel& out) const {
@@ -156,6 +157,21 @@ public:
     std::copy_n(values, 4, out.begin());
     return true;
   }
+  // FETCH4: the first channel stored in each of the four texels a filter mixes, whatever the sampler's filter. They come in
+  // the chip's own order: right of the first one, below it, across, the first one itself. x, y: in texels of the first level.
+  // The chip keeps eight bits of the fraction and rounds, so the last 1/512 before a texel belongs to that texel already.
+  // Sources: tests/gfx/draw_bridge.md.
+  static constexpr float four_from = 1.f / 512 - .5f;
+  static constexpr int four_at[4][2] = {{1, 0}, {0, 1}, {1, 1}, {0, 0}};
+  bool four(float x, float y, float third, Pixel& result) const {
+    if (!count_ || line_ || (kind_ != FLAT && kind_ != STACK) || !std::isfinite(third)) return false;
+    if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1 << 22 || std::abs(y) > 1 << 22) return false;
+    const auto& l = levels_[0];
+    const auto layout = plane(l, kind_ == STACK ? stacked(third) - l.from : 0);
+    const int i = int(std::floor(x + (shift[0] + four_from))), j = int(std::floor(y + (shift[1] + four_from)));
+    for (unsigned k = 0; k < 4; ++k) if (!first_of(l, layout, i + four_at[k][0], j + four_at[k][1], result[k])) return false;
+    return true;
+  }
   // lod: 0 when one texel of the first level covers one pixel. reference: depth to compare with, or null.
   // Cube: u and v go from 1 to 2 across a face, the way shaders make them from the CUBE instruction.
   // third: the side of a cube, the number of a slice, or the place from the first slice to the last.
@@ -165,7 +181,7 @@ public:
     if (cube()) {
       if (!(third >= 0 && third < 5.5f) || !std::isfinite(u) || !std::isfinite(v)) return false;
       chosen_ = unsigned(third + .5f); u -= 1; v -= 1;
-    } else if (kind_ == STACK) chosen_ = first_ + unsigned(std::clamp(std::nearbyint(third), 0.f, float(last_ - first_)));
+    } else if (kind_ == STACK) chosen_ = stacked(third);
     else if (kind_ == VOLUME && std::abs(third) > 32768) return false;
     third_ = third;
     if (!count_ || !std::isfinite(u) || !std::isfinite(v) || std::abs(u) > 32768 || std::abs(v) > 32768) return false;
@@ -217,6 +233,7 @@ private:
     return names[format & 63].data();
   }
 
+  unsigned stacked(float third) const { return first_ + unsigned(std::clamp(std::nearbyint(third), 0.f, float(last_ - first_))); }
   // Which texel, or -1 for the border.
   static int coordinate(int i, int extent, unsigned mode) {
     switch (mode) {
@@ -402,6 +419,15 @@ private:
     if (!reference) for (unsigned c = 0; c < 4; ++c) result[c] = values[channels_[c]];
     else result = {holds(compare_, *reference, values[0]) ? 1.f : 0.f, 0, 0, 1};
     return true;
+  }
+  // The first channel stored, whichever ones the game asks for.
+  bool first_of(const Level& l, const aperture::Addressing& layout, int x, int y, float& result) const {
+    const int u = coordinate(x, int(l.width), wrap_x_), v = coordinate(y, int(l.height), wrap_y_);
+    float values[6];
+    if (u < 0 || v < 0) { result = border_ == 2 ? 1.f : 0.f; return true; }
+    if (!stored(l, layout, u, v, values)) return false;
+    result = srgb_ ? color::to_linear(values[0]) : values[0];
+    return std::isfinite(result);
   }
   bool texel(const Level& l, const aperture::Addressing& layout, int x, int y, Pixel& result, const float* reference) const {
     const int u = coordinate(x, int(l.width), wrap_x_), v = line_ ? 0 : coordinate(y, int(l.height), wrap_y_);

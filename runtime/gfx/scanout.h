@@ -84,6 +84,7 @@ public:
   virtual ~Card() = default;
   Phases phases;                                 // where the time of everything between DrawBridge and here goes
   virtual bool draw(const DrawPacket& packet, const CardDraw& to) = 0;
+  bool approximate = false;                      // something in the last draw follows a rule that is not proven
   virtual bool cpu_lines(const DrawPacket&) { return false; }
   virtual const char* fault() const = 0;
   virtual bool read(ColorSurface& c) = 0;        // the card's pixels into ours
@@ -449,6 +450,7 @@ private:
         ++scene_clears;
       }
       if (!card->draw(packet, to)) return block(card->fault());
+      approximate_ += card->approximate;
       // Only discard a scene after a successful signed, RGB-only fullscreen
       // blend. Later overlays in this same frame do not undo the blend.
       const bool light_pass = prevent_light_feedback && color[0] && to.sign[0] &&

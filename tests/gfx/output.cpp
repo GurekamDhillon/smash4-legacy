@@ -682,7 +682,7 @@ void texture_instructions() {
   { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 32u << 21); textured_full(s); s.expect(B, B, "two levels up, by the instruction"); }
   { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 112u << 21); textured_full(s, 4); s.expect(G, G, "one level down from the third"); }
   { Stage s; pictures(4); fetch(66, 18, 0, 0, parts(0, 1, 0, 3)); textured_full(s); s.expect(G, G, "one level up, by the fourth coordinate"); }
-  { Stage s; pictures(1); fetch(66, 15, 0, 0, parts(0, 1, 0, 0)); textured_full(s); s.refused("unsupported texture instruction 15"); }
+  for (const uint32_t unknown : {5u, 6u, 9u, 10u, 13u, 14u, 21u, 28u}) { Stage s; pictures(1); fetch(66, unknown, 0, 0, parts(0, 1, 0, 0)); textured_full(s); s.refused("unsupported texture instruction " + std::to_string(unknown)); }
   { Stage s; pictures(1); fetch(66, 16, 0, 0, parts(0, 1, 0, 0) | 1); textured_full(s); if (card) s.refused("texture offset by half a texel"); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
 }
@@ -1694,13 +1694,15 @@ void slices() {
   for (uint32_t i = 0; i < SPAN; i += 4) wr32(PLACE + i, 0);
 }
 // Textures of any kind, format, layout, filter and view over the same random bytes. The card has to agree with the CPU.
-Seen random_texture(uint32_t seed) {
+// four: FETCH4, with an offset and the channels in any order.
+Seen random_texture(uint32_t seed, bool four = false) {
   constexpr uint32_t PLACE = 0x1A000000, SPAN = 0x100000;
   uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
   auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
   constexpr uint32_t formats[] = {0x1A, 0x1A, 0x19, 0x07, 0x01, 0x08, 0x31, 0x33, 0x34, 0x35, 0x0B}, dims[] = {surface::D3, surface::D3, surface::D2_ARRAY, surface::D2_ARRAY, surface::CUBE, surface::D2, surface::D1, surface::D1_ARRAY};
   const uint32_t format = formats[roll(11)], block = format > 0x30 ? 4 : 1, wide = 8u << roll(4);
   uint32_t high = 8u << roll(4), dim = dims[roll(8)];
+  if (four) dim = roll(2) ? surface::D2 : surface::D2_ARRAY;
   if (dim == surface::CUBE) high = wide;
   if (block == 4 && (dim == surface::D1 || dim == surface::D1_ARRAY)) dim = surface::D2;
   const bool line = dim == surface::D1 || dim == surface::D1_ARRAY, stack = dim == surface::D2_ARRAY || dim == surface::D1_ARRAY, volume = dim == surface::D3;
@@ -1718,7 +1720,7 @@ Seen random_texture(uint32_t seed) {
   wr32(TEX + 36, PLACE); wr32(TEX + 44, mips > 1 ? PLACE + SPAN / 2 : 0);
   Seen out{"seed " + std::to_string(seed) + ": kind " + std::to_string(dim) + ", format " + std::to_string(format) + ", " + std::to_string(wide) + " x " + std::to_string(high) + " x " + std::to_string(depth) + ", " + std::to_string(mips) + " levels, tiles " + std::to_string(mode), {}};
   if (os::rd32(TEX + 32) > SPAN / 2 || os::rd32(TEX + 40) > SPAN / 2) return out;
-  set(TEX + 0x74, {0, mips, first, count, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
+  set(TEX + 0x74, {0, mips, first, count, four ? roll(4) << 24 | roll(4) << 16 | roll(6) << 8 | roll(6) : 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
   const uint32_t in = roll(2), wraps[] = {0, 1, 2, 3, 6}, wrap[] = {wraps[roll(5)], wraps[roll(5)], wraps[roll(5)]};
   call("GX2InitSampler", {SAMP, 2, in}); call("GX2InitSamplerClamping", {SAMP, wrap[0], wrap[1], wrap[2]});
   call("GX2InitSamplerZMFilter", {SAMP, in ? (mips > 1 ? 2 * roll(2) : roll(3)) : roll(2), roll(3)}); call("GX2InitSamplerBorderType", {SAMP, roll(3)});
@@ -1726,7 +1728,7 @@ Seen random_texture(uint32_t seed) {
   out.what += ", filters " + std::to_string(os::rd32(SAMP));
   set(PS + 0xA4, {32, PROG + 64 * 8, 0}); set(PS + 0xD0, {1, TABLE}); set(TABLE, {2, 1, 0});
   code(64, 2, 1u << 23); code(65, 0, DONE | END | XYZW);
-  code(66, 17, XYZW << 9 | (volume ? 15u : 11u) << 28); code(67, 0u << 20 | 1u << 23 | 2u << 26 | 3u << 29, 0);
+  code(66, four ? 15 : 17, XYZW << 9 | (volume ? 15u : 11u) << 28); code(67, 0u << 20 | 1u << 23 | 2u << 26 | 3u << 29 | (four ? roll(32) | roll(32) << 5 : 0), 0);
   // Places a quarter of a texel or more from where another one begins, so that rounding does not choose
   const bool cube = dim == surface::CUBE;
   const float u = (cube ? 1 : float(roll(3)) - 1) + 1 / 256.f, v = (cube ? 1 : float(roll(3)) - 1) + 1 / 256.f, more = cube ? 15 / 16.f : roll(2) ? 1.f : 2.f;
@@ -1742,20 +1744,123 @@ void random_textures() {
   const char* more = std::getenv("S4_SEEDS");
   const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 3000 : 400;
   unsigned seen = 0, wrong = 0;
-  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+  for (const bool four : {false, true}) for (uint32_t seed = first; seed < first + seeds; ++seed) {
     auto* const real = std::exchange(card, nullptr);
-    const auto want = random_texture(seed);
+    const auto want = random_texture(seed, four);
     card = real;
     seen += !want.pixels.empty();
     if (want.pixels.empty() && want.what.find(": ", 10) != std::string::npos && want.what.rfind(": ") > want.what.find("filters")) { ++wrong; if (wrong < 6) std::fprintf(stderr, "  %s\n", want.what.c_str()); }
     if (!card || want.pixels.empty()) continue;
-    const auto got = random_texture(seed);
+    const auto got = random_texture(seed, four);
     unsigned most = 0;
     for (size_t i = 0; i < want.pixels.size(); ++i) for (int k = 0; k < 32; k += 8) most = std::max(most, got.pixels.empty() ? 255u : unsigned(std::abs(int(got.pixels[i] >> k & 255) - int(want.pixels[i] >> k & 255))));
     if (most > 3 && ++wrong < 6) std::fprintf(stderr, "  %s, off by %u%s\n", want.what.c_str(), most, got.pixels.empty() ? got.what.c_str() : "");
   }
-  check(!wrong && seen > seeds * 3 / 4, "random textures: " + std::to_string(wrong) + " of " + std::to_string(seen) + " wrong");
+  check(!wrong && seen > seeds * 3 / 2, "random textures: " + std::to_string(wrong) + " of " + std::to_string(seen) + " wrong");
   for (uint32_t i = 0; i < 0x100000; i += 4) wr32(0x1A000000 + i, 0);
+}
+// FETCH4. Red says which texel it is: four for each column and 32 for each row. The other channels never show up.
+void four_texels() {
+  constexpr uint32_t IMG = 0x190B0000, FOUR = 15, NORMAL = 3u << 28, PLACE = 1u << 23;
+  auto id = [](int x, int y) { return x < 0 || y < 0 ? 0u : uint32_t(x * 4 + y * 32); };
+  auto other = [](uint32_t red) { return red << 24 | (red ^ 0x92) << 16 | (red ^ 0x55) << 8 | (red ^ 0xEB); };
+  auto paper = [&](uint32_t linear = 0) {
+    sampling(IMG, 0x1A, 1);
+    for (int i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, other(id(i % 8, i / 8)));
+    call("GX2InitSampler", {SAMP, 2, linear}); call("GX2SetPixelSampler", {SAMP, 0});
+  };
+  auto fetch = [](uint32_t last = PLACE, uint32_t kinds = NORMAL, uint32_t order = XYZW, uint32_t opcode = FOUR) { code(66, opcode, order << 9 | kinds); code(67, last, 0); };
+  auto over = [](float from, float to, float third = 0) {             // both coordinates over the eight pixels
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, i & 2 ? to : from, i & 1 ? to : from, third, 1});
+    call("GX2DrawEx", {6, 4, 0, 1});
+  };
+  auto each = [](Stage& s, const std::string& what, auto want) {
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) if (!same((*p)[i], want(i % 8, i / 8))) { std::fprintf(stderr, "  %u, %u: %08X instead of %08X\n", i % 8, i / 8, (*p)[i], want(i % 8, i / 8)); ok = false; }
+    check(ok, what + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+  };
+  // The columns and rows of the first texel and of the one after it, for each pixel
+  using Row = std::array<int, 8>;
+  auto among = [&](const Row& a, const Row& b, const Row& c, const Row& d) {
+    return [=](uint32_t x, uint32_t y) { return id(b[x], c[y]) << 24 | id(a[x], d[y]) << 16 | id(b[x], d[y]) << 8 | id(a[x], c[y]); };
+  };
+  constexpr Row here{0, 1, 2, 3, 4, 5, 6, 7}, after{1, 2, 3, 4, 5, 6, 7, 7};
+  for (uint32_t linear : {0u, 1u}) {
+    { Stage s; paper(linear); fetch(); over(0, 1);
+      const auto* p = s.screen();
+      check(p && same((*p)[0], 0x04202400) && same((*p)[3 * 8 + 2], 0x6C888C68) && same((*p)[7], 0x1C3C3C1C) && same((*p)[7 * 8], 0xE4E0E4E0) && same((*p)[63], 0xFCFCFCFC),
+            "four texels: right of the first, below it, across, the first" + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+      check(!s.bridge.approximate_draws(), "and that is certain"); }
+    { Stage s; paper(linear); fetch(); over(0, .5f);
+      const Row a{0, 0, 0, 1, 1, 2, 2, 3}, b{0, 1, 1, 2, 2, 3, 3, 4}; each(s, "four texels around places between their middles", among(a, b, a, b)); }
+  }
+  // Edges. -1: the border
+  struct Edge { uint32_t mode; float from, to; Row a, b; };
+  for (const auto& e : {Edge{0, 0, 3, {1, 4, 7, 2, 5, 0, 3, 6}, {2, 5, 0, 3, 6, 1, 4, 7}}, {1, 0, 3, {1, 4, 7, 5, 2, 0, 3, 6}, {2, 5, 7, 4, 1, 1, 4, 7}}, {2, 0, 3, {1, 4, 7, 7, 7, 7, 7, 7}, {2, 5, 7, 7, 7, 7, 7, 7}},
+                        {3, -3, 0, {7, 7, 7, 7, 7, 7, 4, 1}, {7, 7, 7, 7, 7, 6, 3, 0}}, {6, 0, 3, {1, 4, 7, -1, -1, -1, -1, -1}, {2, 5, -1, -1, -1, -1, -1, -1}}, {0, -3, 0, {1, 4, 7, 2, 5, 0, 3, 6}, {2, 5, 0, 3, 6, 1, 4, 7}}}) {
+    const auto name = "four texels at the edges, mode " + std::to_string(e.mode);
+    for (uint32_t both : {0u, 1u}) { Stage s; paper(); call("GX2InitSamplerClamping", {SAMP, e.mode, both ? e.mode : 2, 2}); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(e.from, e.to);
+      const Row low = e.from < 0 ? Row{} : Row{1, 4, 7, 7, 7, 7, 7, 7}, high = e.from < 0 ? Row{} : Row{2, 5, 7, 7, 7, 7, 7, 7};
+      each(s, name, among(e.a, e.b, both ? e.a : low, both ? e.b : high)); }
+  }
+  { Stage s; paper(); call("GX2InitSamplerClamping", {SAMP, 6, 6, 2}); call("GX2InitSamplerBorderType", {SAMP, 2}); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(1, 2);
+    each(s, "a white border around four texels", [](uint32_t, uint32_t) { return 0xFFFFFFFF; }); }
+  { Stage s; paper(); fetch(PLACE | 2 | 30u << 5); over(0, 1); each(s, "four texels some texels away", among(after, {2, 3, 4, 5, 6, 7, 7, 7}, {0, 0, 1, 2, 3, 4, 5, 6}, here)); }
+  { Stage s; paper(); fetch(PLACE | 1 | 1u << 5); over(0, .5f); const Row a{0, 0, 1, 1, 2, 2, 3, 3}, b{1, 1, 2, 2, 3, 3, 4, 4}; each(s, "four texels half a texel away", among(a, b, a, b)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(0, 8); each(s, "four texels by coordinates in texels", among(here, after, here, after)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(-1 / 1024.f, 8 - 1 / 1024.f); each(s, "the last thousandth before a texel belongs to it", among(here, after, here, after)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(-1 / 256.f, 8 - 1 / 256.f); const Row a{0, 0, 1, 2, 3, 4, 5, 6}; each(s, "a 256th before it does not", among(a, here, a, here)); }
+  { Stage s; paper(); fetch(PLACE, NORMAL, 3 | 5u << 3 | 4u << 6 | 0u << 9); over(0, 1);
+    each(s, "the instruction puts four texels in order", [&](uint32_t x, uint32_t y) { return id(here[x], here[y]) << 24 | 0xFF0000 | id(after[x], here[y]); }); }
+  for (const uint32_t order : {0x03020100u, 0x02030001u, 0x04050003u, 0x00040505u}) {   // of the texture: the first channel stored is what counts
+    Stage s; paper(); wr32(TEX + 0x84, order); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); fetch(); over(0, 1);
+    each(s, "four texels, whatever order the channels of the texture have", among(here, after, here, after));
+    check(s.bridge.approximate_draws() == (order >> 24 != 0), "which is counted as not proven");
+    if (order != 0x03020100) continue;
+    fetch(PLACE, NORMAL, XYZW, 16); over(0, 1); each(s, "a sample after that has its own order", [&](uint32_t x, uint32_t y) { return ppc::swapped(other(id(x, y))); });
+    check(s.bridge.approximate_draws() == 1, "and is certain"); }
+  for (const bool turned : {false, true}) {                            // a sample and four texels in one program
+    Stage s; paper(); if (turned) { wr32(TEX + 0x84, 0x03020100); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); }
+    set(PS + 0xA4, {48, PROG + 64 * 8, 0});
+    code(64, 2, 1u << 23 | 1u << 10); code(65, 1u << 15, DONE | END | XYZW);
+    code(66, FOUR, 1 | (0 | 1u << 3 | 7u << 6 | 7u << 9) << 9 | NORMAL); code(67, PLACE, 0);
+    code(68, 16, 1 | (7 | 7u << 3 | 0u << 6 | 1u << 9) << 9 | NORMAL); code(69, PLACE, 0); over(0, 1);
+    if (card && turned) s.refused("four texels of a texture with other channels first");
+    else each(s, "four texels and a sample", [&](uint32_t x, uint32_t y) { const uint32_t v = other(id(x, y)); return id(after[x], here[y]) << 24 | id(here[x], after[y]) << 16 | (turned ? (v & 255) << 8 | (v >> 8 & 255) : v >> 16); }); }
+  // Pictures that were just drawn: a color target, then depth buffers, with a comparison in the sampler that does not count
+  for (const uint32_t format : {0x1Au, 0x21Au, 0x19u, 0x219u, 0x80Eu, 0x820u}) {
+    Stage s; steps = format == 0x21A ? 2 : 0; color_at(TEX, 0x19050000, format); call("GX2SetColorBuffer", {TEX, 0});
+    for (int i = 0; i < 4; ++i) { const float red = (float(i & 2 ? 32 : 0) + float(i & 1 ? 256 : 0) - 18) / 255; floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, red, 0, 1, 0}); }
+    call("GX2DrawEx", {6, 4, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, format, 2, SIDE, 2); fetch(); over(0, 1);
+    each(s, "four texels of a finished target, format " + std::to_string(format), among(here, after, here, after)); steps = 0; }
+  for (const uint32_t format : {0x80Eu, 0x11u, 0x5u}) {
+    Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1});
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, (float(i & 2 ? 32 : 0) + float(i & 1 ? 256 : 0)) / 160 - 1, 1, 0, 0, 0, 1});
+    call("GX2DrawEx", {6, 4, 0, 1}); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(ZIMAGE, format, 4, SIDE, 4); wr32(SAMP, os::rd32(SAMP) | 1u << 26); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(0, 1);
+    const auto* p = s.screen(SECOND);
+    auto deep = [](int x, int y) { return uint32_t((float(x * 4 + y * 32) + 18) / 320 * 255 + .5f); };
+    bool ok = p;
+    for (int i = 0; ok && i < 64; ++i) { const int x = i % 8, y = i / 8; ok = same((*p)[i], deep(after[x], y) << 24 | deep(x, after[y]) << 16 | deep(after[x], after[y]) << 8 | deep(x, y)); }
+    if (p && !ok) std::fprintf(stderr, "  %08X %08X\n", (*p)[0], (*p)[26]);
+    check(ok, "four depths of format " + std::to_string(format) + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "")); }
+  { Stage s; sampling(IMG, 0x1A, 1, SIDE, 1, 4, IMG + 0x8000);          // the first level, whatever the sampler says about levels
+    for (int i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, other(id(i % 8, i / 8)));
+    for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + 0x8000 + i, 0xFFFFFFFF);
+    call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 2 * 64 | 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0});
+    fetch(PLACE, NORMAL | 32u << 21); over(0, 1); each(s, "four texels of a texture with mipmaps", among(here, after, here, after)); }
+  auto bind = [](Whole w, uint32_t slices) { w.image = IMG; whole_at(TEX, w, 1); set(TEX + 0x74, {0, 1, 0, slices, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); return w; };
+  auto third = [&](uint32_t more = 0, uint32_t kinds = NORMAL) { fetch(PLACE | 2u << 26 | more, kinds); set(TABLE, {2, 1, 0}); };
+  { Stage s; sampling(IMG, 0x1A, 1); const Whole w = bind({surface::D2_ARRAY, 8, 3, 1, 2, 0, IMG, 0}, 3); third();
+    for (uint32_t z = 0; z < 3; ++z) for (int i = 0; i < 64; ++i) wr32(spot(TEX, w, 0, z, i % 8, i / 8), z == 1 ? other(id(i % 8, i / 8)) : 0xFFFFFFFF);
+    over(0, 1, 1.25f); each(s, "four texels of one slice", among(here, after, here, after)); }
+  struct Kind { uint32_t dim, depth, slices, kinds, more; const char* why; };
+  for (const auto& k : {Kind{surface::CUBE, 6, 6, 3, 0, "four texels of a cube"}, {surface::D3, 4, 1, 7, 0, "four texels in three dimensions"}, {surface::D1, 1, 1, 3, 0, "four texels of a texture with one row"},
+                        {surface::D1_ARRAY, 2, 2, 3, 0, "four texels of a texture with one row"}, {surface::D2_ARRAY, 3, 3, 3, 1u << 10, "texture offset between slices"}, {surface::D2_ARRAY, 3, 3, 7, 0, "slice chosen by a fraction"}}) {
+    Stage s; sampling(IMG, 0x1A, 1); bind({k.dim, 8, k.depth, 1, 1, 0, IMG, 0}, k.slices); third(k.more, k.kinds << 28); over(0, 1); s.refused(k.why); }
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
 }
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
@@ -1869,7 +1974,7 @@ void whole_surfaces() {
   }
   // What cannot be drawn leaves memory as it was
   { Stage s; s.bridge.keep_going(); for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0x0000FFFF);
-    color_at(SECOND, PLACE); call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE2); code(66, 15, XYZW << 9 | 3u << 28); textured_full(s); call("GX2SetColorBuffer", {COLOR, 0});
+    color_at(SECOND, PLACE); call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE2); code(66, 13, XYZW << 9 | 3u << 28); textured_full(s); call("GX2SetColorBuffer", {COLOR, 0});
     s.expect(B, B, "a draw that is left out changes nothing", SECOND); check(s.bridge.scan().covered() == 1 && !s.bridge.left_out().empty(), "although it would have covered everything"); }
   // Four of eight columns, then the memory in another form. Nobody used the picture as one of four columns, so the others count
   for (const bool used : {false, true}) {
@@ -2332,7 +2437,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}}) {
     const unsigned before = failures;
     run();

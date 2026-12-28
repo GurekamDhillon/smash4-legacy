@@ -34,7 +34,7 @@ struct Translation {
   std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
-  std::bitset<18> textures, compared;
+  std::bitset<18> textures, compared, four, other;   // four: read by FETCH4. other: by something else
   std::array<uint8_t, 18> samplers{};
   unsigned exported = 0;                        // pixel colors it writes
   unsigned streams = 0;                         // stream buffers it writes
@@ -626,7 +626,7 @@ private:
       const bool cube = kind == Sampler::CUBE, plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE, line = Sampler::is_line(about.textures[image]);
       const bool stack = kind == Sampler::STACK, volume = kind == Sampler::VOLUME;
       const uint32_t parts = stack || volume ? 3 : 2;                  // of its size and of a place in it
-      if (const char* why = op.against(kind)) return fail(why);
+      if (const char* why = op.against(kind, line)) return fail(why);
       const bool compared = plain ? out_.compared[image] : op.compared;
       if (sampled_[image] ? !plain && (out_.samplers[image] != op.sampler || out_.compared[image] != compared) : out_.textures[image] && compared) return fail("one texture with two samplers");
       const Id picture = declare(25, {float_(), cube ? 3u : volume ? 2u : 1u, compared, stack, 0, 1, 0}), type = declare(27, {picture});     // sampled
@@ -636,6 +636,7 @@ private:
         out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared;
       }
       if (!plain) { sampled_.set(image); out_.samplers[image] = uint8_t(op.sampler); }
+      if (op.opcode != TextureOp::SIZE) (op.opcode == TextureOp::FOUR ? out_.four : out_.other).set(image);
       const Id from = load(type, images_[image]), sizes = declare(23, {uint_(), parts});
       if (op.opcode == TextureOp::LOAD) {
         if (compared) return fail("texels of a texture for depth comparison");
@@ -651,6 +652,23 @@ private:
         if (stack && ((about.textures[image][5] >> 4 & 0x1FFF) || (about.textures[image][5] >> 17 & 0x1FFF) != (about.textures[image][1] >> 13 & 0x1FFF))) return fail("size of a part of a texture with slices");
         const Id size = make(103, sizes, {make(100, picture, {from}), word(0)});
         v = {make(81, uint_(), {size, 0}), make(81, uint_(), {size, 1}), parts == 3 ? make(81, uint_(), {size, 2}) : u(1), make(106, uint_(), {make(100, picture, {from})})};
+        assign(op.to, op.order, v);
+        continue;
+      }
+      if (op.opcode == TextureOp::FOUR) {
+        // See Sampler::four. The place goes to the point where the four texels meet, so that no card's rounding can choose others.
+        asks_size_ = true;
+        const Id size = make(112, vector_(parts), {make(103, sizes, {make(100, picture, {from}), u(0)})});
+        Words at;
+        for (unsigned k = 0; k < 2; ++k) {
+          const Id most = make(81, float_(), {size, k}), x = op.in_texels ? source(k) : exact(133, source(k), most);
+          const Id first = extra(8, float_(), {exact(129, x, f(float(op.moved[k]) / 2 + Sampler::four_from))});
+          at.push_back(exact(136, exact(129, first, f(1)), most));
+        }
+        if (stack) at.push_back(source(2));
+        const Id r = make(96, vector_(4), {from, make_from(80, vector_(parts), at), u(0)});
+        constexpr unsigned order[] = {2, 0, 1, 3};                    // Vulkan's: below, across, right, the first one
+        for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(81, float_(), {r, order[k]}));
         assign(op.to, op.order, v);
         continue;
       }
