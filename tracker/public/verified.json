@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T01:53:26.229Z",
+  "updated": "2026-12-28T01:55:17.155Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -493,9 +493,14 @@
       "note": "The Windows x64 build ran the C++ comparison at both optimization levels. Git 2.28, Python 3.12.9, CMake 4.2.3, Ninja 1.13, Clang 23.1.7 and SDK 10.0.26100.0 are recorded."
     },
     "invalid-inputs": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "Wrong executables, malformed logs and incomplete folders are covered. Disc revision and truncation controls still need a complete run."
+      "state": "pass",
+      "kind": "fixture",
+      "at": "2026-12-28T01:55:17.155Z",
+      "revision": "f53258d2e3bf4cdd16cb0f82470aa8670c7b6806",
+      "proof": "tests/test_bad_inputs.py",
+      "note": "Two independent runs with Clang passed all four fixture groups without skips. Wrong updates and revisions, empty, truncated and mislabeled images failed safely. Existing outputs survived.",
+      "review": "Checked against test output",
+      "environment": "simulation"
     },
     "source-privacy": {
       "state": "pass",
