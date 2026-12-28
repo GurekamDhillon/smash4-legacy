@@ -147,6 +147,17 @@ void damaged_and_missing() {
     CHECK(files::write(f.profile / "tags" / files::safe("t"), long_one) && catalog.saved("t", "Fx").empty());
 }
 
+void names_to_show() {
+    Folder f;
+    const auto path = f.path / "stages.txt";
+    CHECK(read_names(path).empty());
+    CHECK(files::write(path, "s4-names-1\narena\tThe Arena\nharbor\tL'\xC3\xAEle\n"));
+    CHECK((read_names(path) == std::map<std::string, std::string>{{"arena", "The Arena"}, {"harbor", "L'\xC3\xAEle"}}));
+    for (const char* text : {"s4-names-2\narena\tA\n", "s4-names-1\narena\n", "s4-names-1\narena\t\n", "s4-names-1\n\tA\n", "s4-names-1\na\tA\tB\n",
+                             "s4-names-1\na\tA\na\tB\n"})
+        CHECK(files::write(path, text) && read_names(path).empty());
+}
+
 void storage_that_fails() {
     Folder f;
     CHECK(files::write(f.profile, "a file where the folder should be"));
@@ -255,7 +266,7 @@ void grid() {
 
 int main() {
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
-        {"damaged and missing files", damaged_and_missing}, {"storage that fails", storage_that_fails},
+        {"damaged and missing files", damaged_and_missing}, {"names to show", names_to_show}, {"storage that fails", storage_that_fails},
         {"save again", save_again},
         {"both players on the screen", both_players_on_screen}, {"grid", grid}});
 }

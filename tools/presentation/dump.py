@@ -9,7 +9,8 @@ import struct
 import zlib
 
 PACKED = 0x400          # entry flag: this folder is one package
-EMPTY = 0xBBBBBBBB      # an unused row of the index
+OWN = 0x800             # and this: a region may have its own, and the main one counts if it has not
+EMPTY = 0xBBBBBBBB      # what lies after the last row of the index
 
 
 class Invalid(ValueError):
@@ -54,12 +55,9 @@ def index(raw):
 
     table = strings + u32(strings) * 0x2000 + 4
     endings = [text(at) for at in struct.unpack_from(f"<{u32(table)}I", data, table + 4)]
-    at = entries + u32(entries) * 8 + 4
-    at += u32(at) + 4
-    files, parents = {}, []
-    for offset, name, stored, full, _, flags in struct.iter_unpack("<6I", data[at:at + 24 * count]):
-        if offset == EMPTY:
-            continue
+    files, parents = {}, []             # the first row is the root, which has no name
+    for offset, name, stored, full, _, flags in struct.iter_unpack("<6I", data[entries + 24:entries + 24 * count]):
+        need(offset != EMPTY, "resource", "fewer rows than it says")
         place = name & 0xFFFFF
         if name & 0x800000:         # starts like an earlier name: length and distance, then the rest
             low, high = data[strings + 4 + place:strings + 6 + place]
@@ -80,18 +78,21 @@ def index(raw):
 
 
 class Dump:
-    """The two title folders, or their content folders."""
+    """The two title folders, or their content folders. An overlay lies over the update. A region such as us_fr has an
+    index of its own, and some packages of its own."""
 
-    def __init__(self, game, update):
+    def __init__(self, game, update, overlay=None, region=""):
         def content(folder, inside):
             for path in (Path(folder) / "content" / inside, Path(folder) / inside, Path(folder)):
                 if path.is_dir():
                     return path
             raise Invalid(f"{folder}: no such folder")
         self.base, self.patch = content(game, ""), content(update, "patch")
+        self.layers = [content(overlay, "patch"), self.patch] if overlay else [self.patch]
+        self.region = f"({region})" if region else ""
         try:
             table = (self.base / "ls").read_bytes()
-            self.files = index((self.patch / "resource").read_bytes())
+            self.files = index(self.patched("resource" + self.region).read_bytes())
         except OSError as error:
             raise Invalid(f"{error.filename}: cannot be read") from None
         except (struct.error, IndexError, ValueError) as error:
@@ -99,21 +100,39 @@ class Dump:
         need(len(table) >= 8 and table[:4] == b"of\x02\0" and len(table) == 8 + 16 * struct.unpack_from("<I", table, 4)[0], "ls", "not an index")
         self.base_files = {row[0]: row[1:4] for row in struct.iter_unpack("<IIIHxx", table[8:])}
 
+    def patched(self, name):
+        """The file of this name in the overlay or the update."""
+        return next((layer / name for layer in self.layers if (layer / name).is_file()), self.patch / name)
+
+    def folders(self, path):
+        """The data folders to look in, first the region's."""
+        row = self.files.get(path)
+        return ["data" + self.region, "data"] if self.region and row and row[3] & OWN else ["data"]
+
+    def find(self, name):
+        """One file by its full name, as package gives it, or None."""
+        path = self.patched(name)
+        if path.is_file():
+            return path, None, path.stat().st_size
+        if row := self.base_files.get(key(name)):
+            return self.base / f"dt{row[2]:02}", row[0], row[0] + row[1]
+        return None
+
     def package(self, path):
         """The file, where the data starts in it and where it ends, for a path in the index."""
-        loose = self.patch / "data" / path
-        if loose.is_file():
-            return loose, None, loose.stat().st_size        # its offset in the index is the one it had in a package
+        for data in self.folders(path):
+            loose = self.patched(f"{data}/{path}")
+            if loose.is_file():
+                return loose, None, loose.stat().st_size    # its offset in the index is the one it had in a package
         folder = path
         while "/" in folder:
             folder = folder.rsplit("/", 1)[0]
-            packed = self.patch / "data" / folder / "packed"
-            if packed.is_file():
-                return packed, 0, packed.stat().st_size
-            if row := self.base_files.get(key(f"data/{folder}/packed")):
-                return self.base / f"dt{row[2]:02}", row[0], row[0] + row[1]
-        if row := self.base_files.get(key("data/" + path)):
-            return self.base / f"dt{row[2]:02}", row[0], row[0] + row[1]
+            for data in self.folders(folder + "/"):
+                if found := self.find(f"{data}/{folder}/packed"):
+                    return found[0], found[1] or 0, found[2]
+        for data in self.folders(path):
+            if found := self.find(f"{data}/{path}"):
+                return found
         raise Invalid(f"{path}: not in the game or the update")
 
     def read(self, path):

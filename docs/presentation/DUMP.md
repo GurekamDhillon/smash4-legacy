@@ -42,7 +42,9 @@ c35c0000 blast 0 0 left
 `collision.txt` also has ledges and spawns, so the audit covers them. `read_geometry` in
 [stage_files.h](../../game/presentation/stage_files.h) reads the three files into the `Geometry` of [stage select](STAGES.md).
 
-- A stage that transforms has several level files and a blast zone for each. The first number in a name says which.
+- A stage that transforms has several level files and a blast zone for each. The first number in a name says which. Every file
+  with collision needs two spawns, a camera and a blast zone. Five stages also have files without collision, such as the enemies
+  of Final Destination. Those are compared as they are.
 - What moves collision, the settings and the sections after the blast zone are checksums. The tool does not know what each
   of their values means, only that they are the same.
 - Object names and the editor's version are not compared.

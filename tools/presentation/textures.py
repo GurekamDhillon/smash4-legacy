@@ -13,6 +13,7 @@ from dump import need
 BC1, BC2, BC3, RGBA = 0, 1, 2, 14
 SIZE = {BC1: 8, BC2: 16, BC3: 16, RGBA: 4}      # bytes in a 4x4 block, or in a pixel
 SPLIT = 1 << 10                                 # a body texture's ID is its fighter, its costume slot and its number
+PART = 1 << 7                                   # the same for weapons and other parts, with room for 16 slots
 
 
 def parse(data, where):
@@ -172,9 +173,9 @@ def model_ids(data, where):
     return found
 
 
-def move(data, places_of_ids, old, new):
+def move(data, places_of_ids, old, new, split=SPLIT):
     """Give the IDs of one costume slot another slot, so both outfits can be on screen. Shared textures keep theirs."""
     for at in places_of_ids:
         value = struct.unpack_from(">I", data, at)[0]
-        if value >> 24 == 0x40 and value // SPLIT % 64 == old:
-            struct.pack_into(">I", data, at, value + (new - old) * SPLIT)
+        if value >> 24 == 0x40 and value // split % (64 if split == SPLIT else 16) == old:
+            struct.pack_into(">I", data, at, value + (new - old) * split)

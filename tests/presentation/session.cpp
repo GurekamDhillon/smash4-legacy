@@ -9,8 +9,13 @@
 #include <process.h>
 #else
 #include <cerrno>
-#include <sys/wait.h>
-#include <unistd.h>
+// Declared here, because unistd.h has a function named sync and the runtime a namespace. On Linux sys/wait.h brings it too.
+extern "C" {
+int fork(void);
+int execl(const char*, const char*, ...);
+int waitpid(int, int*, int);
+[[noreturn]] void _exit(int);
+}
 #endif
 
 using namespace caller;

@@ -44,7 +44,9 @@ class Menus {
     Place at = Place::Closed;
     MainEntry entry = MainEntry::Versus;
     bool stages_open = false, replaying = false, practicing = false;
+    bool stage_open_failed = false;
     Matchup launched;
+    Outcome result = Outcome::NoContest;                    // of the last versus game
 
     // Keep the panels connected on every screen without interpreting menu
     // presses as outfit changes. Fighter select consumes its own input once.
@@ -106,7 +108,10 @@ class Menus {
         for (auto e : events) if (e == Event::Back) return to(Place::Main);
         if (pressed == MENU_RANDOM && ready()) {
             // Opened once, so the cursor stays where it was. Without a stage to offer nobody leaves.
-            if (!stages_open) stages_open = stages.open(*stage_source, setup.alternates, setup.seed);
+            if (!stages_open) {
+                stages_open = stages.open(*stage_source, setup.alternates, setup.seed);
+                stage_open_failed = !stages_open;
+            }
             if (stages_open) return to(Place::Stages);
         }
         return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
@@ -179,11 +184,17 @@ public:
         if (std::exchange(replaying, false)) return to(Place::Replays);
         if (practicing) return to(Place::Fighters);
         recordings.finished(std::move(recording));
+        result = outcome;
         return follow(friendlies.finished(outcome, input));
     }
 
     Place place() const { return at; }
     MainEntry focus() const { return entry; }
+    // On fighter select: whether it is for practice, and whether Start goes on to the stages.
+    bool practice() const { return at == Place::Fighters && practicing; }
+    bool can_continue() const { return at == Place::Fighters && !stage_open_failed && ready(); }
+    bool can_retry_stages() const { return at == Place::Fighters && stage_open_failed && ready(); }
+    bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
         return {{outfits.view(0), outfits.view(1)}, launched.stage};
@@ -194,6 +205,7 @@ public:
     OptionsMenu& options() { return settings; }
     Replays& replays() { return recordings; }
     const Friendlies& after_game() const { return friendlies; }
+    Outcome outcome() const { return result; }              // for the results. NoContest before the first game
     // The same, only to look at. preview.h needs nothing else.
     const OutfitSelect& fighters() const { return outfits; }
     const StageSelect& stage_screen() const { return stages; }

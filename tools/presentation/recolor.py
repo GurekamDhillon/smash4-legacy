@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import zipfile
@@ -34,8 +35,14 @@ SOURCES = {"game": {"kind": "dump", "by": "Nintendo", "record": "The player's ow
            "recolors": {"kind": "dump", "by": "tools/presentation/recolors.json", "record": "Made from the player's own copy. Never distributed"}}
 RECIPES = Path(__file__).with_name("recolors.json")
 FIRST = 8               # the new outfits are c08 and c09, as Little Mac's own ninth and tenth
+PART = re.compile(r"fighter/(\w+)/model/(\w+)/c(\d\d)/")
 PORTRAITS = [kind for kind in outfits.PICTURES if kind != "stock_90"]
 MIIS = {"miifighter": [15, 60], "miigunner": [36, 60], "miiswordsman": [15, 60]}     # with the hues of skin and gold
+# How the game goes from a costume slot to the voice, for those with more than one. Read from the USA v304 program, in the
+# function at 0x030C0C34. A new outfit has to look like the one its slot sounds like.
+VOICES = {"wiifit": lambda slot: slot % 2, "reflet": lambda slot: slot % 2, "cloud": lambda slot: slot % 2, "kamui": lambda slot: slot % 2,
+          "bayonetta": lambda slot: slot >= 4, "pikmin": lambda slot: slot >= 4,
+          "koopajr": lambda slot: slot if slot < 8 else 0}      # there is no file for 8 and 9, and then the first one counts
 OPTIONAL = {"saturation", "brightness", "keep"}
 
 
@@ -47,11 +54,15 @@ def recipes(path=RECIPES):
         raise Invalid(f"{path.name}: {error}") from None
     for fighter, two in rows.items():
         need(len(two) == 2, fighter, "expected two outfits")
-        for r in two:
+        for slot, r in enumerate(two, FIRST):
             need({"from", "turn", "learn"} <= r.keys() <= {"from", "turn", "learn"} | OPTIONAL, fighter, "unknown recipe")
-            need(r["from"] in range(8) and all(s in range(8) for s in r["learn"]), fighter, "unknown costume slot")
+            need(isinstance(r["learn"], list) and
+                 all(type(s) is int and s in range(8) for s in (r["from"], *r["learn"])),
+                 fighter, "unknown costume slot")
             need(not r["learn"] or (r["from"] in r["learn"] and len(set(r["learn"])) > 1), fighter, "cannot learn from these")
             need(r["learn"] or "keep" in r, fighter, "says nothing about what stays")
+            voice = VOICES.get(fighter, lambda slot: 0)
+            need(voice(slot) == voice(r["from"]), fighter, "would have the voice of another costume")
         need(two[0] != two[1], fighter, "the same outfit twice")
     return rows
 
@@ -115,15 +126,23 @@ class Fighter:
                 self.pictures.setdefault(m[1], {})[int(m[3]) - 1] = path
         self.read = functools.lru_cache(maxsize=None)(dump.read)
 
-    def body(self, kind, slot):
+    def parts(self):
+        """The weapons and other models that have a folder for each of the eight costumes, such as the gun of Samus."""
+        slots = {}
+        for path in self.dump.files:
+            if (m := PART.fullmatch(path)) and m[1] == self.name and m[2] != "body":
+                slots.setdefault(m[2], set()).add(int(m[3]))
+        return sorted(part for part, own in slots.items() if own >= set(range(FIRST)))
+
+    def body(self, kind, slot, part="body"):
         """{name: path} of a costume's files. c is the model, l the one for eight players."""
-        start = f"fighter/{self.name}/model/body/{kind}{slot:02}/"
+        start = f"fighter/{self.name}/model/{part}/{kind}{slot:02}/"
         return {p[len(start):]: p for p in self.dump.files if p.startswith(start) and not p.endswith("/")}
 
-    def paint(self, path, recipe, other_paths, body):
-        """The texture file with its clothes in other colors."""
+    def paint(self, path, recipe, other_paths, split=0):
+        """The texture file with its clothes in other colors. split is what separates slot and number in its IDs."""
         data = bytearray(self.read(path))
-        others = [(self.read(p), {t.id % textures.SPLIT if body else 0: t for t in textures.parse(self.read(p), p)}) for p in other_paths]
+        others = [(self.read(p), {t.id % split if split else 0: t for t in textures.parse(self.read(p), p)}) for p in other_paths]
         changed = 0
         for t in textures.parse(data, path):
             own = textures.picture(data, t)
@@ -131,7 +150,7 @@ class Fighter:
                 continue
             same = []
             for file, found in others:
-                other = found.get(t.id % textures.SPLIT if body else 0)
+                other = found.get(t.id % split if split else 0)
                 if other and (other.width, other.height) == (t.width, t.height):
                     same.append(textures.picture(file, other))
             if not same and recipe["learn"]:
@@ -140,23 +159,23 @@ class Fighter:
             if mask.max() > 0:
                 textures.recolor(data, t, mask, functools.partial(turned, recipe))
                 changed += 1
-        need(changed, path, "nothing to recolor")
+        need(changed or split == textures.PART, path, "nothing to recolor")     # not every part has colors of its own
         return data
 
     def costume(self, recipe, slot):
-        """{c/<file>: bytes} and l/ if the fighter has them."""
+        """{c/<file>: bytes}, l/ if the fighter has them, and parts/<part>/ for each part."""
         made = {}
-        for kind in "cl":
-            files = self.body(kind, recipe["from"])
+        for start, kind, part in [("c", "c", "body"), ("l", "l", "body"), *((f"parts/{p}", "c", p) for p in self.parts())]:
+            files, split = self.body(kind, recipe["from"], part), textures.SPLIT if part == "body" else textures.PART
             for name, path in files.items():
                 data = bytearray(self.read(path))
                 if name == "model.nut":
-                    others = [p for s in recipe["learn"] if s != recipe["from"] and (p := self.body(kind, s).get(name))]
-                    data = self.paint(path, recipe, others, True)
-                    textures.move(data, [t.id_at for t in textures.parse(data, path)], recipe["from"], slot)
+                    others = [p for s in recipe["learn"] if s != recipe["from"] and (p := self.body(kind, s, part).get(name))]
+                    data = self.paint(path, recipe, others, split)
+                    textures.move(data, [t.id_at for t in textures.parse(data, path)], recipe["from"], slot, split)
                 elif name.endswith(".nud"):
-                    textures.move(data, textures.model_ids(data, path), recipe["from"], slot)
-                made[f"{kind}/{name}"] = bytes(data)
+                    textures.move(data, textures.model_ids(data, path), recipe["from"], slot, split)
+                made[f"{start}/{name}"] = bytes(data)
         need("c/model.nut" in made and "c/model.nud" in made, self.name, "no model to start from")
         return made
 
@@ -164,7 +183,7 @@ class Fighter:
         paths = self.pictures[kind]
         if kind.startswith("chrn"):             # the name, drawn once for each of the Koopalings and Villagers
             return self.read(paths[recipe["from"]])
-        data = self.paint(paths[recipe["from"]], recipe, [paths[s] for s in recipe["learn"] if s != recipe["from"]], False)
+        data = self.paint(paths[recipe["from"]], recipe, [paths[s] for s in recipe["learn"] if s != recipe["from"]])
         t = textures.parse(data, kind)[0]
         data[t.id_at] = 0x2A                    # the game's own pictures start with 0x28, so this one stays apart
         data[t.id_at + 1] = (data[t.id_at + 1] + slot) & 255
@@ -180,6 +199,7 @@ class Fighter:
     def own(self, slot):
         """One of the game's outfits as it is."""
         costume = {f"{kind}/{name}": self.read(path) for kind in "cl" for name, path in self.body(kind, slot).items()}
+        costume |= {f"parts/{part}/{name}": self.read(path) for part in self.parts() for name, path in self.body("c", slot, part).items()}
         kinds = [k for k, paths in sorted(self.pictures.items()) if len(paths) >= FIRST and k != "stock_90"]
         return costume, {f"{k}.nut": self.read(self.pictures[k][slot]) for k in kinds}, self.read(self.pictures["stock_90"][slot])
 
