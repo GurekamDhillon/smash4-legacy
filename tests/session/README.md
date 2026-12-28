@@ -127,6 +127,28 @@ hints replayed 41,011 instead of 42,000. Ignoring hints replayed 46,729 on
 both builds. Each arm had 16,800 confirmations and 1,240 stalled ticks.
 These are synthetic work counts. They do not establish wall-clock latency.
 
+### Batched confirmed inputs
+
+While replaying the peer retains its first restored checkpoint. It skips
+the intervening saves covered by newly confirmed inputs. The earliest
+remaining speculative frame still gets a checkpoint before it runs. A
+forward step also keeps its normal save. Each step still runs the controls,
+guest, output and digest callbacks. Only the simulation thread may change
+the input transport between calls to `tick`.
+
+`checkpoint_match` exercises both seats and profiles, including rematches
+from frame 3000. Receiving all seven remote commits at once takes eight
+saves instead of fourteen across the original seven frames, seven replay
+steps and one new step. Receiving just one new commit saves no extra work.
+
+For a second correction during the same burst, build the `peer_burst`
+target against the synthetic driver fixture. Run it with
+`build/driver-fixture/gen/image.bin`. It checks the fixture identity before
+writing to synthetic guest scratch pages. Repeat in FULL and WATCH_VERIFY
+digest modes. Both players must confirm the same memory, thread, picture,
+draw and muted audio results as the linear run, for every split from one
+through seven. Keep the independent continuous seven-step benchmark separate.
+
 ### Local input and asymmetric links
 
 On Windows the native fixture executable accepts exactly one source per

@@ -22,6 +22,7 @@ struct Counters {
     // available at first use, or unplugged if no remote frame had arrived yet.
     int first_predictions = 0, first_early = 0, prediction_matches = 0, repeat_matches = 0;
     int rescued = 0, introduced = 0, both_missed = 0;
+    int captures = 0;
 };
 
 enum class LateHints { Immediate, CoalesceLeftStick, CoalesceOldDrift };
@@ -74,6 +75,9 @@ public:
             stats.replayed += depth;
             stats.largest = std::max(stats.largest, depth);
         }
+        // The transport is stable during a simulation tick. The first
+        // possible correction next tick starts after this commit frontier.
+        const int through = std::min(target, link.remote_latest());
         for (int n = first; n <= target; ++n) {
             Bytes own, remote;
             bool early = false;
@@ -91,8 +95,15 @@ public:
             used[n % used.size()] = remote;
             if (hints != LateHints::Immediate)
                 used_target[n % used.size()] = early ? link.samples().best(n,link.remote_latest())->target : 0;
-            // restore() retained the first checkpoint, including its undo data.
-            if (!depth || n != first) driver::capture();
+            // restore() retained the first checkpoint. Within an authoritative
+            // replay prefix no intermediate state can be requested again.
+            // Keep every speculative boundary and the regular forward save,
+            // even when the new frame is already confirmed. All frames still
+            // run begin/step/observe and are confirmed in order below.
+            if (!depth || (n != first && (n > through || n > head))) {
+                driver::capture();
+                ++stats.captures;
+            }
             // A failed host binding must stop before a guest step, output
             // recording or confirmation. Existing void hooks are infallible.
             if constexpr (std::is_same_v<decltype(begin(n, pads)), bool>) {
@@ -103,7 +114,6 @@ public:
         }
         const int old_head = head;
         head = target;
-        const int through = std::min(head, link.remote_latest());
         while (final < through) {
             ++final;
             // Only frames outstanding before this tick were ever speculative.

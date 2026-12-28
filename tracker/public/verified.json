@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T08:40:44.788Z",
+  "updated": "2026-12-28T08:59:04.291Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4141,6 +4141,22 @@
       "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
       "name": "Hero · Reject stale timing tools and expose the cost of checks",
       "note": "An old executable failed the new build check. Tests passed after rebuilding all three runners. A full-route report now separates restore plus seven steps, the checked interval and the next frame. The latest partial diagnostic matched 480 points but missed all 60 deadlines. No live performance approval."
+    },
+    {
+      "at": "2026-12-28T08:59:04.291Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "36d1094b876c963d0b08c365817c92b30f2576c1",
+      "name": "Hero · Skip six redundant saves during an authoritative seven-frame burst",
+      "note": "Batched input now needs eight saves instead of fourteen while still running all fifteen simulation steps. Both seats retained every speculative checkpoint across 14 synthetic burst splits in each memory mode. All 2,880 paired UDP confirmations matched. A real match is still required."
+    },
+    {
+      "at": "2026-12-28T08:59:04.291Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "36d1094b876c963d0b08c365817c92b30f2576c1",
+      "name": "Hero · Measure seven-step corrections on batched synthetic UDP input",
+      "note": "All 3,360 paired confirmations matched. For 70 seven-step corrections per build, median peer time went from 1.31 to 1.24 ms and p95 from 1.83 to 1.85 ms. The regular-delivery control avoided no saves. This synthetic comparison does not clear the 12 ms match gate."
     }
   ]
 }
