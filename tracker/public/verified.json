@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T07:40:18.588Z",
+  "updated": "2026-12-28T07:53:06.842Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1817,11 +1817,11 @@
     },
     "vanilla-match": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "tests/session/pair.py",
-      "milestone": "fixture",
-      "note": "The synthetic Vanilla runs emitted zero Legacy actions. Retail launcher switching, vanilla replay comparisons, menus and costumes are still unverified."
+      "at": "2026-12-28T07:53:06.842Z",
+      "revision": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
+      "proof": "tests/session/profile_matrix.py",
+      "milestone": "integration",
+      "note": "Build 37ed476. Two processes, 20 synthetic games per profile, each with 120 confirmed frames, 0/40/80/120 ms one way, 80 ms rematches and both early-input orders. Paired scripts matched, zero transcript differences and no Legacy actions in Vanilla. Live stock parity and launcher switching remain open."
     },
     "legacy-match": {
       "state": "active",
@@ -3923,6 +3923,38 @@
       "source": "5910a08b53bab1375de5044fc24925971fe7a3eb",
       "name": "Hero · Measure all seven steps on both player slots",
       "note": "The optimized instrumented partial-title run matched 96 reference points across 12 changed corrections and six starts. Restore plus seven steps took 89.98 ms median and 231.65 ms worst on a busy PC. All 12 missed 12 ms. Both player slots and all seven phase totals were checked. Real match and uninstrumented acceptance remain open."
+    },
+    {
+      "at": "2026-12-28T07:53:06.842Z",
+      "id": "vanilla-match",
+      "author": "Hero",
+      "source": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
+      "name": "Hero · Verify stock isolation with both players hosting",
+      "note": "Build 37ed476. Two processes, 20 synthetic games per profile, each with 120 confirmed frames, 0/40/80/120 ms one way, 80 ms rematches and both early-input orders. Paired scripts matched, zero transcript differences and no Legacy actions in Vanilla. Live stock parity and launcher switching remain open."
+    },
+    {
+      "at": "2026-12-28T07:53:06.842Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
+      "name": "Hero · Correct seven missing frames on both controller slots",
+      "note": "16 synthetic transport cases cover false and missed inputs for power shields, platform drops, floor techs and wall techs. Both seats match the reference after replay. Duplicate delivery did not republish events. Real gameplay remains open."
+    },
+    {
+      "at": "2026-12-28T07:53:06.842Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
+      "name": "Hero · Keep the experimental memory shortcut out of the build",
+      "note": "The private candidate failed on its first partial-title trial before producing a timing result. No speed or correctness credit. The two-process session tests reached depth seven on synthetic inputs and cannot establish real match timing."
+    },
+    {
+      "at": "2026-12-28T07:53:06.842Z",
+      "id": "vanilla-match",
+      "author": "Hero",
+      "source": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
+      "name": "Hero · Compare early samples with final-only input on the same scripts",
+      "note": "The early arms rescued 226 initial predictions and introduced 5 errors, but the 20 early games produced 1,326 rewinds vs 1,219 in the final-only arms. Timings and packet arrival can differ between runs. This is loopback evidence, not a latency gain."
     }
   ]
 }
