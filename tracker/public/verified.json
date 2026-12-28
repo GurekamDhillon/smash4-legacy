@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T08:20:16.249Z",
+  "updated": "2026-12-28T08:40:44.788Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1105,10 +1105,10 @@
     },
     "launch-decay": {
       "state": "active",
-      "at": "2026-12-28T08:20:16.249Z",
-      "note": "Both seats and all four unsteered cardinal directions now retain the launch component through correction. Host checks cover 0.03 speed per knockback unit, 0.051 decay, hitlag, final zero, exit and stock reset. Diagonal launch, steering, stage response and actual fighter binding remain open.",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "Both players now retain an existing hit across a controller swap, freeze disconnect and corrected release. A newly held stick cannot create a spurious SDI tap. A missing fighter, interruption or new stock still cancels the reaction. The real fighter binding remains open.",
       "proof": "tests/game/air_launch_replay.cpp",
-      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
       "milestone": "integration"
     },
     "wavedash-left": {
@@ -2110,17 +2110,19 @@
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-28T06:46:52.733Z",
-      "note": "Built the mirrored dash comparison for all six pilot slots. The isolated driver replayed 26 scripts twice. Synthetic controls catch the wrong facing, reversed movement, an airborne start or a one-tick startup difference. Real paired frame traces are still required.",
-      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
-      "proof": "tests/game/test_motion.py"
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "Both mirrored test routes require movement in the pressed direction during the recorded dash with matching velocity on a moving tick. Early displacement, wrong stick direction, repeated edges and bad facing are rejected. Real per-fighter timings remain open.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/test_motion.py",
+      "milestone": "fixture"
     },
     "run-stop": {
       "state": "active",
-      "at": "2026-12-28T06:46:52.733Z",
-      "note": "Both directions now reject a premature stop, reversed travel, an incomplete stop and single-tick differences in run timing, velocity, braking or position. The six pilot slots used synthetic traces. Reference and candidate captures from actual play remain open.",
-      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
-      "proof": "tests/game/motion.py"
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "The comparison now requires one transition per dash, run and stop and forward velocity on a moving tick during the run. Reversals, extra edges and one-tick braking discrepancies fail in the synthetic test. The real run and stop curves need paired captures.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/motion.py",
+      "milestone": "fixture"
     },
     "double-jump": {
       "state": "active",
@@ -2232,6 +2234,46 @@
       "note": "4,237 synthetic checks cover both players, mirrored 18-degree DI, C-stick ASDI down, fallback, timing and lockout boundaries, misses and a corrected prediction. Floor contact was supplied one tick after release. Real collision timing and actual knockdowns remain open.",
       "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
       "proof": "tests/game/amsah.cpp",
+      "milestone": "fixture"
+    },
+    "movement-traces": {
+      "state": "active",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "The synthetic comparator covers six pilot slots, 25 cases and 1,500 paired frames each. It rejects missing captures, changed controls and a source revision written as a different mix of upper and lower case. Each of 26 script inputs repeated for 120 ticks in the test driver. No real movement captures yet.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/test_motion.py",
+      "milestone": "fixture"
+    },
+    "floor-contact": {
+      "state": "active",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "216 synthetic sweeps cover two seats, three slopes, three descent speeds, both edges and solid or passable surfaces. The tests check the exact crossing point, a miss just outside the lip, upward motion and dodge landing. Real collision geometry and grounded flags remain open.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/support.cpp",
+      "milestone": "fixture"
+    },
+    "slideoff": {
+      "state": "active",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "24 synthetic cases use three horizontal speeds, both surfaces, both directions and both players. A corrected path leaves support earlier without a free tech. Actual launch travel, collision response and actionable timing still need stage traces.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/support.cpp",
+      "milestone": "fixture"
+    },
+    "ledge-dash": {
+      "state": "active",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "48 cases combine ledge release, air jump, a directional dodge and landing over a synthetic lip. A wrong upward dodge is replaced with a downward dodge after rewinding seven ticks. Both seats recover the straight run’s landing speed and lag. Live ledge geometry remains open.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/support.cpp",
+      "milestone": "fixture"
+    },
+    "ledgedash-timing": {
+      "state": "active",
+      "at": "2026-12-28T08:40:44.788Z",
+      "note": "Tested four waits around the last protected tick at three input angles on both sides and both seats. This uses a supplied fixture clock and jump timing. Fighter animation, actual grounded actionable intangibility and the independent reference are still required.",
+      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "proof": "tests/game/support.cpp",
       "milestone": "fixture"
     }
   },
@@ -4027,6 +4069,78 @@
       "source": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
       "name": "Hero · Compare all three input policies on the UDP loopback fixture",
       "note": "Six delay schedules per policy including asymmetric impaired links, two peers, 36 ticks. All 1,296 peer confirmations agreed with the linear reference. Immediate and strict each replayed 567 steps. Disabling early input replayed 489. Neither the fixture nor the drift test justifies a default change."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "launch-decay",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Preserve the pending launch when controllers change",
+      "note": "Both players now retain an existing hit across a controller swap, freeze disconnect and corrected release. A newly held stick cannot create a spurious SDI tap. A missing fighter, interruption or new stock still cancels the reaction. The real fighter binding remains open."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Reject misleading pairs of matching movement traces",
+      "note": "The synthetic comparator covers six pilot slots, 25 cases and 1,500 paired frames each. It rejects missing captures, changed controls and a source revision written as a different mix of upper and lower case. Each of 26 script inputs repeated for 120 ticks in the test driver. No real movement captures yet."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Check displacement on actual dash ticks",
+      "note": "Both mirrored test routes require movement in the pressed direction during the recorded dash with matching velocity on a moving tick. Early displacement, wrong stick direction, repeated edges and bad facing are rejected. Real per-fighter timings remain open."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "run-stop",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Check run speed against travel in each direction",
+      "note": "The comparison now requires one transition per dash, run and stop and forward velocity on a moving tick during the run. Reversals, extra edges and one-tick braking discrepancies fail in the synthetic test. The real run and stop curves need paired captures."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "floor-contact",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Cross a sloped floor without skipping the lip",
+      "note": "216 synthetic sweeps cover two seats, three slopes, three descent speeds, both edges and solid or passable surfaces. The tests check the exact crossing point, a miss just outside the lip, upward motion and dodge landing. Real collision geometry and grounded flags remain open."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "slideoff",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Preserve hitstun through a simulated edge exit",
+      "note": "24 synthetic cases use three horizontal speeds, both surfaces, both directions and both players. A corrected path leaves support earlier without a free tech. Actual launch travel, collision response and actionable timing still need stage traces."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "ledge-dash",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Correct a predicted miss into a ledgedash",
+      "note": "48 cases combine ledge release, air jump, a directional dodge and landing over a synthetic lip. A wrong upward dodge is replaced with a downward dodge after rewinding seven ticks. Both seats recover the straight run’s landing speed and lag. Live ledge geometry remains open."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "ledgedash-timing",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Check the protection boundary after a ledgedash",
+      "note": "Tested four waits around the last protected tick at three input angles on both sides and both seats. This uses a supplied fixture clock and jump timing. Fighter animation, actual grounded actionable intangibility and the independent reference are still required."
+    },
+    {
+      "at": "2026-12-28T08:40:44.788Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "name": "Hero · Reject stale timing tools and expose the cost of checks",
+      "note": "An old executable failed the new build check. Tests passed after rebuilding all three runners. A full-route report now separates restore plus seven steps, the checked interval and the next frame. The latest partial diagnostic matched 480 points but missed all 60 deadlines. No live performance approval."
     }
   ]
 }
