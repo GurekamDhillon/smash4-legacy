@@ -1,4 +1,12 @@
-"""Summarize correction_cost diagnostic logs against a straight headless reference."""
+"""Summarize diagnostic logs against a straight headless reference.
+
+A driver compiled with S4_PROFILE_SLICES accepts --step-profile --slice-steps.
+The additional columns on slices and bucket rows are seven (calls, ns) pairs.
+Only the 40 largest buckets across the whole window are printed. A step's
+bucket rank follows that list, not the ranking within the individual step.
+Per-start slice_steps summaries omit raw addresses. Timings cover fiber
+execution through yield and may include host preemption, not self time.
+"""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import itertools
@@ -74,10 +82,23 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?( prediction=held)?",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?( slice-steps=7)?( prediction=held)?",
                          lines[0])
     require(match, "unknown diagnostic header")
-    revision, mode, slices, profile, held = match.groups()
+    revision, mode, slices, profile, by_step, held = match.groups()
+    require(not by_step or (slices == "1" and profile), "slice steps require both profiles")
+    # The suffix carries seven (calls, nanoseconds) pairs. Keep raw scheduler
+    # keys local. In JSON each row follows that window's printed bucket rank.
+    phase_rows = []
+    suffix = r"(?: [0-9]{1,20}){14}" if by_step else ""
+
+    def phases(words, counts):
+        if not by_step:
+            return
+        pairs = list(zip(words[::2], words[1::2]))
+        require(len(pairs) == 7 and tuple(map(sum, zip(*pairs))) == tuple(counts)
+                and all(n or not t for n, t in pairs), "inconsistent per-step slice row")
+        phase_rows.append(pairs)
     require(not held or first > 0, "held prediction requires a preceding tick")
     source = re.fullmatch(r"revision ([\w.-]+)", reference[1])
     require(source, "missing reference revision")
@@ -122,10 +143,12 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
                 pending = (f,port,trial)
             for name, value in zip(FIELDS, nums):
                 values[name].append(value)
-        elif re.fullmatch(r"slices \d+ \d+", line) and slices == "1" and totals is None:
-            totals = [int(x) for x in line.split()[1:]]
-        elif re.fullmatch(r"bucket \d+ [0-9A-F]{8} [0-9A-F]{8} \d+ \d+", line) and totals:
-            _, thread, entry, lr, count, ns = line.split()
+        elif re.fullmatch(r"slices \d+ \d+" + suffix, line) and slices == "1" and totals is None:
+            totals = list(map(int, line.split()[1:3]))
+            phases(list(map(int, line.split()[3:])), totals)
+        elif re.fullmatch(r"bucket \d+ [0-9A-F]{8} [0-9A-F]{8} \d+ \d+" + suffix, line) and totals:
+            _, thread, entry, lr, count, ns, *rest = line.split()
+            phases(list(map(int, rest)), (int(count), int(ns)))
             key = (int(thread), entry, lr)
             calls, elapsed = int(count), int(ns)
             require(key[0] < 2**32 and key not in bucket_keys and 0 < calls < 2**64
@@ -187,6 +210,19 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     if totals:
         summary["slice_wall_percent"] = round(100*totals[1]/sum(values["steps"]),2)
         summary["top_slice_percent"] = [round(100*t/totals[1],2) for _,t in buckets[:5]]
+    if by_step:
+        result = []
+        for i, (calls, elapsed) in enumerate(phase_rows[0]):
+            wall = sum(row[1][i] for row in step_rows)
+            visible = [row[i] for row in phase_rows[1:]]
+            omitted = calls - sum(n for n, _ in visible)
+            tail = elapsed - sum(t for _, t in visible)
+            require(elapsed <= wall and omitted >= 0 and 0 <= tail <= omitted * buckets[-1][1],
+                    "inconsistent per-step slice totals")
+            result.append(dict(step=i+1, wall_ns=wall, calls=calls, slice_ns=elapsed,
+                               omitted_calls=omitted, omitted_ns=tail,
+                               buckets=[dict(rank=j+1, calls=n, ns=t) for j, (n,t) in enumerate(visible)]))
+        summary["slice_steps"] = result
     return summary, values, step_rows, totals
 
 

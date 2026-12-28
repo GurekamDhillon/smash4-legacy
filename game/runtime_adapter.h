@@ -7,6 +7,9 @@
 #include "techniques.h"
 #include "influence.h"
 #include "shield.h"
+#include "platform_drop.h"
+#include "defense.h"
+#include "ground_evade.h"
 #include "../net/session_types.h"
 #include <optional>
 
@@ -79,6 +82,9 @@ struct FighterEvents {
     struct BasicAirJump { unsigned used; JumpSource source; };
     std::optional<BasicAirJump> basic_air_jump{};
     std::optional<shield::MeterEvent> shield_meter{};
+    std::optional<platform::Window> platform_drop{};
+    defense_input::Event defense{};
+    evade::Snapshot escape{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -107,6 +113,9 @@ struct FighterEffects {
     struct AirImpulse { Jump velocity; unsigned used; };
     std::optional<AirImpulse> air_jump{};
     std::optional<shield::MeterResult> shield_meter{};
+    std::optional<platform::Pass> platform_pass{};
+    defense_input::Result defense{};
+    evade::Request escape = evade::Request::None;
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -125,6 +134,8 @@ class RuntimeAdapter {
     };
     struct State {
         std::array<shield::Meter,driver::PLAYERS> meter{};
+        std::array<platform::Latch,driver::PLAYERS> drops{};
+        std::array<defense_input::State,driver::PLAYERS> defense{};
         std::array<int,driver::PLAYERS> stun{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         uint64_t frame = 0; // completed driver frames, zero before the first tick
@@ -141,6 +152,30 @@ class RuntimeAdapter {
 
     bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (!defense_input::valid(e.defense)) return false;
+        const bool resolving = e.defense.contact || e.defense.guard != defense_input::GuardCheck::None;
+        const auto slot = e.escape.window;
+        if (slot != evade::Window::None) {
+            if (slot < evade::Window::Wait || slot > evade::Window::GuardOff ||
+                resolving || e.dodge != DodgeTick::None || e.contact != DodgeContact::None ||
+                e.basic_air_jump || e.squat || e.fall || e.landing || e.ground_motion ||
+                e.special != SpecialPhase::Outside || e.dash.dash_attack) return false;
+            if (e.platform_drop && (slot != evade::Window::Guard ||
+                e.platform_drop->action != platform::Action::Guard ||
+                e.platform_drop->tilt_age != e.escape.age_y)) return false;
+            if (e.shield_meter && e.shield_meter->tick == shield::MeterTick::Drain &&
+                slot != evade::Window::Guard) return false;
+        }
+        if (resolving && (e.platform_drop || e.shield_meter || e.guard.tick != shield::Tick::None ||
+            (e.damage != DamageTick::None && e.damage != DamageTick::Interrupt) || e.squat ||
+            e.fall || e.basic_air_jump || e.landing || e.ground_motion || e.dash.dash_attack ||
+            e.contact != DodgeContact::None || e.special != SpecialPhase::Outside ||
+            (e.dodge != DodgeTick::None && e.dodge != DodgeTick::Interrupt))) return false;
+        if ((e.defense.contact || e.defense.guard == defense_input::GuardCheck::Raise ||
+             e.defense.guard == defense_input::GuardCheck::Convert) && e.hitlag) return false;
+        if (e.platform_drop && (!platform::valid(*e.platform_drop) || !std::isfinite(p.left_y) ||
+            std::abs(p.left_y) > 1 || e.fall || e.ground_motion || e.basic_air_jump || e.squat ||
+            e.landing || e.contact != DodgeContact::None)) return false;
         if (e.shield_meter && (setup.rules.shield_health != 60.f ||
             !shield::valid_meter(*e.shield_meter,e.guard) ||
             (e.shield_meter->tick != shield::MeterTick::Recover &&
@@ -239,7 +274,8 @@ class RuntimeAdapter {
                             e.damage == DamageTick::Release;
         const bool guarding = e.guard.tick != shield::Tick::None ||
                               (e.shield_meter && e.shield_meter->tick == shield::MeterTick::Drain);
-        if (damage || guarding) f.dodge.interrupt();
+        const bool resolving = e.defense.contact || e.defense.guard != defense_input::GuardCheck::None;
+        if (damage || guarding || resolving) f.dodge.interrupt();
         if (e.shield_meter)
             out.shield_meter = state.meter[i].update(*e.shield_meter, e.guard.damage);
         // A break takes precedence over the ordinary guard reaction. Clear
@@ -277,8 +313,27 @@ class RuntimeAdapter {
             stun = e.resolved_knockback ? int(*e.resolved_knockback * setup.rules.hitstun_per_knockback) : 0;
         if (e.damage == DamageTick::Interrupt || guarding) stun = 0;
         if (!damage && !e.hitlag && stun > 0) --stun;
+        auto decision = e.defense;
+        // An input timer still advances during a rejected guard request.
+        // A confirmed tumble contact may legitimately interrupt hitstun.
+        if (stun > 0) decision.guard = defense_input::GuardCheck::None;
+        out.defense = state.defense[i].step(decision,pad.buttons,cfg.dodge_buttons,
+                                            cfg.jump_buttons,e.facing,main.x,main.y);
+        if (out.defense.contact && out.defense.contact->action != tech::Action::MissWall &&
+            out.defense.contact->action != tech::Action::MissFloor) stun = 0;
         out.hitstun_ticks = stun;
-        bool busy = damage || guarding || e.hitlag || stun > 0;
+        bool busy = damage || guarding || resolving || e.hitlag || stun > 0;
+        // At the Guard interrupt, spot dodge and roll precede platform
+        // pass. An ordinary held-shield tick can reach that interrupt.
+        if (e.escape.window != evade::Window::None && !damage && !stun && !e.hitlag &&
+            !e.dash.conflicting_action && e.guard.tick == shield::Tick::None &&
+            (!out.shield_meter || out.shield_meter->broken == shield::Break::None)) {
+            out.escape = evade::select(e.escape,e.facing,main.x,main.y,secondary.x,secondary.y);
+            if (out.escape != evade::Request::None) {
+                busy = true;
+                f.dodge.interrupt();
+            }
+        }
         if (!busy) {
             switch (e.dodge) {
             case DodgeTick::Begin:
@@ -395,6 +450,21 @@ class RuntimeAdapter {
             else
                 out.drift_acceleration = air_drift(Profile::Legacy,cfg.stats,*e.drift_limit,e.speed,main.x);
         }
+        // A Guard interrupt is allowed during ordinary shield drain. A
+        // blocked strike or broken shield always wins over a drop.
+        auto& latch = state.drops[i];
+        const bool holding = e.shield_meter && e.shield_meter->tick == shield::MeterTick::Drain;
+        if (!e.platform_drop || out.escape != evade::Request::None || damage || stun ||
+            e.guard.tick != shield::Tick::None ||
+            (out.shield_meter && out.shield_meter->broken != shield::Break::None) ||
+            (holding && e.platform_drop->action != platform::Action::Guard) ||
+            e.dodge != DodgeTick::None || e.special != SpecialPhase::Outside ||
+            e.dash.conflicting_action || e.dash.dash_attack || out.dacus || jump ||
+            out.turn != Turn::None || out.press.buttons) {
+            latch = {};
+        } else {
+            out.platform_pass = latch.step(*e.platform_drop, main.y, e.hitlag);
+        }
     }
 
     bool process(uint64_t n, const driver::Pads& pads, const Events& event,
@@ -418,6 +488,8 @@ class RuntimeAdapter {
             const bool reset = e.new_stock || !e.present || p.kind != f.kind;
             if (e.new_stock || !e.present) {
                 state.meter[i] = {};
+                state.drops[i] = {};
+                state.defense[i] = {};
                 state.stun[i] = 0;
                 state.short_hop[i] = false;
             }

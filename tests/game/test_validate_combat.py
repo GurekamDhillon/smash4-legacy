@@ -40,9 +40,10 @@ class Incremental(unittest.TestCase):
                 calls = [c.args[0] for c in run.call_args_list]
                 self.assertEqual(calls[0][1], "-j1")
                 targets = [Path(target).stem for target in calls[0][4:]]
-                self.assertEqual(len(targets),17)
+                self.assertEqual(len(targets),23)
                 self.assertEqual(len(set(targets)),len(targets))
-                for name in ("training_feedback", "air_jump", "shield"):
+                for name in ("training_feedback", "air_jump", "shield", "platform_drop",
+                             "tech_contact", "power_shield", "defense_replay", "ground_evade", "ledge"):
                     self.assertIn(name,targets)
                 self.assertEqual(sum("tests/game/air_drift.py" in cmd and cmd[-1]==disc for cmd in calls),1)
                 for binary in calls[0][4:]:

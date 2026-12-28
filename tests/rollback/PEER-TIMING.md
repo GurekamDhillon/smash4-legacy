@@ -351,3 +351,25 @@ actual slowest restore plus seven and retains the costs from that trial.
 The 10× projection divides only the simulation work by ten. It leaves
 each trial’s other costs unchanged and counts equality at 12 ms as a miss.
 It is a planning estimate. Only measured real-match results can pass.
+
+## Locating slow replay steps
+
+For a separate build compiled with `S4_PROFILE_SLICES`, pass both
+`--step-profile --slice-steps` to the correction diagnostic. On each
+measured replay, attribute each scheduled interval to steps 1 through 7.
+The warmup and the eighth confirmation do not contribute. This option
+reuses the existing interval timer. It adds bookkeeping during simulation,
+so compare speed with separate uninstrumented runs.
+
+Each `slices` total and `bucket` row appends seven count and elapsed-ns
+pairs. In `by_start[].slice_steps`, rank identifies a bucket in that
+window's top 40 across all seven steps. It can change between windows.
+Check the omitted time as well as the visible breakdown. A bucket ends
+at a scheduler yield and may include preemption. It does not identify a
+single expensive function. Keep raw return addresses private.
+
+In one partial-title profile of 60 corrections, even removing the five
+largest shared buckets would leave a mean of at least 68.65 ms of step
+work. Inspect the code that runs across buckets. Scheduler overhead alone
+cannot close this gap. No new match or release result follows from that
+estimate.

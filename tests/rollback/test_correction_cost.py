@@ -55,6 +55,32 @@ class CorrectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"missing seven-step"):
             self.read()
 
+    def test_slice_steps(self):
+        self.profile_log()
+        self.log[1] += " slice-steps=7"
+        suffix = " 2 40" + " 2 20"*5 + " 2 40"
+        self.log[-3] += suffix
+        self.log[-2] += suffix
+        rows = self.read()["slice_steps"]
+        self.assertEqual([r["wall_ns"] for r in rows], [50]+[20]*5+[50])
+        self.assertEqual(rows[0]["buckets"], [dict(rank=1,calls=2,ns=40)])
+        self.assertEqual(sum(r["slice_ns"] for r in rows),180)
+        self.assertTrue(all(r["omitted_ns"] == r["omitted_calls"] == 0 for r in rows))
+        valid = self.log[:]
+        for index, bad in [(1,self.log[1].replace(" steps=7","")),
+                           (1,self.log[1].replace("slices=1","slices=0")),
+                           (-2,self.log[-2][:-5]), (-3,self.log[-3]+" 1 1"),
+                           (-3,self.log[-3].replace("2 40","2 41",1)),
+                           (-2,self.log[-2].replace("2 40 2 20","2 39 2 21")),
+                           (-2,self.log[-2].replace("2 40 2 20","0 40 4 20"))]:
+            self.log = valid[:]
+            self.log[index] = bad
+            with self.assertRaises(ValueError):
+                self.read()
+        self.log = [line.replace("2 40 2 20","2 39 2 21") for line in valid]
+        with self.assertRaisesRegex(ValueError,"per-step slice totals"):
+            self.read()
+
     def test_reject_bad_profile(self):
         self.profile_log()
         valid = self.log[11]
@@ -292,13 +318,35 @@ class SweepTests(unittest.TestCase):
                 self.read(allow_cross_revision=True)
             self.blocks[i][line] = old
 
-    def test_profile_and_slice_consistency(self):
+    def test_slice_step_sweep(self):
+        self.add_slices()
+        for block in self.blocks:
+            block[1] = block[1].replace("steps=7", "steps=7 slice-steps=7")
+            suffix = " 2 2"*6 + " 2 11999988"
+            block[-3] += suffix
+            block[-2] += suffix
+        report = self.read()
+        self.assertEqual(len(report["by_start"]), 6)
+        for window in report["by_start"]:
+            self.assertEqual(len(window["slice_steps"]), 7)
+            self.assertEqual(window["slice_steps"][6]["slice_ns"], 11999988)
+        block = self.blocks[-1]
+        block[1] = block[1].replace(" slice-steps=7", "")
+        for idx in (-3,-2):
+            block[idx] = block[idx].removesuffix(suffix)
+        with self.assertRaisesRegex(ValueError,"mixed sweep"):
+            self.read()
+
+    def add_slices(self):
         for block in self.blocks:
             block[1] = block[1].replace("slices=0 ns", "slices=1 ns steps=7")
             for port in (2, 1):
                 start = block[10][5:9]
                 block.insert(10+port, f"steps {start} {port} 1 " + "1 "*6 + str(11999892+port) + " 0"*7)
             block[-1:-1] = ["slices 14 12000000", "bucket 2 00000000 00000000 14 12000000"]
+
+    def test_profile_and_slice_consistency(self):
+        self.add_slices()
         self.blocks[1][11] = self.blocks[1][11].removesuffix(" 0"*7) + " 1 2 3 4 5 6 7"
         self.blocks[2][13] = self.blocks[2][13].removesuffix(" 0"*7) + " 9 9 9 9 0 9 9"
         result = self.read()

@@ -16,7 +16,7 @@ air-drift	fixture	air_drift.seat_and_replay	drift_acceleration	Ordinary falling,
 normal-fall fast-fall	fixture	fall.exercise	fall->vertical == -stats.fast_fall_velocity	Vertical speed and descent eligibility
 air-dodge	fixture	techniques.slides	Land::Special	Remove actionable air dodges, test special landing only
 wavedash-left wavedash-right waveland floor-contact	fixture	techniques.slides	Land::Wavedash : Land::Waveland	Both directions and contact events, collision geometry open
-platform-drop shield-drop	gap	-	-	Pass through platforms from neutral and shield
+platform-drop shield-drop	fixture	platform_drop.exercise	result->vertical == -.5f	Squat timer and held guard eligibility. Stage pass-through and drift remain external
 rar turn-priority	fixture	runtime_adapter.dash_links	Turn::ReverseJump	Reverse aerial rush and jump priority
 b-reverse wavebounce	fixture	gesture_fixture.gestures	out[i].facing == (bounce ? face : -face)	Reversible specials only, momentum and facing
 special-matrix	fixture	gesture_fixture.gestures	out[i].reversed == (eligible && !expired)	Turnaround special and excluded or expired inputs, roster eligibility open
@@ -42,11 +42,16 @@ automatic-di	fixture	influence.main	got.shift == Stick{0,-3}	Release displacemen
 rage-off	fixture	attack_modifiers.rage_off	Modifier::GlobalRage	Isolate the global rage term from fighter-specific modifiers
 fresh-bonus-off	fixture	attack_modifiers.fresh_bonus_off	Modifier::FreshBonus	Remove only the isolated fresh move term, preserve staling
 shield-health	fixture	shield.meter_test	MeterResult{30,Break::Struck}	Drain, impact, recovery and seven-step correction. Live guard binding unverified
-power-shield ground-dodges	gap	-	-	Power shield windows and ground evasion
+power-shield	fixture	defense_replay.test	shield::PowerWindow{age < 2,age < 4}	Reflector and guard eligibility at adjacent ticks. Projectile collision unverified
+ground-dodges	fixture	platform_drop.exercise	check_escape(3,false,R::Spot)	Guard spot and roll before drop. Animation, travel and invulnerability remain open
 shield-stun shield-sdi	fixture	shield.reference	stun == 16.25f	Shield stun and displacement
-tech-in-place tech-roll missed-tech wall-tech	gap	-	-	Impact eligibility, timing and recovery
-ledge-hog	gap	-	-	Remove ledge trumping in favor of occupancy and release
-ledge-options ledge-dash ledgedash-timing	gap	-	-	Regrab rules, launch and intangibility
+tech-in-place	fixture	defense_replay.test	Action::InPlace	Neutral contact on both ports. Live invulnerability open
+tech-roll	fixture	defense_replay.test	Action::RollBack	Relative direction and lockout. No live movement comparison
+missed-tech	fixture	defense_replay.test	Action::MissFloor	Missing and locked-out input fall back to missed floor. Bounce and getups open
+wall-tech	fixture	defense_replay.test	Action::WallJump	Wall entry and jump decisions. Real wall contacts open
+ledge-hog	fixture	ledge.occupancy	!catch_facing(occupied,{},0)	Connected active holder blocks entry. No simultaneous claim test
+ledge-options	fixture	ledge.options	w.remaining == duration	Ledge wait duration and option decisions. No live invulnerability proof
+ledge-dash ledgedash-timing	gap	-	-	Regrab rules, launch and intangibility
 auto-l-cancel	fixture	l_cancel.lag_and_edges	!automatic.manual()	Automatic by default, exclude genuine autocancel landings
 landing-neutral landing-forward landing-back landing-up landing-down	fixture	rule_fixture.verify	result[i].landing_lag == expected	All five aerials on both ports
 shffl	fixture	shffl.exercise	first.fall->entered == fast	Short hop, injected aerial opportunity, fast fall and landing through replay
