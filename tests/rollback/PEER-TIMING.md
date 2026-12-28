@@ -104,3 +104,88 @@ changed memory and thread hashes without a selector change. The marker
 also occurs without A, so it cannot identify an attack. Swapping device
 assignments, changing stocks and comparing independent actor state are
 still required. Do not use these markers as write targets.
+
+### Six windows from one startup
+
+For repeated diagnostics with the same binary, script and data, add
+`--match-sweep` to both commands. Preserve the separate linear reference.
+
+```text
+correction_cost IMAGE SCRIPT 3000 3 60 5 GAME PARTIAL_ARCHIVES --match-sweep
+python tests/rollback/correction_cost.py LOG REFERENCE 3000 3 60 5 --match-sweep
+```
+
+Direct stdout from the first command to LOG. Omit PARTIAL_ARCHIVES when
+using a complete installation. A pending input is held through the window
+at 3010. The other starts (3000, 3007, 3015, 3060 and 3120) perturb X.
+For another script, locate the relevant press and release first. The
+offsets are fixed relative to the first frame and do not detect inputs.
+The stride must be at least 23. Do not combine with `--hold-last`.
+
+Overlapping windows rewind to the preceding corrected trajectory. Each
+still runs a new eight-frame oracle, both warmups and every measured
+prediction for both seats. With five repeats that is 60 trials and 480
+comparisons. The three original commands advanced 9,121 ticks outside the
+windows. The sweep advances 3,089 and adds three boundary restores outside
+the measured intervals. This saves startup work only.
+
+The reader requires the initial memory digest, script ID, zero start time,
+all six headers and all reference rows to agree. To compare against a
+different binary revision explicitly, use `--allow-cross-revision`. Mixed
+revisions inside a sweep are always rejected. The pooled `phase_ms` and
+`load_plus_seven_ms` use nearest ranks. Each combined sample adds the
+restore and step times from one trial. Existing per-window three-value
+arrays retain min, ordinary median and max. Optional `--step-profile`
+counters and scheduler slices are diagnostic. The sweep cannot certify
+a match, network quality or the 10,000-correction timing requirement.
+Pooled costs include inert predictions. The response flag counts a change
+to memory or drawing during speculation. An audio-only or thread-only
+change does not set it. Check `responsive_by_port` in each window before
+drawing conclusions. Corrected comparisons still check all four hashes,
+the picture counter and the frame number.
+
+### Scripted seat routing
+
+An independent probe checked 1,028 ticks including 224 variants run in
+both orders. Reversing the scripted host source while keeping each guest
+device unchanged reproduced all 112 paired observations. The receiver
+followed the seat. P2's A and X had identical observed selectors for four
+ticks even though memory and thread hashes differed on all four and
+audio differed on three. P1's A and B shared a status sequence despite
+different combo and draw observations. These tests support scripted seat
+routing only. An action discriminator and physical device and actor
+checks are still required.
+
+### Matched CPU experiment on the six windows
+
+Use the same unprofiled settings four times. Alternate builds in A, B,
+B, A order. Keep the start, stride and repeat count the same. Compare
+all four against one straight reference.
+
+```text
+python tests/rollback/compare_sweeps.py --allow-cross-revision A1 B1 B2 A2 REFERENCE 3000 60 5
+```
+
+The reader rejects duplicate timings, mixed digest modes, unknown revisions,
+inconsistent predictions and changes in which trials elicited a response.
+It pairs the same window, seat and repetition before pooling raw samples.
+
+On the incomplete WATCH route, A used the previous local step math and B
+used the new factor fast path in the same five translation units. Both
+reused the same baseline objects and a separate straight reference from
+`a1cba17`. All four runs used one logical processor. Both revised and
+portable math checks agreed on 1,180,224 factor and rounding cases plus
+300,020 multiply-add and multiply-subtract triples per build.
+
+| Cost in ms | A p50 | B p50 | A p95 | B p95 | B faster |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Restore and seven simulation steps | 174.18 | 99.46 | 532.07 | 190.72 | 106/120 |
+| Seven simulation steps | 166.59 | 96.47 | 520.42 | 188.08 | 108/120 |
+| Through the seventh hash, with checkpoint capture | 259.20 | 144.04 | 777.58 | 264.56 | 107/120 |
+
+Each run measured 60 responsive corrections. All 1,920 compared outputs
+matched and all 240 corrections exceeded 12 ms. Even the fastest combined
+sample took 46.85 ms. Individual combined medians were 188.74, 99.59,
+97.77 and 155.69 ms. Contention varied considerably. Hashing, which was
+unchanged, also varied from a pooled median of 52.54 ms in A to 31.81 ms
+in B. Keep the optimization opt-in and repeat on a quiet host.

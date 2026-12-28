@@ -189,11 +189,12 @@ bool number(const char* arg, unsigned& n) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool profile = false, hold = false;
+    bool profile = false, hold = false, sweep = false;
     while (argc > 7) {
         const std::string_view arg(argv[argc - 1]);
         if (arg == "--step-profile" && !profile) profile = true;
         else if (arg == "--hold-last" && !hold) hold = true;
+        else if (arg == "--match-sweep" && !sweep) sweep = true;
         else if (arg.starts_with("--")) return 2;
         else break;
         --argc;
@@ -202,8 +203,9 @@ int main(int argc, char** argv) {
     if ((argc != 7 && argc != 8 && argc != 9) || !number(argv[3],first) || !number(argv[4],windows) ||
         !number(argv[5],stride) || !number(argv[6],repeats) || stride < count || !windows || !repeats ||
         (hold && !first) || windows > 10000 || repeats > 1000 || windows*repeats > 10000 ||
+        (sweep && (hold || windows != 3 || stride < 23)) ||
         first + uint64_t(windows-1)*stride + count > 100000000) {
-        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]] [--step-profile] [--hold-last]\n",stderr);
+        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]] [--step-profile] [--hold-last | --match-sweep]\n",stderr);
         return 2;
     }
     driver::Script script;
@@ -214,28 +216,48 @@ int main(int argc, char** argv) {
     if (argc == 9) {
         opts.probe_update_only = true;
         opts.partial_archives = argv[8];
-        std::puts("diagnostic incomplete base title");
     }
-    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
+    auto header = [&](bool held) {
+        if (opts.probe_update_only) std::puts("diagnostic incomplete base title");
+        std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
 #ifdef S4_PROFILE_SLICES
                 1,
 #else
                 0,
 #endif
-                profile ? " steps=7" : "", hold ? " prediction=held" : "");
-    std::fflush(stdout);
+                    profile ? " steps=7" : "", held ? " prediction=held" : "");
+        std::fflush(stdout);
+    };
+    auto finish = [] {
+#ifdef S4_PROFILE_SLICES
+        summary();
+        buckets.clear();
+#endif
+        if (state::stats.digest_fallback) stop("digest-fallback");
+        std::puts("complete diagnostic only");
+    };
+    if (!sweep) header(hold);
     if (!driver::start(argv[1],opts)) return 1;
-    for (unsigned i = 0; i < windows; ++i) {
-        const uint64_t f = first + uint64_t(i)*stride;
+    if (sweep) {
+        std::printf("match sweep 1 %016llX %016llX\n", (unsigned long long)driver::hashes().memory,
+                    (unsigned long long)script.id);
+    }
+    // The last replay captures all eight *corrected* states. Reuse those
+    // checkpoints where the input-transition probes overlap. The consumer
+    // still compares every point with a separate straight-through trace.
+    const std::array<uint64_t,6> offsets{0, 7, 10, 15, stride, 2ULL*stride};
+    for (unsigned i = 0; i < (sweep ? offsets.size() : windows); ++i) {
+        const uint64_t f = first + (sweep ? offsets[i] : uint64_t(i)*stride);
+        const bool held = sweep ? offsets[i] == 10 : hold;
+        if (sweep) header(held);
+        if (sweep && driver::frame() > f) load(f);
         while (driver::frame() < f) checked_step(script.at(driver::frame()));
         if (driver::frame() != f) stop("range");
-        if (profile) window<true>(script,repeats,hold);
-        else window<false>(script,repeats,hold);
+        if (profile) window<true>(script,repeats,held);
+        else window<false>(script,repeats,held);
+        if (sweep) finish();
     }
-#ifdef S4_PROFILE_SLICES
-    summary();
-#endif
-    if (state::stats.digest_fallback) stop("digest-fallback");
-    std::puts("complete diagnostic only");
+    if (sweep) std::puts("complete match sweep diagnostic only");
+    else finish();
     return 0;
 }

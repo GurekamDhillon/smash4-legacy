@@ -7,6 +7,41 @@ or establish move inventory completeness independently of its input plan.
 
 ## Smoke tests
 
+For repeated local combat checks, run `python tests/game/validate_combat.py --incremental`.
+The optional `--sources` still requires three reports under `private/`.
+Ninja builds one object at a time under `build/combat-ninja/` and tracks
+Clang, flags, sources and included headers. Every check runs on every call.
+Missing Ninja or a concurrent run uses fresh temporary builds. A failed
+compile stops validation. Omit `--incremental` for a clean build, including
+after restoring files with older timestamps or changing SDK installations.
+
+On a 58-fighter private inventory the clean and incremental runs repeated
+the same 6,561 scripted pairs, 3,280,500 restores and 3,827,844 takeoffs.
+All fifteen result lines agreed with direct compilation. A local cold run
+took 98.4 seconds and an unchanged rebuild took 79.2 seconds under heavy
+load. This is a validation saving only. All simulations still run.
+
+### Resolving special moves
+
+`python -B tools/hero_specials.py --game BASE --update UPDATE --reference REFERENCE`
+groups stock body motions by fighter, direction and ground or air. The
+source inventory has at least one link in 414 of 464 such groups. The
+`unresolved_families` field divides the remaining 50 into disjoint groups.
+
+| Cause | Groups | Required follow-up |
+| --- | ---: | --- |
+| Motion without a matching body script | 32 | Check shared actions and native dispatch |
+| Missing canonical animation label | 6 | Trace the label used in play |
+| No unique motion | 5 | Verify aliases and the motion table |
+| Duplicate motion IDs, equal six signed fields | 4 | Resolve the selected row at runtime |
+| Duplicate motion IDs, different fields | 1 | Identify the branch and parameters in play |
+| Separate weapon script | 2 | Confirm the fighter creates and owns the weapon |
+
+The checks for Luma and the bike require one matching weapon animation,
+one motion ID and a bounded script. They cannot prove the fighter actually
+uses the weapon or identify a body script. Duplicate rows also remain
+unresolved when all six compared fields agree.
+
 From the repository root after compiling the fixture and motion_contract,
 run the following. Drop the executable extension on non-Windows builds.
 

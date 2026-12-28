@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import unittest
+
+import compare_sweeps
+import test_correction_cost as fixture
+
+
+class CompareTests(unittest.TestCase):
+    def setUp(self):
+        sweep = fixture.SweepTests()
+        sweep.setUp()
+        self.reference = sweep.trace
+        self.logs = []
+        # A1 wins every first pair; B2 wins every second pair.
+        for revision, steps in (("aabbcc0", 3), ("bbccdd1", 7), ("bbccdd1", 9), ("aabbcc0", 11)):
+            lines = []
+            for line in sweep.log():
+                if line.startswith("cost "):
+                    row = line.split()
+                    row[5:11] = map(str, (1000000, 100, steps*1000000, 100,
+                                           (steps+2)*1000000, (steps+3)*1000000))
+                    line = " ".join(row)
+                lines.append(line.replace("aabbcc0", revision))
+            self.logs.append(lines)
+
+    def read(self, allow=True):
+        return compare_sweeps.compare(self.logs, self.reference, 3000, 23, 1, allow_cross_revision=allow)
+
+    def test_pair_and_pool_raw_trials(self):
+        result = self.read()
+        self.assertTrue(result["diagnostic_only"] and result["partial"])
+        self.assertEqual((result["pairs"],result["inert_pairs"],result["compared_points"]),(24,12,384))
+        values = result["pooled"]["load_plus_seven_ms"]
+        self.assertEqual((values["A_wins"],values["B_wins"],values["ties"]),(12,12,0))
+        self.assertEqual([values["A"][k] for k in ("p50","p95","max","at_or_over_12")],[4,12,12,12])
+        self.assertEqual(result["responsive"]["steps_ms"]["A"]["samples"],12)
+        self.assertEqual(result["pooled"]["seven_ms"]["B"]["max"],11)
+
+    def test_reference_consent_and_duplicates(self):
+        with self.assertRaisesRegex(ValueError,"allow-cross-revision"):
+            self.read(False)
+        self.assertRaises(ValueError,compare_sweeps.compare,self.logs,[],3000,23,1,allow_cross_revision=True)
+        self.logs[1] = [line.replace("aabbcc0","bbccdd1") for line in self.logs[0]]
+        with self.assertRaisesRegex(ValueError,"duplicate"):
+            self.read()
+
+    def test_order_identity_and_mode(self):
+        original = self.logs[1]
+        for old,new in (("bbccdd1","unknown"),("bbccdd1","aabbcc0"),("VERIFY","WATCH"),
+                        ("cost 3000 1 1 0","cost 3000 1 1 1"),("cost 3000 1","cost 3000 2")):
+            self.logs[1] = [row.replace(old,new) for row in original]
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                self.read()
+        self.logs[1] = original
+        self.logs.reverse()
+        self.assertEqual(self.read()["pairs"],24)
+        self.logs[0],self.logs[1] = self.logs[1],self.logs[0]
+        self.assertRaises(ValueError,self.read)
+
+    def test_profiling_and_all_inert(self):
+        for lines in self.logs:
+            lines[:] = [row.replace(" 2 1 1 "," 2 1 0 ") if row.startswith("cost ") else row for row in lines]
+        self.assertEqual(self.read()["responsive"],{})
+        lines = self.logs[0]
+        lines[:] = [row.replace("slices=0","slices=1") for row in lines]
+        for i in reversed(range(len(lines))):
+            if lines[i] == "complete diagnostic only":
+                lines[i:i] = ["slices 14 180","bucket 2 00000000 00000000 11 100"]
+        with self.assertRaisesRegex(ValueError,"profiling"):
+            self.read()
+
+
+if __name__ == "__main__":
+    unittest.main()

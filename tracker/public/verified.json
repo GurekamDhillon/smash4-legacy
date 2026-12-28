@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T04:36:37.389Z",
+  "updated": "2026-12-28T05:08:53.346Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,9 +561,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "On the partial CPU match route the standard and tuned medians were 128.81 and 81.23 ms in one comparison. A separate rebuild measured 152.32 ms. All 150 trials missed 12 ms. The local experiment stays off by default. Full-title match and 10,000 corrections remain open.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "at": "2026-12-28T05:08:53.346Z",
+      "note": "On the partial CPU route, 1,920 outputs matched. The candidate ran faster in 106 of 120 paired trials. Restore and seven steps measured 174.18 ms vs 99.46 ms p50 under varying host load. All 240 missed 12 ms. Each six-window run saved 6,032 startup steps. Full-title timing remains open.",
+      "revision": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
       "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial"
     },
@@ -2068,9 +2068,9 @@
     },
     "special-moves": {
       "state": "active",
-      "at": "2026-12-28T04:36:37.389Z",
-      "note": "414 of 464 grounded or airborne directional special families have a unique motion with a bounded script for at least one stock label. Forty-four have labels without a qualifying link. Six lack a canonical label. Live timing and interactions remain open.",
-      "revision": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "at": "2026-12-28T05:08:53.346Z",
+      "note": "414 of 464 families have a stock body link. Of the remaining 50, 32 lack a body script, six lack a standard animation, five lack unique motion IDs, five have competing rows with scripts and two link to separate weapons. Fighter ownership and live timing remain open.",
+      "revision": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
       "proof": "tools/hero_specials.py",
       "milestone": "fixture"
     }
@@ -3387,6 +3387,38 @@
       "source": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
       "name": "Hero · Distinguished the two players' scripted press transitions",
       "note": "Across 220 original and 220 replayed ticks, removing either press suppressed its own observed transition. Delaying a press shifted its transition by one tick. All 70 paired input comparisons agreed in both orders. The signal also appears outside attacks. Actual actor mapping is still open."
+    },
+    {
+      "at": "2026-12-28T05:08:53.346Z",
+      "id": "walk-traction",
+      "author": "Hero",
+      "source": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
+      "name": "Hero · Reused unchanged combat binaries across all 6,561 scripted pairings",
+      "note": "A clean and an incremental pass matched all 15 baseline result lines, including 3,280,500 scripted restores and 3,827,844 takeoffs. Unchanged builds skip compilation and still run all checks. Live character and collision timing remain open."
+    },
+    {
+      "at": "2026-12-28T05:08:53.346Z",
+      "id": "special-moves",
+      "author": "Hero",
+      "source": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
+      "name": "Hero · Separated all 50 unresolved special families by cause",
+      "note": "414 of 464 families have a stock body link. Of the remaining 50, 32 lack a body script, six lack a standard animation, five lack unique motion IDs, five have competing rows with scripts and two link to separate weapons. Fighter ownership and live timing remain open."
+    },
+    {
+      "at": "2026-12-28T05:08:53.346Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
+      "name": "Hero · Checked controller routing in both host connection orders",
+      "note": "Across 1,028 ticks, all 112 paired checks agreed when source order changed. P2 A and X had identical observed selectors for four ticks despite different audio on three. Seat routing is distinct from action identity. Physical controls and live actor mapping remain open."
+    },
+    {
+      "at": "2026-12-28T05:08:53.346Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
+      "name": "Hero · Combined six rollback tests into one startup",
+      "note": "On the partial CPU route, 1,920 outputs matched. The candidate ran faster in 106 of 120 paired trials. Restore and seven steps measured 174.18 ms vs 99.46 ms p50 under varying host load. All 240 missed 12 ms. Each six-window run saved 6,032 startup steps. Full-title timing remains open."
     }
   ]
 }

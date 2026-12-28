@@ -3,17 +3,89 @@ No roster files, title or network needed for the default run.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
+from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+FLAGS = ("-std=c++20", "-Wall", "-Wextra", "-Werror", "-O2", "-ffp-contract=off", "-I", "runtime/ppc")
+SUFFIX = ".exe" if os.name == "nt" else ""
+
+
+def sources(name):
+    if name == "peer_controls":
+        return ["tests/host/peer_controls.cpp", "net/input_transport.cpp"]
+    return ["tests/game/" + name + ".cpp"]
+
+
+def build_ninja(directory, compiler, ninja, targets, run):
+    # All names below are internal constants. Neither private paths nor
+    # user-supplied data belong in Ninja's persistent build graph.
+    base = directory.relative_to(ROOT).as_posix()
+    cxx = subprocess.list2cmdline([compiler]) if os.name == "nt" else shlex.quote(compiler)
+    fingerprint = hashlib.sha256()
+    with open(compiler, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            fingerprint.update(chunk)
+    for key in ("PATH", "INCLUDE", "LIB", "CPATH", "CPLUS_INCLUDE_PATH", "SDKROOT", "LIBRARY_PATH"):
+        fingerprint.update(repr((key, os.environ.get(key))).encode("utf8", "surrogatepass"))
+    # The depfile name participates in Ninja's command signature. Rebuild
+    # after an in-place compiler replacement even if its timestamp is older.
+    depfile = "$out." + fingerprint.hexdigest() + ".d"
+    lines = ["builddir = " + base, "cxx = " + cxx.replace("$", "$$"),
+             "rule compile", "  command = $cxx " + " ".join(FLAGS) +
+             " -MD -MF " + depfile + " -MT $out -c $in -o $out",
+             "  depfile = " + depfile, "  deps = gcc",
+             "rule link", "  command = $cxx $in -o $out"]
+    for name in targets:
+        objects = []
+        for index, src in enumerate(sources(name)):
+            obj = f"{base}/{name}-{index}.o"
+            lines.append(f"build {obj}: compile {src}")
+            objects.append(obj)
+        lines.append(f"build {base}/{name}{SUFFIX}: link " + " ".join(objects))
+    manifest = directory / "build.ninja"
+    manifest.write_text("\n".join(lines) + "\n", encoding="utf8")
+    run(ninja, "-j1", "-f", manifest, *(f"{base}/{name}{SUFFIX}" for name in targets),
+        timeout=120 * len(targets))
+
+
+@contextmanager
+def binaries(build, incremental, targets, run):
+    compiler = incremental and shutil.which("clang++")
+    ninja = incremental and shutil.which("ninja")
+    if compiler and ninja:
+        directory = build / "combat-ninja"
+        if directory.resolve() != directory:
+            raise ValueError("Expected a local build/combat-ninja directory")
+        directory.mkdir(exist_ok=True)
+        lock = directory / "in-use"
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            pass  # Another suite still owns these binaries.
+        else:
+            try:
+                if any(path.is_symlink() or path.resolve() != path for path in directory.iterdir()):
+                    raise ValueError("Unexpected link inside build/combat-ninja")
+                build_ninja(directory, compiler, ninja, targets, run)
+                yield directory, True
+            finally:
+                lock.rmdir()
+            return
+    with tempfile.TemporaryDirectory(dir=build, prefix="combat-") as directory:
+        yield Path(directory), False
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--incremental", action="store_true", help="reuse Ninja builds, always rerun every test")
     parser.add_argument("--sources", nargs=3, metavar=("ROSTER", "MOVES", "STATS"), type=Path)
     args = parser.parse_args()
     if args.sources:
@@ -25,23 +97,19 @@ def main():
         targets.extend(["roster_pairs", "roster_motion"])
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=build, prefix="combat-") as directory:
-        def run(*cmd):
-            result = subprocess.run(cmd, cwd=ROOT, timeout=120, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) |
-                           getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+    def run(*cmd, timeout=120):
+        result = subprocess.run(cmd, cwd=ROOT, timeout=timeout, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) |
+                                getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+        print(result.stdout, end="", flush=True)
+        result.check_returncode()
 
-            print(result.stdout, end="", flush=True)
-            result.check_returncode()
-
+    with binaries(build, args.incremental, targets, run) as (directory, built):
         for name in targets:
-            binary = Path(directory) / (name + (".exe" if os.name == "nt" else ""))
-            src = ["tests/game/" + name + ".cpp"]
-            if name == "peer_controls":
-                src = ["tests/host/peer_controls.cpp", "net/input_transport.cpp"]
-            run("clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-O2",
-                "-ffp-contract=off", "-I", "runtime/ppc", *src, "-o", binary)
+            binary = directory / (name + SUFFIX)
+            if not built:
+                run("clang++", *FLAGS, *sources(name), "-o", binary)
             if name == "roster_pairs":
                 run(sys.executable, "-B", "tests/game/roster_landings.py", "--pairs",
                     binary, *args.sources[:2])
