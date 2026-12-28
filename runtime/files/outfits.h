@@ -63,7 +63,7 @@ static bool add(std::vector<File>& entries, const std::string& path, Bytes bytes
 // verified the manifest and the update it was made for. Restrict this
 // additional format to installed extracted titles and its known namespaces.
 struct Packages {
-  std::set<std::string> listed, required;
+  std::set<std::string> listed, required, common;
   std::map<std::string, unsigned> models;
   bool pictures = false;
 
@@ -93,6 +93,13 @@ struct Packages {
     required.insert(path);
     if (part[2] == "param") return part.size() == 4;
     if (part[2] == "ui" && part[3] == "replace") {
+      // The append portrait bundle itself is only localized in French and Spanish.
+      if (part.size()==7 && part[4]=="append" && part[5]=="chr" &&
+          (part[1]=="data" || part[1]=="data(us_fr)" || part[1]=="data(us_sp)")) {
+        common.insert("patch/data/ui/replace/append/chr/packed");
+        pictures = true;
+        return true;
+      }
       const size_t k = part.size() == 8 && part[4] == "append" ? 5 : 4;
       if (part.size() != k+3 || part[k] != "chr") return false;
       const auto& category = part[k+1];
@@ -100,6 +107,13 @@ struct Packages {
       const auto prefix = category.substr(0,category.size()-2);
       if (prefix != "chr_" && prefix != "chrn_" && prefix != "stock_") return false;
       pictures = true;
+      return true;
+    }
+    // R.O.B.'s gyro packages have regional siblings alongside the common models.
+    if (part.size()==7 && (part[1]=="data(us_en)" || part[1]=="data(us_fr)" || part[1]=="data(us_sp)") &&
+        part[2]=="fighter" && part[3]=="robot" && part[4]=="model" &&
+        (part[5]=="gyro" || part[5]=="gyroholder")) {
+      common.insert("patch/data/fighter/robot/model/"+part[5]+"/packed");
       return true;
     }
     if (part[1] != "data" || (part.size()!=7 && part.size()!=8) ||
@@ -120,9 +134,11 @@ struct Packages {
   bool complete() const {
     if (!pictures || models.empty()) return false;
     for (const auto& [key,mask] : models) {
-      if (mask != 3 && mask != 15) return false;
+      // Cloud's odd-numbered source outfit alone carries a low-detail model.
+      if (mask != 3 && mask != 15 && !(key == "cloud/body" && mask == 11)) return false;
       if (!models.count(key.substr(0,key.find('/'))+"/body")) return false;
     }
+    for (const auto& path : common) if (!required.count(path)) return false;
     for (const auto& path : required) if (!listed.count(path)) return false;
     return true;
   }

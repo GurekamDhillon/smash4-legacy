@@ -17,9 +17,9 @@ namespace state {
 constexpr uint32_t PAGE = 1u << ppc::PAGE_SHIFT;
 Stats stats;
 static uint8_t* shadow;                            // guest memory as it was at the newest save
-// The dirty bitmap stays authoritative until save/load consumes it. Cache
-// only clean pages. Every write to a page with a cached digest must mark it,
-// just as for rollback. Undo copies below bypass the guest store helpers.
+// The dirty bitmap stays authoritative until save/load consumes it. The
+// portable cache only trusts clean pages. WATCH independently observes
+// stores since the last hash. Undo copies bypass the guest store helpers.
 enum PageState : uint8_t { Unused, Unhashed, Empty, HasDigest };
 static uint8_t* used;                              // any nonzero state counts as used
 #ifdef S4_WATCH_PAGE_DIGESTS
@@ -159,7 +159,13 @@ void save(uint64_t frame) {
       last->old.insert(last->old.end(), shadow + at, shadow + at + PAGE);
     }
     std::memcpy(shadow + at, ppc::g_memory + at, PAGE);
+#ifdef S4_WATCH_PAGE_DIGESTS
+    // A capture only reads guest memory. Preserve its most recent digest.
+    // Any intervening write invalidates it at the next consume_writes().
+    if (used[p] == Unused) used[p] = Unhashed;
+#else
     used[p] = Unhashed;
+#endif
     ++stats.pages_saved;
   });
   Save s;
@@ -240,7 +246,13 @@ bool load(uint64_t frame, RestoredRange emit, void* userdata) {
 static uint64_t hash_cached() {
   uint64_t h = 0;
   visit_pages<true>([&](uint32_t p) {
+#ifdef S4_WATCH_PAGE_DIGESTS
+    // WATCH invalidated written pages before this scan, even if already
+    // dirty for rollback. Leave first-use accounting to save/load.
+    const bool dirty = used[p] == Unused;
+#else
     const bool dirty = ppc::g_dirty[p] != 0;
+#endif
     if (!dirty && used[p] == Empty) return;
     Digest value;
     if (!dirty && used[p] == HasDigest) {

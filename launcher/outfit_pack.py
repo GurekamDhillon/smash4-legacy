@@ -40,6 +40,10 @@ RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", re.I)
 MODEL_PACKAGE = re.compile(r"data/fighter/([a-z0-9_]+)/model/([A-Za-z0-9_]+)(?:/([cl]0[89]))?/packed")
 PICTURE_PACKAGE = re.compile(r"data(?:\(us_(?:en|fr|sp)\))?/ui/replace/(?:append/)?chr/(?:chrn?|stock)_\d\d/packed")
 METADATA = {"patchlist", *("resource" + lang for lang in LOCALES)}
+# In the US update these parts have their own localized packages. The
+# additional portraits share one parent instead of a folder per kind.
+REGIONAL_PART = re.compile(r"data\(us_(?:en|fr|sp)\)/fighter/robot/model/(?:gyro|gyroholder)/packed")
+APPEND_PICTURES = re.compile(r"data(?:\(us_(?:fr|sp)\))?/ui/replace/append/chr/packed")
 
 
 def require(ok, reason):
@@ -254,10 +258,15 @@ def validate_packages(names, patch):
     packages = names.keys() - METADATA
     parameters = {"data" + lang + "/param/packed" for lang in LOCALES}
     require(parameters <= packages, "Missing regional parameter package")
-    require(any(PICTURE_PACKAGE.fullmatch(n) for n in packages), "No packed portraits")
+    require(any(PICTURE_PACKAGE.fullmatch(n) or APPEND_PICTURES.fullmatch(n) for n in packages), "No packed portraits")
     models, roster = set(), set()
     fighters = json.loads((ROOT / "tools/presentation/recolors.json").read_text(encoding="utf-8"))
     for name in packages - parameters:
+        if REGIONAL_PART.fullmatch(name) or APPEND_PICTURES.fullmatch(name):
+            require("data/" + name.split("/", 1)[1] in packages, "Regional package lacks shared data")
+            # The common model goes through the normal roster and pair checks.
+            # All localized paths still need matching patchlist and index rows.
+            continue
         if PICTURE_PACKAGE.fullmatch(name):
             continue
         match = MODEL_PACKAGE.fullmatch(name)
@@ -270,7 +279,10 @@ def validate_packages(names, patch):
             roster.add(fighter)
     require(roster, "No packed fighters")
     for fighter, part, slot in models:
-        require(fighter in roster and (not slot or all((fighter, part, slot[0]+n) in models for n in ("08", "09"))),
+        # Cloud's low-detail model exists on odd slots only. Recipes c02
+        # and c07 therefore produce c08, c09 and l09, with no l08.
+        odd_only = (fighter, part, slot) == ("cloud", "body", "l09")
+        require(fighter in roster and (not slot or odd_only or all((fighter, part, slot[0]+n) in models for n in ("08", "09"))),
                 "Missing paired outfit package")
     require(patchlist(names["patchlist"][0]) == patchlist(patch / "patchlist") | packages,
             "Patchlist does not cover exactly the original and staged packages")

@@ -36,6 +36,23 @@ applying launch. When collision changes the launch vector, use the staged
 procedure in [Defense](DEFENSE.md). Do not run both DI paths. Caller-owned
 effects must be rollback-safe. Present the tint from the corrected frame.
 
+## Ordinary falling
+
+Supply `fall` during ordinary airborne physics only. Read self velocity Y
+before gravity, the current vertical tilt timer and the fighter's fast-fall
+flag from the same checkpoint. Apply the returned Y speed before collision.
+On `entered`, set the fighter's fast-fall flag and consume the tilt timer
+(0xFE). Keep both in fighter state through corrections. The action resolver
+owns preserving or clearing the flag on transitions. A missing effect means
+leave vertical speed alone. Keep any associated sound on the confirmed path.
+
+The reference is Melee NTSC 1.02, `ftCommon_CheckFallFast`,
+`ftCommon_Fall` and `ftCommon_FallFast` in `ftcommon.c`, in the order
+used by `ft_80084E1C`. The vertical tilt threshold and window are the
+float and signed integer in PlCo's common structure at 0x88 and 0x8C.
+Both are checked before subtracting gravity. Reaching the apex with zero
+vertical velocity still takes a normal step.
+
 ## Existing entry points
 
 - **Local simulation.** After `driver::start`, call `adapter.start` at frame

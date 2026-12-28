@@ -10,6 +10,12 @@
 *.gcm
 *.dat
 *.nut
+*.nud
+*.vbn
+**/patch/data*/**/packed
+**/patch/patchlist
+**/patch/resource
+**/patch/resource(us_*)
 *.nus3bank
 *.pipelines
 stats.json

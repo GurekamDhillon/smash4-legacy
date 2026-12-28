@@ -58,6 +58,10 @@ struct FighterEvents {
     // Ordinary reaction only. Supply post-armor, post-crouch KB at impact.
     // Other damage states keep the guest's own action timing.
     std::optional<float> resolved_knockback{};
+    // Ordinary airborne physics only. The fighter owns the tilt timer and
+    // the fast-fall bit across action changes, landing and rollback.
+    struct Fall { float vertical; uint8_t tilt_age; bool fast; };
+    std::optional<Fall> fall{};
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -77,6 +81,8 @@ struct FighterEffects {
     std::optional<influence::Velocity> launch{};
     shield::Result guard{};
     int hitstun_ticks = 0;
+    struct Fall { float vertical; bool entered; };
+    std::optional<Fall> fall{};
 };
 using Effects = std::array<FighterEffects,driver::PLAYERS>;
 
@@ -107,8 +113,14 @@ class RuntimeAdapter {
     bool started = false, legacy = false;
     uint64_t issued = 0; // never rewind or reuse a discarded picture's identity
 
-    bool valid(const FighterEvents& e, const os::Pad& p) const {
+    bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
         if (!e.present) return true;
+        if (e.fall) {
+            const auto& stats = setup.players[port].stats;
+            if (!std::isfinite(e.fall->vertical)) return false;
+            for (float rate : {stats.gravity, stats.terminal_velocity, stats.fast_fall_velocity})
+                if (!(rate > 0 && rate < 10000)) return false;
+        }
         if (e.resolved_knockback && (e.damage != DamageTick::Impact ||
             setup.rules.hitstun_per_knockback != .4f ||
             !(*e.resolved_knockback >= 0 && *e.resolved_knockback * .4f < 0x1p31f))) return false;
@@ -210,6 +222,16 @@ class RuntimeAdapter {
                 out.landing_lag = c.l_cancel[i].land(cfg.stats, *e.landing);
             }
         } else if (e.dodge == DodgeTick::Interrupt) f.dodge.interrupt();
+        if (!busy && e.fall && e.special == SpecialPhase::Outside) {
+            // ftCommon_CheckFallFast runs BEFORE gravity. PlCo +0x88/+0x8c
+            // (NTSC 1.02): inclusive downward threshold, exclusive tilt age.
+            const auto& fall = *e.fall;
+            const bool entered = !fall.fast && fall.vertical < 0 &&
+                                 main.y <= -.6625f && fall.tilt_age < 4;
+            out.fall = {fall.fast || entered ? -cfg.stats.fast_fall_velocity :
+                        std::max(fall.vertical - cfg.stats.gravity, -cfg.stats.terminal_velocity),
+                        entered};
+        }
         out.flash = c.l_cancel[i].flash();
 
         // Keep the edge detectors current even when another transition wins.
@@ -260,7 +282,7 @@ class RuntimeAdapter {
         if (!started || n != state.frame || n == UINT64_MAX || issued == UINT64_MAX) return false;
         if (legacy) {
             for (int i = 0; i < driver::PLAYERS; ++i)
-                if (!valid(event[i], pads.player[i])) return false;
+                if (!valid(i, event[i], pads.player[i])) return false;
         }
         history[n % history.size()] = state;
         ++state.frame;
@@ -382,7 +404,7 @@ public:
             if (pushed.buttons[i].frames() != state.controls.buttons[i].frames() ||
                 pushed.l_cancel[i].manual() != state.controls.l_cancel[i].manual()) return false;
             pads.player[i] = pushed.buttons[i].live();
-            if (!valid(event[i], pads.player[i])) return false;
+            if (!valid(i, event[i], pads.player[i])) return false;
         }
         if (at != frame() && !restore(at)) return false;
         return process(at,pads,event,out,&pushed);
