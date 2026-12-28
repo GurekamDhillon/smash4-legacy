@@ -13,6 +13,25 @@
 
 namespace gfx { class VulkanDraw; }
 namespace gfx::latte {
+// What surface.h works out for the levels 0 to `last` of a texture. A frame asks a thousand times for the same few sizes.
+struct Levels {
+  std::array<surface::Level, 14> level;
+  surface::Layout all{};                         // empty when there is only one level
+  static const Levels& of(const surface::Shape& s, uint32_t last, uint32_t swizzle) {
+    struct Entry { std::array<uint32_t, 11> key{}; Levels value; };
+    static thread_local std::array<Entry, 64> known;
+    const std::array<uint32_t, 11> key{s.dim, s.width, s.height, s.depth, s.format, s.aa, s.mode, uint32_t(s.for_depth) | uint32_t(s.for_screen) << 1, last, swizzle, 1};
+    uint32_t h = 0;
+    for (const uint32_t v : key) h = (h ^ v) * 0x9E3779B1u, h ^= h >> 15;
+    auto& e = known[h & 63];
+    if (e.key == key) return e.value;
+    e.value = {};
+    for (uint32_t i = 0; i <= last && i < e.value.level.size(); ++i) e.value.level[i] = surface::level(s, i);
+    if (last) e.value.all = surface::layout(s, last + 1, 0, swizzle);
+    e.key = key;
+    return e.value;
+  }
+};
 class Sampler {
   friend class gfx::VulkanDraw;
 public:
@@ -41,6 +60,7 @@ public:
   Kind kind() const { return kind_; }
   bool cube() const { return kind_ == CUBE; }
   bool line() const { return line_; }
+  bool exchanged() const { return channels_[0] != 0; }    // the game's first channel is not the first one stored
   std::array<float, 2> shift{};                  // texels of whichever level is read, added to where it is read
   // One texel by its number, as the game sees it.
   bool load(uint32_t x, uint32_t y, uint32_t z, uint32_t index, Pixel& out) const {
@@ -89,14 +109,15 @@ public:
     const unsigned first = t[4] >> 28, last = std::max(t[5] & 15, first);
     if (last > 13) return refuse("too many mipmaps");
     const surface::Shape shape{dim, width, height, cube() ? 6 : slices, format_, 0, mode, deep, false};
-    const auto top = surface::level(shape, 0);
-    if (top.pitch != pitch || top.pitch * block < width || top.height * block < height || top.mode != mode) return refuse("texture layout");
     // GX2 mixes bank and pipe bits into the address of a macro-tiled image. See texture() in os/gx2.cpp.
-    const bool macro = last && surface::macro_tiled(surface::level(shape, 1).mode);
-    const auto all = last ? surface::layout(shape, last + 1, 0, macro ? t[3] & 0x700 : 0) : surface::Layout{};
+    const bool macro = last && surface::macro_tiled(Levels::of(shape, last, 0).level[1].mode);
+    const auto& levels = Levels::of(shape, last, macro ? t[3] & 0x700 : 0);
+    const auto& top = levels.level[0];
+    if (top.pitch != pitch || top.pitch * block < width || top.height * block < height || top.mode != mode) return refuse("texture layout");
+    const auto& all = levels.all;
     for (unsigned mip = first; mip <= last; ++mip) {
       auto& to = levels_[mip - first];
-      const auto l = mip ? surface::level(shape, mip) : top;
+      const auto& l = levels.level[mip];
       const bool tiled = surface::macro_tiled(l.mode);
       const uint32_t given = mip ? t[3] : t[2], origin = mip ? (macro ? given & ~2047u : given) : (tiled ? given & ~2047u : given);
       const uint32_t base = origin + (mip > 1 ? all.offsets[mip - 1] : 0);
@@ -156,6 +177,21 @@ public:
     std::copy_n(values, 4, out.begin());
     return true;
   }
+  // FETCH4: the first channel stored in each of the four texels a filter mixes, whatever the sampler's filter. They come in
+  // the chip's own order: right of the first one, below it, across, the first one itself. x, y: in texels of the first level.
+  // The chip keeps eight bits of the fraction and rounds, so the last 1/512 before a texel belongs to that texel already.
+  // Sources: tests/gfx/draw_bridge.md.
+  static constexpr float four_from = 1.f / 512 - .5f;
+  static constexpr int four_at[4][2] = {{1, 0}, {0, 1}, {1, 1}, {0, 0}};
+  bool four(float x, float y, float third, Pixel& result) const {
+    if (!count_ || line_ || (kind_ != FLAT && kind_ != STACK) || !std::isfinite(third)) return false;
+    if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1 << 22 || std::abs(y) > 1 << 22) return false;
+    const auto& l = levels_[0];
+    const auto layout = plane(l, kind_ == STACK ? stacked(third) - l.from : 0);
+    const int i = int(std::floor(x + (shift[0] + four_from))), j = int(std::floor(y + (shift[1] + four_from)));
+    for (unsigned k = 0; k < 4; ++k) if (!first_of(l, layout, i + four_at[k][0], j + four_at[k][1], result[k])) return false;
+    return true;
+  }
   // lod: 0 when one texel of the first level covers one pixel. reference: depth to compare with, or null.
   // Cube: u and v go from 1 to 2 across a face, the way shaders make them from the CUBE instruction.
   // third: the side of a cube, the number of a slice, or the place from the first slice to the last.
@@ -165,7 +201,7 @@ public:
     if (cube()) {
       if (!(third >= 0 && third < 5.5f) || !std::isfinite(u) || !std::isfinite(v)) return false;
       chosen_ = unsigned(third + .5f); u -= 1; v -= 1;
-    } else if (kind_ == STACK) chosen_ = first_ + unsigned(std::clamp(std::nearbyint(third), 0.f, float(last_ - first_)));
+    } else if (kind_ == STACK) chosen_ = stacked(third);
     else if (kind_ == VOLUME && std::abs(third) > 32768) return false;
     third_ = third;
     if (!count_ || !std::isfinite(u) || !std::isfinite(v) || std::abs(u) > 32768 || std::abs(v) > 32768) return false;
@@ -217,6 +253,7 @@ private:
     return names[format & 63].data();
   }
 
+  unsigned stacked(float third) const { return first_ + unsigned(std::clamp(std::nearbyint(third), 0.f, float(last_ - first_))); }
   // Which texel, or -1 for the border.
   static int coordinate(int i, int extent, unsigned mode) {
     switch (mode) {
@@ -402,6 +439,15 @@ private:
     if (!reference) for (unsigned c = 0; c < 4; ++c) result[c] = values[channels_[c]];
     else result = {holds(compare_, *reference, values[0]) ? 1.f : 0.f, 0, 0, 1};
     return true;
+  }
+  // The first channel stored, whichever ones the game asks for.
+  bool first_of(const Level& l, const aperture::Addressing& layout, int x, int y, float& result) const {
+    const int u = coordinate(x, int(l.width), wrap_x_), v = coordinate(y, int(l.height), wrap_y_);
+    float values[6];
+    if (u < 0 || v < 0) { result = border_ == 2 ? 1.f : 0.f; return true; }
+    if (!stored(l, layout, u, v, values)) return false;
+    result = srgb_ ? color::to_linear(values[0]) : values[0];
+    return std::isfinite(result);
   }
   bool texel(const Level& l, const aperture::Addressing& layout, int x, int y, Pixel& result, const float* reference) const {
     const int u = coordinate(x, int(l.width), wrap_x_), v = line_ ? 0 : coordinate(y, int(l.height), wrap_y_);

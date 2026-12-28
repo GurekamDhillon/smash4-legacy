@@ -49,7 +49,7 @@ struct Program {
 
 // One instruction of a texture clause. Fields as in the R600 instruction set, TEX_DWORD0 to 2.
 struct TextureOp {
-  enum { LOAD = 3, SIZE = 4, SLOPES_ACROSS = 7, SLOPES_DOWN = 8, SET_ACROSS = 11, SET_DOWN = 12, SAMPLE = 16 };
+  enum { LOAD = 3, SIZE = 4, SLOPES_ACROSS = 7, SLOPES_DOWN = 8, SET_ACROSS = 11, SET_DOWN = 12, FOUR = 15, SAMPLE = 16 };
   // How a sample gets its level: from its size on the screen, the level itself, that size with something added, the
   // first level, or slopes that SET_ACROSS and SET_DOWN gave.
   enum How { SCREEN, LEVEL, ADDED, FIRST, SLOPES };
@@ -64,14 +64,14 @@ struct TextureOp {
   TextureOp(Pair op, uint32_t last)
       : opcode(op.a & 31), image(op.a >> 8 & 255), sampler(last >> 15 & 31), from(op.a >> 16 & 127), to(op.b & 127), order(op.b >> 9), select(last) {
     const bool known = opcode == LOAD || opcode == SIZE || opcode == SLOPES_ACROSS || opcode == SLOPES_DOWN || opcode == SET_ACROSS || opcode == SET_DOWN;
-    if (!known && (opcode < 16 || opcode > 27 || (opcode > 20 && opcode < 24))) { fault = name(opcode); return; }
+    if (!known && (opcode < FOUR || opcode > 27 || (opcode > 20 && opcode < 24))) { fault = name(opcode); return; }
     if ((op.a & 0x1800000) || (op.b & 128)) { fault = "texture instruction with an address register"; return; }
     if (op.a & 32) { fault = "texture instruction that returns fractions"; return; }
     for (unsigned k = 0; k < 2; ++k) moved[k] = int32_t(last << (27 - 5 * k)) >> 27;
     if (opcode == LOAD && ((moved[0] | moved[1]) & 1 || last >> 10 & 31)) { fault = "texel offset that is not whole"; return; }
     if (known) return;
     compared = opcode >= 24;
-    how = opcode == 20 ? SLOPES : How(opcode & 3);
+    how = opcode == 20 ? SLOPES : opcode == FOUR ? FIRST : How(opcode & 3);
     added = float(int32_t(op.b << 4) >> 25) / 16;
     const uint32_t kind = op.b >> 28 & 3;
     if (kind != 0 && kind != 3) { fault = "texture coordinates of two kinds"; return; }
@@ -80,7 +80,8 @@ struct TextureOp {
   }
   uint32_t part(unsigned k) const { return select >> (20 + 3 * k) & 7; }
   // What a texture of this kind cannot do with it, or null
-  const char* against(Sampler::Kind kind) const {
+  const char* against(Sampler::Kind kind, bool line) const {
+    if (opcode == FOUR && (line || kind == Sampler::CUBE || kind == Sampler::VOLUME)) return line ? "four texels of a texture with one row" : kind == Sampler::CUBE ? "four texels of a cube" : "four texels in three dimensions";
     if (opcode == LOAD || opcode == SIZE) return kind == Sampler::CUBE ? "texels or size of a cube" : nullptr;
     if (kind == Sampler::CUBE && (in_texels || moved[0] || moved[1] || how == SLOPES)) return "cube texture with an offset or slopes";
     if (kind == Sampler::STACK && !third_in_texels) return "slice chosen by a fraction";

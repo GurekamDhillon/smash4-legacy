@@ -68,6 +68,17 @@ public:
     return fragments || fail("no covered pixel in probe");
   }
 
+  // The pixels that a draw's lines have, instead of drawing them: for cards whose own lines have others. Each pixel is a
+  // small triangle around its centre and no other. `to` gets its three corners, and for every one a place, where -1 to 1
+  // is `side` pixels, and what goes into the pixel program, four numbers each.
+  bool pixels(unsigned width, unsigned height, unsigned side, const GpuMemory* memory, bool assume, std::vector<float>& to) {
+    corners_ = &to; side_ = side;
+    Targets area;
+    area.color[0] = {nullptr, width, height, 0, false};
+    area.memory = memory; area.assume = assume;
+    return submit(area);
+  }
+
   // The caller must discard the destinations on failure. All writes are
   // private renderer state, never written back to the emulated CPU.
   bool approximate() const { return pixel_.approximate; }
@@ -83,7 +94,7 @@ public:
     width_ = height_ = 0;
     auto limit = [&](unsigned w, unsigned h) { width_ = width_ ? std::min(width_, w) : w; height_ = height_ ? std::min(height_, h) : h; };
     for (const auto& t : targets_.color) if (t.pitch) {
-      if (t.pitch > 8192 || !t.rows || t.rows > 8192 || (!probe_ && (!t.pixels || t.pixels->size() != size_t(t.pitch) * t.rows)))
+      if (t.pitch > 8192 || !t.rows || t.rows > 8192 || (draws() && (!t.pixels || t.pixels->size() != size_t(t.pitch) * t.rows)))
         return fail("invalid target dimensions");
       limit(t.pitch, t.rows);
     }
@@ -91,12 +102,12 @@ public:
     if (!width_ || !height_) return fail("invalid target dimensions");
     if (b.mode > 1 || b.special || (b.clip & (1u << 22))) return fail("unsupported raster state");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
-    if (!probe_ && !output_state()) return false;
+    if (draws() && !output_state()) return false;
     const unsigned corners = Primitives::corners(draw.shape), group = Primitives::group(draw.shape);
     if (!corners) return fail(primitive(draw.shape));
     if (const char* why = corners < 3 ? thickness(packet_, corners, size_) : nullptr) return fail(why);
     if (draw.count < Primitives::least(draw.shape) || (group && draw.count % group) ||
-        uint64_t(draw.count) * draw.instances > (probe_ ? 256 : 65536)) return fail("invalid or oversized primitive batch");
+        uint64_t(draw.count) * draw.instances > (probe_ ? 256 : corners_ ? 4194304 : 65536)) return fail("invalid or oversized primitive batch");
     if (!link()) return false;
     left_ = std::min(width_, b.scissor[0] & 32767);
     top_ = std::min(height_, (b.scissor[0] >> 16) & 32767);
@@ -144,6 +155,8 @@ public:
         }
         auto& v = recent[i % recent.size()];
         if (!vertex_.vertex(id, instance, v.out)) return fail(vertex_.fault);
+        // On a card an output that the program leaves out is zero.
+        if (corners_) for (auto& p : v.out.parameters) for (float& f : p) if (absent(f)) f = 0;
         if (i == begin) start = v;
         if (!shape.add(i, make)) return found;
       }
@@ -175,6 +188,9 @@ private:
   uint64_t budget_ = 8388608;
   unsigned probe_budget_ = 4096;
   bool probe_ = false;
+  std::vector<float>* corners_ = nullptr;        // see pixels
+  unsigned side_ = 0;
+  bool draws() const { return !probe_ && !corners_; }
   bool fail(const char* reason) { fault = reason; return false; }
 
   static bool factor(unsigned f) { return f <= 10 || f == 13 || f == 14 || f == 19 || f == 20; }
@@ -430,7 +446,8 @@ private:
     v.x = c[0] * v.inv_w * viewport_[0] + viewport_[1];
     v.y = c[1] * v.inv_w * viewport_[2] + viewport_[3];
     v.z = c[2] * v.inv_w * range_[0] + range_[1];
-    if (std::abs(v.x) > 32768 || std::abs(v.y) > 32768) return fail("outside raster guard band");
+    // Points are in the picture, and of lines only the part near it is looked at.
+    if (!thin_ && (std::abs(v.x) > 32768 || std::abs(v.y) > 32768)) return fail("outside raster guard band");
     return true;
   }
   // How much further away all of a triangle counts, so that marks on a wall can be drawn over it. PA_SU_POLY_OFFSET: slopes
@@ -464,14 +481,13 @@ private:
   }
   bool fill(const Vertex& a, const Vertex& b, const Vertex& c, double area, bool front) {
     const double more = path_ ? size_ : 0;                           // the corner of a line that its triangle leaves out
-    const int x0 = std::max(int(left_), int(std::floor(std::min({a.x, b.x, c.x}) - more)));
-    const int y0 = std::max(int(top_), int(std::floor(std::min({a.y, b.y, c.y}) - more)));
-    const int x1 = std::min(int(right_), int(std::ceil(std::max({a.x, b.x, c.x}) + more)));
-    const int y1 = std::min(int(bottom_), int(std::ceil(std::max({a.y, b.y, c.y}) + more)));
+    if (left_ >= right_ || top_ >= bottom_) return true;
+    auto limited = [](double v, int low, int high) { return int(std::clamp(v, double(low), double(high))); };
+    const int x0 = limited(std::floor(std::min({a.x, b.x, c.x}) - more), left_, right_), x1 = limited(std::ceil(std::max({a.x, b.x, c.x}) + more), left_, right_);
+    const int y0 = limited(std::floor(std::min({a.y, b.y, c.y}) - more), top_, bottom_), y1 = limited(std::ceil(std::max({a.y, b.y, c.y}) + more), top_, bottom_);
     if (x0 >= x1 || y0 >= y1) return true;
-    const unsigned candidates = (x1 - x0) * (y1 - y0);
-    if (candidates > budget_) return fail("draw exceeded fragment budget");
-    budget_ -= candidates;
+    auto spend = [&](unsigned candidates) { if (candidates > budget_) return fail("draw exceeded fragment budget"); budget_ -= candidates; return true; };
+    if (!path_ && !spend((x1 - x0) * (y1 - y0))) return false;
     std::array<Vec, 16> inputs;
     inputs.fill(unbound);
     const double nearer = moved(a, b, c, area, front);
@@ -492,10 +508,40 @@ private:
         }
       }
     };
-    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+    // Where a line can have pixels in this row
+    auto row = [&](int y, int& from, int& to) {
+      from = x0; to = x1;
+      if (path_->ay != path_->by) {
+        const double slope = (path_->bx - path_->ax) / (path_->by - path_->ay), at = path_->ax + (y + .5 - path_->ay) * slope, reach = size_ / 2 * std::max(1., std::abs(slope)) + 2;
+        from = limited(at - reach, x0, x1); to = limited(at + reach, x0, x1);
+      }
+      return spend(to - from);
+    };
+    int from = x0, to = x1;
+    for (int y = y0; y < y1; ++y) if (path_ && !row(y, from, to)) return false; else for (int x = from; x < to; ++x) {
       if (probe_ && !probe_budget_--) return fail("fragment search limit");
       place(x, y);
       if (path_ ? !lines::covers(*path_, size_, x, y) : !inside(ea, b, c) || !inside(eb, c, a) || !inside(ec, a, b)) continue;
+      if (corners_) {
+        const float z = float(std::clamp((ea * a.z + eb * b.z + ec * c.z) / area, 0., 1.));
+        interpolate();
+        const auto here = inputs;
+        place(x ^ 1, y); interpolate();
+        const auto beside = inputs;
+        place(x, y ^ 1); interpolate();
+        // The centre is halfway from the first corner to the middle of the other two, and what goes into the program is
+        // right there and in the other pixels of its block, as for the size of a texel. Steeper slopes are only met past
+        // the end of a line near the eye. They would cost the value itself its digits.
+        for (const auto& [right, down] : {std::pair{-.375, -.375}, std::pair{-.375, 1.125}, std::pair{1.125, -.375}}) {
+          for (const double v : {(x + .5 + right) * 2 / side_ - 1, (y + .5 + down) * 2 / side_ - 1, double(z), 1.}) corners_->push_back(float(v));
+          for (unsigned i = 0; i < inputs_; ++i) for (unsigned k = 0; k < 4; ++k) {
+            const float v = here[i][k];
+            auto slope = [&](const Vec& next, int at) { const double s = double(next[k]) - v, most = 1024 * std::max(1.f, std::abs(v)); return std::isfinite(s) ? std::clamp(at & 1 ? -s : s, -most, most) : 0.; };
+            corners_->push_back(how_[i] == 1 || !std::isfinite(v) ? v : float(v + slope(beside[i], x) * right + slope(inputs[i], y) * down));
+          }
+        }
+        continue;
+      }
       Vec color;
       pixel_.beside = pixel_.below = nullptr;
       if (pixel_.wants_neighbours) {

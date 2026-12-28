@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
+#include <random>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -285,6 +286,54 @@ void one_texel() {
     check(green == 1, "one changed texel is seen, wherever it is");
     wr32(PAPER + at * 4, ppc::swapped(R)); call("GX2Invalidate", {0x42, PAPER, 256});
   }
+}
+// Lists of indices in all four forms, against the same triangles without indices
+void index_lists() {
+  std::mt19937 random(5);
+  auto corner = [&](uint32_t at, const std::array<float, 8>& v) { floats(at, {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]}); };
+  for (unsigned round = 0; round < 40; ++round) {
+    const uint32_t type = std::array{0u, 1u, 4u, 9u}[round & 3], corners = 3 * (1 + random() % 12), base = round % 3 ? 0 : 2;
+    std::vector<std::array<float, 8>> v(24);
+    for (auto& c : v) c = {float(random() % 17) / 8 - 1, float(random() % 17) / 8 - 1, 0, 1, float(random() % 2), float(random() % 2), float(random() % 2), 1};
+    std::vector<uint32_t> index(corners);
+    uint32_t most = 0;
+    for (auto& i : index) { i = random() % (24 - base); most = std::max(most, i + base); }
+    std::vector<uint32_t> want;
+    { Stage s; for (uint32_t i = 0; i < corners; ++i) corner(VERTS + i * 32, v[index[i] + base]);
+      call("GX2SetAttribBuffer", {0, 32 * corners, 32, VERTS}); call("GX2DrawEx", {4, corners, 0, 1}); if (const auto* p = s.screen()) want = *p; }
+    Stage s;
+    for (uint32_t i = 0; i < 24; ++i) corner(VERTS + i * 32, v[i]);
+    call("GX2SetAttribBuffer", {0, 32 * 24, 32, VERTS});
+    for (uint32_t i = 0; i < corners; ++i) for (uint32_t k = 0, n = type & 1 ? 4 : 2; k < n; ++k) *ppc::span(STREAM + 0x40 + i * n + k, 1, true) = uint8_t(index[i] >> 8 * (type < 2 ? k : n - 1 - k));
+    call("GX2SetPrimitiveRestartIndex", {round & 4 ? 0xFFFFFFFF : 0xFFFF}); call("GX2DrawIndexedEx", {4, corners, type, STREAM + 0x40, base, 1});
+    const auto* p = s.screen();
+    check(p && !want.empty() && *p == want && s.bridge.last() && s.bridge.last()->draw.max_vertex == most, "a list of indices, form " + std::to_string(type));
+    const uint32_t bad = random() % corners;                         // and a restart inside of it is refused wherever it is
+    for (uint32_t k = 0, n = type & 1 ? 4 : 2; k < n; ++k) *ppc::span(STREAM + 0x40 + bad * n + k, 1, true) = 0xFF;
+    call("GX2SetPrimitiveRestartIndex", {type & 1 ? 0xFFFFFFFF : 0xFFFF}); call("GX2DrawIndexedEx", {4, corners, type, STREAM + 0x40, base, 1}); s.refused("restart inside primitive list");
+  }
+}
+// A texture that the game writes in every frame, while another one keeps its bytes and a third goes back and forth
+void written_every_frame() {
+  gfx::Card* const other = card;
+  std::string why;
+  const std::unique_ptr<gfx::Card> mine(card ? gfx::open_vulkan(why, true) : nullptr);     // its report is about these frames alone
+  card = mine.get();
+  constexpr uint32_t PAPER = 0x19080000, STILL = 0x19081000, TWO = 0x19082000;
+  Stage s;
+  auto paint = [](uint32_t at, uint32_t c) { for (uint32_t i = 0; i < 64; ++i) wr32(at + i * 4, ppc::swapped(c)); call("GX2Invalidate", {0x42, at, 256}); };
+  paint(STILL, B);
+  for (uint32_t frame = 0; frame < 40; ++frame) {
+    const uint32_t c = 0xFF0000FF | (frame * 6 + 3) << 16 | (255 - frame * 5) << 8, both = frame & 1 ? R : G;
+    paint(PAPER, c); paint(TWO, both);
+    for (const auto& [at, seen] : {std::pair{PAPER, c}, std::pair{STILL, uint32_t(B)}, std::pair{TWO, both}}) {
+      sampling(at, 0x1A, 2); textured_full(s);
+      const auto* p = s.screen();
+      check(p && std::all_of(p->begin(), p->end(), [&, want = seen](uint32_t x) { return x == ppc::swapped(want); }), "a texture written in every frame, frame " + std::to_string(frame));
+    }
+  }
+  if (card) check(card->report().find(", 0.00 textures sent into an old one") == std::string::npos, "old textures are used again");
+  card = other;
 }
 void reuse() {
   { Stage s; s.left(RED);                                            // draw into the first, then use it as a texture
@@ -682,7 +731,7 @@ void texture_instructions() {
   { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 32u << 21); textured_full(s); s.expect(B, B, "two levels up, by the instruction"); }
   { Stage s; pictures(4); fetch(66, 16, 0, 0, parts(0, 1, 0, 0), 3u << 28 | 112u << 21); textured_full(s, 4); s.expect(G, G, "one level down from the third"); }
   { Stage s; pictures(4); fetch(66, 18, 0, 0, parts(0, 1, 0, 3)); textured_full(s); s.expect(G, G, "one level up, by the fourth coordinate"); }
-  { Stage s; pictures(1); fetch(66, 15, 0, 0, parts(0, 1, 0, 0)); textured_full(s); s.refused("unsupported texture instruction 15"); }
+  for (const uint32_t unknown : {5u, 6u, 9u, 10u, 13u, 14u, 21u, 28u}) { Stage s; pictures(1); fetch(66, unknown, 0, 0, parts(0, 1, 0, 0)); textured_full(s); s.refused("unsupported texture instruction " + std::to_string(unknown)); }
   { Stage s; pictures(1); fetch(66, 16, 0, 0, parts(0, 1, 0, 0) | 1); textured_full(s); if (card) s.refused("texture offset by half a texel"); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
 }
@@ -727,7 +776,7 @@ void missing_vertices() {
     check(taken.size() == 1 && taken.begin()->second == 2, "and that is written down"); }
   wr32(VS + 0x48, 1);
 }
-// A card may have no way to draw lines with the console's pixels. Then all of them are refused, and by this name.
+// With S4_LINES=none all lines are refused on a card, and by this name.
 constexpr const char* OTHER_LINES = "lines on this graphics card differ from the console's";
 void level_line(float y, Color c) {
   call("GX2SetLineWidth", {}, {1});
@@ -795,7 +844,7 @@ void shapes() {
   { Stage s; lines(s, 1); put({{1.25f, 2.5f, RED}, {6.25f, 2.5f, RED}, {3.5f, 4.25f, RED}, {3.5f, 7.25f, RED}}); draw(2, 4); shown(s, "separate lines", {none, none, ".#####..", none, "...#....", "...#....", "...#....", none}); }
   { Stage s; lines(s, 1); put({{1.25f, 1.25f, RED}, {6.25f, 6.25f, RED}}); draw(3, 2); shown(s, "a slanted line", {none, ".#......", "..#.....", "...#....", "....#...", ".....#..", none, none}); }
   { Stage s; lines(s, 3); put({{1.25f, 3.5f, RED}, {6.25f, 3.5f, RED}}); draw(3, 2);
-    if (card && !s.screen()) s.refused(s.bridge.render_error() == std::string(OTHER_LINES) ? OTHER_LINES : "lines of this width on this graphics card"); else shown(s, "a line of three pixels", {none, none, ".#####..", ".#####..", ".#####..", none, none, none}); }
+    shown(s, "a line of three pixels", {none, none, ".#####..", ".#####..", ".#####..", none, none, none}); }
   for (const bool closed : {false, true}) {
     Stage s; lines(s, 1); put({{1.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {6.25f, 1.5f, RED}, {1.25f, 1.5f, RED}});
     put({{1.5f, 1.25f, RED}, {1.5f, 6.25f, RED}, {5.75f, 6.5f, RED}}); draw(closed ? 18 : 3, 3);
@@ -845,13 +894,16 @@ void random_lines() {
   constexpr uint32_t WIDE = 64, PLACE = 0x1A000000;
   const char* more = std::getenv("S4_SEEDS");
   const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 6000 : 600;
-  unsigned wrong = 0, unlike = 0, lines = 0, refused = 0;
-  for (const auto& l : gfx::lines::known()) check(known_by(l, 1) > .03 || std::abs(l.bx - l.ax) == std::abs(l.by - l.ay), "no line that a card is asked for depends on what is not known");
+  unsigned wrong = 0, unlike = 0, lines = 0;
+  const auto known = gfx::lines::known();
+  for (const double width : {1., 3.}) check(gfx::lines::picture(known, width, gfx::lines::SIDE) != gfx::lines::picture(known, width, gfx::lines::SIDE, true), "the lines that a card is asked for show whether it draws the pixel they end in");
+  for (const auto& l : known) check(known_by(l, 1) > .03 || std::abs(l.bx - l.ax) == std::abs(l.by - l.ay), "no line that a card is asked for depends on what is not known");
   for (uint32_t seed = first; seed < first + seeds; ++seed) {
     uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
     auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
-    const uint32_t shape = seed % 3 == 0 ? 2 : seed % 3 == 1 ? 3 : 18, parts = 1u << roll(3) * 4, count = shape == 2 ? 12 : 3 + roll(6);      // parts: of a pixel, 1, 16 or 256
-    const double width = seed % 5 ? 1 : 3;
+    const uint32_t shape = seed % 3 == 0 ? 2 : seed % 3 == 1 ? 3 : 18, chosen = 1u << roll(3) * 4, count = shape == 2 ? 12 : 3 + roll(6);
+    const double width = seed % 5 ? 1 : (const double[]){3, 2, 1.5, 7.25}[seed / 5 % 4];
+    const uint32_t parts = width == 2 ? 256 : chosen;                // of a pixel, 1, 16 or 256: two pixels around a centre depend on what is not known
     struct Point { double x, y; };
     std::vector<Point> at;
     std::vector<gfx::lines::Line> all;
@@ -900,13 +952,168 @@ void random_lines() {
     card = real;
     if (!card) continue;
     const auto got = draw(why);
-    if (got.empty() && width != 1 && (why == OTHER_LINES || why == "lines of this width on this graphics card")) { ++refused; continue; }
     if (!equal(got, want) && ++unlike < 4) told(got, "on the card: " + why);
   }
   check(!wrong, "random lines on the processor: " + std::to_string(wrong) + " of " + std::to_string(seeds) + " pictures wrong");
   check(!unlike, "random lines on the card: " + std::to_string(unlike) + " of " + std::to_string(seeds) + " pictures wrong");
-  std::printf("%u random lines in %u pictures, %u of them with wide lines that this card refuses\n", lines, seeds, refused);
+  std::printf("%u random lines in %u pictures\n", lines, seeds);
   for (uint32_t i = 0; i < 0x400; i += 4) wr32(PLACE + i, 0);
+}
+// Lines with everything else that a draw can have, between two draws of triangles. Compared with the processor, all of it
+// has to come out the same: the pixels of two targets, and the depths, which the last triangles make visible.
+struct Scene { std::vector<uint32_t> pixels; std::string what; bool waited = false; };
+Scene line_scene(uint32_t seed) {
+  constexpr uint32_t WIDE = 64, PLACE = 0x1A000000, ALU = 8u << 26, LAST = 1u << 31;
+  uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
+  auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
+  auto real = [&](float low, float high) { return low + (high - low) * roll(4096) / 4095; };
+  Scene out;
+  Stage s;
+  const uint32_t deep = (const uint32_t[]){0x11, 5, 0x80E, 0x81C}[roll(4)], shape = (const uint32_t[]){2, 3, 18}[roll(3)], count = 2 * (2 + roll(6));
+  const float width = (const float[]){1, 1, 1.5f, 2, 3, 5, 8.25f}[roll(7)];
+  // One line over another is rounded each time, and a card may do that its own way. Half floats hide that.
+  const uint32_t blend = roll(3), format = blend ? 0x820 : 0x1A;
+  auto big = [&](uint32_t at, uint32_t format, uint32_t mode, uint32_t image, uint32_t use) {
+    surface_at(at, format, mode, image, use); set(at + 4, {WIDE, WIDE}); call("GX2CalcSurfaceSizeAndAlignment", {at}); };
+  for (const auto& [at, image] : {std::pair{COLOR, IMAGE}, std::pair{SECOND, IMAGE2}}) {
+    big(at, format, 2, image, 2); call("GX2InitColorBufferRegs", {at}); call("GX2ClearColor", {at}, {.1, .2, .3, 1}); call("GX2SetColorBuffer", {at, at == SECOND}); }
+  big(DEPTH, deep, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 0, deep == 0x11 ? 3u : 1u}, {1}); call("GX2SetDepthBuffer", {DEPTH});
+  call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0});
+  // Three inputs, all of them the color: as usual, from the first corner only, which a loop cannot have, and without perspective
+  uint32_t first = 0, second = 0;
+  auto program = [&](bool drops) {
+    set(PS + 0x10, {3, 5, shape == 18 ? 5 : 5 | 1u << 10, 5 | 1u << 12}); set(PS + 0xA4, {40, PROG + 64 * 8, 0});
+    code(64, 4, ALU); code(65, first << 15, 39u << 23 | XYZW); code(66, 1 | second << 15, DONE | END | XYZW);
+    code(68, 0 | 252u << 13 | LAST, drops ? 45u << 7 : 25u << 7);    // without those whose red is more than a half, or nothing
+  };
+  auto whole = [&](float x0, float x1, float z0, float z1, Color c) {
+    floats(VIEW, {WIDE / 2, WIDE / 2, -float(WIDE / 2), WIDE / 2, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, WIDE, WIDE});
+    call("GX2SetColorControl", {0xCC, 0, 0, 1}); call("GX2SetAlphaTest", {0, 7}, {0}); call("GX2SetAttribBuffer", {0, 32 * 6, 32, VERTS}); program(false);
+    s.strip({{x0, 1, z0, 1}, {x0, -1, z1, 1}, {x1, 1, z0, 1}, {x1, -1, z1, 1}}, c);
+  };
+  call("GX2SetDepthOnlyControl", {1, 1, 1});
+  whole(-1, 1, -.7f, .9f, {.2f, .3f, .4f, .5f});
+  const uint32_t test = (const uint32_t[]){1, 3, 4, 6, 7}[roll(5)], writes = roll(4) != 0, drops = roll(3) == 0, masks = roll(6) ? 15 : 0;
+  const float alpha = roll(3) ? 0 : .5f, scale = real(8, 40), tall = roll(2) ? -scale : scale, eye = roll(2) ? 1.f : (const float[]){2, 20, 4000}[roll(3)];
+  call("GX2SetDepthOnlyControl", {1, writes, test});
+  call("GX2SetTargetChannelMasks", {masks, masks, 0, 0, 0, 0, 0, 0});
+  call("GX2SetColorControl", {0xCC, blend ? 3u : 0u, 0, 1});
+  for (const uint32_t to : {0u, 1u}) call("GX2SetBlendControl", {to, blend == 1 ? 1u : 4u, blend == 1 ? 1u : 5u, 0, 0, 0, 0, 0});
+  if (alpha > 0) call("GX2SetAlphaTest", {1, 6}, {alpha});            // greater or equal
+  floats(VIEW, {scale, real(20, 44), tall, real(20, 44), .4f, .5f}); call("GX2SetViewportReg", {VIEW});
+  const uint32_t left = roll(3) ? 0 : roll(30), top = roll(3) ? 0 : roll(30);
+  call("GX2SetScissor", {left, top, WIDE - left - roll(20), WIDE - top - roll(20)});
+  const uint32_t limits = roll(4), half = roll(3) == 0, times = 1 + !roll(4);
+  call("GX2SetRasterizerClipControlEx", {1, limits != 0, half});
+  first = roll(3); second = roll(3); program(drops);
+  call("GX2SetLineWidth", {}, {width});
+  uint32_t at = PLACE;
+  for (uint32_t i = 0; i < count; ++i) {                             // farther than one is behind the limits, and past the sides
+    const float w = eye == 1 ? 1 : i % 2 ? real(1, eye) : real(1 / eye, 1);
+    floats(at, {real(-1.6f, 1.6f) * (eye > 20 ? 1 : w), real(-1.6f, 1.6f) * (eye > 20 ? 1 : w), real(-1.3f, 1.3f) * w, w, real(0, 1), real(0, 1), real(0, 1), real(0, 1)}); at += 32; }
+  auto back = [&] { uint64_t n = s.bridge.scan().vertices_back(); for (const auto& [why, k] : s.bridge.scan().read_back()) n += k; return n; };
+  const uint64_t before = back();
+  call("GX2SetAttribBuffer", {0, 32 * count, 32, PLACE}); call("GX2DrawEx", {shape, count, 0, times});
+  call("GX2SetRasterizerClipControl", {1, 1});
+  // Half of it once more, between the depths that are there, then colors for what is nearer than the middle
+  call("GX2SetTargetChannelMasks", {15, 15, 0, 0, 0, 0, 0, 0}); call("GX2SetDepthOnlyControl", {1, 1, 1});
+  whole(-1, 0, .5f, -.6f, {.9f, .1f, .5f, .7f});
+  call("GX2SetDepthOnlyControl", {1, 0, 4}); call("GX2SetTargetChannelMasks", {4, 4, 0, 0, 0, 0, 0, 0});
+  whole(-1, 1, .1f, -.1f, {0, 0, 1, 1});
+  out.waited = back() != before;
+  for (const uint32_t from : {COLOR, SECOND}) {
+    std::vector<uint64_t> raw;
+    if (!s.bridge.inspect(from, raw)) { out.pixels.clear(); break; }
+    for (const uint64_t p : raw) { uint32_t all = 0; for (const float v : gfx::color::unpack(format & 63, p, false)) all = all << 8 | uint32_t(std::clamp(v, 0.f, 1.f) * 255 + .5f); out.pixels.push_back(all); }
+  }
+  out.what = "seed " + std::to_string(seed) + ": shape " + std::to_string(shape) + ", " + std::to_string(width) + " wide, depth " + std::to_string(deep) + ", test " + std::to_string(test) + ", blend " + std::to_string(blend) +
+             ", inputs " + std::to_string(first) + " and " + std::to_string(second) + ", w up to " + std::to_string(eye) + (drops ? ", drops some" : "") + (alpha > 0 ? ", alpha test" : "") + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "");
+  return out;
+}
+void line_scenes() {
+  const char* more = std::getenv("S4_SEEDS");
+  const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 4000 : 400;
+  unsigned wrong = 0, waited = 0;
+  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+    auto* const real = std::exchange(card, nullptr);
+    const auto want = line_scene(seed);
+    card = real;
+    if (want.pixels.empty() && ++wrong < 6) std::fprintf(stderr, "  on the processor: %s\n", want.what.c_str());
+    const auto got = line_scene(seed);
+    waited += got.waited;
+    size_t bad = got.pixels.size() == want.pixels.size() ? 0 : 1, where = 0;
+    for (size_t i = 0; i < got.pixels.size() && i < want.pixels.size(); ++i) if (!same(got.pixels[i], want.pixels[i])) { if (!bad++) where = i; }
+    if (bad && ++wrong < 6) std::fprintf(stderr, "  %s: %zu pixels, first (%zu, %zu) of target %zu: %08X and not %08X\n", got.what.c_str(), bad, where % 64, where / 64 % 64, where / 4096, got.pixels.empty() ? 0 : got.pixels[where], want.pixels[where]);
+  }
+  check(!wrong, "lines with depth, blending and tests: " + std::to_string(wrong) + " of " + std::to_string(seeds) + " pictures wrong");
+  check(!waited, "and nothing comes back from the card for them: " + std::to_string(waited) + " did");
+  for (uint32_t i = 0; i < 0x400; i += 4) wr32(0x1A000000 + i, 0);
+}
+// A texture along a line gets the level that fits the steps between its pixels.
+void lines_with_textures() {
+  if (!has_lines()) return;
+  constexpr uint32_t IMG = 0x190B0000;
+  for (const bool steep : {false, true}) for (const float width : {1.f, 3.f}) for (const auto& [times, tint] : {std::pair{1.f, 0u}, std::pair{2.f, G}, std::pair{4.f, B}, std::pair{8.f, 0xFFFFFFFFu}}) {
+    Stage s; s.full({0, 0, 0, 1});
+    sampling(IMG, 0x1A, 1, SIDE, 1, 4, IMG + 0x8000);
+    const uint32_t pitch = os::rd32(TEX + 60), offsets[] = {0, os::rd32(TEX + 68), os::rd32(TEX + 72)}, tints[] = {G, B, 0xFFFFFFFF};
+    for (uint32_t i = 0; i < 64; ++i) wr32(IMG + (i / 8 * pitch + i % 8) * 4, (i % 8 * 32) << 24 | (i / 8 * 32) << 16 | 0xFF);
+    for (uint32_t m = 0; m < 3; ++m) for (uint32_t i = 0; i < 64u * (4u >> m); ++i) wr32(IMG + 0x8000 + offsets[m] + i * 4, tints[m]);
+    call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0});
+    for (uint32_t end = 0; end < 2; ++end) { const float on = end ? 1.f : -1.f; floats(VERTS + 32 * end, {steep ? .125f : on, steep ? -on : .125f, 0, 1, end * times, .3125f, 0, 1}); }     // through the middle of a row
+    call("GX2SetLineWidth", {}, {width}); call("GX2DrawEx", {2, 2, 0, 1});
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) {
+      const uint32_t along = steep ? i / 8 : i % 8, across = steep ? i % 8 : i / 8, middle = steep ? 4 : 3, reach = width == 3;
+      const bool on = across + reach >= middle && across <= middle + reach;
+      if (!same((*p)[i], !on ? K : tint ? tint : along * 32 << 24 | 0x4000FF)) { std::fprintf(stderr, "  (%u, %u): %08X\n", i % 8, i / 8, (*p)[i]); ok = false; }
+    }
+    check(ok, std::string("a texture along ") + (steep ? "a steep" : "a level") + " line " + std::to_string(int(width)) + " wide, " + std::to_string(int(times)) + " times" + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+  }
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
+  // Limits that GX2 itself never sets apart
+  for (const uint32_t off : {26u, 27u}) {
+    Stage s; const uint32_t one[] = {gfx::head(gfx::CLIP, 1), 1u << 24 | 1u << off}; s.bridge.submit(one, 2);
+    floats(VERTS, {-1, .125f, -3, 1, 1, 0, 0, 1, 1, .125f, 3, 1, 1, 0, 0, 1}); call("GX2SetLineWidth", {}, {1}); call("GX2DrawEx", {2, 2, 0, 1});
+    const auto* p = s.screen();
+    bool ok = p;                                                     // z is from -1 to 1 between a third and two thirds of the way, both inside of a diamond
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], i / 8 == 3 && (off == 26 ? i % 8 < 5 : i % 8 > 1) ? R : K);
+    check(ok, std::string("a line with only its ") + (off == 26 ? "far" : "near") + " limit" + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "")); }
+  if (card) {
+    // More pixels than the card's buffer holds in one go, one over the other
+    constexpr uint32_t WIDE = 64, COUNT = 1600, PLACE = 0x1A000000;
+    auto many = [&] {
+      Stage s; surface_at(COLOR, 0x1A, 2, IMAGE, 2); set(COLOR + 4, {WIDE, WIDE}); call("GX2CalcSurfaceSizeAndAlignment", {COLOR}); call("GX2InitColorBufferRegs", {COLOR});
+      call("GX2ClearColor", {COLOR}, {0, 0, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0});
+      floats(VIEW, {WIDE / 2, WIDE / 2, -float(WIDE / 2), WIDE / 2, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, WIDE, WIDE});
+      call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0}); call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetLineWidth", {}, {8});
+      set(PS + 0x10, {3, 5, 5, 5});
+      for (uint32_t i = 0; i < COUNT; ++i) floats(PLACE + 32 * i, {i % 2 ? 1.f : -1.f, float(i / 2 % 61) / 32 - .95f, 0, 1, 1 / 255.f, i % 2 / 255.f, 0, 1});
+      call("GX2SetAttribBuffer", {0, 32 * COUNT, 32, PLACE}); call("GX2DrawEx", {2, COUNT, 0, 1});
+      const auto* p = s.screen();
+      return p ? *p : std::vector<uint32_t>(1);
+    };
+    auto* const real = std::exchange(card, nullptr);
+    const auto want = many();
+    card = real;
+    const auto got = many();
+    bool ok = got.size() == want.size() && want.size() == WIDE * WIDE;
+    for (size_t i = 0; ok && i < want.size(); ++i) ok = got[i] >> 24 == want[i] >> 24;                // whole steps of red. The green ones are rounded each time
+    check(ok, "more pixels of lines than the card takes in one go");
+    for (uint32_t i = 0; i < COUNT * 32; i += 4) wr32(PLACE + i, 0);
+  }
+  // Both ways a line has only a front.
+  for (const bool turned : {false, true}) {
+    Stage s; depth_buffer(0x11, 0); call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5});
+    call("GX2SetDepthStencilControl", {0, 0, 7, 1, 1, 7, 2, 0, 0, 7, 1, 0, 0});        // the front puts 5 there, the back 0
+    call("GX2SetLineWidth", {}, {1}); const float x = turned ? .5625f : -.6875f;
+    floats(VERTS, {x, .375f, 0, 1, 1, 0, 0, 1, -.125f - x, .375f, 0, 1, 1, 0, 0, 1}); call("GX2DrawEx", {2, 2, 0, 1});
+    call("GX2SetDepthStencilControl", {0, 0, 7, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0}); s.full(GREEN);
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], i / 8 == 2 && (turned ? i % 8 > 1 && i % 8 < 7 : i % 8 > 0 && i % 8 < 6) ? G : K);
+    check(ok, std::string("a line has a front and no back") + (turned ? ", turned" : "")); }
 }
 // Which way of drawing lines a card gets. S4_LINES says what its own test of them sees.
 void setting(const char* name, const char* value) {
@@ -916,11 +1123,12 @@ void setting(const char* name, const char* value) {
   setenv(name, value, 1);
 #endif
 }
+void streams();
 void line_modes() {
   if (!card) return;
   const std::string before = std::getenv("S4_LINES") ? std::getenv("S4_LINES") : "";
   gfx::Card* const other = card;
-  for (const std::string only : {"", "bresenham", "default", "none"}) {
+  for (const std::string only : {"", "bresenham", "default", "exact", "none"}) {
     setting("S4_LINES", only.c_str());
     std::string why;
     std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
@@ -940,30 +1148,16 @@ void line_modes() {
       const std::string report = mine->report();
       check(report.find("LINES") == report.rfind("LINES"), name + ": it is asked once");
       if (only.empty()) std::printf("%s\n", report.substr(report.find("LINES")).c_str());
-      check(only == "" || told(only == "bresenham" ? "LINES 1 wide: Bresenham mode" : only == "default" ? "LINES 1 wide: default mode" : "LINES 1 wide: refused"), name + " decides: " + report.substr(report.find("LINES"))); }
+      check(only == "" || told(only == "bresenham" ? "LINES 1 wide: Bresenham mode" : only == "default" ? "LINES 1 wide: default mode" : only == "exact" ? "LINES 1 wide: pixel by pixel" : "LINES 1 wide: refused"), name + " decides: " + report.substr(report.find("LINES"))); }
     if (only == "none") { Stage s; level_line(2.5f, RED); s.refused(OTHER_LINES); }
-    if (only == "bresenham") { Stage s; call("GX2SetAlphaToMask", {1, 0}); level_line(2.5f, RED); s.refused("alpha to mask for lines on this graphics card"); }
+    if (only == "bresenham" || only == "exact") for (const bool seen : {false, true}) {              // Vulkan has no alpha to mask for Bresenham lines
+      Stage s; call("GX2SetAlphaToMask", {1, 0}); level_line(2.5f, {1, 0, 0, seen ? 1.f : 0.f}); const auto* p = s.screen();
+      bool ok = p;
+      for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], seen && i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
+      check(ok, name + ": a line with alpha to mask, " + (seen ? "all of it" : "nothing of it")); }
+    if (only == "exact") { shapes(); random_lines(); line_scenes(); lines_with_textures(); streams(); }
     card = other;
   }
-  // No native mode fits. Preserve both the previous GPU color and the CPU
-  // line when the next GPU triangle covers only part of the same target.
-  setting("S4_LINES", "cpu");
-  {
-    std::string why;
-    std::unique_ptr<gfx::Card> mine(gfx::open_vulkan(why, true));
-    card = mine.get();
-    Stage s;
-    s.full(BLUE);
-    level_line(2.5f, RED);
-    s.left(GREEN);
-    const auto* p = s.screen();
-    bool ok = p && p->size() == 64;
-    for (unsigned i = 0; ok && i < 64; ++i)
-      ok = same((*p)[i], i % 8 < 4 ? G : i / 8 == 2 && i % 8 < 6 ? R : B);
-    check(ok && s.bridge.left_out().empty(), "one-pixel CPU line survives the next Vulkan draw");
-    check(mine && mine->report().find("LINES 1 wide: CPU rasterization") != std::string::npos, "CPU fallback reported");
-  }
-  card = other;
   setting("S4_LINES", before.c_str());
 }
 // Uniform blocks and vertex buffers that the programs name and the game did not bind, or not in full. Without all
@@ -1193,6 +1387,16 @@ void streams() {
     corners(-1, 1, RED); call("GX2DrawEx", {1, 4, 0, 1});
     show(4); call("GX2DrawEx", {6, 4, 0, 1});
     s.expect(G, G, "vertex TEX clause reads palette rows into a stream"); }
+  if (has_lines()) { Stage s; start(256);
+    floats(VERTS, {-.6875f, .375f, 0, 1, 1, 0, 0, 1, .5625f, .375f, 0, 1, 1, 0, 0, 1}); call("GX2DrawEx", {1, 2, 0, 1});
+    show(2); call("GX2SetLineWidth", {}, {1}); call("GX2DrawEx", {2, 2, 0, 1});
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) ok = same((*p)[i], i / 8 == 2 && i % 8 > 0 && i % 8 < 6 ? R : K);
+    check(ok, "a line between streamed vertices");
+    const std::string report = card ? card->report() : "", way = report.substr(std::min(report.size(), report.find("LINES 1 wide")));
+    const bool pixel_by_pixel = way.substr(0, way.find('\n')).find("pixel by pixel") != std::string::npos;
+    check(s.bridge.scan().vertices_back() == pixel_by_pixel, "which only come back when the processor has to find the pixels"); }
   { Stage s; start(256); corners(-1, 0, RED); call("GX2DrawEx", {1, 4, 0, 1});
     for (uint32_t i = 0; i < 4 * 32; i += 4) wr32(OUT + i, ppc::swapped(os::rd32(VERTS + i)) ^ (i % 32 == 16 || i % 32 == 20 ? ppc::swapped(0x3F800000) : 0));
     show(4); call("GX2DrawEx", {6, 4, 0, 1});                        // the game wrote the same places itself, in green
@@ -1694,13 +1898,15 @@ void slices() {
   for (uint32_t i = 0; i < SPAN; i += 4) wr32(PLACE + i, 0);
 }
 // Textures of any kind, format, layout, filter and view over the same random bytes. The card has to agree with the CPU.
-Seen random_texture(uint32_t seed) {
+// four: FETCH4, with an offset and the channels in any order.
+Seen random_texture(uint32_t seed, bool four = false) {
   constexpr uint32_t PLACE = 0x1A000000, SPAN = 0x100000;
   uint64_t state = seed * 0x9E3779B97F4A7C15ull | 1;
   auto roll = [&](uint32_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return uint32_t(state >> 33) % n; };
   constexpr uint32_t formats[] = {0x1A, 0x1A, 0x19, 0x07, 0x01, 0x08, 0x31, 0x33, 0x34, 0x35, 0x0B}, dims[] = {surface::D3, surface::D3, surface::D2_ARRAY, surface::D2_ARRAY, surface::CUBE, surface::D2, surface::D1, surface::D1_ARRAY};
   const uint32_t format = formats[roll(11)], block = format > 0x30 ? 4 : 1, wide = 8u << roll(4);
   uint32_t high = 8u << roll(4), dim = dims[roll(8)];
+  if (four) dim = roll(2) ? surface::D2 : surface::D2_ARRAY;
   if (dim == surface::CUBE) high = wide;
   if (block == 4 && (dim == surface::D1 || dim == surface::D1_ARRAY)) dim = surface::D2;
   const bool line = dim == surface::D1 || dim == surface::D1_ARRAY, stack = dim == surface::D2_ARRAY || dim == surface::D1_ARRAY, volume = dim == surface::D3;
@@ -1718,7 +1924,7 @@ Seen random_texture(uint32_t seed) {
   wr32(TEX + 36, PLACE); wr32(TEX + 44, mips > 1 ? PLACE + SPAN / 2 : 0);
   Seen out{"seed " + std::to_string(seed) + ": kind " + std::to_string(dim) + ", format " + std::to_string(format) + ", " + std::to_string(wide) + " x " + std::to_string(high) + " x " + std::to_string(depth) + ", " + std::to_string(mips) + " levels, tiles " + std::to_string(mode), {}};
   if (os::rd32(TEX + 32) > SPAN / 2 || os::rd32(TEX + 40) > SPAN / 2) return out;
-  set(TEX + 0x74, {0, mips, first, count, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
+  set(TEX + 0x74, {0, mips, first, count, four ? roll(4) << 24 | roll(4) << 16 | roll(6) << 8 | roll(6) : 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0});
   const uint32_t in = roll(2), wraps[] = {0, 1, 2, 3, 6}, wrap[] = {wraps[roll(5)], wraps[roll(5)], wraps[roll(5)]};
   call("GX2InitSampler", {SAMP, 2, in}); call("GX2InitSamplerClamping", {SAMP, wrap[0], wrap[1], wrap[2]});
   call("GX2InitSamplerZMFilter", {SAMP, in ? (mips > 1 ? 2 * roll(2) : roll(3)) : roll(2), roll(3)}); call("GX2InitSamplerBorderType", {SAMP, roll(3)});
@@ -1726,7 +1932,7 @@ Seen random_texture(uint32_t seed) {
   out.what += ", filters " + std::to_string(os::rd32(SAMP));
   set(PS + 0xA4, {32, PROG + 64 * 8, 0}); set(PS + 0xD0, {1, TABLE}); set(TABLE, {2, 1, 0});
   code(64, 2, 1u << 23); code(65, 0, DONE | END | XYZW);
-  code(66, 17, XYZW << 9 | (volume ? 15u : 11u) << 28); code(67, 0u << 20 | 1u << 23 | 2u << 26 | 3u << 29, 0);
+  code(66, four ? 15 : 17, XYZW << 9 | (volume ? 15u : 11u) << 28); code(67, 0u << 20 | 1u << 23 | 2u << 26 | 3u << 29 | (four ? roll(32) | roll(32) << 5 : 0), 0);
   // Places a quarter of a texel or more from where another one begins, so that rounding does not choose
   const bool cube = dim == surface::CUBE;
   const float u = (cube ? 1 : float(roll(3)) - 1) + 1 / 256.f, v = (cube ? 1 : float(roll(3)) - 1) + 1 / 256.f, more = cube ? 15 / 16.f : roll(2) ? 1.f : 2.f;
@@ -1742,20 +1948,126 @@ void random_textures() {
   const char* more = std::getenv("S4_SEEDS");
   const uint32_t first = more ? uint32_t(std::atoi(more)) : 1, seeds = more ? 3000 : 400;
   unsigned seen = 0, wrong = 0;
-  for (uint32_t seed = first; seed < first + seeds; ++seed) {
+  for (const bool four : {false, true}) for (uint32_t seed = first; seed < first + seeds; ++seed) {
     auto* const real = std::exchange(card, nullptr);
-    const auto want = random_texture(seed);
+    const auto want = random_texture(seed, four);
     card = real;
     seen += !want.pixels.empty();
     if (want.pixels.empty() && want.what.find(": ", 10) != std::string::npos && want.what.rfind(": ") > want.what.find("filters")) { ++wrong; if (wrong < 6) std::fprintf(stderr, "  %s\n", want.what.c_str()); }
     if (!card || want.pixels.empty()) continue;
-    const auto got = random_texture(seed);
+    const auto got = random_texture(seed, four);
     unsigned most = 0;
     for (size_t i = 0; i < want.pixels.size(); ++i) for (int k = 0; k < 32; k += 8) most = std::max(most, got.pixels.empty() ? 255u : unsigned(std::abs(int(got.pixels[i] >> k & 255) - int(want.pixels[i] >> k & 255))));
     if (most > 3 && ++wrong < 6) std::fprintf(stderr, "  %s, off by %u%s\n", want.what.c_str(), most, got.pixels.empty() ? got.what.c_str() : "");
   }
-  check(!wrong && seen > seeds * 3 / 4, "random textures: " + std::to_string(wrong) + " of " + std::to_string(seen) + " wrong");
+  check(!wrong && seen > seeds * 3 / 2, "random textures: " + std::to_string(wrong) + " of " + std::to_string(seen) + " wrong");
   for (uint32_t i = 0; i < 0x100000; i += 4) wr32(0x1A000000 + i, 0);
+}
+// FETCH4. Red says which texel it is: four for each column and 32 for each row. The other channels never show up.
+void four_texels() {
+  constexpr uint32_t IMG = 0x190B0000, FOUR = 15, NORMAL = 3u << 28, PLACE = 1u << 23;
+  auto id = [](int x, int y) { return x < 0 || y < 0 ? 0u : uint32_t(x * 4 + y * 32); };
+  auto other = [](uint32_t red) { return red << 24 | (red ^ 0x92) << 16 | (red ^ 0x55) << 8 | (red ^ 0xEB); };
+  auto paper = [&](uint32_t linear = 0) {
+    sampling(IMG, 0x1A, 1);
+    for (int i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, other(id(i % 8, i / 8)));
+    call("GX2InitSampler", {SAMP, 2, linear}); call("GX2SetPixelSampler", {SAMP, 0});
+  };
+  auto fetch = [](uint32_t last = PLACE, uint32_t kinds = NORMAL, uint32_t order = XYZW, uint32_t opcode = FOUR) { code(66, opcode, order << 9 | kinds); code(67, last, 0); };
+  auto over = [](float from, float to, float third = 0) {             // both coordinates over the eight pixels
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, i & 2 ? to : from, i & 1 ? to : from, third, 1});
+    call("GX2DrawEx", {6, 4, 0, 1});
+  };
+  auto each = [](Stage& s, const std::string& what, auto want) {
+    const auto* p = s.screen();
+    bool ok = p;
+    for (uint32_t i = 0; ok && i < 64; ++i) if (!same((*p)[i], want(i % 8, i / 8))) { std::fprintf(stderr, "  %u, %u: %08X instead of %08X\n", i % 8, i / 8, (*p)[i], want(i % 8, i / 8)); ok = false; }
+    check(ok, what + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+  };
+  // The columns and rows of the first texel and of the one after it, for each pixel
+  using Row = std::array<int, 8>;
+  auto among = [&](const Row& a, const Row& b, const Row& c, const Row& d) {
+    return [=](uint32_t x, uint32_t y) { return id(b[x], c[y]) << 24 | id(a[x], d[y]) << 16 | id(b[x], d[y]) << 8 | id(a[x], c[y]); };
+  };
+  constexpr Row here{0, 1, 2, 3, 4, 5, 6, 7}, after{1, 2, 3, 4, 5, 6, 7, 7};
+  for (uint32_t linear : {0u, 1u}) {
+    { Stage s; paper(linear); fetch(); over(0, 1);
+      const auto* p = s.screen();
+      check(p && same((*p)[0], 0x04202400) && same((*p)[3 * 8 + 2], 0x6C888C68) && same((*p)[7], 0x1C3C3C1C) && same((*p)[7 * 8], 0xE4E0E4E0) && same((*p)[63], 0xFCFCFCFC),
+            "four texels: right of the first, below it, across, the first" + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : ""));
+      check(!s.bridge.approximate_draws(), "and that is certain"); }
+    { Stage s; paper(linear); fetch(); over(0, .5f);
+      const Row a{0, 0, 0, 1, 1, 2, 2, 3}, b{0, 1, 1, 2, 2, 3, 3, 4}; each(s, "four texels around places between their middles", among(a, b, a, b)); }
+  }
+  // Edges. -1: the border
+  struct Edge { uint32_t mode; float from, to; Row a, b; };
+  for (const auto& e : {Edge{0, 0, 3, {1, 4, 7, 2, 5, 0, 3, 6}, {2, 5, 0, 3, 6, 1, 4, 7}}, {1, 0, 3, {1, 4, 7, 5, 2, 0, 3, 6}, {2, 5, 7, 4, 1, 1, 4, 7}}, {2, 0, 3, {1, 4, 7, 7, 7, 7, 7, 7}, {2, 5, 7, 7, 7, 7, 7, 7}},
+                        {3, -3, 0, {7, 7, 7, 7, 7, 7, 4, 1}, {7, 7, 7, 7, 7, 6, 3, 0}}, {6, 0, 3, {1, 4, 7, -1, -1, -1, -1, -1}, {2, 5, -1, -1, -1, -1, -1, -1}}, {0, -3, 0, {1, 4, 7, 2, 5, 0, 3, 6}, {2, 5, 0, 3, 6, 1, 4, 7}}}) {
+    const auto name = "four texels at the edges, mode " + std::to_string(e.mode);
+    for (uint32_t both : {0u, 1u}) { Stage s; paper(); call("GX2InitSamplerClamping", {SAMP, e.mode, both ? e.mode : 2, 2}); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(e.from, e.to);
+      const Row low = e.from < 0 ? Row{} : Row{1, 4, 7, 7, 7, 7, 7, 7}, high = e.from < 0 ? Row{} : Row{2, 5, 7, 7, 7, 7, 7, 7};
+      each(s, name, among(e.a, e.b, both ? e.a : low, both ? e.b : high)); }
+  }
+  { Stage s; paper(); call("GX2InitSamplerClamping", {SAMP, 6, 6, 2}); call("GX2InitSamplerBorderType", {SAMP, 2}); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(1, 2);
+    each(s, "a white border around four texels", [](uint32_t, uint32_t) { return 0xFFFFFFFF; }); }
+  { Stage s; paper(); fetch(PLACE | 2 | 30u << 5); over(0, 1); each(s, "four texels some texels away", among(after, {2, 3, 4, 5, 6, 7, 7, 7}, {0, 0, 1, 2, 3, 4, 5, 6}, here)); }
+  { Stage s; paper(); fetch(PLACE | 1 | 1u << 5); over(0, .5f); const Row a{0, 0, 1, 1, 2, 2, 3, 3}, b{1, 1, 2, 2, 3, 3, 4, 4}; each(s, "four texels half a texel away", among(a, b, a, b)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(0, 8); each(s, "four texels by coordinates in texels", among(here, after, here, after)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(-1 / 1024.f, 8 - 1 / 1024.f); each(s, "the last thousandth before a texel belongs to it", among(here, after, here, after)); }
+  { Stage s; paper(); fetch(PLACE, 0); over(-1 / 256.f, 8 - 1 / 256.f); const Row a{0, 0, 1, 2, 3, 4, 5, 6}; each(s, "a 256th before it does not", among(a, here, a, here)); }
+  { Stage s; paper(); fetch(PLACE, NORMAL, 3 | 5u << 3 | 4u << 6 | 0u << 9); over(0, 1);
+    each(s, "the instruction puts four texels in order", [&](uint32_t x, uint32_t y) { return id(here[x], here[y]) << 24 | 0xFF0000 | id(after[x], here[y]); }); }
+  for (const uint32_t order : {0x03020100u, 0x02030001u, 0x04050003u, 0x00040505u}) {   // of the texture: the first channel stored is what counts
+    Stage s; paper(); wr32(TEX + 0x84, order); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); fetch(); over(0, 1);
+    each(s, "four texels, whatever order the channels of the texture have", among(here, after, here, after));
+    check(s.bridge.approximate_draws() == (order >> 24 != 0), "which is counted as not proven");
+    if (order != 0x03020100) continue;
+    fetch(PLACE, NORMAL, XYZW, 16); over(0, 1); each(s, "a sample after that has its own order", [&](uint32_t x, uint32_t y) { return ppc::swapped(other(id(x, y))); });
+    check(s.bridge.approximate_draws() == 1, "and is certain"); }
+  for (const bool turned : {false, true}) {                            // a sample and four texels in one program
+    Stage s; paper(); if (turned) { wr32(TEX + 0x84, 0x03020100); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); }
+    set(PS + 0xA4, {48, PROG + 64 * 8, 0});
+    code(64, 2, 1u << 23 | 1u << 10); code(65, 1u << 15, DONE | END | XYZW);
+    code(66, FOUR, 1 | (0 | 1u << 3 | 7u << 6 | 7u << 9) << 9 | NORMAL); code(67, PLACE, 0);
+    code(68, 16, 1 | (7 | 7u << 3 | 0u << 6 | 1u << 9) << 9 | NORMAL); code(69, PLACE, 0); over(0, 1);
+    if (card && turned) s.refused("four texels of a texture with other channels first");
+    else each(s, "four texels and a sample", [&](uint32_t x, uint32_t y) { const uint32_t v = other(id(x, y)); return id(after[x], here[y]) << 24 | id(here[x], after[y]) << 16 | (turned ? (v & 255) << 8 | (v >> 8 & 255) : v >> 16); }); }
+  // Pictures that were just drawn: a color target, then depth buffers, with a comparison in the sampler that does not count
+  for (const uint32_t format : {0x1Au, 0x21Au, 0x19u, 0x219u, 0x80Eu, 0x820u}) {
+    Stage s; steps = format == 0x21A ? 2 : 0; color_at(TEX, 0x19050000, format); call("GX2SetColorBuffer", {TEX, 0});
+    for (int i = 0; i < 4; ++i) { const float red = (float(i & 2 ? 32 : 0) + float(i & 1 ? 256 : 0) - 18) / 255; floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, 0, 1, red, 0, 1, 0}); }
+    call("GX2DrawEx", {6, 4, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, format, 2, SIDE, 2); fetch(); over(0, 1);
+    each(s, "four texels of a finished target, format " + std::to_string(format), among(here, after, here, after)); steps = 0; }
+  for (const uint32_t format : {0x80Eu, 0x11u, 0x5u}) {
+    Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1});
+    for (int i = 0; i < 4; ++i) floats(VERTS + i * 32, {i & 2 ? 1.f : -1.f, i & 1 ? -1.f : 1.f, (float(i & 2 ? 32 : 0) + float(i & 1 ? 256 : 0)) / 160 - 1, 1, 0, 0, 0, 1});
+    call("GX2DrawEx", {6, 4, 0, 1}); call("GX2SetDepthOnlyControl", {0, 0, 0});
+    call("GX2ClearColor", {SECOND}, {0, 0, 1, 1}); call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(ZIMAGE, format, 4, SIDE, 4); wr32(SAMP, os::rd32(SAMP) | 1u << 26); call("GX2SetPixelSampler", {SAMP, 0}); fetch(); over(0, 1);
+    const auto* p = s.screen(SECOND);
+    auto deep = [](int x, int y) { return uint32_t((float(x * 4 + y * 32) + 18) / 320 * 255 + .5f); };
+    bool ok = p;
+    for (int i = 0; ok && i < 64; ++i) { const int x = i % 8, y = i / 8; ok = same((*p)[i], deep(after[x], y) << 24 | deep(x, after[y]) << 16 | deep(after[x], after[y]) << 8 | deep(x, y)); }
+    if (p && !ok) std::fprintf(stderr, "  %08X %08X\n", (*p)[0], (*p)[26]);
+    check(ok, "four depths of format " + std::to_string(format) + (s.bridge.render_error() ? std::string(": ") + s.bridge.render_error() : "")); }
+  { Stage s; sampling(IMG, 0x1A, 1, SIDE, 1, 4, IMG + 0x8000);          // the first level, whatever the sampler says about levels
+    for (int i = 0; i < 64; ++i) wr32(IMG + (i / 8 * os::rd32(TEX + 60) + i % 8) * 4, other(id(i % 8, i / 8)));
+    for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + 0x8000 + i, 0xFFFFFFFF);
+    call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 2 * 64 | 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0});
+    fetch(PLACE, NORMAL | 32u << 21); over(0, 1); each(s, "four texels of a texture with mipmaps", among(here, after, here, after)); }
+  { Stage s; paper(); wr32(TEX + 20, 0x41A); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); fetch(); over(0, 1);
+    auto linear = [&](int x, int y) { const float v = float(id(x, y)) / 255; return uint32_t((v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f)) * 255 + .5f); };
+    each(s, "four texels in sRGB are linear", [&](uint32_t x, uint32_t y) { return linear(after[x], y) << 24 | linear(x, after[y]) << 16 | linear(after[x], after[y]) << 8 | linear(x, y); }); }
+  auto bind = [](Whole w, uint32_t slices) { w.image = IMG; whole_at(TEX, w, 1); set(TEX + 0x74, {0, 1, 0, slices, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); return w; };
+  auto third = [&](uint32_t more = 0, uint32_t kinds = NORMAL) { fetch(PLACE | 2u << 26 | more, kinds); set(TABLE, {2, 1, 0}); };
+  { Stage s; sampling(IMG, 0x1A, 1); const Whole w = bind({surface::D2_ARRAY, 8, 3, 1, 2, 0, IMG, 0}, 3); third();
+    for (uint32_t z = 0; z < 3; ++z) for (int i = 0; i < 64; ++i) wr32(spot(TEX, w, 0, z, i % 8, i / 8), z == 1 ? other(id(i % 8, i / 8)) : 0xFFFFFFFF);
+    over(0, 1, 1.25f); each(s, "four texels of one slice", among(here, after, here, after)); }
+  struct Kind { uint32_t dim, depth, slices, kinds, more; const char* why; };
+  for (const auto& k : {Kind{surface::CUBE, 6, 6, 3, 0, "four texels of a cube"}, {surface::D3, 4, 1, 7, 0, "four texels in three dimensions"}, {surface::D1, 1, 1, 3, 0, "four texels of a texture with one row"},
+                        {surface::D1_ARRAY, 2, 2, 3, 0, "four texels of a texture with one row"}, {surface::D2_ARRAY, 3, 3, 3, 1u << 10, "texture offset between slices"}, {surface::D2_ARRAY, 3, 3, 7, 0, "slice chosen by a fraction"}}) {
+    Stage s; sampling(IMG, 0x1A, 1); bind({k.dim, 8, k.depth, 1, 1, 0, IMG, 0}, k.slices); third(k.more, k.kinds << 28); over(0, 1); s.refused(k.why); }
+  for (uint32_t i = 0; i < 0x10000; i += 4) wr32(IMG + i, 0);
 }
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
@@ -1869,7 +2181,7 @@ void whole_surfaces() {
   }
   // What cannot be drawn leaves memory as it was
   { Stage s; s.bridge.keep_going(); for (uint32_t i = 0; i < 0x1000; i += 4) wr32(PLACE + i, 0x0000FFFF);
-    color_at(SECOND, PLACE); call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE2); code(66, 15, XYZW << 9 | 3u << 28); textured_full(s); call("GX2SetColorBuffer", {COLOR, 0});
+    color_at(SECOND, PLACE); call("GX2SetColorBuffer", {SECOND, 0}); sampling(IMAGE2); code(66, 13, XYZW << 9 | 3u << 28); textured_full(s); call("GX2SetColorBuffer", {COLOR, 0});
     s.expect(B, B, "a draw that is left out changes nothing", SECOND); check(s.bridge.scan().covered() == 1 && !s.bridge.left_out().empty(), "although it would have covered everything"); }
   // Four of eight columns, then the memory in another form. Nobody used the picture as one of four columns, so the others count
   for (const bool used : {false, true}) {
@@ -2090,7 +2402,18 @@ void accounts() {
     s.full(GREEN); tv(); s.bridge.submit(swap, 1); s.full(BLUE); tv(); pad(); s.bridge.submit(swap, 1); end();   // 3: two, one is lost
     s.bridge.submit(swap, 1); end();                                  // 4: a swap without a picture
     s.full({0, 0, 0, 1}); tv(); pad(); s.bridge.submit(swap, 1); end();                                         // 5: black
-    watch.report(card, nullptr);
+    const auto times = std::filesystem::temp_directory_path() / ("s4-times-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    watch.report(card, nullptr, times.string().c_str());
+    unsigned rows = 0;
+    if (FILE* t = std::fopen(times.string().c_str(), "rb")) {
+      char line[128] = "";
+      bool good = std::fgets(line, sizeof line, t) && !std::strcmp(line, "frame ms game drawing waiting\n");
+      for (unsigned long long n; std::fgets(line, sizeof line, t); ++rows) { double v[4]; good = good && std::sscanf(line, "%llu %lf %lf %lf %lf", &n, v, v + 1, v + 2, v + 3) == 5 && n == rows + 1 && v[0] > 0 && v[0] < 1e5; }
+      check(good, "each frame has its own times, the first one none"); std::fclose(t);
+    }
+    std::filesystem::remove(times);
+    watch.skipped(); watch.report(card, nullptr, times.string().c_str());
+    check(rows == 5 && !std::filesystem::exists(times), "no times when frames were left out: " + std::to_string(rows));
     const auto& r = watch.rows();
     auto is = [&](uint64_t n, unsigned swaps, Watch::State a, Watch::State b) { return r.at(n).swaps == swaps && r.at(n).screen[0].state == a && r.at(n).screen[1].state == b; };
     check(r.size() == 6 && is(0, 1, Watch::New, Watch::New) && is(1, 0, Watch::Old, Watch::Old) && is(2, 1, Watch::New, Watch::Empty) &&
@@ -2332,8 +2655,8 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}}) {
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels},
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

@@ -159,10 +159,34 @@ others. That is Vulkan's rule. It has not been checked on the console.
 
 Not supported, and refused by name: antialiased targets, geometry shaders,
 loops counted by a loop constant, subroutines, textures in vertex programs, textures
-with several samples or several cubes, a slice chosen by a fraction, gathers of four
-texels, rectangles by three corners (type 17), adjacency, points with another height
+with several samples or several cubes, a slice chosen by a fraction, rectangles by three
+corners (type 17), adjacency, points with another height
 than width or with a size from the vertex program, drawing into thick tiles or into one
 slice of a depth buffer, dual-source blending and logic operations.
+
+`FETCH4` (instruction 15) gives one channel of the four texels that a filter would mix.
+AMD's R700 manual only names it, so the rules come from other places:
+
+- Order: x is the texel right of the first one, y the one below it, z the one across, w
+  the first one. This is not the order of Direct3D 10.1 and Vulkan. Mesa changes it that
+  way for Evergreen (`tgsi_tex` in `r600_shader.c`; only Cayman has Direct3D's), Wine for
+  the older Fetch4 of Direct3D 9, and Cemu for this chip.
+- Which four: as for a linear filter, half a texel back, whatever the sampler's filter
+  (`AMD_texture_texture4`, Direct3D 10.1 `gather4`). The place keeps eight bits of a
+  fraction and is rounded, not cut off: the R600 and R700 do that
+  ([bug 25871](https://bugs.freedesktop.org/show_bug.cgi?id=25871)). So the last 1/512
+  before a texel belongs to it already. The CPU's linear filter does not round, because
+  there the difference is less than 1/512 of a color.
+- Always the first level, and no depth comparison (`AMD_texture_texture4`). The edge
+  modes, the offsets, the choice of a slice and the way from sRGB to linear are those of
+  a sample, as in Direct3D 10.1.
+- Channel: the first one stored. Mesa's authors found that Evergreen ignores the
+  channel order of the texture here. Cemu uses that order. When the two differ, the draw
+  counts as approximate. The card refuses a program that also samples such a texture.
+- Refused by name: cubes, three dimensions and textures with one row.
+
+On the card the place moves to the point where the four texels meet. There no rounding
+can choose others. This holds up to about four million texels from the edge.
 
 Some rules are not proven, so they only count where pictures may be wrong
 (`keep_going`, as in `headless --draw`). A vertex input or a vertex buffer that nothing
@@ -223,14 +247,31 @@ Vulkan's Bresenham mode an Intel UHD 630 on Windows also drew the pixel each lin
 ends in, which the console leaves out. So nothing here goes by the name of a card.
 Before the first line of each width the card draws 54 lines whose pixels are known,
 in the Bresenham mode and then in its default one, and the first mode without a
-wrong pixel is used (`line_mode`). When both modes disagree at width one,
-the CPU rasterizer draws those lines and the next Vulkan draw picks up its
-color and depth changes. Larger unsupported widths are still refused. The
-report says so once, in a line that begins with `LINES`. A game without lines never
-gets there. For tests `S4_LINES=bresenham` or `default` names the only mode that
-seems right. The test setting `cpu` exercises the fallback on any card and
-`none` explicitly exercises refusal. A simulated native mode with incorrect
-physical coverage is reported as simulated and uses the CPU for width one.
+wrong pixel is used (`line_mode`). When there is none, as on that Intel, or the card
+has no lines of this width, they are drawn pixel by pixel. So are lines with alpha to
+mask where the mode would be Bresenham's, since Vulkan does not allow both, and lines
+with only one of the two depth limits.
+
+Pixel by pixel means that the processor runs the vertex program of this draw and the
+CPU rasterizer says which pixels each line has (`latte::Raster::pixels`): the same code
+that draws lines without a card, so nothing depends on how a driver covers them. The
+card gets a small triangle for each pixel. It lies around that pixel's centre and holds
+no other, with an eighth of a pixel or more to spare, and its corners are whole eighths,
+which every card can tell apart. Depth is the same in all of it. Colors and coordinates
+are right at the centre and go on to the next pixel as they do along the line, so a
+texture gets its level. The pixel program, the tests and the blending are the usual ones
+of the card, and no picture comes back. Only vertices that the card itself streamed do,
+because the processor needs them then. A line of 1000 pixels with two inputs takes about
+150 kB of the batch, and a draw with more than fits is made in several parts.
+
+The report says which way it is once for each width, in a line that begins with
+`LINES`: `Bresenham mode`, `default mode` or `pixel by pixel` and why. A game without
+lines never gets there. For tests `S4_LINES=bresenham` or `default` names the only mode
+that seems right. If the card has it wrong all the same, the report says that this is
+only a setting and draws pixel by pixel. With `exact` neither seems right, and with
+`none` all lines are refused by name. `--output --card` runs every test of lines with
+`exact` as well, and 400 random pictures with lines between triangles: depth, blending,
+scissor, clipping, alpha test, dropped pixels, two targets and all three kinds of inputs.
 
 Two things are worked out in the shader because cards disagree about them:
 sines, and the upper half of an integer product. An Intel UHD 630 on Windows
@@ -334,7 +375,7 @@ The first draws every frame from boot. The second does the same for 12,101
 frames: the same inputs through frame 3649, then it resumes after the second
 pause and both players move. With `--rematch` it goes on to frame 14,600: both
 leave the results and go from the selection into another match. On the real game
-that has been seen up to frame 12,880, ready to fight, and not beyond. The third
+that has been seen to its last frame, in the middle of the second match. The third
 compares the card with the CPU, draw by draw, in the default samples.
 `--sample-only` draws each requested frame and the two before it. The commands of the
 other frames are only looked at (`DrawBridge::learn`), so buffers, shaders and render
@@ -355,8 +396,8 @@ before each. `REMATCH` lines compare the pictures after the first match with tho
 of its selection, stage screen and play, whose frames are known. Another stage does
 not matter: only the portraits and damage at the bottom count for a match, and it
 has to move in three pictures in a row. It is a hint. Look at the frames it names:
-both fighters, and a clock that started again. If the route goes as in the first
-match, the clock starts near 13,393 and frame 13,430 looks like 2,940.
+both fighters, and a clock that started again. In the runs so far it started in
+13,390, on Orbital Gate Assault, and frame 13,430 shows 1:59.33.
 
 Anything but a moving match fails a run with `--rematch`, with the first frame of
 the reason. A match never excuses another failure, and a black sample still fails
@@ -369,6 +410,46 @@ fighters, the platform edges and the camera after unpausing. A matching
 frame log covers the simulation and graphics commands, not rendered pixels.
 Use `--before` with an earlier log of the same script for comparison.
 Do not treat sparse timings as continuous rendering performance.
+
+### Does the second match end?
+
+```powershell
+python tools/card_check.py private/complete "$env:WUA" --rematch-result --shares-start-with private/<an earlier run>/frames.txt
+python tools/card_check.py private/complete "$env:WUA" --timed-match --rematch --rematch-result --gamepad --fast
+python tools/run_evidence.py private/<a run of either> --rematch-result
+```
+
+Both play 25,501 frames. The first draws only some pictures and is `DIAGNOSTIC
+ONLY`, the second draws every frame. The inputs up to frame 14,600 are byte for byte
+those of `--timed-match --rematch`, so the log can be compared with an earlier one.
+Nobody has seen the game take the rest yet. What it reckons with:
+
+| Frames | What should be there |
+|---|---|
+| 14,640-17,940 | Both run at each other, hit and jump, by turns from either side |
+| 18,000-20,390 | Player 2 runs off the stage again and again. Each fall costs a point, so a tie is unlikely |
+| 20,590 | The time is up: the clock started in 13,390 and nothing pauses it |
+| 20,770-21,720 | Player 2 runs off once more. That only matters in a sudden death. If there is none, these are the results |
+| 21,790-23,640 | The A presses of the first match (10,940-12,790), 10,850 frames later. Without a tie frame 23,450 looks like 12,600: the selection, ready to fight |
+| 23,850-25,420 | More A presses, for results that come late because nobody fell before the bombs of a sudden death |
+
+`REMATCH END` compares the pictures from 20,490 on with the first results (10,850 to
+11,800), the selection and a match. It is good only when a match is followed by
+results like the first ones and by the selection. Otherwise it names the reason and
+the frames to look at, and the run fails: still in a match, standing still, black,
+no selection, or something it does not know. Another winner can look different
+enough for that. It names a match on screen after 20,790 as sudden death. A picture
+after 20,590 may be black, because nobody knows when those screens fade. Frames
+13,430 to 20,560 are judged like the first match: no black, nothing that stands still.
+
+### How fast was it?
+
+When every frame was drawn, `times.txt` has the milliseconds of each one, without the
+time to save pictures, and `SPEED` lines give the median, 95%, 99%, the longest and
+its frame, how many took more than 1/60 of a second and the longest row of those.
+Loading, the start of each match and the rest of it have a line each. Such a run waits for no
+window, so this is how long the work takes, not how evenly it is shown. A run that
+leaves frames out writes no `times.txt` and prints no `SPEED`.
 
 ### Checking for accumulated light
 

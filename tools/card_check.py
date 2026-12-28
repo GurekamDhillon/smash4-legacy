@@ -23,6 +23,17 @@ only whether the second match starts, in the least time:
     python tools/card_check.py private/complete "<your .wua>" --rematch-look
 
 This is the same script to the same frame, drawing only the pictures that answer it, so DIAGNOSTIC ONLY is the best it says.
+
+--rematch-result plays the second match to its end, leaves its results and comes back to the selection: 25,501 frames that begin
+like the 14,601 of the others. Alone it draws only some pictures, like --rematch-look. After --timed-match --rematch it draws
+every frame. REMATCH END says what came after the second match, by the pictures of the first results. It is a hint as well.
+
+    python tools/card_check.py private/complete "<your .wua>" --rematch-result
+    python tools/card_check.py private/complete "<your .wua>" --timed-match --rematch --rematch-result --gamepad --fast
+
+SPEED says how long the frames of each part of the route took and how many took more than 1/60 of a second, only when every frame
+was drawn. A run that draws some pictures has no speed.
+
 --rematch-short-untried is an experiment of less than half the length: it quits the first match from its pause. Nobody has
 seen the game take that yet.
 
@@ -57,6 +68,20 @@ MATCH_SAMPLES = "2760,2940,3000,3050,3100,3160,3230,3435,3520,3700,3900,4500,550
 STAGE_SAMPLES = "2490,2520"                     # the stage screen of the first match, to know the one of the second by
 REMATCH_SAMPLES = "12160,12300,12600,12880,12900,12980,13010,13080,13250,13430,13540,13650,13775,13955,14065,14175,14400,14600"
 LOOK_SAMPLES = f"{STAGE_SAMPLES},2940,3050,3160,3700,5500,8500," + REMATCH_SAMPLES[REMATCH_SAMPLES.index("12600"):]
+# The second match to its end and the way back to the selection. The time is up in UP, which nobody has seen yet but four readings of
+# the clock agree on. Inputs up to frame 14600 are those of the earlier runs. In the first match the time was up in 10503 and the A
+# of 10940 was the first in the results. Here they come LATER, so that a sudden death has room before them.
+UP = evidence.REMATCH["up"]
+LATER = UP + 1200 - 10940
+AT_THE_END = ("15500,16500,17500,18500,19500,20300,20560,20607,20650,20737,20860,20980,21100,21220,21340,21460,21600,21740,"
+              + ",".join(str(f + LATER) for f in (11100, 11400, 11800, 12100, 12160, 12300, 12600, 12880)) + ",24060,24420,24780,25140,25380,25500")
+RESULT_SAMPLES = "10650,10850,11100,11400,11800"        # of the first match, to know the second ones by
+PLAYED_OUT = 25501
+# For SPEED: loading and first use apart from the match itself. Both pauses of the first match are over in 3650.
+PARTS = (("start, menus and loading", 0, 2902), ("first match with its pauses, most of it drawn for the first time", 2903, 3649),
+         ("first match", 3650, 10502), ("results, selection and loading", 10503, evidence.REMATCH["clock"] - 1),
+         ("second match, its first 10 seconds", evidence.REMATCH["clock"], evidence.REMATCH["clock"] + 599),
+         ("second match", evidence.REMATCH["clock"] + 600, UP - 1), ("after it", UP, PLAYED_OUT))
 # What earlier runs of the first match showed: the Plus of frame 2410 takes both from the selection to the stage screen (2468,
 # after 39 black frames), the A of 2525 or the Plus of 2570 picks the stage, 2620 is black again, 2673 has the match in it and
 # its clock starts at 2903. Before 2410 are wrong turns: frame 1900 is half dark, and at 1963 the selection is loaded again.
@@ -101,11 +126,72 @@ def short_inputs():
     return "\n".join(lines + start_again(SHORT)) + "\n"
 
 
-def timed_inputs(rematch=False):
+def fight(pad, frame, side=1):
+    """240 frames of running at each other, hitting and jumping. side -1: the other way round."""
+    pad(frame, "none", 100 * side)
+    pad(frame, "none", -90 * side, player=2)
+    pad(frame + 40, "a", 100 * side)
+    pad(frame + 42, "b", -80 * side, player=2)
+    pad(frame + 56, "none")
+    pad(frame + 60, "none", player=2)
+    pad(frame + 88, "b", 0, 100)
+    pad(frame + 99, "none")
+    pad(frame + 140, "a", -80 * side)
+    pad(frame + 149, "none")
+    pad(frame + 164, "a", -100 * side, player=2)
+    pad(frame + 176, "none", player=2)
+
+
+def leave_the_results(pad, later=0, both=True):
+    """The A presses that left the results of the first match and, with both, made both players ready on the selection."""
+    for frame in (10940, 11200, 11500, 11840):
+        pad(frame + later, "a")
+        pad(frame + later + 10, "none")
+    if both:
+        press_a(pad, range(12180 + later, 12800 + later, 120))
+
+
+def press_a(pad, frames):
+    for frame in frames:
+        for button, at in (("a", frame), ("none", frame + 10)):
+            pad(at, button)
+            pad(at, button, player=2)
+
+
+def play_to_the_end(pad):
+    """The rest of the second match from frame 14640, and back to the selection, whatever happens in between. Nobody has seen it yet.
+
+    No Plus, so nothing pauses it and no third match starts. No B after the time is up: on the selection it goes back.
+    A tie would go to sudden death. To make one unlikely, player 2 runs off the stage again and again in the last 40 seconds:
+    each fall costs a point, while player 1 stays and hits the air. (Player 1 won the first match too, so the results may be alike.)
+    """
+    for n, frame in enumerate(range(14640, 18000, 240)):
+        fight(pad, frame, -1 if n % 2 else 1)                  # there and back, so that nobody drifts off to one side
+
+    def run_off(frame):
+        pad(frame, "none", 100, player=2)                      # let go in between: only a new push makes a run, and a run goes over the edge
+
+    for frame in range(18000, 20400, 120):
+        run_off(frame)
+        pad(frame + 60, "a")
+        pad(frame + 70, "none")
+        pad(frame + 110, "none", player=2)
+    # If it was a tie: with 300% each, whoever falls loses, so player 2 does it again. If not, these are the results, and a stick
+    # without a button does nothing to them. All of it is over before the first A, because from then on it could be the selection.
+    for frame in range(UP + 180, UP + 1140, 120):
+        run_off(frame)
+        pad(frame + 110, "none", player=2)
+    leave_the_results(pad, LATER)
+    # Should nobody have fallen, bombs do after 20 seconds, and the results come late. Then these leave them. On the selection an
+    # A chooses the same fighter again or takes it back, and starts nothing.
+    press_a(pad, range(12800 + LATER + 200, PLAYED_OUT - 80, 120))
+
+
+def timed_inputs(rematch=False, result=False):
     """Extend the original replay only after its 3,650-frame reference ends.
 
-    rematch: both players leave the results and start again. Seen up to frame 12880, where both are ready to fight. What
-    comes after it nobody has seen yet, so look at the pictures first.
+    rematch: both players leave the results and start again. Seen up to frame 14600, in the middle of the second match.
+    result: and play that one to its end too, from frame 14640 on. Nobody has seen that yet, so look at the pictures first.
     """
     replay = (ROOT / "tools/native-preview/GamePad-Pro.txt").read_text().rstrip()
     lines = [replay]
@@ -117,27 +203,12 @@ def timed_inputs(rematch=False):
     pad(3650, "plus")
     pad(3658, "none")
     for frame in range(3720, 10330, 240):
-        pad(frame, "none", 100)
-        pad(frame, "none", -90, player=2)
-        pad(frame + 40, "a", 100)
-        pad(frame + 42, "b", -80, player=2)
-        pad(frame + 56, "none")
-        pad(frame + 60, "none", player=2)
-        pad(frame + 88, "b", 0, 100)
-        pad(frame + 99, "none")
-        pad(frame + 140, "a", -80)
-        pad(frame + 149, "none")
-        pad(frame + 164, "a", -100, player=2)
-        pad(frame + 176, "none", player=2)
-    for frame in (10940, 11200, 11500, 11840):
-        pad(frame, "a")
-        pad(frame + 10, "none")
+        fight(pad, frame)
+    leave_the_results(pad, both=rematch)
     if rematch:
-        for frame in range(12180, 12800, 120):
-            for button, at in (("a", frame), ("none", frame + 10)):
-                pad(at, button)
-                pad(at, button, player=2)
         lines += start_again(REMATCH)
+    if rematch and result:
+        play_to_the_end(pad)
     return "\n".join(lines) + "\n"
 
 
@@ -313,14 +384,25 @@ def verdict(out, args, code, script, samples, console):
         if args.script_is_known and not args.sample_only and args.frames < enough:
             bad.append((-1, f"the run ends before both pauses and the play after them were seen: it needs {enough} frames"))
         parts = evidence.stretches(script, 2940, min(args.frames - 1, getattr(args, "match_end", 10499))) if args.frames > 2940 and args.script_is_known else []
+        if getattr(args, "rematch_result", False):
+            start, end = args.route["clock"] + 40, min(args.frames - 1, args.route["up"] - 30)
+            parts += [("PLAYING", start, end)] if start <= end else []
         _, lines, first = evidence.judge(rows, parts, samples, args.gamepad, args.sample_only, args.static)
         print("\n".join(lines))
         bad += [first] if first else []
         bad += look_at_samples(out, samples, ("tv", "gamepad") if args.gamepad else ("tv",), args.black)
+    if not args.sample_only:
+        took = evidence.read_times(out)
+        parts = PARTS if args.script_is_known and not args.fixture else (("the whole run", 0, args.frames),)
+        print("\n".join("SPEED " + line for line in evidence.speed(took, parts)) if took else "SPEED not measured")
     if getattr(args, "rematch", False):
         _, lines, first = evidence.judge_rematch(out, rows, samples, args.route, args.gamepad)
         print("\n".join("REMATCH " + line for line in lines))
         bad += [first] if first else []
+        if getattr(args, "rematch_result", False):
+            _, lines, first = evidence.judge_result(out, rows, samples, args.route, args.gamepad)
+            print("\n".join("REMATCH END " + line for line in lines))
+            bad += [first] if first else []
     for reference, whole in ((args.before, True), (args.shares_start_with, False)):
         if reference:
             same, lines, first = evidence.compare_logs(log, evidence.Log(reference), whole)
@@ -358,6 +440,10 @@ def verdict(out, args, code, script, samples, console):
     return 1 if bad else 0
 
 
+def in_order(*lists):
+    return ",".join(map(str, sorted({int(f) for frames in lists for f in frames.split(",")})))
+
+
 def arguments(argv=None):
     """The options, with everything that follows from them. Returns (parser, options, frames to take pictures of)."""
     parser = argparse.ArgumentParser(description="Draw the scripted match with the new renderer and save pictures.")
@@ -369,7 +455,8 @@ def arguments(argv=None):
     inputs.add_argument("--timed-match", action="store_true", help="resume after both pauses and play through the timer")
     inputs.add_argument("--rematch-look", action="store_true", help="diagnostic only: --timed-match --rematch --gamepad --sample-only with the pictures that show whether the second match starts")
     inputs.add_argument("--rematch-short-untried", action="store_true", help="diagnostic only, an experiment: quit the first match from its first pause and start another, in less than half the frames")
-    parser.add_argument("--rematch", action="store_true", help="after --timed-match: leave the results and start another match (nobody has seen the game take its last inputs yet)")
+    parser.add_argument("--rematch", action="store_true", help="after --timed-match: leave the results and start another match")
+    parser.add_argument("--rematch-result", action="store_true", help="play the second match to its end, its results and the selection after them (nobody has seen the game take that yet). Alone it is diagnostic only and draws some pictures, like --rematch-look. After --timed-match --rematch it draws every frame")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--pictures")
     parser.add_argument("--sample-only", action="store_true", help="draw each requested frame and two preceding frames, skipping intermediate graphics history")
@@ -390,6 +477,9 @@ def arguments(argv=None):
         parser.error("--timed-match requires the real game")
     if (args.rematch_look or args.rematch_short_untried) and args.fixture:
         parser.error("a rematch requires the real game")
+    alone = args.rematch_result and not args.timed_match
+    if alone and (args.script or args.rematch_look or args.rematch_short_untried or args.fixture or args.rematch):
+        parser.error("--rematch-result goes alone, or after --timed-match --rematch to draw every frame")
     if args.rematch and not (args.timed_match or args.rematch_look):
         parser.error("--rematch comes after --timed-match")
     args.route, args.match_end = SHORT_ROUTE if args.rematch_short_untried else evidence.REMATCH, 10499
@@ -398,12 +488,20 @@ def arguments(argv=None):
         args.timed_match = args.rematch_look
         # What is loading may be black here, because these runs never end in PASS
         args.black = args.black + [(args.route["over"] if args.rematch_short_untried else REMATCH + 1, args.route["again"] + 400)]
+    if alone:
+        args.timed_match = args.gamepad = args.sample_only = True
+        args.black = args.black + [(args.route["over"] + 1, 12179), (REMATCH + 1, REMATCH + 400)]
+    if args.rematch_result:                                # nobody knows when the screens after the time is up fade. REMATCH END lists the black ones
+        args.rematch = True
+        args.black = args.black + [(UP + 1, PLAYED_OUT)]
     if args.rematch_short_untried:
         args.match_end = 3199
     if args.frames is None:
-        args.frames = SHORT + 1701 if args.rematch_short_untried else 14601 if args.rematch else 12101 if args.timed_match else FRAMES
+        args.frames = SHORT + 1701 if args.rematch_short_untried else PLAYED_OUT if args.rematch_result else 14601 if args.rematch else 12101 if args.timed_match else FRAMES
     if args.pictures is None:
         args.pictures = (SHORT_SAMPLES if args.rematch_short_untried else LOOK_SAMPLES if args.rematch_look
+                         else in_order(LOOK_SAMPLES, RESULT_SAMPLES, AT_THE_END) if alone
+                         else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES},{AT_THE_END}" if args.rematch_result
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
@@ -416,6 +514,8 @@ def arguments(argv=None):
         lacks = [f for f in args.route["selection"] if f < args.frames and f not in samples]
         if not any(a <= f <= b for f in samples for a, b in args.route["match"]):
             lacks += [f for f in (2940, 3050, 3160) if f < args.frames]
+        if args.rematch_result and not any(args.route["results"][0] <= f <= args.route["results"][1] for f in samples):
+            lacks += [f for f in map(int, RESULT_SAMPLES.split(",")) if f < args.frames]
         if lacks:
             print("Pictures added to know the screens of the rematch by:", ", ".join(map(str, lacks)))
             samples = sorted({*samples, *lacks})
@@ -448,7 +548,7 @@ def main():
     script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
     if args.timed_match:
         script = out / "extended.txt"
-        script.write_text(timed_inputs(args.rematch), encoding="utf8")
+        script.write_text(timed_inputs(args.rematch, args.rematch_result), encoding="utf8")
     if args.rematch_short_untried:
         script = out / "extended.txt"
         script.write_text(short_inputs(), encoding="utf8")

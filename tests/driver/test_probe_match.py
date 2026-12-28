@@ -67,7 +67,7 @@ class MatchProbe(unittest.TestCase):
     def test_render_coverage(self):
         rows = {1: {"tv": ("new", 10, 1), "gamepad": ("old", 0, 0)}}
         logs = ["DRAWN 1 of 2 draws, ...", "DRAWN 3 of 5 draws, ...",
-                "APPROXIMATE 1 draws with an anisotropic filter"]
+                "APPROXIMATE 1 draws with an anisotropic filter or four texels of exchanged channels"]
         result = probe.coverage(logs, rows, [1])
         self.assertEqual(result, dict(sample_draws=5, sample_draws_omitted=2,
                                       sample_draws_approximate=1, stale_screens=1,

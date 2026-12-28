@@ -12,12 +12,16 @@
 #define VK_NO_PROTOTYPES
 #include "../../third_party/vulkan/vulkan_core.h"
 #include "vulkan_draw.h"
+#include "latte_raster.h"
 #include "latte_spirv.h"
 #include "lines.h"
 #include "retile_spirv.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
+#include <span>
+#include <tuple>
 #include <unordered_map>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -218,18 +222,12 @@ public:
 
   const char* fault() const override { return fault_; }
 
-  bool cpu_lines(const DrawPacket& packet) override {
-    float width;
-    int mode;
-    if (thickness(packet, 2, width) || width != 1 || !line_mode(width, mode)) return false;
-    return cpu_thin_ && !(mode > 0 && packet.bindings.alpha_to_mask);
-  }
   bool draw(const DrawPacket& packet, const CardDraw& to) override {
     const auto& b = packet.bindings;
     const auto& d = packet.draw;
     const Phases::In timing(&phases, Phases::Shaders);
     if (b.mode > 1 || b.special) return fail("unsupported raster state");
-    ++serial_;
+    ++serial_; approximate = false;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP}) if (!b.written[op]) return fail("state left from another context");
     if (b.polygon >> 3 & 3) return fail("polygons drawn as points or lines");
     const unsigned corners = Primitives::corners(d.shape);
@@ -252,15 +250,18 @@ public:
     // Blended ones are rounded before somebody reads their alpha: see `rough`.
     coarse_ = 0;
     for (unsigned i = 0; i < 8; ++i) if (to.color[i] && to.sign[i] && to.color[i]->s.format == color::RGB10A2 && !(b.color_control >> (8 + i) & 1)) coarse_ |= 1u << i;
-    const Shader *vertex = shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
+    const Shader *vertex = by_pixel_ ? ready_corners(inputs.count) : shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
     if (!vertex || !pixel) return false;
     // Anything the game can see that is still on the card comes back now, because that ends the batch.
     // Streamed vertices this draw takes whole stay there.
 
     // Indices, always as separate triangles, lines or points with the first corner first
     phases.enter(Phases::Corners);
-    if (!list_corners(packet, corners)) return false;
-    if (indices_.empty()) return true;
+    pixels_.clear();
+    if (!by_pixel_) {
+      if (!list_corners(packet, corners)) return false;
+      if (indices_.empty()) return true;
+    }
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
     phases.enter(Phases::Data);
@@ -271,7 +272,7 @@ public:
     std::array<Image*, DrawPacket::sampler_slots> sampled{};
     phases.enter(Phases::Textures);
     for (unsigned i = 0; i < DrawPacket::sampler_slots; ++i) if (pixel->from.textures[i]) {
-      if (!texture(packet, i, pixel->from.samplers[i], pixel->from.compared[i], to, views[i], sampled[i])) return false;
+      if (!texture(packet, i, pixel->from, to, views[i], sampled[i])) return false;
     }
 
     // Targets
@@ -289,13 +290,36 @@ public:
       if (!(depth = target(*to.depth))) return false;
       width = std::min(width, depth->width); height = std::min(height, depth->height);
     }
+    // Lines pixel by pixel: the processor says where they go and what comes in, and the card does the rest. The view
+    // is a little more than the picture and a power of two, so every place is a whole number of eighths of a pixel there.
+    const uint32_t view_side = std::bit_ceil(std::max(width, height) + 2);
+    if (by_pixel_) {
+      phases.enter(Phases::Corners);
+      const size_t corner = 4 + 4 * inputs.count, most = segment_ / 8 / (3 * corner) * (3 * corner);
+      pixels_.assign(part_.begin(), part_.end());
+      if (part_.empty()) {
+        latte::Raster lines(packet);
+        if (!lines.pixels(width, height, view_side, to.memory, to.assume, pixels_)) return fail(lines.fault);
+        if (pixels_.size() > most) {                                   // half of a batch and more: this draw in several parts
+          const auto all = std::move(pixels_);
+          bool ok = true;
+          for (size_t i = 0; ok && i < all.size(); i += most) { part_ = std::span(all).subspan(i, std::min(most, all.size() - i)); ok = draw(packet, to); }
+          part_ = {};
+          return ok;
+        }
+      }
+      indices_.resize(pixels_.size() / corner);
+      std::iota(indices_.begin(), indices_.end(), 0u);
+      if (indices_.empty()) return true;
+    }
     // Data. After the pictures, because sending those can empty the buffer.
     phases.enter(Phases::Data);
-    if (!room(need(packet, *vertex, pixel), "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
+    if (!room(need(packet, *vertex, pixel) + pixels_.size() * 4, "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     uint32_t base = 0;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
     bool from_card = false;
     if (!upload(packet, *vertex, pixel, *to.memory, low, table, from_card)) return false;
+    if (by_pixel_) table[latte::VERTEX_BUFFERS] = place(pixels_.data(), pixels_.size() * 4) / 4;
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
 
@@ -338,11 +362,12 @@ public:
     vkCmdBindDescriptorSets(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
+    if (by_pixel_) { const VkViewport all{0, 0, float(view_side), float(view_side), 0, 1}; vkCmdSetViewport(command_, 0, 1, &all); }
     vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     for (unsigned i = 0; i < passes; ++i) {
       vkCmdBindPipeline(command_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline[i]);
       vkCmdSetDepthBias(command_, bias[i][0], bias[i][1], bias[i][2]);
-      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), d.instances, 0, 0, 0);
+      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), by_pixel_ ? 1 : d.instances, 0, 0, 0);
     }
     for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
       c->drawn = true; c->version = ++versions_;
@@ -790,9 +815,21 @@ public:
     const Phases::In timing(&phases, Phases::Handing);
     ++frame_;
     flush();
-    // Pictures nobody used lately. The more there are, the sooner they go.
-    const uint64_t patience = texture_bytes_ > (512ull << 20) ? 2 : texture_bytes_ > (256ull << 20) ? 60 : 600;
+    // Pictures nobody used lately. The more there are, the sooner they go. Too many: those that waited longest, until there is
+    // room again. If all of them went, the next frames would send most of them once more.
+    const uint64_t patience = texture_bytes_ > (256ull << 20) ? 60 : 600;
     std::erase_if(textures_, [&](auto& t) { if (t.second.used + patience >= frame_) return false; retire(t.second); return true; });
+    if (texture_bytes_ > most_textures) {
+      std::vector<std::pair<uint64_t, uint64_t>> old;                  // when, and which
+      for (const auto& [key, t] : textures_) if (t.used + 2 < frame_) old.push_back({t.used, key});
+      std::sort(old.begin(), old.end());
+      for (const auto& [when, key] : old) {
+        if (texture_bytes_ <= most_textures / 8 * 7) break;
+        const auto it = textures_.find(key);
+        retire(it->second);
+        textures_.erase(it);
+      }
+    }
     std::erase_if(known_, [&](auto& k) { if (k.second.used + 600 >= frame_) return false; list(k.second, false); return true; });
     std::erase_if(spare_, [&](auto& i) { if (i.used + 30 >= frame_) return false; retire(i); return true; });
     while (parked_.size() > 16) if (!lay_out(parked_.front().at, parked_.front().bytes)) break;
@@ -846,12 +883,13 @@ public:
     char more[200];
     std::snprintf(more, sizeof more, "\nTIME inside our side, for each frame of %.0f: ", each);
     std::string out = std::string(text) + more + Phases::text(phases.milliseconds(), each) + " ms";
-    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known", double(phases.commands) / each, double(phases.changes) / each, known_.size());
+    std::snprintf(more, sizeof more, ". %.0f commands, %.0f changes told, %zu textures known, %.2f textures sent into an old one", double(phases.commands) / each, double(phases.changes) / each, known_.size(), double(count_.again) / each);
     return out + more + lines_text_;
   }
 
 private:
   static constexpr uint32_t sets = 2048;
+  static constexpr uint64_t most_textures = 512ull << 20;
   static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
   static constexpr VkFormatFeatureFlags drawable = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 #define X(name) PFN_##name name = nullptr;
@@ -875,8 +913,8 @@ private:
   struct Screen { Image image; bool taken = false; };
   // What a texture's bytes were the last time somebody looked. After the game says it changed them, all of it is looked
   // at again. Games have to say so. In case one does not, a sixteenth of the lines is checked in every frame it is used in.
-  // `listed`: known_at_ has it, so that a change finds it.
-  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
+  // `listed`: known_at_ has it, so that a change finds it. before: which pictures it was, the last one first.
+  struct Known { uint64_t key = 0, frame = 0, used = 0; bool sure = false, listed = false; unsigned count = 0; std::array<uint64_t, 4> before{}; std::array<uint32_t, 14> at{}, bytes{}; std::array<uint64_t, 16> parts{}; };
   // A sum of every sixteenth piece of 256 bytes, from the given one on. Each piece is on a page of its own, where no
   // processor fetches ahead by itself: asking for them early takes a quarter of the time, or less when others use memory
   // too. Each has its own sum, so that the next one does not wait for it.
@@ -958,8 +996,11 @@ private:
   bool assume_ = false, limits_offset_ = false, plain_lines_ = false;
   bool thick_[2]{};                              // points and lines wider than one pixel
   float size_ = 1;                               // of the points or lines of this draw
-  std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or -1
-  bool cpu_thin_ = false;                       // read back one-pixel line targets if neither native mode matches
+  enum { BY_PIXEL = -1, REFUSED = -2 };
+  std::map<float, int> line_modes_;              // for each width in use the VkLineRasterizationModeEXT that is right, or one of these
+  bool by_pixel_ = false;                        // the lines of this draw
+  std::vector<float> pixels_;                    // and their pixels, see latte::Raster::pixels
+  std::span<const float> part_;                  // those that are drawn now, if they are too many for one go
   std::string lines_text_;                       // the same for the report
   bool anisotropy_ = false, mirror_once_ = false, d24_ = false, streams_ = false, no_signed_ = false, all_signed_ = false;
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
@@ -970,7 +1011,7 @@ private:
   uint32_t last_heap_ = 0;
   uint64_t serial_ = 0;
   bool streaming_ = false;                       // vertices were streamed since the last barrier
-  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving, compiling, longest; uint64_t known; } count_{};
+  struct { uint64_t batches, waits, back, back_bytes, sent, sent_bytes, looked, data, streams, copies, laid, taken, made, spared; double waited, back_time, moving, compiling, longest; uint64_t known, again; } count_{};
   bool fills_ = false;
   uint32_t fill_ = 0;
   bool tiles_ = false;                           // pictures can be rearranged on the card
@@ -1001,6 +1042,8 @@ private:
   VkPipelineCache compiled_ = VK_NULL_HANDLE;
   std::vector<uint32_t> indices_;
   std::vector<uint8_t> scratch_;
+  std::vector<uint64_t> widened_;                // for a texture in a format that the card does not have
+  std::bitset<65536> worked_out_;
 
   bool fail(const char* why) { fault_ = why; return false; }
 
@@ -1696,12 +1739,18 @@ private:
     return i;
   }
 
-  bool texture(const DrawPacket& packet, unsigned slot, unsigned sampler, bool compared, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
+  bool texture(const DrawPacket& packet, unsigned slot, const latte::Translation& code, const CardDraw& to, VkDescriptorImageInfo& out, Image*& drawn) {
+    const unsigned sampler = code.samplers[slot];
+    const bool compared = code.compared[slot];
     latte::Sampler s;
     s.later = true;                                                    // the bytes only when they are needed
     const auto& words = packet.bindings.stages[1].textures[slot];
     if (!s.prepare(packet.bindings.stages[1], slot, sampler, *to.textures, to.memory)) return fail(s.fault);
     if (const char* why = beyond(s)) return fail(why);
+    if (code.four[slot] && s.exchanged()) {                            // FETCH4 takes the channels as they are stored
+      if (code.other[slot]) return fail("four texels of a texture with other channels first");
+      s.channels_ = {0, 1, 2, 3}; approximate = true;
+    }
     const auto& top = s.levels_[0];
     // What the picture on the card has to be. Formats it does not have become wider ones.
     VkFormat format = format_of(s.format_);
@@ -1870,6 +1919,7 @@ private:
       known.sure = part == known.parts[which];
       known.frame = frame_;
     }
+    uint64_t gone = 0;
     if (!known.sure) {
       uint64_t key = mix(mix(3, how, sizeof how), &s.sign_, 1);
       for (unsigned i = 0; i < 16; ++i) known.parts[i] = i;
@@ -1885,7 +1935,14 @@ private:
         known.at[m] = l.at; known.bytes[m] = bytes;
         count_.looked += bytes;
       }
-      known.key = mix(key, known.parts.data(), sizeof known.parts); known.frame = frame_; known.sure = true;
+      key = mix(key, known.parts.data(), sizeof known.parts);
+      if (known.key && known.key != key) {                             // `gone` is what it was four changes ago
+        for (auto& k : known.before) if (k == key) k = 0;
+        gone = known.before.back();
+        std::copy_backward(known.before.begin(), known.before.end() - 1, known.before.end());
+        known.before.front() = known.key;
+      }
+      known.key = key; known.frame = frame_; known.sure = true;
       list(known, true);
     }
     auto& t = textures_[known.key];
@@ -1904,7 +1961,16 @@ private:
     if (!usable(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return fail("texture format this graphics card cannot read");
     // The number of levels must fit the size. The game may name more than that; the rest repeat the smallest.
     const uint32_t levels = std::min<uint32_t>(s.count_, (uint32_t)std::bit_width(std::max(width, height)));
-    if (!room(total) || !make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.kind_, s.levels_[0].planes)) return false;
+    if (!room(total)) return false;
+    // A game that writes a texture in every frame would leave hundreds of old ones here, and making them is slow. The one
+    // from four changes ago takes the new bytes, unless somebody still used it.
+    if (const auto old = gone ? textures_.find(gone) : textures_.end(); old != textures_.end() && old->second.image && old->second.used + 2 < frame_ && old->second.format == format && old->second.aspects == aspect && old->second.levels == levels &&
+        old->second.width == width && old->second.height == height && old->second.kind == s.kind_ && std::max(old->second.layers, old->second.depth) == std::max(s.levels_[0].planes, 1u)) {
+      texture_bytes_ -= old->second.bytes;
+      t = std::move(old->second);
+      textures_.erase(old);
+      t.version = ++versions_; ++count_.again;
+    } else if (!make_image(t, width, height, levels, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, aspect, s.kind_, s.levels_[0].planes)) return false;
     t.bytes = total; texture_bytes_ += total;
     ++count_.sent; count_.sent_bytes += total;
     for (unsigned m = 0; m < levels; ++m) for (unsigned face = 0; face < s.levels_[m].planes; ++face) {
@@ -1914,22 +1980,34 @@ private:
       auto* p = into(size_t(columns) * rows * each, at);
       if (!p) return fail("a picture too large to send");
       if (wider) {
-        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
+        auto widen = [&](unsigned x, unsigned y, uint64_t& w) {
           std::array<float, 4> v;
-          if (!s.raw(m, face, x, y, v)) return fail("texture layout");
-          auto* q = p + (size_t(y) * columns + x) * each;
-          if (each == 4) { const float z = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? std::clamp(v[0], 0.f, 1.f) : v[0]; std::memcpy(q, &z, 4); }
-          else { const bool sign = s.sign_; const uint64_t w = sign ? color::pack(wide(), v, true) : color::pack(color::RGBA16, v); std::memcpy(q, &w, 8); }
+          if (!s.raw(m, face, x, y, v)) return false;
+          if (each == 4) w = std::bit_cast<uint32_t>(aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? std::clamp(v[0], 0.f, 1.f) : v[0]);
+          else w = s.sign_ ? color::pack(wide(), v, true) : color::pack(color::RGBA16, v);
+          return true;
+        };
+        // What two bytes or one become only depends on them, and is slow to work out
+        const bool few = l.slice.bytes <= 2 && !surface::compressed(s.format_) && !l.owned;
+        const auto layout = s.plane(l, face);
+        if (few && !m && !face) { widened_.resize(65536); worked_out_.reset(); }
+        for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) {
+          uint64_t w = 0;
+          if (const uint32_t from = few ? layout.offset(x, y) : 0; few && uint64_t(from) + l.slice.bytes <= l.slice.size() * l.slice.thickness()) {
+            uint16_t texel = 0;
+            std::memcpy(&texel, l.bytes + s.start_ + from, l.slice.bytes);
+            if (!worked_out_[texel]) { if (!widen(x, y, widened_[texel])) return fail("texture layout"); worked_out_.set(texel); }
+            w = widened_[texel];
+          } else if (!widen(x, y, w)) return fail("texture layout");
+          std::memcpy(p + (size_t(y) * columns + x) * each, &w, each);
         }
       } else {
         const auto layout = s.plane(l, face);
         const auto* bytes = l.bytes + s.start_;
-        const auto& slice = l.slice;
-        if (each == 4 && slice.bytes == 4 && slice.mode >= 2 && slice.thickness() == 1) {
-          auto copy = [&](size_t n, uint32_t at) { std::memcpy(p + n * 4, bytes + at, 4); };
-          if (slice.depth) layout.words<true>(columns, rows, copy);
-          else layout.words<false>(columns, rows, copy);
-        } else for (unsigned y = 0; y < rows; ++y) for (unsigned x = 0; x < columns; ++x) std::memcpy(p + (size_t(y) * columns + x) * each, bytes + layout.offset(x, y), each);
+        auto copy = [&]<size_t N>(std::integral_constant<size_t, N>) { layout.blocks(columns, rows, [&](size_t n, uint32_t at) { std::memcpy(p + n * N, bytes + at, N); }); };
+        if (l.slice.mode < 2) for (unsigned y = 0; y < rows; ++y) std::memcpy(p + size_t(y) * columns * each, bytes + layout.offset(0, y), size_t(columns) * each);
+        else if (each == 1) copy(std::integral_constant<size_t, 1>()); else if (each == 2) copy(std::integral_constant<size_t, 2>()); else if (each == 4) copy(std::integral_constant<size_t, 4>());
+        else if (each == 8) copy(std::integral_constant<size_t, 8>()); else copy(std::integral_constant<size_t, 16>());
       }
       copy_in(t, at, 0, m, aspect, std::max(width >> m, 1u), std::max(height >> m, 1u), face);
     }
@@ -2014,13 +2092,22 @@ private:
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha);
       else { t.join(inputs); s.from = t.vertex(half); }
-      if (!s.from.fault) {
-        if (check_shaders) write_down(s.from.code, std::to_string(s.id));
-        VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        m.codeSize = s.from.code.size() * 4; m.pCode = s.from.code.data();
-        if (vkCreateShaderModule(device_, &m, nullptr, &s.module)) s.from.fault = "the graphics driver refused a shader";
-      }
+      compile(s);
     }
+    if (s.from.fault) { fail(s.from.fault); return nullptr; }
+    return &s;
+  }
+  void compile(Shader& s) {
+    if (s.from.fault) return;
+    if (check_shaders) write_down(s.from.code, std::to_string(s.id));
+    VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    m.codeSize = s.from.code.size() * 4; m.pCode = s.from.code.data();
+    if (vkCreateShaderModule(device_, &m, nullptr, &s.module)) s.from.fault = "the graphics driver refused a shader";
+  }
+  // The vertex program for corners that the processor made, with so many inputs of the pixel program
+  const Shader* ready_corners(unsigned inputs) {
+    auto& s = shaders_[mix(7, &inputs, sizeof inputs)];
+    if (!s.id) { s.id = next_id_++; s.from = latte::Translator({}, 0).ready(inputs); compile(s); }
     if (s.from.fault) { fail(s.from.fault); return nullptr; }
     return &s;
   }
@@ -2062,12 +2149,12 @@ private:
     // CB_SHADER_MASK: a target that the program has no color for keeps what it has
     key.masks = b.channel_masks;
     for (unsigned i = 0; i < 8; ++i) if (!(pixel.from.exported >> i & 1)) key.masks &= ~(15u << 4 * i);
-    key.corners = Primitives::corners(packet.draw.shape);
-    if (key.corners == 3) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
+    key.corners = by_pixel_ ? 3 : Primitives::corners(packet.draw.shape);   // lines have no back, and those triangles show their front
+    if (key.corners == 3 && !by_pixel_) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
     if (key.corners == 2) key.width = std::bit_cast<uint32_t>(size_);
-    if ((b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
+    if (!by_pixel_ && (b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
     key.coverage = b.alpha_to_mask;
-    key.clamp = b.clip >> 26 & 1;
+    key.clamp = by_pixel_ || (b.clip >> 26 & 1);
     if (depth) { key.depth = depth->format; key.control = b.depth_control; }
     auto& out = pipelines_[mix(5, &key, sizeof key)];
     if (out) return out;
@@ -2157,6 +2244,13 @@ private:
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
     if (d.indexed && !(p = ppc::span(d.indices, d.count * width, false))) return fail("unmapped index");
+    if (group == each) {                                               // the list as it is
+      indices_.resize(d.count);
+      const bool turned = d.index_format > 1;
+      if (!d.indexed) for (uint32_t i = 0; i < d.count; ++i) indices_[i] = d.first + i;
+      else if (width == 4 ? turned ? take_list<uint32_t, true>(packet, p) : take_list<uint32_t, false>(packet, p) : turned ? take_list<uint16_t, true>(packet, p) : take_list<uint16_t, false>(packet, p)) return fail("restart inside primitive list");
+      return true;
+    }
     indices_.resize(size_t(d.count) * 3 + 2);                        // no shape makes more
     uint32_t* out = indices_.data();
     const bool turned = d.index_format > 1;                            // the game's own byte order
@@ -2165,15 +2259,6 @@ private:
       const uint8_t* q = p + size_t(i) * 2;
       return turned ? q[0] << 8 | q[1] : q[1] << 8 | q[0];
     };
-    if (group == each) {                                               // the list as it is
-      for (uint32_t i = 0; i < d.count; ++i) {
-        const uint32_t index = d.indexed ? index_at(i) : i;
-        if (d.indexed && packet.restarts(index)) return fail("restart inside primitive list");
-        *out++ = index + d.first;
-      }
-      indices_.resize(d.count);
-      return true;
-    }
     Primitives shape(d.shape);
     auto put = [&](uint32_t i, uint32_t j, uint32_t k) {
       out[0] = i;
@@ -2198,6 +2283,22 @@ private:
     shape.end(put);
     indices_.resize(size_t(out - indices_.data()));
     return true;
+  }
+  // Indices as they are, many at once. True: there is a restart among them.
+  template <typename T, bool Swap> bool take_list(const DrawPacket& packet, const uint8_t* p) {
+    uint32_t* out = indices_.data();
+    const uint32_t n = packet.draw.count, first = packet.draw.first, one = packet.bindings.restart;
+    const bool either = packet.bindings.restart_set, other = either && packet.draw.short_restart;
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+      T v;
+      std::memcpy(&v, p + size_t(i) * sizeof(T), sizeof(T));
+      if constexpr (Swap) v = ppc::swapped(v);
+      const uint32_t index = v;
+      found |= uint32_t(either & (index == one)) | uint32_t(other & (index == 0xFFFF));
+      out[i] = index + first;
+    }
+    return found;
   }
   // How much of a uniform block a shader can reach
   // What it needs and what is there
@@ -2279,53 +2380,48 @@ private:
     retire(picture);
     return p;
   }
-  // How lines of this width are drawn here, or -1 when every way gives them other pixels than the console. Cards and even
-  // versions of a driver differ in the ends of a line, so the card draws some whose pixels are known. Once for each width, and
-  // never in a game without lines.
+  // How lines of this width are drawn here. Cards and even versions of a driver differ in the ends of a line, so the card
+  // draws some whose pixels are known, once for each width and never in a game without lines. When no mode of its own gives
+  // them the console's pixels, or it has no lines of this width, each pixel is drawn by itself: see latte::Raster::pixels.
   bool line_mode(float width, int& mode) {
     if (const auto it = line_modes_.find(width); it != line_modes_.end()) { mode = it->second; return true; }
     const auto all = lines::known();
     const auto want = lines::picture(all, width, lines::SIDE);
-    // For tests: S4_LINES is the only mode that comes out right, bresenham or default, or none. The others then get the pixel
-    // each line ends in as well, as the Bresenham mode of an Intel UHD 630 on Windows does.
+    const float* range = limits_.lineWidthRange;
+    const bool has = width == 1 || (thick_[1] && width >= range[0] && width <= range[1]);
+    // For tests: S4_LINES names the only mode that seems right, bresenham or default. With exact none does, and with none
+    // lines are refused.
     const char* only = check_shaders ? std::getenv("S4_LINES") : nullptr;
-    mode = -1;
-    for (const auto& [name, way] : {std::pair{"bresenham", VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT}, std::pair{"default", VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT}}) {
-      if (way && !plain_lines_) continue;
+    if (only && !*only) only = nullptr;
+    mode = only && !std::strcmp(only, "none") ? REFUSED : BY_PIXEL;
+    const char* name = nullptr;
+    for (const auto& [setting, called, way] : {std::tuple{"bresenham", "Bresenham mode", VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT}, std::tuple{"default", "default mode", VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT}}) {
+      if (!has || (way && !plain_lines_) || (only && std::strcmp(only, setting))) continue;
       std::vector<bool> got;
       if (!trace(all, width, way, got)) return false;
-      // A simulated choice cannot make a real driver cover different pixels.
-      const bool exact = got == want;
-      if (only && *only) got = lines::picture(all, width, lines::SIDE, std::strcmp(only, name));
-      if (got != want) continue;
-      if (!exact && width == 1) cpu_thin_ = true;
-      mode = way;
+      if (got == want) mode = way; else if (!only) continue;           // a setting cannot make it right
+      name = called;
       break;
     }
-    // S4_LINES=none explicitly tests the refusal path. S4_LINES=cpu simulates
-    // the common case where neither of the two native modes fits.
-    if (width == 1 && mode < 0 && (!only || std::strcmp(only, "none"))) cpu_thin_ = true;
     line_modes_[width] = mode;
-    char text[100];
-    const bool cpu = width == 1 && cpu_thin_;
-    const char* label = mode < 0 ? (cpu ? "CPU rasterization (native coverage differs)" : "refused, this card gives them other pixels than the console")
-                                 : mode ? "Bresenham mode" : "default mode";
-    std::snprintf(text, sizeof text, "\nLINES %g wide: %s%s", width, label, cpu && mode >= 0 ? " (simulated, CPU rasterization)" : "");
+    char text[160];
+    std::snprintf(text, sizeof text, "\nLINES %g wide: %s%s", width, name ? name : mode == REFUSED ? "refused" : "pixel by pixel",
+                  mode >= 0 ? "" : name ? " (only as a setting: pixel by pixel)" : only ? ", as a setting says" : has ? ", this card gives them other pixels than the console" : ", this card has none of this width");
     lines_text_ += text;
     return true;
   }
   // Points and lines have a width instead of sides.
   bool wide_enough(const DrawPacket& packet, unsigned corners) {
-    size_ = 1;
+    size_ = 1; by_pixel_ = false;
     if (corners == 3) return true;
     if (const char* why = thickness(packet, corners, size_)) return fail(why);
-    const float* range = corners == 1 ? limits_.pointSizeRange : limits_.lineWidthRange;
-    if (size_ != 1 && (!thick_[corners - 1] || size_ < range[0] || size_ > range[1])) return fail(corners == 1 ? "points of this size on this graphics card" : "lines of this width on this graphics card");
-    if (corners == 1) return true;
+    if (corners == 1) return size_ == 1 || (thick_[0] && size_ >= limits_.pointSizeRange[0] && size_ <= limits_.pointSizeRange[1]) || fail("points of this size on this graphics card");
     int mode;
     if (!line_mode(size_, mode)) return false;
-    if (mode < 0) return fail("lines on this graphics card differ from the console's");
-    if (mode && packet.bindings.alpha_to_mask) return fail("alpha to mask for lines on this graphics card");   // Vulkan does not allow it
+    if (mode == REFUSED) return fail("lines on this graphics card differ from the console's");
+    // Vulkan has no alpha to mask for Bresenham lines, and its near and far limits are only switched off together.
+    const auto& b = packet.bindings;
+    by_pixel_ = mode < 0 || (mode && b.alpha_to_mask) || (b.clip >> 26 & 1) != (b.clip >> 27 & 1);
     return true;
   }
   // Depth moved a little, so that marks on a wall are not hidden by it. The chip has numbers for each side of a triangle,
@@ -2406,7 +2502,7 @@ private:
             if (k + a.bytes > from) std::memset(out + (std::max(k, from) - from), 0, v.bytes - std::max(k, from));
         continue;
       }
-      if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
+      if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at, true) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");
       table[latte::VERTEX_BUFFERS + i] = place(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back

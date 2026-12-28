@@ -42,12 +42,15 @@ public:
     if (sure && p.frame == frame_) return p.sum;
     const auto* now = ppc::span(page << 12, 4096, false);
     if (!now) return 0;
+    // Somebody who asks for one page nearly always wants the ones after it, and no processor fetches across pages by itself
     if (sure) {
       const unsigned which = frame_ & 15;
+      for (unsigned line = 0; line < 256; line += 64) ask(now, 8 * 4096 + which * 256 + line);
       looked += 256; p.frame = frame_;
       if (sum(now + which * 256, 256) == p.parts[which]) return p.sum;
     }
     looked += 4096;
+    for (unsigned line = 0; line < 512; line += 64) ask(now, 4096 + line);
     p.sum = 1;
     for (unsigned i = 0; i < 16; ++i) p.sum = (p.sum ^ (p.parts[i] = sum(now + i * 256, 256))) * 0x9E3779B97F4A7C15ull, p.sum ^= p.sum >> 29;
     p.sum |= 1;                                  // 0: no such page
@@ -73,6 +76,7 @@ public:
   }
 
 private:
+  static void ask(const uint8_t* p, size_t further) { __builtin_prefetch((const void*)(uintptr_t(p) + further)); }     // only a hint: it may be no memory at all
   struct Page { std::array<uint64_t, 16> parts; uint64_t sum = 0, sure = 0, frame = 0; };
   using Group = std::array<Page, 256>;
   std::array<std::unique_ptr<Group>, 4096> groups_;
@@ -174,11 +178,12 @@ public:
     held_.push_back({at, count, offset, {now, now + count}});
     return true;
   }
-  // Where the card has all of these bytes, or false. Not when the game has written there since.
-  bool on_card(uint32_t at, uint32_t count, uint32_t& offset) const {
+  // Where the card has all of these bytes, or false. Not when the game has written there since. compared: somebody has just
+  // asked, and the game did not run in between.
+  bool on_card(uint32_t at, uint32_t count, uint32_t& offset, bool compared = false) const {
     for (const auto& h : held_) if (at >= h.at && uint64_t(at) + count <= uint64_t(h.at) + h.count) {
       const auto* now = ppc::span(at, count, false);
-      if (!now || std::memcmp(now, &h.seen[at - h.at], count)) return false;
+      if (!now || (!compared && std::memcmp(now, &h.seen[at - h.at], count))) return false;
       offset = h.offset + (at - h.at);
       return true;
     }

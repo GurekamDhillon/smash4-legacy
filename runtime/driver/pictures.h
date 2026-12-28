@@ -96,7 +96,7 @@ public:
   void finish() {
     if (bridge_->surfaces().clear_signed_scene || bridge_->surfaces().scene_clears)
       std::fprintf(stderr, "SCENE CLEARS %llu, diagnostic only\n", (unsigned long long)bridge_->surfaces().scene_clears);
-    watch_.report(card_.get(), "screens.txt");
+    watch_.report(card_.get(), "screens.txt", "times.txt");
     if (const auto bytes = compiled_.empty() || !card_ ? std::vector<uint8_t>{} : card_->compiled(); !bytes.empty()) {
       FILE* f = std::fopen((compiled_ + ".new").c_str(), "wb");      // a stop in the middle must not leave half a file
       const bool ok = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
@@ -111,7 +111,7 @@ public:
   void report() const {
     std::fprintf(stderr, "DRAWN %llu of %llu draws, %llu streamed vertices, %.1f s spent drawing\n", (unsigned long long)drawn(),
                  (unsigned long long)bridge_->draws(), (unsigned long long)bridge_->streamed(), std::chrono::duration<double>(spent_).count());
-    if (bridge_->approximate_draws()) std::fprintf(stderr, "APPROXIMATE %llu draws with an anisotropic filter\n", (unsigned long long)bridge_->approximate_draws());
+    if (bridge_->approximate_draws()) std::fprintf(stderr, "APPROXIMATE %llu draws with an anisotropic filter or four texels of exchanged channels\n", (unsigned long long)bridge_->approximate_draws());
     // Where the time goes, for the next thing to make faster
     if (card_) std::fprintf(stderr, "%s\n", card_->report().c_str());
     for (const auto& [why, n] : bridge_->scan().read_back()) std::fprintf(stderr, "BACK %llu times: %s\n", (unsigned long long)n, why.c_str());
