@@ -1900,6 +1900,9 @@ void four_texels() {
     for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + 0x8000 + i, 0xFFFFFFFF);
     call("GX2InitSamplerZMFilter", {SAMP, 1, 1}); wr32(SAMP + 4, 2 * 64 | 0x3FFu << 10); call("GX2SetPixelSampler", {SAMP, 0});
     fetch(PLACE, NORMAL | 32u << 21); over(0, 1); each(s, "four texels of a texture with mipmaps", among(here, after, here, after)); }
+  { Stage s; paper(); wr32(TEX + 20, 0x41A); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); fetch(); over(0, 1);
+    auto linear = [&](int x, int y) { const float v = float(id(x, y)) / 255; return uint32_t((v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f)) * 255 + .5f); };
+    each(s, "four texels in sRGB are linear", [&](uint32_t x, uint32_t y) { return linear(after[x], y) << 24 | linear(x, after[y]) << 16 | linear(after[x], after[y]) << 8 | linear(x, y); }); }
   auto bind = [](Whole w, uint32_t slices) { w.image = IMG; whole_at(TEX, w, 1); set(TEX + 0x74, {0, 1, 0, slices, 0x00010203}); call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); return w; };
   auto third = [&](uint32_t more = 0, uint32_t kinds = NORMAL) { fetch(PLACE | 2u << 26 | more, kinds); set(TABLE, {2, 1, 0}); };
   { Stage s; sampling(IMG, 0x1A, 1); const Whole w = bind({surface::D2_ARRAY, 8, 3, 1, 2, 0, IMG, 0}, 3); third();
