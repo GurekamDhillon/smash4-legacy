@@ -174,14 +174,15 @@ AMD's R700 manual only names it, so the rules come from other places:
 - Which four: as for a linear filter, half a texel back, whatever the sampler's filter
   (`AMD_texture_texture4`, Direct3D 10.1 `gather4`). The place keeps eight bits of a
   fraction and is rounded, not cut off: the R600 and R700 do that
-  ([bug 25871](https://bugs.freedesktop.org/show_bug.cgi?id=25871)). So the last 1/512 before a texel
-  belongs to it already. The CPU's linear filter does not round, because there the
-  difference is less than 1/512 of a color.
+  ([bug 25871](https://bugs.freedesktop.org/show_bug.cgi?id=25871)). So the last 1/512
+  before a texel belongs to it already. The CPU's linear filter does not round, because
+  there the difference is less than 1/512 of a color.
 - Always the first level, and no depth comparison (`AMD_texture_texture4`). The edge
-  modes, the offsets and the choice of a slice are those of a sample.
+  modes, the offsets, the choice of a slice and the way from sRGB to linear are those of
+  a sample, as in Direct3D 10.1.
 - Channel: the first one stored. Mesa's authors found that Evergreen ignores the
-  channel order of the texture here. Cemu uses that order. When the two differ, the draw counts as
-  approximate. The card refuses a program that also samples such a texture.
+  channel order of the texture here. Cemu uses that order. When the two differ, the draw
+  counts as approximate. The card refuses a program that also samples such a texture.
 - Refused by name: cubes, three dimensions and textures with one row.
 
 On the card the place moves to the point where the four texels meet. There no rounding
