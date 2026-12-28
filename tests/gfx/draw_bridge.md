@@ -224,7 +224,7 @@ logic operations. What a game might still ask for, as we judge it without having
 Loops count by a constant (`LOOP_START`, `LOOP_START_NO_AL`) or go round until a break
 (`LOOP_START_DX10`). The constants are the `GX2LoopVar`s of the shader: turns in bits 0 to
 11, the first index in 12 to 23, what a turn adds to it from 24 on. No turns skips the
-loop. Whether the last two have a sign is not known here, so an index with their highest bit
+loop. Mesa's 0x1000FFF for "4095 turns, step 1" fits that order. Whether the last two have a sign is not known here, so an index with their highest bit
 is refused; the count alone works. Only `LOOP_START` has an index, for operands and results.
 That the place in a `GX2LoopVar` is in bytes follows decaf (`gx2_shaders.cpp`), where it is
 added to a register's address. No game has confirmed it.
