@@ -122,3 +122,12 @@ records the tested scope, revision, per-fighter move IDs and counts. Match
 those IDs to the independent release inventory. The comparison trusts the
 adapters to report observations accurately. It does not certify hitbox geometry,
 visual parity, player feel or release readiness.
+
+## Combined combat regression
+
+With Clang on PATH, run `python -B tests/game/validate_combat.py` for the
+adapter, hitstun, guard and peer tests. Add `--sources ROSTER MOVES STATS`
+with paths under private/ to compare roster landings and veteran takeoffs.
+Use the local verified source inventory, linked move report and Melee rules
+JSON in that order. The suite checks scripted events and scalar outputs.
+It cannot certify a real match, collision timing or fighter parity.

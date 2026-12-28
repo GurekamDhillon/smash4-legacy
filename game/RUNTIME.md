@@ -155,3 +155,20 @@ for a synthetic RGBA8 screen copy. Both TV and GamePad scanouts pass the
 pixel tests, including corrected predictions, expiration, independent
 ownership, partial coverage, hidden pixels and unchanged guest memory.
 The fixture has no real aerial animations, combat collisions or player models.
+
+## Ordinary damage action timing
+
+For ordinary Legacy damage the resolver may supply final knockback in
+`resolved_knockback` on Impact after all modifiers, including armor and crouch.
+Use the validated 0.4 rule. The adapter keeps fractional launch calculations
+separate from the integer action timer, following the entry assignment in
+`ftCo_Damage.c` and the countdown in `ftCo_8008F744` in the local Melee reference.
+The timer is part of the rewind state. Frozen and release callbacks hold it.
+On each subsequent unfrozen action tick it decrements before action selection.
+At zero the stun restriction lifts, subject to other eligibility checks.
+
+Omit this field when the guest owns the reaction. Interrupt when another state
+takes over. A new hit replaces the timer, including a guest-owned hit.
+The adapter does not infer collisions, hitlag length or grounded recovery.
+Vanilla leaves all action timing with the guest. A real fighter callback must
+supply the final value before this can be tested in a match.
