@@ -3,6 +3,32 @@
 These tests use Seimy's synthetic two-player driver game. The real match, device
 latency, rendering, live online play and release decisions remain open.
 
+## Older x64 processors
+
+Use `tools/build_game.py --legacy-cpu` with the usual private inputs and
+a separate `--folder`. This selects baseline x86-64 for Clang, including
+the archive reader. Keep the other build on the standard x86-64-v3 host.
+Both need the same clean commit, compiler version, input script, clock,
+return checks and optimization settings. Use Release, FULL digests and
+straight captures with one display swap per tick and no restore footer.
+Pick a steady in-match window with `--from-frame` after startup. Check both
+build headers for the explicit CPU target before starting a long capture.
+The older CPU never needs to run the v3 binary.
+
+Run `python tests/test_legacy_cpu.py -v` to check CMake's compiler arguments.
+For two straight logs from each target, supply the exact first and exclusive
+last frame numbers and the full revision. For example, from the project root
+in PowerShell, using private captures from frame 32 through 1037 inclusive,
+
+```powershell
+python tests/rollback/compare_cpu.py private/v3/evidence/run1.txt private/v3/evidence/run2.txt private/old/evidence/run1.txt private/old/evidence/run2.txt --revision (git rev-parse HEAD) --start 32 --end 1038
+```
+
+If the start time is nonzero pass it with `--ticks`. The comparison rejects
+partial logs, missing system functions and mismatched outputs. Only the CPU
+selection may differ across targets. Record the actual hardware and a real
+two-player match separately. Matching synthetic logs cannot establish either.
+
 ## Real match evidence for the tracker
 
 Build both executables together. The trial checks the trace revision and build

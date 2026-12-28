@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import compare_cpu
 import correction_cost
 import verify
 
@@ -84,6 +85,37 @@ complete
     def read(self, text):
         self.trace.write_text(text, encoding="ascii")
         return verify.read_trace(self.trace, 5, 7, 0)
+
+    def test_cpu_target_comparison(self):
+        rev = "d" * 40
+        paths = [self.trace.with_name(str(i)) for i in range(4)]
+        v3 = self.good.replace("revision test", "revision " + rev).replace(
+            "build clang", "build clang 23.1.7 config=Release -O3 -ffp-contract=off "
+            "-fno-strict-aliasing -march=x86-64-v3 -DS4_CHECK_RETURNS")
+        legacy = v3.replace("x86-64-v3", "x86-64 legacy-cpu")
+
+        def run(a, b, c, d):
+            for path, text in zip(paths, (a, b, c, d)):
+                path.write_text(text, encoding="ascii")
+            return compare_cpu.compare(paths, rev, 5, 7, 0)
+
+        result = run(v3, v3, legacy, legacy)
+        self.assertEqual(result["frames_per_trace"], 2)
+        self.assertFalse(result["match_accepted"] or result["hardware_accepted"])
+        with self.assertRaises(verify.Failed):
+            compare_cpu.compare(paths[:2] * 2, rev, 5, 7, 0)
+        with self.assertRaises(verify.Failed):
+            run(v3, v3, legacy, v3)
+        for changed in (v3, legacy.replace("23.1.7", "23.1.8"), legacy.replace(rev, "a"*40),
+                        legacy.replace(" -DS4_CHECK_RETURNS", ""), legacy.replace("legacy-cpu", "-mavx2"),
+                        legacy.replace("platform test", "platform other"),
+                        legacy.replace("0011223344556677", "1111223344556677")):
+            with self.assertRaises(verify.Failed):
+                run(v3, v3, changed, changed)
+        for flag in (" -ffast-math", " -march=native", " local-hot-units", " generated-code-O0"):
+            a, b = [s.replace(" -O3", " -O3" + flag) for s in (v3, legacy)]
+            with self.assertRaises(verify.Failed):
+                run(a, a, b, b)
 
     def test_partial_marker_is_mandatory_and_exclusive(self):
         marker = "diagnostic incomplete base title\n"
