@@ -2,6 +2,7 @@
 SPDX-License-Identifier: GPL-3.0-or-later
 
 Pass the executable followed by the private hero_roster and hero_moves reports.
+Use --pairs with roster_pairs.cpp to exercise both adapter ports together.
 No move data, names or source paths are emitted. The comparison never awards a
 fighter pass. It does not prove the retail event, tuned values or costumes.
 """
@@ -71,6 +72,7 @@ def prepare(roster, moves, ids):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pairs", action="store_true", help="run the paired RuntimeAdapter harness")
     for arg in ("program", "roster", "moves"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
@@ -83,12 +85,20 @@ def main():
     rows, review = prepare(json.loads(args.roster.read_text(encoding="utf8")),
                            json.loads(args.moves.read_text(encoding="utf8")), ids)
     require(len(rows) == 58 + 23, "missing veteran references")
-    data = "\n".join([str(len(rows))] + [" ".join(map(str, row)) for row in rows]) + "\n"
-    test = subprocess.run([args.program.resolve()], input=data, text=True, capture_output=True, timeout=20,
+    data = "".join(" ".join(map(str, row)) + "\n" for row in rows)
+    if args.pairs:
+        # All ordered row pairs, five directions per player, both controller orders,
+        # four manual masks and a Vanilla control. Each case replays twice.
+        pairs = len(rows)**2
+        cases = pairs * len(SIDES)**2 * 2 * 5
+        expected = f"pairs={pairs} cases={cases} restores={2*cases} gameplay_accepted=0"
+    else:
+        data = f"{len(rows)}\n" + data
+        expected = "rows=81 sides=405 controller_cases=1215 gameplay_accepted=0"
+    test = subprocess.run([args.program.resolve()], input=data, text=True, capture_output=True, timeout=60,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) |
                           getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
-    require(test.returncode == 0 and test.stdout.strip() ==
-            "rows=81 sides=405 controller_cases=1215 gameplay_accepted=0", "landing regression failed")
+    require(test.returncode == 0 and test.stdout.strip() == expected, "landing regression failed")
     print(test.stdout.strip())
     print(f"Native rows {len(ids)}, veteran references {len(rows)-len(ids)}, source review {len(review)}")
 
