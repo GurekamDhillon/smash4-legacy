@@ -252,3 +252,60 @@ count back to the same rewindable fighter state once. This follows the
 ordinary entry in Melee’s `ftCo_JumpAerial.c`. The two-port correction test
 in `tests/game/air_jump.cpp` supplies the decision. Connecting it to live
 fighter transitions and comparing actual takeoffs is still required.
+
+## Guard, escape and tumble decisions
+
+Use the [defense adapter](defense.h) only with confirmed fighter callbacks.
+Provide `defense.pressure` at every input-timer update, including neutral.
+Omit it while the fighter's input timers are paused. Use the same resolved
+analog sample and mapped digital buttons in the original and corrected
+frames. `dodge_buttons` identifies digital shoulders and `jump_buttons`
+identifies jump buttons. Entry decisions require the current sample.
+
+* For [power shields](POWER_SHIELD.md) request Raise at entry or Convert
+  with the GuardOn age. Continue only while in the admitted action, with
+  the number of completed animation updates. Repeating an age during a
+  freeze is legal. Rewinding requires a restored snapshot. An expired
+  window cannot be reopened by a decreasing counter. A rejected guard
+  decision delegates to the ordinary guard path. A successful decision
+  reports eligibility only. The fighter resolves actual collisions.
+* For a ground escape use `escape` only at the appropriate interrupt.
+  In ordinary guard the spot check precedes roll, then platform pass.
+  Main-stick thresholds are inclusive at 0.7 and tilt age must be below
+  four. The available secondary stick uses current levels. Wait needs a
+  held shoulder and fresh downward tilt. GuardOff only offers a spot
+  dodge. See Melee's ftCo_Escape, ftCo_Guard, ftCo_Wait and ft_0DF1 and
+  PlCo +0x314 through +0x320. Supply one consistent vertical age for both
+  the escape and [platform](PLATFORM-DROP.md) windows.
+* For a confirmed ordinary tumble collision supply `defense.contact`.
+  Floor takes priority. Digital shoulder age must be below 20, with the
+  age immediately before the last press at least 40. A horizontal magnitude
+  of 0.2 selects roll relative to facing. The wall action takes the jump
+  branch on a recent button edge or upward tilt of at least 0.6625.
+  A missed wall leaves subsequent collision handling to the fighter.
+  See Fighter_procInput, ftCo_DownAttack, ftCo_Damage, ftCo_PassiveStand
+  and ftCo_PassiveWall. These timers are per stock and rewind with it.
+
+Run the synthetic tests through `tests/game/validate_combat.py`.
+The host checks decisions and replay. Actual getups, travel, animation,
+intangibility, platform geometry and live gameplay still require traces.
+
+## Ledge decisions
+
+[ledge.h](ledge.h) is a separate decision helper. Start one contact record
+per attempt. Feed other active holders and stage connectivity to
+`include_other` before `catch_facing`. Use the current collision state
+when each attempt resolves. Line IDs alone do not establish adjacency.
+See ft_80082E3C and ftcliffcommon in the local reference.
+
+On ordinary CliffWait entry, store the wait counter for the current damage
+bracket and retain longer existing protection. Advance animation only on
+enabled updates. For an eligible input callback, use the fighter's actual
+stick angles and prior secondary sample. Stop after an exit. Only drop and
+timeout start the 30-update cooldown here. Snapshot these values separately
+per fighter for corrections. See ftCo_CliffWait, ftCo_CliffAttack,
+ftCo_CliffEscape, ftCo_CliffJump, ftCo_CliffClimb and Fighter_procUpdate.
+
+The isolated tests cover both facings and the 100% boundary. They leave
+simultaneous claims, option intangibility, ledgedash timing and integration
+with stage contacts for independent verification.

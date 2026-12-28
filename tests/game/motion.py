@@ -126,6 +126,29 @@ def dash_evidence(rows, start):
             rows[-1]["x"] == rows[-2]["x"] and rows[-1]["actionable"], "incomplete stop")
 
 
+def fixed_hit(rows, case, trigger):
+    # One attack against a neutral target. Contact and launch can share a
+    # tick, or hitlag can separate them. Do not use motion before launch.
+    hits = [r["frame"] for r in rows if "hit" in r["events"]]
+    launches = [r["frame"] for r in rows if "launch" in r["events"]]
+    require(len(hits) == len(launches) == 1 and trigger <= hits[0] <= launches[0],
+            "expected one hit and one launch after attack")
+    hit, launch = hits[0], launches[0]
+    require(all(r["damage"] == case.damage for r in rows[:hit]) and
+            rows[hit]["damage"] > case.damage and
+            all(r["damage"] == rows[hit]["damage"] for r in rows[hit:]),
+            "fixed hit did not connect exactly once at contact")
+    require(all(r["x"] == rows[0]["x"] and r["y"] == rows[0]["y"] and
+                not r["vx"] and not r["vy"] for r in rows[:hit]),
+            "target moved before fixed hit")
+    # As with slides, accept movement on the event or first physics tick.
+    # Displacement must agree with the velocity on at least one axis.
+    require(any((r[axis] - rows[r["frame"]-1][axis]) * r["v" + axis] > 0
+                for r in rows[launch:launch+2] for axis in ("x", "y")),
+            "no motion at launch")
+    return hit
+
+
 def evidence(rows, case):
     # Only run this after comparing both sides. Errors in a changed candidate
     # must identify the first mismatching field, even if that breaks an event.
@@ -151,8 +174,7 @@ def evidence(rows, case):
     if case.name in {"dash-run-stop", "dash-run-stop-left"} and case.setup != "standing":
         dash_evidence(rows, first_input)
     if case.setup == "fixed-hit":
-        require(origin["damage"] == case.damage and any(r["damage"] > case.damage for r in after),
-                "fixed hit did not connect")
+        return fixed_hit(rows, case, first_input)
     if case.name in {"dash-run-stop", "dash-dance", "perfect-pivot", "rar", "run-jump", "waveland"}:
         require(horizontal, "no horizontal motion")
     if case.name.startswith(("land-", "wavedash-")) or case.name in {
@@ -208,16 +230,27 @@ def check_case(case, header, ref, candidate, pads, traces):
         for key in (*NUMBERS, *LABELS):
             if a[key] != b[key]:
                 raise ValueError(f"frame {t} field {key} expected {a[key]!r}, got {b[key]!r}")
-    evidence(ref_rows, case)
+    return evidence(ref_rows, case)
 
 
 def compare(plan, folder):
     results = {}
+    previous, baseline = None, None
     for base, case, text, pads, header, ref in schedule(plan, folder):
         try:
             require((base / "input.txt").read_bytes() == text.encode("ascii"), "changed script")
             pair = [read(base / f"{side}.json") for side in ("reference", "candidate")]
-            check_case(case, header, ref, plan["candidate"], pads, pair)
+            hit = check_case(case, header, ref, plan["candidate"], pads, pair)
+            if case.setup == "fixed-hit":
+                # Both roles already matched exactly. Compare only the shared
+                # part across percentages, never the resulting trajectories.
+                before = [{k: v for k, v in r.items() if k != "damage"}
+                          for r in pair[0]["rows"][:hit]]
+                setup = (ref, header["stage"], header["fixed_hit"], text, before)
+                if previous == header["fighter"]:
+                    require(setup == baseline, "different fixed-hit setup or contact tick")
+                else:
+                    previous, baseline = header["fighter"], setup
         except (ValueError, OSError, OverflowError) as exc:
             raise ValueError(f"{header['fighter']}/{case.name} {exc}") from exc
         row = results.setdefault(header["fighter"], dict(movement=0, moves=0, move_ids=[], frames=0, differences=0))

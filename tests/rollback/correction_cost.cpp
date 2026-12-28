@@ -35,24 +35,51 @@ uint64_t duration(Time start, Time end) {
     std::exit(1);
 }
 #ifdef S4_PROFILE_SLICES
-struct Bucket { uint64_t ns = 0, calls = 0; };
+// Optional per-step columns reuse the original outer fiber timer. The key
+// records the return site after yield, not a function self-time sample.
+struct Tally { uint64_t ns = 0, calls = 0; };
+struct Bucket : Tally { std::array<Tally,depth> phases{}; };
+bool slice_steps = false;
+size_t phase = 0;
 using Key = std::array<uint32_t,3>;
 std::map<Key, Bucket> buckets;
+template<bool ByStep>
 void observe(int index, uint32_t entry, uint32_t lr, uint64_t ns) {
     auto& b = buckets[{uint32_t(index), entry, lr}];
     b.ns += ns;
     ++b.calls;
+    if constexpr (ByStep) {
+        b.phases[phase].ns += ns;
+        ++b.phases[phase].calls;
+    }
+}
+void finish_row(const Bucket& b) {
+    if (slice_steps) {
+        for (const auto& t : b.phases)
+            std::printf(" %llu %llu", (unsigned long long)t.calls, (unsigned long long)t.ns);
+    }
+    std::putchar('\n');
 }
 void summary() {
     std::vector<std::pair<Key, Bucket>> sorted(buckets.begin(), buckets.end());
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b){ return a.second.ns > b.second.ns; });
-    uint64_t total = 0, calls = 0;
-    for (const auto& [k,b] : sorted) { total += b.ns; calls += b.calls; }
-    std::printf("slices %llu %llu\n", (unsigned long long)calls, (unsigned long long)total);
+    Bucket total;
+    for (const auto& row : sorted) {
+        const auto& b = row.second;
+        total.ns += b.ns;
+        total.calls += b.calls;
+        if (slice_steps) for (size_t i = 0; i < depth; ++i) {
+            total.phases[i].calls += b.phases[i].calls;
+            total.phases[i].ns += b.phases[i].ns;
+        }
+    }
+    std::printf("slices %llu %llu", (unsigned long long)total.calls, (unsigned long long)total.ns);
+    finish_row(total);
     for (size_t i = 0; i < std::min<size_t>(40, sorted.size()); ++i) {
         const auto& [k,b] = sorted[i];
-        std::printf("bucket %u %08X %08X %llu %llu\n", k[0], k[1], k[2],
+        std::printf("bucket %u %08X %08X %llu %llu", k[0], k[1], k[2],
                     (unsigned long long)b.calls, (unsigned long long)b.ns);
+        finish_row(b);
     }
 }
 #endif
@@ -136,7 +163,10 @@ void window(const driver::Script& script, unsigned repeats, bool hold) {
             if constexpr (Profile) if (n < depth) start_cycles = thread_cycles();
             const auto captured = Clock::now();
 #ifdef S4_PROFILE_SLICES
-            if (trial && n < depth) sched::profile::observe = observe;
+            if (trial && n < depth) {
+                phase = n;
+                sched::profile::observe = slice_steps ? observe<true> : observe<false>;
+            }
 #endif
             checked_step(pads[n]);
 #ifdef S4_PROFILE_SLICES
@@ -193,12 +223,18 @@ int main(int argc, char** argv) {
     while (argc > 7) {
         const std::string_view arg(argv[argc - 1]);
         if (arg == "--step-profile" && !profile) profile = true;
+#ifdef S4_PROFILE_SLICES
+        else if (arg == "--slice-steps" && !slice_steps) slice_steps = true;
+#endif
         else if (arg == "--hold-last" && !hold) hold = true;
         else if (arg == "--match-sweep" && !sweep) sweep = true;
         else if (arg.starts_with("--")) return 2;
         else break;
         --argc;
     }
+#ifdef S4_PROFILE_SLICES
+    if (slice_steps && !profile) return 2;
+#endif
     unsigned first = 0, windows = 0, stride = 0, repeats = 0;
     if ((argc != 7 && argc != 8 && argc != 9) || !number(argv[3],first) || !number(argv[4],windows) ||
         !number(argv[5],stride) || !number(argv[6],repeats) || stride < count || !windows || !repeats ||
@@ -219,13 +255,19 @@ int main(int argc, char** argv) {
     }
     auto header = [&](bool held) {
         if (opts.probe_update_only) std::puts("diagnostic incomplete base title");
-        std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
+        std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s%s%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
 #ifdef S4_PROFILE_SLICES
                 1,
 #else
                 0,
 #endif
-                    profile ? " steps=7" : "", held ? " prediction=held" : "");
+                    profile ? " steps=7" : "",
+#ifdef S4_PROFILE_SLICES
+                    slice_steps ? " slice-steps=7" : "",
+#else
+                    "",
+#endif
+                    held ? " prediction=held" : "");
         std::fflush(stdout);
     };
     auto finish = [] {

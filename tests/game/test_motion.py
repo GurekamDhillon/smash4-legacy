@@ -261,6 +261,77 @@ class Motion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, message):
                 motion.check_case(*c)
 
+    def test_fixed_hit_evidence(self):
+        for bad, reason in (("early", "one hit"), ("second", "one hit"),
+                            ("drift", "target moved"), ("early_damage", "at contact"),
+                            ("late_damage", "at contact"), ("inert", "motion at launch"),
+                            ("velocity_only", "motion at launch"), ("opposite", "motion at launch"),
+                            ("late", "motion at launch")):
+            with self.subTest(bad=bad):
+                c = self.sample("launch-50")
+                for trace in c[-1]:
+                    rows = trace["rows"]
+                    if bad == "early":
+                        rows[3]["events"] = ["hit", "launch"]
+                    elif bad == "second":
+                        rows[12]["events"] = ["hit"]
+                    elif bad == "drift":
+                        rows[2]["vx"] = 1
+                    elif bad == "early_damage":
+                        rows[3]["damage"] += 1
+                    elif bad == "late_damage":
+                        rows[5]["damage"] = 50
+                    else:
+                        # Contact already moved the target, so a whole-trace
+                        # motion check alone would accept these rows.
+                        for t, r in enumerate(rows[6:], 6):
+                            if bad == "opposite":
+                                r.update(vx=-1, x=t, vy=0, y=1)
+                            elif bad == "late" and t >= 12:
+                                r.update(vx=1, x=t)
+                            else:
+                                r.update(vx=int(bad == "velocity_only"), x=1, vy=0, y=1)
+                with self.assertRaisesRegex(ValueError, reason):
+                    motion.check_case(*c)
+
+    def test_fixed_hit_trial_set(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            p = plan()
+            code = min(motion.PILOTS)
+            launches = [s for s in motion.schedule(p, folder)
+                        if s[4]["fighter"] == code and s[1].setup == "fixed-hit"]
+            self.assertEqual([s[1].damage for s in launches], [0, 50, 100])
+            for base, case, text, pads, header, ref in launches:
+                base.mkdir(parents=True)
+                (base / "input.txt").write_bytes(text.encode("ascii"))
+                for trace in captures(case, header, ref, pads):
+                    rows = trace["rows"]
+                    if case.damage == 100:
+                        rows[5]["events"] = ["hit", "launch"]
+                        rows[6]["events"] = []
+                        rows[5]["vx"] = 2
+                    (base / (trace["header"]["role"] + ".json")).write_text(json.dumps(trace))
+            with patch.object(motion, "schedule", return_value=launches):
+                motion.compare(p, folder)
+                for bad, reason in (("candidate", "frame 7 field vx"), ("setup", "different fixed-hit"),
+                                    ("tick", "different fixed-hit")):
+                    with self.subTest(bad=bad):
+                        base, case, _, pads, header, ref = launches[1]
+                        for trace in captures(case, header, ref, pads):
+                            rows = trace["rows"]
+                            if bad == "candidate" and trace["header"]["role"] == "candidate":
+                                rows[7]["vx"] += 1
+                            elif bad == "setup":
+                                for row in rows:
+                                    row["x"] += 1
+                            elif bad == "tick":
+                                for t in range(len(rows)-1, 4, -1):
+                                    rows[t] = dict(rows[t-1], frame=t, pads=pads[t])
+                            (base / (trace["header"]["role"] + ".json")).write_text(json.dumps(trace))
+                        with self.assertRaisesRegex(ValueError, reason):
+                            motion.compare(p, folder)
+
     def test_dropped_frame_and_bad_input(self):
         c = self.sample()
         c[-1][1]["rows"].pop()
