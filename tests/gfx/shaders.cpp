@@ -16,7 +16,7 @@
 namespace {
 using os::wr32;
 constexpr uint32_t BASE = 0x10040000, COLOR = BASE, VS = BASE + 0x500, PS = BASE + 0x700, PROG = BASE + 0x1000, ATTRS = BASE + 0x900,
-                   STREAM = BASE + 0xA00, FETCH = BASE + 0xB00, VERTS = BASE + 0xC00, VIEW = BASE + 0xD00, BLOCKS = BASE + 0xD20, UNIFORM = BASE + 0xE00,
+                   STREAM = BASE + 0xA00, FETCH = BASE + 0xB00, VERTS = BASE + 0xC00, VIEW = BASE + 0xD00, BLOCKS = BASE + 0xD20, UNIFORM = BASE + 0xE00, LOOPS = BASE + 0xF00,
                    IMAGE = 0x19000000;
 constexpr uint32_t DONE = 40u << 23, END = 1u << 21, XYZW = 0 | 1u << 3 | 2u << 6 | 3u << 9, LAST = 1u << 31;
 uint32_t call(const char* name, std::initializer_list<uint32_t> args = {}, std::initializer_list<double> floats = {}) {
@@ -48,7 +48,7 @@ class Writer {
 public:
   std::array<bool, 16> whole{};                  // component holds an integer
   uint32_t flow = 64, clause = 128;              // PROG words: control flow, then clauses. The program starts at 64
-  unsigned depth = 0;
+  unsigned depth = 0, counted = 0;               // counted: loop constants given out, of 32
   bool predicate = false;
 
   struct Operand { uint32_t bits; bool ok; };
@@ -187,10 +187,16 @@ public:
       (void)extra;
     };
     one(8, {{248 | LAST, 25u << 7 | 16 | 4u << 21}});
-    const uint32_t head = flow;
-    code(flow++, 0, 6u << 23);
+    const uint32_t head = flow, constant = counted++;
+    const bool counts = constant < 32 && roll(2);                    // by a constant, or until a break
+    const unsigned step = roll(3), first = roll(4 - std::min(3u, (turns - 1) * step));
+    const bool inside = first + (turns - 1) * step < 4;              // the index names one of the registers 0 to 3
+    if (constant < 32) { set(LOOPS + constant * 8, {constant * 4, turns | first << 12 | step << 24}); set(PS + 0xC8, {constant + 1, LOOPS}); }
+    code(flow++, 0, counts ? 4u << 23 | constant << 3 : 6u << 23);
     ++depth;
-    one(14, {{253 | 4u << 13 | LAST, 67u << 7 | 4}, {turns, 0}});    // stay while turns > r4.x
+    if (!counts) one(14, {{253 | 4u << 13 | LAST, 67u << 7 | 4}, {turns, 0}});    // stay while turns > r4.x
+    else if (const unsigned k = roll(4); inside && whole[k] == whole[4 + k] && whole[k] == whole[8 + k] && whole[k] == whole[12 + k])
+      one(8, {{whole[k] ? 512 | k << 10 | 4u << 13 | 4u << 26 | LAST : 252 | 4u << 26 | LAST, (whole[k] ? 50u : 25u) << 7 | 16 | 1u << 28 | k << 29}});
     one(8, {{4 | 250u << 13 | LAST, 52u << 7 | 16 | 4u << 21}});
     one(13, {{4 | 253u << 13 | LAST, 69u << 7 | 4}, {cut, 0}});      // next turn when r4.x == cut
     const auto entry = whole;

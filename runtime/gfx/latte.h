@@ -124,6 +124,29 @@ inline bool sets_depth(const DrawPacket& packet, const char*& fault) {
   return control & 1;
 }
 
+// A loop that counts takes its turns from a constant that comes with the shader (GX2LoopVar: where among the stage's 32
+// constants, in bytes, and the value). SQ_LOOP_CONST: turns, first index and what a turn adds to the index.
+struct LoopConstant {
+  static constexpr uint32_t most = 4096;         // turns of all the loops around each other, multiplied
+  uint32_t turns = 0, first = 0, step = 0;
+  const char* fault = "loop constant that the shader does not give";
+  LoopConstant(const DrawPacket& packet, unsigned stage, Pair p) {
+    const auto* d = ppc::span(packet.bindings.stages[stage].descriptor, stage ? 0xE8 : 0x134, false);
+    if (!d) { fault = "invalid shader descriptor"; return; }
+    auto word = [](const uint8_t* at) { uint32_t v; std::memcpy(&v, at, 4); return ppc::swapped(v); };
+    const uint32_t at = stage ? 0xC8 : 0xF4, count = word(d + at), wanted = p.b >> 3 & 31;
+    if (!count) return;
+    const auto* all = count > 32 ? nullptr : ppc::span(word(d + at + 4), count * 8, false);
+    if (!all) { fault = "invalid loop constants"; return; }
+    for (uint32_t i = 0; i < count; ++i) if (word(all + i * 8) == wanted * 4) {
+      const uint32_t v = word(all + i * 8 + 4);
+      turns = v & 4095; first = v >> 12 & 4095; step = v >> 24; fault = nullptr;
+    }
+  }
+  // Whether the chip takes the highest bits as a sign is not written anywhere, so an index with one is refused.
+  const char* index_fault() const { return first >> 11 || step >> 7 ? "loop index that may be negative" : nullptr; }
+};
+
 // What a pixel program does for certain, without running it.
 struct PixelEnd {
   bool drops = true;                             // it may drop a pixel, or there is something in it that is not known here

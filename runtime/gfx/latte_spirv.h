@@ -34,8 +34,12 @@ struct Translation {
   std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
-  std::bitset<18> textures, compared, four, other;   // four: read by FETCH4. other: by something else
-  std::array<uint8_t, 18> samplers{};
+  // The ways it reads textures, each with a binding of its own, from 1 on. The same texture through two samplers, with a
+  // comparison and without, or by FETCH4, which takes the channels as they are stored, is there more than once.
+  // sampled: the sampler matters. screen: what is added to a level that would come from the screen, in a vertex program.
+  struct Use { uint8_t image = 0, sampler = 0; bool compared = false, four = false, sampled = false; float screen = -INFINITY; };
+  static constexpr unsigned most_uses = 18;
+  std::vector<Use> uses;
   unsigned exported = 0;                        // pixel colors it writes
   unsigned streams = 0;                         // stream buffers it writes
   std::array<std::bitset<256>, 4> stream_words; // which words of a vertex's part it always writes
@@ -159,8 +163,18 @@ private:
   std::array<Id, 4> address_{};
   unsigned depth_ = 0, deciding_ = 0;             // deciding: a branch at the outermost level changed the state
   enum { ACTIVE, INACTIVE, LEFT_TURN, LEFT_LOOP };
-  struct Loop { uint32_t start; unsigned depth; Id head, next, done; };
+  struct Loop { uint32_t start; unsigned depth, type; uint32_t turns, first, step, product; const char* fault; Id turn, head, next, done; };
   std::vector<Loop> loops_;
+  // What a relative operand or result adds: an address register, or the index of the loop around it. 0 after a fault.
+  Id index(Pair op) {
+    const unsigned which = op.a >> 26 & 7;
+    if (which < 4 && address_[which]) return load(uint_(), address_[which]);
+    if (which != 4) { fail(which < 4 ? "address register never set" : "unsupported relative operand"); return 0; }
+    if (loops_.empty() || loops_.back().type != 4) { fail("loop index outside a loop that has one"); return 0; }
+    const auto& l = loops_.back();
+    if (l.fault) { fail(l.fault); return 0; }
+    return add(u(l.first), make(132, uint_(), {load(uint_(), l.turn), u(l.step)}));
+  }
   Id is(unsigned what) { return make(170, bool_(), {load(uint_(), state_), u(what)}); }
   template <typename F> bool guarded(F make_code) {
     if (!depth_ && loops_.empty() && !deciding_) return make_code();
@@ -204,19 +218,41 @@ private:
     const Id inside = make(176, bool_(), {at, word_at(sub(start, u(1)))});
     return word_at(choose(uint_(), inside, add(start, at), sub(start, u(2))));
   }
+  // A register whose number is worked out, as for a table of constants: whichever of the program's own has it. The rest is
+  // zero here, and refused by the interpreter.
+  unsigned own_registers() const {
+    const auto* d = ppc::span(packet_.bindings.stages[stage_].descriptor, 4, false);
+    const unsigned given = d ? guest(d) & 255 : 0;
+    return given ? std::min(given, 128u) : 128;  // SQ_PGM_RESOURCES.NUM_GPRS
+  }
+  // The same for a result: every register the program has is asked whether it is the one. Outside of them nothing is written.
+  void write_moved(unsigned gpr, Id by, unsigned part, Id v, Id when) {
+    const Id number = add(u(gpr), by);
+    for (unsigned i = 0, all = own_registers(); i < all; ++i) {
+      Id here = make(170, bool_(), {number, u(i)});
+      if (when) here = make(167, bool_(), {here, when});
+      store(reg(i, part), choose(uint_(), here, v, read(i, part)));
+    }
+  }
+  Id moved_register(unsigned gpr, Id by, unsigned part) {
+    const unsigned all = own_registers();
+    const Id number = add(u(gpr), by);
+    Id v = u(0);
+    for (unsigned i = 0; i < all; ++i) v = choose(uint_(), make(170, bool_(), {number, u(i)}), read(i, part), v);
+    return v;
+  }
   std::array<Id, 5> previous_{};
   Id operand(Pair clause, Pair op, uint32_t input, bool absolute, unsigned words, unsigned end) {
     const unsigned src = input & 511, part = input >> 10 & 3;
     const bool moved = input & 512;
     Id by = 0, v = 0;
     if (moved) {
-      const unsigned which = op.a >> 26 & 7;
-      if (which > 3 || !address_[which] || (src >= 192 && src < 256)) { fail("unsupported relative operand"); return 0; }
-      by = load(uint_(), address_[which]);
+      if (src >= 192 && src < 256) { fail("unsupported relative operand"); return 0; }
+      by = index(op);
+      if (!by) return 0;
     }
     if (src < 128) {
-      if (moved) { fail("relative general register"); return 0; }
-      v = read(src, part);
+      v = moved ? moved_register(src, by, part) : read(src, part);
     } else if (src < 192) {
       const bool bank = src >= 160;
       const unsigned block = clause.a >> (bank ? 26 : 22) & 15, mode = bank ? clause.b & 3 : clause.a >> 30, start = clause.b >> (bank ? 10 : 2) & 255;
@@ -260,7 +296,7 @@ private:
       if (decides) return fail("ALU group after a branch decision");
       std::array<Pair, 5> ops;
       std::array<unsigned, 5> unit{};
-      std::array<Id, 5> value{}, chosen{};                            // chosen: write only when this holds
+      std::array<Id, 5> value{}, chosen{}, moved{};                   // chosen: write only when this holds. moved: that many registers on
       unsigned count = 0, words = 0, used = 0, reduce = 0, reduction = 0, nothing = 0;
       for (;;) {
         if (i == end || count == ops.size()) return fail("unterminated ALU group");
@@ -276,8 +312,9 @@ private:
         const bool three = p.op3();
         const unsigned lane = p.b >> 29 & 3, op = three ? p.op3() : p.op2(), selected = p.a >> 29 & 3;
         const bool decision = !three && ((op >= 30 && op <= 35) || (op >= 66 && op <= 69));
-        if ((p.b & (1u << 28)) || selected == 1 || (!three && (p.b & 12) && !decision)) return fail("relative ALU write or unsupported predicate use");
+        if (selected == 1 || (!three && (p.b & 12) && !decision)) return fail("unsupported predicate use");
         if (!three && op == 26) { nothing |= 1u << j; continue; }
+        if ((p.b & 1u << 28) && (three || (p.b & 16)) && !(moved[j] = index(p))) return false;
         unit[j] = scalar_only(p) || (used >> lane & 1) ? 4 : lane;
         if (used >> unit[j] & 1) return fail("two operations for one ALU unit");
         used |= 1u << unit[j];
@@ -425,7 +462,8 @@ private:
         constexpr float by[] = {1, 2, 4, .5f};
         if (scale) v = as_word(exact(133, as_float(v), f(by[scale])));
         if (p.b >> 31) v = as_word(extra(81, float_(), {as_float(v), f(0), f(1)}));
-        if (p.op3() || (p.b & 16)) {
+        if (moved[j]) write_moved(p.b >> 21 & 127, moved[j], p.b >> 29 & 3, v, chosen[j]);
+        else if (p.op3() || (p.b & 16)) {
           const Id to = reg(p.b >> 21 & 127, p.b >> 29 & 3);
           store(to, chosen[j] ? choose(uint_(), chosen[j], v, load(uint_(), to)) : v);
         }
@@ -581,9 +619,10 @@ private:
   // ---- everything else ----
   bool fetch_block(Pair clause) {
     if (!program_.contains(clause)) return fail("truncated vertex fetch clause");
-    for (unsigned i = 0; i < clause.units(); i += 2) {
-      const auto op = program_.read(clause.a + i);
-      const auto last = program_.read(clause.a + i + 1).a;
+    for (unsigned i = 0; i < clause.units(); i += 2) if (!fetch_one(program_.read(clause.a + i), program_.read(clause.a + i + 1).a)) return false;
+    return true;
+  }
+  bool fetch_one(Pair op, uint32_t last) {
       const unsigned block = (op.a >> 8 & 255) - 0x80;
       if ((op.a & 31) || (op.a >> 5 & 3) != 2 || (op.a >> 23 & 1) || (op.b & 0x80) || !(op.b >> 21 & 1) || block >= DrawPacket::slots || last & 0x130000 || last & 3)
         return fail("unsupported vertex fetch in a shader");
@@ -592,7 +631,6 @@ private:
       std::array<Id, 4> v;
       for (unsigned k = 0; k < 4; ++k) v[k] = block_word(block, row, first + k, 1, true);
       assign(op.b & 127, op.b >> 9, v);
-    }
     return true;
   }
   void assign(unsigned gpr, uint32_t swizzle, const std::array<Id, 4>& v) {
@@ -601,17 +639,29 @@ private:
       if (channel < 6) store(reg(gpr, k), channel < 4 ? v[channel] : channel == 5 ? u(0x3F800000) : u(0));
     }
   }
-  std::array<Id, 18> images_{};
-  std::bitset<18> sampled_;                      // some instruction needs the sampler, not only texels or the size
+  std::array<Id, Translation::most_uses> images_{};
+  // Which of the bindings an instruction takes. Texels by number and sizes do not need a sampler, so they go with any other.
+  Translation::Use* use_of(const TextureOp& op) {
+    const bool size = op.opcode == TextureOp::SIZE, plain = size || op.opcode == TextureOp::LOAD, four = op.opcode == TextureOp::FOUR;
+    for (auto& u : out_.uses) if (u.image == op.image) {
+      if (plain ? size || (!u.compared && !u.four) : u.compared == op.compared && u.four == four && (u.sampler == op.sampler || !u.sampled)) {
+        if (!plain) { u.sampler = uint8_t(op.sampler); u.sampled = true; }
+        return &u;
+      }
+    }
+    if (out_.uses.size() == Translation::most_uses) { fail("more textures and samplers together than bindings"); return nullptr; }
+    return &out_.uses.emplace_back(Translation::Use{uint8_t(op.image), uint8_t(op.sampler), op.compared, four, !plain});
+  }
   bool asks_size_ = false;
   std::array<std::array<Id, 4>, 2> slopes_{};    // variables: what the program gave, across and down
   bool texture(Pair clause) {
-    // Vertex programs can issue indexed uniform fetches in a TEX clause.
-    // fetch_block checks each instruction before using it.
-    if (!stage_) return fetch_block(clause);
-    if (!stage_ || !program_.contains(clause)) return fail("unsupported or truncated texture clause");
+    if (!program_.contains(clause)) return fail("unsupported or truncated texture clause");
     for (unsigned i = 0; i < clause.units(); i += 2) {
-      const TextureOp op(program_.read(clause.a + i), program_.read(clause.a + i + 1).a);
+      const auto head = program_.read(clause.a + i);
+      const uint32_t tail = program_.read(clause.a + i + 1).a;
+      // Vertex programs can issue indexed uniform fetches in a TEX clause.
+      if (!stage_ && (head.a & 31) < 2) { if (!fetch_one(head, tail)) return false; continue; }
+      const TextureOp op(head, tail);
       if (op.fault) return fail(op.fault);
       auto word = [&](unsigned k) { const unsigned part = op.part(k); return part < 4 ? read(op.from, part) : u(part == 5 ? 0x3F800000 : 0); };
       auto source = [&](unsigned k) { return as_float(word(k)); };
@@ -622,31 +672,30 @@ private:
         continue;
       }
       if (op.opcode == TextureOp::SLOPES_ACROSS || op.opcode == TextureOp::SLOPES_DOWN) {
+        if (!stage_) return fail("slopes on the screen in a vertex program");
         for (unsigned k = 0; k < 4; ++k) v[k] = as_word(make(op.opcode == TextureOp::SLOPES_ACROSS ? 207 : 208, float_(), {source(k)}));
         assign(op.to, op.order, v);
         continue;
       }
       const unsigned image = op.image;
-      if (image >= images_.size() || op.sampler >= images_.size()) return fail("texture number");
-      const auto& about = packet_.bindings.stages[1];
+      if (image >= DrawPacket::sampler_slots || op.sampler >= DrawPacket::sampler_slots) return fail("texture number");
+      const auto& about = packet_.bindings.stages[stage_];
       const auto kind = Sampler::kind_of(about.textures[image]);
       const bool cube = kind == Sampler::CUBE, plain = op.opcode == TextureOp::LOAD || op.opcode == TextureOp::SIZE, line = Sampler::is_line(about.textures[image]);
       const bool stack = kind == Sampler::STACK, volume = kind == Sampler::VOLUME;
       const uint32_t parts = stack || volume ? 3 : 2;                  // of its size and of a place in it
       if (const char* why = op.against(kind, line)) return fail(why);
-      const bool compared = plain ? out_.compared[image] : op.compared;
-      if (sampled_[image] ? !plain && (out_.samplers[image] != op.sampler || out_.compared[image] != compared) : out_.textures[image] && compared) return fail("one texture with two samplers");
+      auto* const use = use_of(op);
+      if (!use) return false;
+      const bool compared = use->compared;
+      auto& bound = images_[size_t(use - out_.uses.data())];
       const Id picture = declare(25, {float_(), cube ? 3u : volume ? 2u : 1u, compared, stack, 0, 1, 0}), type = declare(27, {picture});     // sampled
-      if (!images_[image]) {
-        images_[image] = global(0, type);
-        decorate(images_[image], {34, 0}); decorate(images_[image], {33, image + 1});
-        out_.textures.set(image); out_.samplers[image] = uint8_t(op.sampler); out_.compared[image] = compared;
+      if (!bound) {                                                    // a vertex program's are a set of their own
+        bound = global(0, type);
+        decorate(bound, {34, stage_ ? 0u : 1u}); decorate(bound, {33, uint32_t(use - out_.uses.data()) + 1});
       }
-      if (!plain) { sampled_.set(image); out_.samplers[image] = uint8_t(op.sampler); }
-      if (op.opcode != TextureOp::SIZE) (op.opcode == TextureOp::FOUR ? out_.four : out_.other).set(image);
-      const Id from = load(type, images_[image]), sizes = declare(23, {uint_(), parts});
+      const Id from = load(type, bound), sizes = declare(23, {uint_(), parts});
       if (op.opcode == TextureOp::LOAD) {
-        if (compared) return fail("texels of a texture for depth comparison");
         auto moved = [&](unsigned k) { return op.moved[k] ? add(word(k), u(uint32_t(op.moved[k] / 2))) : word(k); };
         Words texel{moved(0), line ? u(0) : moved(1)};
         if (parts == 3) texel.push_back(word(2));
@@ -702,7 +751,8 @@ private:
       // Image operands, in the order of their bits: added to the level, the level, slopes, offset
       uint32_t which = 0;
       Words more;
-      const bool screen = op.how == TextureOp::SCREEN || op.how == TextureOp::ADDED;
+      const bool wants = op.how == TextureOp::SCREEN || op.how == TextureOp::ADDED, screen = stage_ && wants;
+      if (wants && !screen) { use->screen = std::max(use->screen, op.how == TextureOp::ADDED ? INFINITY : op.added); which |= 2; more.push_back(f(op.added)); }
       if (screen && (op.added != 0 || op.how == TextureOp::ADDED)) {
         which |= 1;
         more.push_back(op.how == TextureOp::ADDED ? make(129, float_(), {source(3), f(op.added)}) : f(op.added));
@@ -834,11 +884,19 @@ private:
         case 11: if (!push()) return false; break;
         case 13: if (!other_side()) return false; break;
         case 14: if (!pop(p.b & 7)) return false; break;
-        case 6: {
+        case 4: case 6: case 7: {                // 6 has no constant: only a break ends it. 7 leaves the index alone
           if (loops_.size() == 4) return fail("loops nested too deep");
           if (!push()) return false;
-          store(state_, choose(uint_(), is(ACTIVE), u(ACTIVE), u(LEFT_LOOP)));
-          Loop l{pc, depth_, label(), label(), label()};
+          Loop l{pc, depth_, p.cf(), 0, 0, 0, loops_.empty() ? 1 : loops_.back().product, nullptr, 0, label(), label(), label()};
+          if (l.type != 6) {
+            const LoopConstant c(packet_, stage_, p);
+            if (c.fault) return fail(c.fault);
+            l.turns = c.turns; l.first = c.first; l.step = c.step; l.fault = c.index_fault();
+            l.product *= std::max(c.turns, 1u);
+            if (l.product > LoopConstant::most) return fail("loops with too many turns");
+            l.turn = local(uint_(), u(0)); store(l.turn, u(0));
+          }
+          store(state_, l.type != 6 && !l.turns ? u(LEFT_LOOP) : choose(uint_(), is(ACTIVE), u(ACTIVE), u(LEFT_LOOP)));
           const Id inside = label();
           go(l.head); open(l.head);
           put(body_, 246, {l.done, l.next, 0}); go(inside); open(inside);
@@ -852,8 +910,14 @@ private:
           loops_.pop_back();
           go(l.next); open(l.next);
           // Active (0) and LeftTurn (2) go round again; Inactive (1) and LeftLoop (3) are done.
-          const Id now = load(uint_(), state_), round = make(170, bool_(), {make(199, uint_(), {now, u(1)}), u(0)});
+          const Id now = load(uint_(), state_);
+          Id round = make(170, bool_(), {make(199, uint_(), {now, u(1)}), u(0)});
           store(state_, choose(uint_(), round, u(ACTIVE), now));
+          if (l.turn) {
+            const Id turn = add(load(uint_(), l.turn), u(1));
+            store(l.turn, turn);
+            round = make(167, bool_(), {round, make(176, bool_(), {turn, u(l.turns)})});
+          }
           put(body_, 250, {round, l.head, l.done});
           open(l.done);
           store(state_, load(uint_(), stack_[--depth_]));
