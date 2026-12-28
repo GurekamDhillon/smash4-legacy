@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T05:53:52.471Z",
+  "updated": "2026-12-28T06:18:02.953Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,9 +561,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T05:53:52.471Z",
-      "note": "On the partial CPU route, the seven steps alone took 75.09 ms median. An extra memory branch lost 77 of 120 pairs and was dropped. Even an uninterrupted control missed 12 ms in 60 of 60 trials. Profiling put 99.08% of step time in scheduled work. The full match remains unverified.",
-      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "at": "2026-12-28T06:18:02.953Z",
+      "note": "On a partial CPU route the local option won 101 of 120 pairs. Median restore plus seven steps was 65.31 ms versus 92.88 ms. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile showed higher median cycles, 254.45M versus 233.38M. No proven CPU saving. Default unchanged.",
+      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
       "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial"
     },
@@ -597,9 +597,9 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-28T05:53:52.471Z",
-      "note": "The inventory now links 62 of 95 checks to C++ cases, four to scripts and three to harnesses. This is a source inventory. Real action windows, collisions and feel remain open.",
-      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "at": "2026-12-28T06:18:02.953Z",
+      "note": "Commented-out assertions and standalone messages no longer count in the checked cases. Of 95 checks, 63 have fixture links, four use scripts, three use harnesses and 25 have no direct case. This inventory does not measure playable coverage.",
+      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
       "proof": "docs/MECHANIC-COVERAGE.md"
     },
     "storage-fixture": {
@@ -864,12 +864,12 @@
       "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
     },
     "rewind-match": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Restoring each page once reduced median copies from 9,290.5 to 1,472. Median restore time in FULL mode fell from 9.74 to 2.53 ms. All 96 corrected and forward comparisons agreed per run on partial title data.",
+      "at": "2026-12-28T06:18:02.953Z",
+      "note": "The headless verifier omits the restore footer on ordinary runs. Its sweep now checks both straight logs and their receipt separately. A compiled fixture compared 480 points in 60 corrections. The real-match path rejects synthetic receipts. Full title and two-player review still needed.",
       "state": "active",
       "milestone": "partial",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/rollback/PROFILING.md"
+      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "proof": "tests/rollback/full_route.py"
     },
     "costume-selection": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -1801,11 +1801,11 @@
     },
     "training-colors": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "tests/rollback/training_contract.cpp",
+      "at": "2026-12-28T06:18:02.953Z",
+      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "proof": "tests/game/training_feedback.cpp",
       "milestone": "fixture",
-      "note": "A fixture checked hitstun and actionable tint selection and disabled feedback. The timing and actual pixels on retail fighters need testing."
+      "note": "On both seats, scripted impact and recovery switched between hitstun, neutral and actionable states. The corrected nine-tick trace matched a straight replay. Actual rendered overlays still need review."
     },
     "live-connection": {
       "state": "active",
@@ -3549,6 +3549,46 @@
       "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
       "name": "Hero · Checked fast recording lookups and network corrections",
       "note": "The new input lookup matched sequential playback for 4,611 queries. 20 simulated games on one PC covered both profiles and 0/40/80/120 ms one way. Both peers matched 2,400 frame pairs. Early input rescued 109 predictions but introduced two misses. Real devices and two-PC play remain open."
+    },
+    {
+      "at": "2026-12-28T06:18:02.953Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "name": "Hero · Fixed full-route analysis of two independent straight runs",
+      "note": "The headless verifier omits the restore footer on ordinary runs. Its sweep now checks both straight logs and their receipt separately. A compiled fixture compared 480 points in 60 corrections. The real-match path rejects synthetic receipts. Full title and two-player review still needed."
+    },
+    {
+      "at": "2026-12-28T06:18:02.953Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "name": "Hero · Measured a local transfer experiment across 120 paired corrections",
+      "note": "On a partial CPU route the local option won 101 of 120 pairs. Median restore plus seven steps was 65.31 ms versus 92.88 ms. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile showed higher median cycles, 254.45M versus 233.38M. No proven CPU saving. Default unchanged."
+    },
+    {
+      "at": "2026-12-28T06:18:02.953Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "name": "Hero · Recovered a lost confirmation with duplicated and reordered samples",
+      "note": "Eight new deterministic cases covered a skipped input moving back one frame, late and duplicated samples, lost confirmation and recovery on the next packet. Both seats, immediate and coalesced correction, hints on and off. Synthetic host only."
+    },
+    {
+      "at": "2026-12-28T06:18:02.953Z",
+      "id": "training-colors",
+      "author": "Hero",
+      "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "name": "Hero · Replayed two-player training colors through a wrong hit prediction",
+      "note": "On both seats, scripted impact and recovery switched between hitstun, neutral and actionable states. The corrected nine-tick trace matched a straight replay. Actual rendered overlays still need review."
+    },
+    {
+      "at": "2026-12-28T06:18:02.953Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
+      "name": "Hero · Tightened the source audit and added a training replay case",
+      "note": "Commented-out assertions and standalone messages no longer count in the checked cases. Of 95 checks, 63 have fixture links, four use scripts, three use harnesses and 25 have no direct case. This inventory does not measure playable coverage."
     }
   ]
 }
