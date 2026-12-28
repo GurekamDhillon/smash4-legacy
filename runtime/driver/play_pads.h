@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "driver.h"
+#include "input_timing.h"
 #include <chrono>
 
 namespace play {
@@ -18,8 +19,10 @@ class PadSlots {
 
 public:
   template<class Read, class Keyboard>
-  driver::Pads poll(bool focused, Clock::time_point now, Read read, Keyboard keyboard) {
+  driver::Pads poll(bool focused, Clock::time_point now, Read read, Keyboard keyboard,
+                    InputTiming::Frame* timing = nullptr) {
     driver::Pads out{};
+    if (timing) *timing = {};
     if (!focused) {
       // Release all controls without manufacturing disconnects while tabbed out.
       for (int i = 0; i < driver::PLAYERS; ++i) out.player[i].kind = slots_[i].kind;
@@ -34,6 +37,7 @@ public:
         again_[port] = now + std::chrono::seconds(2);
         return;
       }
+      if (timing) timing->reads[i] = InputTiming::Read{Clock::now(), false};
       slots_[i] = {port, pad.kind};
       out.player[i] = pad;
       ++count;
@@ -55,7 +59,10 @@ public:
         }
     }
     using_keyboard_ = count == 0;
-    if (using_keyboard_) out.player[0] = keyboard();
+    if (using_keyboard_) {
+      out.player[0] = keyboard();
+      if (timing) timing->reads[0] = InputTiming::Read{Clock::now(), true};
+    }
     return out;
   }
 };

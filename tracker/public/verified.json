@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T03:23:45.997Z",
+  "updated": "2026-12-28T03:33:51.199Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2009,6 +2009,30 @@
       "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
       "proof": "CREDITS.md",
       "milestone": "code"
+    },
+    "input-latency": {
+      "state": "active",
+      "at": "2026-12-28T03:33:51.199Z",
+      "note": "Host markers now separate each seat and source from read completion to step start, step end and accepted presentation return. Synthetic tests exclude failed reads and repeated pictures. The physical input-to-display comparison remains open.",
+      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "proof": "tests/driver/play_pads.cpp",
+      "milestone": "fixture"
+    },
+    "attack-timing": {
+      "state": "active",
+      "at": "2026-12-28T03:33:51.199Z",
+      "note": "Linked 1,034 of 1,044 exact ground action probes across 58 fighters to animation, parameter and script sources. Ten gaps and 74 signed fields remain under review. This inventory still needs independent timing, active intervals, recovery and action checks.",
+      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "proof": "tools/hero_ground.py",
+      "milestone": "fixture"
+    },
+    "grab-throw": {
+      "state": "active",
+      "at": "2026-12-28T03:33:51.199Z",
+      "note": "The source inspection linked 459 of 464 grab, pummel and throw probes across all rows. Five body scripts were absent. Release timing, escapes and knockback still require an independent match check.",
+      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "proof": "tools/hero_ground.py",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -3211,6 +3235,38 @@
       "source": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
       "name": "Hero · Tested write tracking and fallback",
       "note": "Five memory hash modes and ten missed-write controls passed. Repeat captures can reuse tracked page digests on Windows. Dense-write costs remain above the reference in the latest isolated stress test."
+    },
+    {
+      "at": "2026-12-28T03:33:51.199Z",
+      "id": "input-latency",
+      "author": "Hero",
+      "source": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "name": "Hero · Added input timing at three host boundaries",
+      "note": "Host markers now separate each seat and source from read completion to step start, step end and accepted presentation return. Synthetic tests exclude failed reads and repeated pictures. The physical input-to-display comparison remains open."
+    },
+    {
+      "at": "2026-12-28T03:33:51.199Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "name": "Hero · Linked dash attacks and up smashes for all 58 fighters",
+      "note": "Both source links were present on every row. This does not establish dash attack cancel timing in play. The wider check linked 1,034 of 1,044 ground actions."
+    },
+    {
+      "at": "2026-12-28T03:33:51.199Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "name": "Hero · Verified sample identity across 10,000 variable input windows",
+      "note": "The callback can retain the exact time and serial selected under the same lock. Synthetic tests covered edges, revisions and confirmation. Independent physical timing remains open."
+    },
+    {
+      "at": "2026-12-28T03:33:51.199Z",
+      "id": "repeat-match",
+      "author": "Hero",
+      "source": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
+      "name": "Hero · Accelerated rematch image checks",
+      "note": "All 45 tests passed. Reusing byte-identical fixture images and block comparisons reduced CPU time by about 2.3 times on two representative tests. The thresholds and in-game requirements remain the same."
     }
   ]
 }

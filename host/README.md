@@ -37,3 +37,25 @@ endpoint checks.
 Tests use synthetic input and muted sinks. Physical USB, end-to-end device
 timing, physical playback, drift under real clocks and the final renderer
 still need independent checks.
+
+## Measuring host input boundaries
+
+With --frames N, the player prints HOST READ summaries at exit. Each focused
+successful XInput read or keyboard snapshot has its own steady-clock timestamp.
+Inactive windows and failed reads contribute no samples. Each player and input
+source has a separate set of up to 65,536 observations. Reports show p50, p95,
+p99 and max to step entry, step return, and the return from presenting a new
+picture in that same step. Repeated, skipped and unavailable pictures do not
+enter the last distribution. The counts can therefore differ. Finite runs also
+include the existing frame inspection work before presentation. No pad values,
+identifiers or per-frame input logs are saved.
+
+These are host intervals. A poll may read unchanged state. The markers cannot
+measure physical input, guest response to a particular press or monitor scanout.
+For the callback path, pass an optional host::subframe::Report pointer to
+DriverMatch::latch or latch_read to retrieve the exact game, target, serial and
+capture time that accompanied the selected pad. Only use the output on success.
+A later event can update the next target without rewriting that receipt. The
+provider clock must match the comparison clock before computing any age.
+
+Headless regressions use tests/driver/play_pads.cpp and tests/session/subframe.cpp.

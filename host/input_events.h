@@ -47,24 +47,27 @@ public:
     }
     // Boundary A: late read. Subsequent callbacks belong to the next tick
     // even if the host has not sent this one yet.
-    bool latch(int target, os::Pad& pad) {
+    // Optionally return provenance under the same lock as the canonical pad.
+    // A newer callback must never replace the timestamp of a latched frame.
+    bool latch(int target, os::Pad& pad, Report* capture = nullptr) {
         std::lock_guard lock(mutex_);
-        return latch_locked(target, pad);
+        return latch_locked(target, pad, capture);
     }
     // On-demand reads and callbacks share the capture serial and clock.
     // An old queued callback cannot resurrect a press after a final release.
-    bool latch_read(int target, os::Pad& pad, unsigned port, uint64_t serial, uint64_t us) {
+    bool latch_read(int target, os::Pad& pad, unsigned port, uint64_t serial, uint64_t us, Report* capture = nullptr) {
         std::lock_guard lock(mutex_);
         if (pending_ || target != frame_ + 1 || port != port_ || serial <= serial_ ||
             us < us_ || !pad_wire::pack(pad, latest_)) return false;
         serial_ = serial;
         us_ = us;
-        return latch_locked(target, pad);
+        return latch_locked(target, pad, capture);
     }
 private:
-    bool latch_locked(int target, os::Pad& pad) {
+    bool latch_locked(int target, os::Pad& pad, Report* capture) {
         if (pending_ || target != frame_ + 1 || !serial_) return false;
         if (!pad_wire::unpack(latest_, pad)) return false;
+        if (capture) *capture = {game_, target, serial_, us_};
         taken_ = serial_;
         fixed_ = latest_;
         pending_ = true;

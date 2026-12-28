@@ -30,12 +30,14 @@ static void adapter_events() {
         return input.adapter(serial, serial * 500, raw.data(), raw.size(), calibration, send);
     };
     os::Pad pad{};
-    TEST(!input.latch(1, pad));
+    Report capture{};
+    TEST(!input.latch(1, pad, &capture) && capture.serial == 0);
     TEST(input.arrived(0, 1, 1, pad, send) == Result::Invalid);
-    TEST(usb(1) == Result::Quiet && input.latch(1, pad) && !pad.buttons);
+    TEST(usb(1) == Result::Quiet && input.latch(1, pad, &capture) && !pad.buttons);
     TEST(!input.latch(1, pad) && input.matches(wire({3})));
     raw[20] = 1;
     TEST(usb(2) == Result::Quiet && !input.matches(wire({3,1})));
+    TEST(capture.game == 1 && capture.target == 1 && capture.serial == 1 && capture.us == 500);
     TEST(input.committed(1, wire({3}), true, send));
     TEST(sent.size() == 1 && sent[0].first == 2 && sent[0].second == wire({3,1}));
     // An arrival on the producer thread during replay is immediately visible.
@@ -45,7 +47,8 @@ static void adapter_events() {
     });
     callback.join();
     TEST(sent.size() == 2 && sent.back().first == 2 && sent.back().second == wire({3}));
-    TEST(input.latch(2, pad) && !pad.buttons);
+    TEST(input.latch(2, pad, &capture) && !pad.buttons);
+    TEST(capture.target == 2 && capture.serial == 3 && capture.us == 1500);
     TEST(input.committed(2, wire({3}), false, send));
     raw[19] = 0;
     TEST(usb(4) == Result::Quiet);
@@ -58,7 +61,9 @@ static void adapter_events() {
     raw[0] = 0;
     TEST(usb(6) == Result::Invalid && sent.size() == 4);
     os::Pad release{os::PadKind::GameCube}, press{os::PadKind::GameCube,os::PAD_A};
-    TEST(input.latch_read(4, release, 2, 8, 4000));
+    TEST(input.latch_read(4, release, 2, 8, 4000, &capture));
+    TEST(!input.latch_read(4, press, 2, 9, 4500, &capture));
+    TEST(capture.target == 4 && capture.serial == 8 && capture.us == 4000);
     TEST(input.arrived(2, 7, 3500, press, send) == Result::Stale);
     TEST(input.committed(4, wire({3}), true, send));
     TEST(input.arrived(2, 9, 3600, press, send) == Result::Stale);

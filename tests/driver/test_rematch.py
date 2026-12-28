@@ -2,6 +2,7 @@
 Run: python tests/driver/test_rematch.py
 SPDX-License-Identifier: GPL-3.0-or-later"""
 import contextlib
+import functools
 import hashlib
 import io
 from pathlib import Path
@@ -233,7 +234,32 @@ class Options(unittest.TestCase):
                 self.ask(*given)
 
 
-class Judge(Folder):
+class RepeatedPictures(Folder):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Repeated BMPs are common across frames, screens and scenarios.
+        # Read every file. Reuse only byte-identical decodes and pure color
+        # comparisons, never paths, classifications, verdicts or row data.
+        seen, small = {}, evidence.Small
+
+        def once(path):
+            data = path.read_bytes()
+            if data not in seen:
+                if len(seen) >= 96:
+                    seen.clear()
+                seen[data] = small(path)
+            return seen[data]
+
+        alike = functools.lru_cache(maxsize=384)(small.alike)
+        cls.addClassCleanup(alike.cache_clear)
+        for target, name, value in ((small, "alike", alike), (evidence, "Small", once)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            cls.addClassCleanup(patch.stop)
+
+
+class Judge(RepeatedPictures):
     def judge(self, shown, samples=LOOK, pad=None, rows=None, route=evidence.REMATCH, before=known):
         for f in samples:
             for screen, what in (("tv", shown), ("gamepad", pad or shown)):
@@ -351,18 +377,7 @@ def back(frame):
     return second_results(frame) if frame < 22700 else black(frame) if frame < 23000 else selection(frame)
 
 
-class TheEnd(Folder):
-    def setUp(self):
-        super().setUp()
-        self.seen, small = {}, evidence.Small                              # the same picture is often there: look at it once
-
-        def once(path):
-            data = path.read_bytes()
-            return self.seen.setdefault(data, None) or self.seen.update({data: small(path)}) or self.seen[data]
-        patch = mock.patch.object(evidence, "Small", once)
-        patch.start()
-        self.addCleanup(patch.stop)
-
+class TheEnd(RepeatedPictures):
     def judge(self, shown, samples=END, pad=None, rows=None):
         for f in samples:
             for screen, what in (("tv", shown), ("gamepad", pad or shown)):
@@ -462,7 +477,7 @@ class TheEnd(Folder):
                 evidence.main(wrong)
 
 
-class Verdict(Folder):
+class Verdict(RepeatedPictures):
     def run_it(self, shown, *given, change=lambda run: None, whole=False):
         """main() with a made-up program in place of the game."""
         private = self.at / "private"
