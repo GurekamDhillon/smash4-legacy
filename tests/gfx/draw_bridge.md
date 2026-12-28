@@ -204,7 +204,7 @@ logic operations. What a game might still ask for, as we judge it without having
 |---|---|---|
 | `unsupported raster state` | A geometry shader: particles or outlines | Possible, and the largest gap |
 | `unsupported control flow` | A loop with a constant number of turns that the compiler did not unroll, a subroutine | Possible in blurs and lights |
-| `relative general register`, `relative ALU write ...` | An array of temporary values, indexed (reading one works without a card) | Possible, rare |
+| `relative ALU write ...` | An array of temporary values that is written by index. Reading one works | Possible, rare |
 | `unsupported OP2 n`, `unsupported OP3 n` | Integer division, `lit`, predicates that push | Possible, rare |
 | `color target layout or memory` | Drawing into a 3D texture, which GX2 gives thick tiles: a color table | Possible, once a scene |
 | `flat color of four corners or more` | Quads with an input that is not interpolated | Rare |

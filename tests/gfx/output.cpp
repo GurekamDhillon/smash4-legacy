@@ -2165,6 +2165,21 @@ void several_samplers() {
       if (card && more) s.refused("more textures and samplers together than bindings"); else each_pixel(s, "one texture through " + std::to_string(all.size()) + " samplers", [&](uint32_t x, uint32_t y) { return value(x, y) << 24 | 0xFF; }); } }
   for (uint32_t i = 0; i < 0x1000; i += 4) wr32(IMG + i, 0);
 }
+// A table of constants in registers, read by a number that was worked out.
+void tables_in_registers() {
+  constexpr uint32_t LAST = 1u << 31, WRITE = 1u << 4, MOVE = 25u << 7, TO_ADDRESS = 22u << 7, MOVED = 512;
+  for (const uint32_t registers : {0u, 6u}) for (const bool twice : {false, true}) {
+    Stage s;
+    uint32_t at = PIXEL_CODE + 4;
+    for (const auto& [to, v] : {std::pair{1u, .25f}, std::pair{2u, .5f}, std::pair{3u, 1.f}}) { code(at++, 253 | LAST, WRITE | MOVE | to << 21); code(at++, std::bit_cast<uint32_t>(v), 0); }
+    code(at++, 0 | LAST, TO_ADDRESS); code(at++, 1 | MOVED | LAST, WRITE | MOVE | 5u << 21);
+    if (twice) code(at++, 2 | MOVED | 5u << 13 | 1u << 25 | LAST, WRITE | 5u << 21);              // the one after it, less the first
+    code(PIXEL_CODE, 4, 8u << 26 | (at - PIXEL_CODE - 5) << 18); code(PIXEL_CODE + 1, 5u << 15, DONE | END | (0 | 4u << 3 | 4u << 6 | 5u << 9));
+    set(PS, {registers}); set(PS + 0xA4, {(at - PIXEL_CODE) * 8, PROG + PIXEL_CODE * 8, 0}); set(PS + 0xD0, {0, 0});
+    quad(0, twice ? 2 : 3, 0, 0);
+    each_pixel(s, "a table in registers", [&](uint32_t x, uint32_t) { const uint32_t one[] = {64, 128, 255}; return (twice ? one[x / 4] : one[(2 * x + 1) * 3 / 16]) << 24 | 0xFF; }); }
+  set(PS, {0});
+}
 void vertex_textures() {
   constexpr uint32_t IMG = 0x190B0000, PAPER = 0x190C0000, LEVELS = 0x190D0000;
   constexpr auto SET = "GX2SetVertexTexture"; constexpr auto SAMPLER = "GX2SetVertexSampler";
@@ -2948,7 +2963,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"tables in registers", tables_in_registers}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();

@@ -208,6 +208,16 @@ private:
     const Id inside = make(176, bool_(), {at, word_at(sub(start, u(1)))});
     return word_at(choose(uint_(), inside, add(start, at), sub(start, u(2))));
   }
+  // A register whose number is worked out, as for a table of constants: whichever of the program's own has it. The rest is
+  // zero here, and refused by the interpreter.
+  Id moved_register(unsigned gpr, Id by, unsigned part) {
+    const auto* d = ppc::span(packet_.bindings.stages[stage_].descriptor, 4, false);
+    const unsigned given = d ? guest(d) & 255 : 0, all = given ? std::min(given, 128u) : 128;      // SQ_PGM_RESOURCES.NUM_GPRS
+    const Id number = add(u(gpr), by);
+    Id v = u(0);
+    for (unsigned i = 0; i < all; ++i) v = choose(uint_(), make(170, bool_(), {number, u(i)}), read(i, part), v);
+    return v;
+  }
   std::array<Id, 5> previous_{};
   Id operand(Pair clause, Pair op, uint32_t input, bool absolute, unsigned words, unsigned end) {
     const unsigned src = input & 511, part = input >> 10 & 3;
@@ -219,8 +229,7 @@ private:
       by = load(uint_(), address_[which]);
     }
     if (src < 128) {
-      if (moved) { fail("relative general register"); return 0; }
-      v = read(src, part);
+      v = moved ? moved_register(src, by, part) : read(src, part);
     } else if (src < 192) {
       const bool bank = src >= 160;
       const unsigned block = clause.a >> (bank ? 26 : 22) & 15, mode = bank ? clause.b & 3 : clause.a >> 30, start = clause.b >> (bank ? 10 : 2) & 255;

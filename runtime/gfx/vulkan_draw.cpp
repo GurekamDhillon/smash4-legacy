@@ -2077,6 +2077,7 @@ private:
     if (!bytes) { fail("unmapped shader program"); return nullptr; }
     uint64_t key = mix(mix(4 + stage, bytes, program.bytes), &inputs, sizeof inputs);
     const bool half = packet.bindings.clip >> 19 & 1;
+    if (const auto* d = ppc::span(packet.bindings.stages[stage].descriptor, 4, false)) key = mix(key, d, 4);      // how many registers it has
     if (strides) key = mix(key, strides->data(), sizeof *strides);
     uint64_t kinds = 5;                                                // the instructions depend on the kind of a texture and on its filter
     {
