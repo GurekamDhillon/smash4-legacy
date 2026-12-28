@@ -293,6 +293,11 @@ class Verdict(Folder):
         self.assertEqual(result, 0, said)
         self.assertIn("RESULT card, device: A Card. 90 draws made, 4 of them approximate, 10 left out since frame 1501. No failure found", said)
 
+    def test_invalidation_is_not_a_missing_draw(self):
+        result, said = self.run_it(console=("DRAWN 100 of 100 draws", "LEFT OUT 13 the game wrote over a surface that was drawn"))
+        self.assertEqual(result, 0, said)
+        self.assertIn("0 left out. 13 other graphics commands left out since frame 1501", said)
+
     def test_speed_only_when_every_frame_was_drawn(self):
         times = lambda run: (run / "times.txt").write_text(evidence.TIMES + "\n" + "".join(f"{f} {9 if f < 2903 else 5}.000 1.000 1.000 1.000\n" for f in range(1, 3530)))
         said = self.run_it(change=times)[1]
@@ -489,6 +494,13 @@ def windows_file(windows, clears=(), on=1, warm_up=60, frames=None):
 
 
 class Windows(Folder):
+    def test_signed_zero_wait_is_a_valid_duration(self):
+        for wait in ("-0.000", "0.000", "-0.001", "-0.0001"):
+            self.file("times.txt", evidence.TIMES + f"\n25 5.000 3.000 2.000 {wait}\n")
+            valid = wait in ("-0.000", "0.000")
+            self.assertEqual(evidence.read_times(self.at) is not None, valid)
+            self.assertEqual(evidence.window_speed(self.at, [(25, 25)], True)[0].startswith("optimized game"), valid)
+
     def test_what_was_drawn(self):
         good = windows_file([(20, 40), (90, 95)], (21, 0), warm_up=30)
         self.file("windows.txt", good)

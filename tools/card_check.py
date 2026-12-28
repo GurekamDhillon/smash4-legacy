@@ -481,9 +481,15 @@ def verdict(out, args, code, script, samples, console):
     drawn, asked = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
     near = re.match(r"APPROXIMATE (\d+)", last("APPROXIMATE "))
     since = min((int(m[1]) for m in (re.match(r"SINCE frame (\d+)", line) for line in console) if m), default=None)
+    # LEFT OUT includes invalidations and other commands outside the DRAWN counts.
+    rejected = sum(int(m[1]) for line in totals(console) if (m := re.match(r"LEFT OUT (\d+) ", line)))
+    other = max(0, rejected - (asked - drawn))
+    details = f". {other} other graphics commands left out" if other else ""
+    if since is not None and (other or asked != drawn):
+        details += f" since frame {since}" if not (other and asked != drawn) else f". First rejected command at frame {since}"
     bad.sort(key=lambda b: b[0])
     print(f"RESULT {args.where}, device: {device}. {drawn} draws made, {near[1] if near else 0} of them approximate, {asked - drawn} left out"
-          + (f" since frame {since}" if since is not None else "") + ". "
+          + details + ". "
           + (f"First failure: {'the run' if bad[0][0] < 0 else 'frame ' + str(bad[0][0])}: {bad[0][1]}" + (f", and {len(bad) - 1} more" if len(bad) > 1 else "") if bad else "No failure found"))
     if last("NO GRAPHICS CARD"):
         print("UNAVAILABLE -", last("NO GRAPHICS CARD"))

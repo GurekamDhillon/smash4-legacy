@@ -44,7 +44,7 @@ public:
     const Machine machine = Machine::now();
     if (last_ != std::chrono::steady_clock::time_point{} && timed(frame)) {
       auto& b = blocks_[frame / block];
-      const double ms = std::chrono::duration<double, std::milli>(now - last_).count(), waits = (spent.waited + spent.back - spent_.waited - spent_.back) * 1e3,
+      const double ms = std::chrono::duration<double, std::milli>(now - last_).count(), waits = ((spent.waited - spent_.waited) + (spent.back - spent_.back)) * 1e3,
                    drawing = (cost.drawing - cost_.drawing) * 1e3, writing = (cost.writing - cost_.writing) * 1e3;
       b.ms += ms; b.longest = std::max(b.longest, ms); ++b.frames;
       b.left_out += bridge.draws_left_out() - left_out_;

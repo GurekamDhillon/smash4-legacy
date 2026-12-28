@@ -436,14 +436,32 @@ private:
       for (unsigned j = 0; j < last.out.parameters.size(); ++j) for (unsigned k = 0; k < 4; ++k) last.out.parameters[j][k] = wide.out.parameters[j][k] + high.out.parameters[j][k] - m.out.parameters[j][k];
       if (!corners_) return side(m, wide, high) && side(high, wide, last);
       if (m.x == wide.x || m.y == high.y) return true;
+      // With a fractional edge, a card can round a corner before interpolation and reverse an alpha
+      // comparison (line_scene 262). Put the edges between pixel centres and extend the same plane
+      // to those edges. Equal w at all corners makes this affine even for perspective inputs.
+      const bool align = b.alpha_test & 8;
+      auto edge_at = [align](double at) { return align ? std::ceil(at - .5) : at; };
+      if (edge_at(m.x) == edge_at(wide.x) || edge_at(m.y) == edge_at(high.y)) return true;
       // For a card: from the left to the right and down, so that it sees the front as well
       const Vertex* c[4]{&m, &wide, &high, &last};
       if (wide.x < m.x) { std::swap(c[0], c[1]); std::swap(c[2], c[3]); }
       if (high.y < m.y) { std::swap(c[0], c[2]); std::swap(c[1], c[3]); }
       const float z = float(std::clamp(m.z + moved(m, wide, high, 1, true), 0., 1.));
       for (const unsigned k : {0u, 2u, 1u, 1u, 2u, 3u}) {
-        for (const double at : {c[k]->x * 2 / side_ - 1, c[k]->y * 2 / side_ - 1, double(z), 1.}) corners_->push_back(float(at));
-        for (unsigned n = 0; n < inputs_; ++n) for (const float f : c[k]->out.parameters[semantic_[n]]) corners_->push_back(f);
+        const double x = edge_at(c[k]->x), y = edge_at(c[k]->y);
+        for (const double at : {x * 2 / side_ - 1, y * 2 / side_ - 1, double(z), 1.}) corners_->push_back(float(at));
+        const double u = align ? (x - m.x) / (wide.x - m.x) : 0, v = align ? (y - m.y) / (high.y - m.y) : 0;
+        for (unsigned n = 0; n < inputs_; ++n) {
+          const unsigned j = semantic_[n];
+          if (!align) {
+            for (const float f : c[k]->out.parameters[j]) corners_->push_back(f);
+            continue;
+          }
+          for (unsigned i = 0; i < 4; ++i) {
+            const double origin = m.out.parameters[j][i];
+            corners_->push_back(float(origin + u * (wide.out.parameters[j][i] - origin) + v * (high.out.parameters[j][i] - origin)));
+          }
+        }
       }
       return true;
     }

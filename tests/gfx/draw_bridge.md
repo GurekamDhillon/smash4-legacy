@@ -180,6 +180,10 @@ Shapes, where the registers alone do not say enough:
   and are not cut. What they carry goes on evenly from the three corners. Refused: slanted
   ones, corners with different depths or w, depths past the limits, and culling, because
   nothing says whether they have a side. The card gets two triangles from the processor.
+  With an alpha test, the processor moves the edges to integer pixel boundaries
+  while preserving the covered pixel centres. It evaluates each input's original
+  plane at those boundaries. Otherwise hardware rounding of a fractional corner
+  can change a comparison with 0.5, as in rectangle scene 262 on Intel UHD 630.
 - Flat colors. With `PROVOKING_VTX_LAST` at 0 the first vertex counts, "D3D" in the R6xx 3D
   registers. Line i of a loop has the color of vertex i, also the one that closes it, and
   triangle i of a fan that of vertex i + 1

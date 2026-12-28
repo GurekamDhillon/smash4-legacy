@@ -153,6 +153,11 @@ TIMES = "frame ms game drawing waiting"
 TICK = 1000 / 60
 
 
+# Older Windows runs can print an unchanged wait counter as -0.000 after rounding.
+# Keep refusing genuinely negative times and any other malformed fields.
+TIME_ROW = re.compile(r"[0-9]{1,20}(?: (?:[0-9]{1,12}\.[0-9]{3}|-0\.000)){4}")
+
+
 def read_times(folder):
     """times.txt: {frame: milliseconds}, with the sums for the log and without the time to save pictures. None: a run with gaps
     leaves none, and what is not whole counts as none."""
@@ -164,7 +169,7 @@ def read_times(folder):
         return None
     times = {}
     for line in lines[1:]:
-        if not re.fullmatch(r"[0-9]{1,20}( [0-9]{1,12}\.[0-9]{3}){4}", line):
+        if not TIME_ROW.fullmatch(line):
             return None
         frame, ms, *_ = line.split()
         if times and int(frame) != last + 1:
@@ -206,9 +211,9 @@ def window_speed(folder, windows, optimized, tick=TICK):
         lines = (Path(folder) / "times.txt").read_text(encoding="utf8").splitlines()
     except (OSError, UnicodeError):
         return ["not measured: no times.txt"]
-    if not lines or lines[0] != TIMES or not all(re.fullmatch(r"[0-9]{1,20}( [0-9]{1,12}\.[0-9]{3}){4}", line) for line in lines[1:]):
+    if not lines or lines[0] != TIMES or not all(TIME_ROW.fullmatch(line) for line in lines[1:]):
         return ["not measured: times.txt is not whole"]
-    rows = [(int(line.split()[0]), [float(v) for v in line.split()[1:]]) for line in lines[1:]]
+    rows = [(int(line.split()[0]), [0.0 if v == "-0.000" else float(v) for v in line.split()[1:]]) for line in lines[1:]]
     # Without a warm-up the first frame of a window comes after a gap and has no time
     frames = [f for first, last in windows for f in range(first, last + 1)]
     if [f for f, _ in rows] not in (frames, [f for f in frames if f not in {first for first, _ in windows}]):

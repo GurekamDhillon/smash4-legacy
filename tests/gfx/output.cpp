@@ -1009,7 +1009,7 @@ Scene line_scene(uint32_t seed, bool others = false) {
   call("GX2SetLineWidth", {}, {width});
   if (others) {
     call("GX2SetPointSize", {}, {width * real(1, 3), roll(3) ? width * real(1, 3) : width});
-    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, roll(2), roll(2), roll(3) != 0}); call("GX2SetPolygonOffset", {}, {real(-3e6f, 3e6f) / (deep == 5 ? 256 : 1), shape == 1 || shape == 17 ? 4 : 0, 7e6, 3, roll(3) ? 0 : real(-.05f, .05f)});
+    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, roll(2), roll(2), roll(3) != 0}); call("GX2SetPolygonOffset", {}, {real(-3e6f, 3e6f) / (deep == 5 ? 256 : 1), shape == 1 || shape == 17 ? 4.0 : 0.0, 7e6, 3, roll(3) ? 0 : real(-.05f, .05f)});
   }
   uint32_t at = PLACE;
   for (uint32_t i = 0; i < count; ++i) {                             // farther than one is behind the limits, and past the sides
@@ -2270,7 +2270,7 @@ void vertex_textures() {
   // Pictures that were just drawn, twice, and a depth buffer
   { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); const uint32_t tint[] = {G, B};
     for (const uint32_t c : tint) {
-      call("GX2ClearColor", {OWN_TEX}, {0, c == G, c == B, 1}); call("GX2SetVertexShader", {VS}); Stage::plain();
+      call("GX2ClearColor", {OWN_TEX}, {0, double(c == G), double(c == B), 1}); call("GX2SetVertexShader", {VS}); Stage::plain();
       picture_at(SET, TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at(SAMPLER, 0, 1, 2); vertex_fetches({{FIRST_LEVEL}}); at(3, 5); s.expect(c, c, "a finished picture in a vertex program"); } }
   { Stage s; color_at(OWN_TEX, 0x19050000, 0x1A, 4); call("GX2ClearColor", {OWN_TEX}, {0, 1, 0, 1}); call("GX2SetColorBuffer", {OWN_TEX, 0});
     picture_at(SET, TEX, 0x19050000, 0x1A, 4, SIDE, 3); sampler_at(SAMPLER, 0, 0, 2); vertex_fetches({{FIRST_LEVEL}}); at(3, 5); s.refused("texture overlaps a target being drawn"); }
@@ -2385,7 +2385,7 @@ void three_corners() {
   for (const uint32_t shape : {1u, 2u, 17u}) if (shape != 2 || has_lines()) for (const uint32_t on : {0u, 1u}) for (const uint32_t format : {5u, 0x11u, 0x80Eu}) {
     const float step = format == 5 ? 1 / 65536.f : 1 / 16777216.f;
     Stage s; depth_buffer(format); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(GREEN, .5f);
-    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, !on, 1, on}); call("GX2SetPolygonOffset", {}, {-16, shape == 1 ? 5 : 0, 100, 0, 0}); call("GX2SetPointSize", {}, {8, 1}); call("GX2SetLineWidth", {}, {1});
+    call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, !on, 1, on}); call("GX2SetPolygonOffset", {}, {-16, shape == 1 ? 5.0 : 0.0, 100, 0, 0}); call("GX2SetPointSize", {}, {8, 1}); call("GX2SetLineWidth", {}, {1});
     if (shape == 17) put({{0, 2}, {0, 3}, {8, 2}}, 24 * step, 1, red); else if (shape == 1) put({{4, 2.5f}}, 24 * step, 1, red); else put({{-.75f, 2.5f}, {8.75f, 2.5f}}, 24 * step, 1, red);
     draw(shape, shape == 17 ? 3 : shape); each_pixel(s, "an offset for shape " + std::to_string(shape) + (on ? "" : ", only for polygons") + ", format " + std::to_string(format), [&](uint32_t, uint32_t y) { return on && y == 2 ? R : G; }); }
   if (has_lines()) { Stage s; depth_buffer(0x11); call("GX2SetDepthOnlyControl", {1, 1, 1}); call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 1}); call("GX2SetPolygonOffset", {}, {0, 1, 0, 0, 0}); call("GX2SetLineWidth", {}, {1});
@@ -2426,6 +2426,20 @@ void depth_slices() {
     code(PIXEL_CODE + 1, 1u << 15, DONE | END | (0 | 1u << 3 | 4u << 6 | 5u << 9)); set(TABLE, {2, 1, 0});
     call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2SetColorBuffer", {COLOR, 0}); floats(VIEW, {4, 4, -4, 4, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
     quad(0, 1, slice, reference); };
+  // A clear would hide the layout used on first binding, and sampling the array can teach the bridge its swizzle.
+  // Seed slice 1 in memory instead. Its top left 8x8 tile occupies channel 2 in mode 4 and channel 1 in mode 12.
+  // Only that 256-byte channel passes the first depth test. Neither the renderer nor a texture view writes it.
+  for (const auto& [mode, channel] : {std::pair{4u, 2u}, std::pair{12u, 1u}}) {
+    constexpr uint32_t BYTES = 32 * 32 * 4;
+    for (uint32_t i = 0; i < 5 * BYTES; i += 4) wr32(PLACE + i, 0);
+    for (uint32_t i = 0; i < 256; i += 4) wr32(PLACE + BYTES + channel * 256 + i, ppc::swapped(std::bit_cast<uint32_t>(.75f)));
+    Stage s;
+    bind(surface::D2_ARRAY, 0x80E, mode, 0, 1, 1);
+    call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 0, 1});
+    s.full(RED, .5f); s.full(GREEN, .875f);
+    s.expect(R, R, "first use of depth slice 1 from memory, tile mode " + std::to_string(mode));
+    for (uint32_t i = 0; i < 256; i += 4) wr32(PLACE + BYTES + channel * 256 + i, 0);
+  }
   struct Kind { uint32_t format, mode, swizzle; };
   for (const auto& k : {Kind{0x80E, 4, 0}, {0x80E, 2, 0}, {0x5, 4, 0}, {0x11, 4, 0}, {0x80E, 4, 3}, {0x80E, 8, 0}, {0x80E, 12, 0}}) {
     const std::string name = ", format " + std::to_string(k.format) + ", tile mode " + std::to_string(k.mode) + ", turned by " + std::to_string(k.swizzle);
