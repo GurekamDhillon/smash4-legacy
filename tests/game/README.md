@@ -134,12 +134,19 @@ clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/fall.cpp -o p
 private/fall.exe private/params.txt
 clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/jump_squat.cpp -o private/jump_squat.exe
 private/jump_squat.exe private/params.txt
+clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/ground_motion.cpp -o private/ground_motion.exe
+private/ground_motion.exe private/params.txt
 ```
 
 Jump squat sweeps release ticks on both sides of takeoff in both facing
 directions with button, main stick and C-stick starts, then corrects the
 final eligible input. The fall test corrects seven ticks. Both use scripted
 fighter events.
+
+Ground motion checks Wait and Walk in both directions on each port, including
+traction at the walk limit, excess momentum, floor scaling and a corrected
+input with a restored floor snapshot. It uses scripted callbacks. The
+fixture cap of 3 matches fighter attribute +0x34 for the 23 reference rows.
 The game still needs to supply the real tilt timer, apply the output,
 and verify first grounded frames against independent match traces.
 

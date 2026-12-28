@@ -207,3 +207,23 @@ takes over. A new hit replaces the timer, including a guest-owned hit.
 The adapter does not infer collisions, hitlag length or grounded recovery.
 Vanilla leaves all action timing with the guest. A real fighter callback must
 supply the final value before this can be tested in a match.
+
+## Grounded walk and wait
+
+Set `ground_motion` only for ordinary Legacy Walk or Wait physics. Read
+`speed` along the floor from the restored fighter. Supply the effective
+surface multiplier, grounded speed cap (fighter attributes +0x34) and walk
+scale after modifiers. Wait only uses the surface multiplier. Re-read the
+snapshot on each replay. Leave this event absent for unsupported fighters,
+other actions and Vanilla. The fighter owns Walk entry (PlCo +0x24), turns,
+animation selection, collisions and all special movement.
+
+Use the returned acceleration in place of the corresponding physics callback
+before floor projection and velocity integration. Apply surface scaling only
+once. For Walk also write the returned `walk_x0` animation input. The scalar
+rules follow `ftWalkCommon_800E0060`, `ftCommon_CalcGroundAccel_DashRun`,
+`ft_80084F3C` and `ftCommon_SetSelfMovementFromGroundedMovement`.
+Melee NTSC 1.02 PlCo +0x30 tapers acceleration by a gain of 0.5, +0x6C
+doubles Wait traction strictly above walking speed, and +0x440 scales the
+Walk animation input by 1.3. This requires a real game callback for match
+validation.

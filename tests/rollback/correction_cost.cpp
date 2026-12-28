@@ -86,8 +86,9 @@ uint64_t thread_cycles() {
 // Choose once at the window boundary. Regular timing has no per-step
 // counter queries. These records never participate in a release verdict.
 template<bool Profile>
-void window(const driver::Script& script, unsigned repeats) {
+void window(const driver::Script& script, unsigned repeats, bool hold) {
     const uint64_t first = driver::frame();
+    const auto previous = hold ? script.at(first - 1) : driver::Pads{};
     std::array<driver::Pads,count> pads;
     std::array<Point,count> oracle;
     driver::capture();
@@ -107,7 +108,12 @@ void window(const driver::Script& script, unsigned repeats) {
             auto input = pads[n];
             auto& p = input.player[port];
             if (p.kind == os::PadKind::None) stop("missing-pad");
-            p.left_x = p.left_x >= 0 ? -1.f : 1.f;
+            if (hold) {
+                if (previous.player[port].kind != p.kind) stop("changed-device");
+                p = previous.player[port];
+            } else {
+                p.left_x = p.left_x >= 0 ? -1.f : 1.f;
+            }
             if (n) driver::capture();
             checked_step(input);
             const auto predicted = read_point();
@@ -183,14 +189,21 @@ bool number(const char* arg, unsigned& n) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const bool profile = argc > 1 && std::string_view(argv[argc-1]) == "--step-profile";
-    if (profile) --argc;
+    bool profile = false, hold = false;
+    while (argc > 7) {
+        const std::string_view arg(argv[argc - 1]);
+        if (arg == "--step-profile" && !profile) profile = true;
+        else if (arg == "--hold-last" && !hold) hold = true;
+        else if (arg.starts_with("--")) return 2;
+        else break;
+        --argc;
+    }
     unsigned first = 0, windows = 0, stride = 0, repeats = 0;
     if ((argc != 7 && argc != 8 && argc != 9) || !number(argv[3],first) || !number(argv[4],windows) ||
         !number(argv[5],stride) || !number(argv[6],repeats) || stride < count || !windows || !repeats ||
-        windows > 10000 || repeats > 1000 || windows*repeats > 10000 ||
+        (hold && !first) || windows > 10000 || repeats > 1000 || windows*repeats > 10000 ||
         first + uint64_t(windows-1)*stride + count > 100000000) {
-        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]] [--step-profile]\n",stderr);
+        std::fputs("correction_cost IMAGE SCRIPT FIRST WINDOWS STRIDE REPEATS [GAME [PARTIAL_ARCHIVES]] [--step-profile] [--hold-last]\n",stderr);
         return 2;
     }
     driver::Script script;
@@ -203,21 +216,21 @@ int main(int argc, char** argv) {
         opts.partial_archives = argv[8];
         std::puts("diagnostic incomplete base title");
     }
-    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
+    std::printf("correction diagnostic revision=%s mode=%s slices=%d ns%s%s\n", S4_REVISION, S4_COST_DIGEST_MODE,
 #ifdef S4_PROFILE_SLICES
                 1,
 #else
                 0,
 #endif
-                profile ? " steps=7" : "");
+                profile ? " steps=7" : "", hold ? " prediction=held" : "");
     std::fflush(stdout);
     if (!driver::start(argv[1],opts)) return 1;
     for (unsigned i = 0; i < windows; ++i) {
         const uint64_t f = first + uint64_t(i)*stride;
         while (driver::frame() < f) checked_step(script.at(driver::frame()));
         if (driver::frame() != f) stop("range");
-        if (profile) window<true>(script,repeats);
-        else window<false>(script,repeats);
+        if (profile) window<true>(script,repeats,hold);
+        else window<false>(script,repeats,hold);
     }
 #ifdef S4_PROFILE_SLICES
     summary();

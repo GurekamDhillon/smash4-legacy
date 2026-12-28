@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T04:16:15.009Z",
+  "updated": "2026-12-28T04:36:37.389Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2057,6 +2057,22 @@
       "revision": "799cc07f293047e972253055974f68826a7a6f35",
       "proof": "tools/hero_hitboxes.py",
       "milestone": "fixture"
+    },
+    "walk-traction": {
+      "state": "active",
+      "at": "2026-12-28T04:36:37.389Z",
+      "note": "The adapter now checks acceleration and braking on both ports, including surface-dependent traction and excess speed. Passed 1,288 scripted checks and 46 corrections using 23 Melee parameter rows. Slope projection, action changes, position and live parity remain open.",
+      "revision": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "proof": "tests/game/ground_motion.cpp",
+      "milestone": "integration"
+    },
+    "special-moves": {
+      "state": "active",
+      "at": "2026-12-28T04:36:37.389Z",
+      "note": "414 of 464 grounded or airborne directional special families have a unique motion with a bounded script for at least one stock label. Forty-four have labels without a qualifying link. Six lack a canonical label. Live timing and interactions remain open.",
+      "revision": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "proof": "tools/hero_specials.py",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -3339,6 +3355,38 @@
       "source": "799cc07f293047e972253055974f68826a7a6f35",
       "name": "Hero · Measured each of seven steps and tested a CPU optimization",
       "note": "On the partial CPU match route the standard and tuned medians were 128.81 and 81.23 ms in one comparison. A separate rebuild measured 152.32 ms. All 150 trials missed 12 ms. The local experiment stays off by default. Full-title match and 10,000 corrections remain open."
+    },
+    {
+      "at": "2026-12-28T04:36:37.389Z",
+      "id": "walk-traction",
+      "author": "Hero",
+      "source": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "name": "Hero · Checked walking and braking across both ports",
+      "note": "The adapter now checks acceleration and braking on both ports, including surface-dependent traction and excess speed. Passed 1,288 scripted checks and 46 corrections using 23 Melee parameter rows. Slope projection, action changes, position and live parity remain open."
+    },
+    {
+      "at": "2026-12-28T04:36:37.389Z",
+      "id": "special-moves",
+      "author": "Hero",
+      "source": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "name": "Hero · Separated stock and custom special scripts",
+      "note": "414 of 464 grounded or airborne directional special families have a unique motion with a bounded script for at least one stock label. Forty-four have labels without a qualifying link. Six lack a canonical label. Live timing and interactions remain open."
+    },
+    {
+      "at": "2026-12-28T04:36:37.389Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "name": "Hero · Tested corrections at actual scripted button changes",
+      "note": "Both instrumented runs matched 320 comparison points in total while crossing the press and release. All 40 corrections missed 12 ms. A separate last-pad prediction test matched 80 outputs with 10 input-sensitive trials and 0 inert trials. All ten missed 12 ms. CPU preview and partial game files only."
+    },
+    {
+      "at": "2026-12-28T04:36:37.389Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
+      "name": "Hero · Distinguished the two players' scripted press transitions",
+      "note": "Across 220 original and 220 replayed ticks, removing either press suppressed its own observed transition. Delaying a press shifted its transition by one tick. All 70 paired input comparisons agreed in both orders. The signal also appears outside attacks. Actual actor mapping is still open."
     }
   ]
 }

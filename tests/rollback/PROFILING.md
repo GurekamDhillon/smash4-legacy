@@ -100,6 +100,23 @@ checkpoint, six captures, seven steps and seven hashes. `full_ms` adds the
 next capture, step and hash. The separate phase medians need not add up.
 `loaded` counts restored pages and `saved` counts captured pages.
 
+### Testing a stale remote pad
+
+Append `--hold-last` to keep the tested port's last pad from just before
+the window for all seven predicted ticks. The other port follows the
+script. Each corrected pass uses the actual script for both. Start at
+tick one or later and preserve the device kind. The default still forces
+the test port's horizontal axis to the opposite extreme. The reader
+distinguishes `held` and `opposite_x` runs. Use `changed` to separate
+windows with a visible or memory difference from inert replays.
+
+The GamePad-Pro route presses A at 3010 and releases at 3016. Using
+`3010 1 8 5` starts prediction at the press and spans both events.
+With the default prediction, `3007 2 8 5` instead covers the edges in
+separate windows while changing the horizontal input. Windows starting
+at 3000, 3060 or 3120 never cross those two transitions. Compare runs
+on matching routes. A difference in RAM does not identify an attack.
+
 ### Finding the expensive replay step
 
 Append `--step-profile` after all positional arguments to `correction_cost`.

@@ -42,10 +42,11 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?( prediction=held)?",
                          lines[0])
     require(match, "unknown diagnostic header")
-    revision, mode, slices, profile = match.groups()
+    revision, mode, slices, profile, held = match.groups()
+    require(not held or first > 0, "held prediction requires a preceding tick")
     source = re.fullmatch(r"revision ([\w.-]+)", reference[1])
     require(source, "missing reference revision")
     reference_revision = source[1]
@@ -104,6 +105,7 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     # A deliberately wrong stick can leave the game unchanged (menus, hitlag).
     # Preserve those timings but distinguish an inert replay from a correction.
     summary = dict(revision=revision, reference_revision=reference_revision,
+                   prediction="held" if held else "opposite_x",
                    cross_revision=revision != reference_revision,
                    revision_identified="unknown" not in (revision, reference_revision),
                    mode=mode, instrumented=bool(totals or profile), partial=partial, samples=len(samples),

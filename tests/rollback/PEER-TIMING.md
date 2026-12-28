@@ -67,3 +67,40 @@ and linking against the unchanged optimized objects matched another 240
 points. That separate run measured 152.32 ms median, 208.22 ms p95 and
 255.30 ms maximum. It missed in all 30 cases. The lower combined median
 above did not hold across runs.
+
+## Press and release windows after PR 64
+
+In the same partial GamePad-Pro route, the two controllers press A at
+3010 and release at 3016. The earlier timing windows do not include
+either transition. For the first two rows below, prediction still changes
+the horizontal axis. The third holds the tested seat's actual pre-press
+pad state over both edges, leaving the other seat on the script.
+
+| Starts | Prediction | Step profiling | Changed / measured | Matching outputs | Median ms | P95 ms | Max ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 3007 and 3015, standard | Opposite X | On | 20 / 20 | 160 / 160 | 223.33 | 547.20 | 661.00 |
+| 3007 and 3015, local step math | Opposite X | On | 20 / 20 | 160 / 160 | 156.26 | 266.23 | 532.57 |
+| 3010, local step math | Previous pad | Off | 10 / 10 | 80 / 80 | 163.91 | 237.10 | 237.10 |
+
+All 50 restore-plus-seven samples exceeded 12 ms. The 3010 trial measured
+162.69 ms median for simulation alone. The machine was busy. These runs
+cover different inputs and have different instrumentation. Do not pool
+their timings or extrapolate a speedup.
+
+An independent read-only probe matched the same 220 original and 220
+replayed ticks, including the ordering of observed calls. Two candidate
+status routines ran in every tick. Withholding P1's press removed the
+observed combo calls at that tick. Withholding P2's press changed status
+calls. Neither result identifies a stable controller-to-actor mapping
+or verifies the motion state that an adapter would have to change.
+
+The second observer ran 580 ticks in one process. It checked 220 original
+and 220 restored ticks, then repeated five input variants over each of two
+seven-tick intervals in both orders. All 70 pairs agreed in reverse order.
+Two persistent receivers each emitted a marker once per tick. Suppressing
+one seat's A press suppressed the corresponding transition at 3010, while
+delaying it shifted just that transition to 3011. Releasing versus holding
+changed memory and thread hashes without a selector change. The marker
+also occurs without A, so it cannot identify an attack. Swapping device
+assignments, changing stocks and comparing independent actor state are
+still required. Do not use these markers as write targets.

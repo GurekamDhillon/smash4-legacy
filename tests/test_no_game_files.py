@@ -114,6 +114,27 @@ def excluded_layers(data):
         raise ValueError("invalid menu layout") from exc
 
 
+def not_ignored(probes):
+    # Default output lists only ignored, untracked paths. Verbose mode would
+    # also report negative (!) patterns, and --no-index would hide tracked files.
+    paths = {path.encode("utf-8"): path for path in probes}
+    result = subprocess.run(["git", "-C", str(ROOT), "check-ignore", "--stdin", "-z"],
+                            input=b"".join(path + b"\0" for path in paths), stdout=subprocess.PIPE)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    if result.returncode == 1:
+        if result.stdout:
+            raise ValueError("unexpected git check-ignore output")
+        return list(paths.values())
+    if not result.stdout.endswith(b"\0"):
+        raise ValueError("incomplete git check-ignore output")
+    for match in result.stdout[:-1].split(b"\0"):
+        if match not in paths:
+            raise ValueError("unexpected git check-ignore path")
+        del paths[match]
+    return list(paths.values())
+
+
 def scan():
     if git("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("incomplete history (shallow clone)")
@@ -121,15 +142,10 @@ def scan():
     if git("diff", "--name-only", "--", ".gitignore"):
         problems.add("unstaged .gitignore differs from the index")
     git("ls-files", "--error-unmatch", "--", ".gitignore")
-    for probe in ("private/x.bin", "private/dumps/cross_f.rpx", "private/generated/a.cpp",
-                  "generated/a.cpp", "stats.json", "test.gcm", "test.dat", "model.nud", "model.vbn",
-                  "content/patch/data(us_fr)/param/packed", "patch/patchlist", "patch/resource(us_sp)"):
-        try:
-            git("check-ignore", "-q", "--", probe)
-        except subprocess.CalledProcessError as exc:
-            if exc.returncode != 1:
-                raise
-            problems.add("not ignored by git: " + probe)
+    probes = ("private/x.bin", "private/dumps/cross_f.rpx", "private/generated/a.cpp",
+              "generated/a.cpp", "stats.json", "test.gcm", "test.dat", "model.nud", "model.vbn",
+              "content/patch/data(us_fr)/param/packed", "patch/patchlist", "patch/resource(us_sp)")
+    problems.update("not ignored by git: " + path for path in not_ignored(probes))
 
     blobs = {}
     names = set()
