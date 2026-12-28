@@ -51,6 +51,13 @@ public:
   Translation vertex(bool half_depth) { half_ = half_depth; return finish(); }
   // The same program as a compute shader that writes the vertices it streams out and draws nothing. Strides are in bytes.
   Translation stream(const std::array<uint32_t, 4>& strides) { streaming_ = true; strides_ = strides; return finish(); }
+  // Not a program of the game: corners that are ready, one after another from VERTEX_BUFFERS, there in words. Each is a
+  // place and then as many inputs of the pixel shader, four words each.
+  Translation ready(unsigned inputs) {
+    ready_ = half_ = true; inputs_.count = inputs;
+    for (unsigned i = 0; i < inputs; ++i) inputs_.parameter[i] = uint8_t(i);
+    return finish();
+  }
   // wanted: color targets that must be written. alpha: comparison for the alpha test, or 8 for none.
   Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha) { inputs_ = inputs; wanted_ = wanted; alpha_ = alpha; return finish(); }
 
@@ -60,7 +67,7 @@ private:
   const DrawPacket& packet_;
   unsigned stage_;
   Program program_;
-  bool half_ = false, streaming_ = false;
+  bool half_ = false, streaming_ = false, ready_ = false;
   std::array<uint32_t, 4> strides_{};
   Id stream_index_ = 0, stream_end_ = 0;
   PixelInputs inputs_;
@@ -853,6 +860,15 @@ private:
     return fail("unterminated or oversized program");
   }
 
+  bool corner() {
+    const Id at = add(start_of(VERTEX_BUFFERS), make(132, uint_(), {vertex_index_, u(4 + 4 * inputs_.count)}));
+    for (unsigned i = 0; i <= inputs_.count; ++i) {
+      std::array<Id, 4> v;
+      for (unsigned k = 0; k < 4; ++k) v[k] = as_float(word_at(add(at, u(4 * i + k))));
+      store(i ? parameters_[i - 1] : position_, make(80, vector_(4), {v[0], v[1], v[2], v[3]}));
+    }
+    return true;
+  }
   Translation finish() {
     math_ = next_++;
     const Id main = next_++, begin = next_++;
@@ -904,7 +920,7 @@ private:
       for (auto& p : parameters_) p = local(vector_(4), zero4());
     }
     std::swap(prologue, body_);
-    if (!program()) return std::move(out_);
+    if (!(ready_ ? corner() : program())) return std::move(out_);
     if (streaming_) {
       if (!out_.streams) { fail("stream output without a stream shader"); return std::move(out_); }
       go(stream_end_); open(stream_end_);
