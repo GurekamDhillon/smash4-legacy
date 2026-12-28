@@ -20,8 +20,8 @@ class MechanicCoverage(unittest.TestCase):
     def test_scope(self):
         report = coverage.audit()
         self.assertEqual(report["mapped"], 95)
-        self.assertEqual(report["counts"], {"fixture": 60, "script": 4, "harness": 3, "gap": 28})
-        for item in ("air-drift", "launch-decay", "rage-off", "fresh-bonus-off"):
+        self.assertEqual(report["counts"], {"fixture": 62, "script": 4, "harness": 3, "gap": 26})
+        for item in ("air-drift", "launch-decay", "rage-off", "fresh-bonus-off", "shffl", "extended-dash-dance"):
             self.assertNotIn(item, report["gaps"])
         self.assertEqual(report["route_templates"], 14)
         self.assertIn("pivot-feel", report["gaps"])

@@ -206,3 +206,64 @@ This rules out treating the observed values as a raw held-button mask.
 It does not identify a fighter action, prove a button binding on hardware
 or authorize writes. Repeat at independently identified state transitions
 and compare against an independent gameplay observation before binding.
+
+### Seven-step breakdown after PR 67
+
+On the same partial CPU route, a private experiment avoided the second
+dirty-page write for a 32-bit store confined to one page. It preserved
+16,384 RAM cases, seven mapper handoffs and 1,920 sweep comparisons.
+It won only 43 of 120 paired corrections. Restore plus seven steps had
+a median of 77.26 ms on the existing factor build and 113.39 ms in the
+experiment. The seven steps alone were 75.09 and 111.10 ms. Including
+the six captures and seven hashes gave 111.57 and 164.51 ms. All 240
+corrections missed 12 ms. Host load varied widely. Keep the baseline.
+
+With scheduler slice and step profiling enabled on the factor build,
+60 responsive corrections passed 480 output comparisons. The nearest-rank
+medians over all six windows were as follows.
+
+| Step | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Elapsed ms | 10.64 | 10.31 | 8.55 | 10.24 | 11.08 | 10.59 | 9.18 |
+| Thread cycles in millions | 34.49 | 32.98 | 30.45 | 34.93 | 36.86 | 35.97 | 32.16 |
+
+The median trial consumed 236.19 million thread cycles in seven steps.
+Scheduled slices occupied 99.08% of total step wall time. A slice's
+return address identifies a yield boundary and cannot localize the cost
+within that slice. Profile runs include instrumentation overhead. The
+sweep report pools individual steps across starts and excludes trials
+with missing cycle counters from the summed cycle distribution. Keep
+uninterrupted correction time separate from peer verification cost.
+
+In a second partial diagnostic we also timed uninterrupted restore and
+seven steps, checked the seventh and eighth endpoints, rebuilt the exact
+prediction and ran all the ordinary interleaved checks. Across 60 matched
+trials the uninterrupted median was 106.47 ms and the interleaved restore
+plus steps median was 118.14 ms. All 120 measurements missed 12 ms. The
+uninterrupted path ran first and was faster 37 times. This fixed order
+and host contention prevent attributing the difference to write tracking.
+Do not omit captures or hashes from peer verification.
+
+### Full-title owner check
+
+Keep the full US title, build products, controller inputs, proofs and
+traces on the machine that owns them. The December 24 progress note
+records a v16 base with the v304 update on Seimy's machine. Confirm
+current availability locally. Never send the archive.
+
+1. Build `headless`, `rollback_trial` and `correction_cost` together from
+   the same reviewed revision in Release mode with profiling disabled.
+   Use the local image and build directory under `private/`.
+2. Confirm real two-player gameplay independently. Record the inclusive
+   reviewed range and evidence in the private review described by
+   `python tests/rollback/full_route.py --help`. The review must cover both
+   the last confirmation's six lookahead ticks and the sweep's eighth tick.
+   The normal run requires at least 10,006 reviewed frames. For an earlier
+   diagnostic only, use `--diagnostic` with a shorter reviewed range.
+3. Inspect the printed plan locally. Add `--run` only to execute a trusted
+   build. It runs two straight traces, a rewind trial and a six-window
+   sweep. A WUA directory listing cannot prove a successful mount. A
+   complete layout and a matching log cannot establish match identity.
+4. Share only revision, environment, reviewed range, controller roles,
+   aggregate timings, changed inputs and any first failing frame. Keep
+   hardware, two-PC networking and release sign-off separate.

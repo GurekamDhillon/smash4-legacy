@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T05:26:15.952Z",
+  "updated": "2026-12-28T05:53:52.471Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,9 +561,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T05:08:53.346Z",
-      "note": "On the partial CPU route, 1,920 outputs matched. The candidate ran faster in 106 of 120 paired trials. Restore and seven steps measured 174.18 ms vs 99.46 ms p50 under varying host load. All 240 missed 12 ms. Each six-window run saved 6,032 startup steps. Full-title timing remains open.",
-      "revision": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
+      "at": "2026-12-28T05:53:52.471Z",
+      "note": "On the partial CPU route, the seven steps alone took 75.09 ms median. An extra memory branch lost 77 of 120 pairs and was dropped. Even an uninterrupted control missed 12 ms in 60 of 60 trials. Profiling put 99.08% of step time in scheduled work. The full match remains unverified.",
+      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
       "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial"
     },
@@ -597,9 +597,9 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-28T05:26:15.952Z",
-      "note": "The inventory links 60 checks to C++ fixtures, four to scripts and three to harnesses. Another 28 have no direct test identified. The inventory checks test names and scope only. The roster suite repeated 6,561 scripted pairs and 3,280,500 restores.",
-      "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
+      "at": "2026-12-28T05:53:52.471Z",
+      "note": "The inventory now links 62 of 95 checks to C++ cases, four to scripts and three to harnesses. This is a source inventory. Real action windows, collisions and feel remain open.",
+      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
       "proof": "docs/MECHANIC-COVERAGE.md"
     },
     "storage-fixture": {
@@ -1935,10 +1935,10 @@
     "extended-dash-dance": {
       "state": "active",
       "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "The final eligible reverse and an expired window gave different action requests after rewind. Stock mode stayed unchanged. Scripted fighter events on both ports and facings. Real match verification pending."
+      "at": "2026-12-28T05:53:52.471Z",
+      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "proof": "tests/game/dash_dance.cpp",
+      "note": "48 corrected dash sequences and 48 Vanilla controls checked held, late, neutral, jump, grab and interrupted inputs. A discarded timeline could no longer render. Each legal window was scripted. Confirm the ordinary turn on real expiry."
     },
     "pivot-grab": {
       "state": "active",
@@ -2099,6 +2099,14 @@
       "revision": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
       "proof": "tests/game/attack_modifiers.cpp",
       "milestone": "fixture"
+    },
+    "shffl": {
+      "state": "active",
+      "at": "2026-12-28T05:53:52.471Z",
+      "note": "92 traces on 23 fighter rows covered both seats, automatic landing reduction, manual success and misses, fast fall and corrected descent. Aerial eligibility, tilt age and contact came from the test. Actual aerial and first actionable frame still need a match.",
+      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "proof": "tests/game/shffl.cpp",
+      "milestone": "integration"
     }
   },
   "events": [
@@ -3493,6 +3501,54 @@
       "source": "5d4b66fe15199a8e0f257be3b7330115da6f758d",
       "name": "Hero · Checked simultaneous and repeated inputs on both seats",
       "note": "A partial run reproduced 1,196 earlier observations and added 1,344. X and Y shared a first-tick signature. B plus X matched B. Both seats kept distinct simultaneous commands. This is read-only evidence, with action identity and actual controller response still open."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "shffl",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Connected short hops, aerial input, fast fall and landing checks",
+      "note": "92 traces on 23 fighter rows covered both seats, automatic landing reduction, manual success and misses, fast fall and corrected descent. Aerial eligibility, tilt age and contact came from the test. Actual aerial and first actionable frame still need a match."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "extended-dash-dance",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Checked independent dash windows on both seats",
+      "note": "48 corrected dash sequences and 48 Vanilla controls checked held, late, neutral, jump, grab and interrupted inputs. A discarded timeline could no longer render. Each legal window was scripted. Confirm the ordinary turn on real expiry."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Reduced missing direct movement and combat tests from 28 to 26",
+      "note": "The inventory now links 62 of 95 checks to C++ cases, four to scripts and three to harnesses. This is a source inventory. Real action windows, collisions and feel remain open."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Measured each simulation step and ruled out a memory shortcut",
+      "note": "On the partial CPU route, the seven steps alone took 75.09 ms median. An extra memory branch lost 77 of 120 pairs and was dropped. Even an uninterrupted control missed 12 ms in 60 of 60 trials. Profiling put 99.08% of step time in scheduled work. The full match remains unverified."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Prepared a private timing run for the full US title",
+      "note": "A local runner checks the reviewed two-player range and inputs, compares two straight traces, times the rewinds and checks a six-window sweep. Mocked command and validation tests passed. No complete base on this host and no full-title result yet."
+    },
+    {
+      "at": "2026-12-28T05:53:52.471Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
+      "name": "Hero · Checked fast recording lookups and network corrections",
+      "note": "The new input lookup matched sequential playback for 4,611 queries. 20 simulated games on one PC covered both profiles and 0/40/80/120 ms one way. Both peers matched 2,400 frame pairs. Early input rescued 109 predictions but introduced two misses. Real devices and two-PC play remain open."
     }
   ]
 }

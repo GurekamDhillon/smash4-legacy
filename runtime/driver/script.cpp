@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -56,9 +57,35 @@ bool Script::read(const char* path, std::string& problem) {
   if (!head) return bad("the file is empty");
   return true;
 }
+// Read guarantees nondecreasing frames, including multiple changes on one
+// tick. Search from the end of that tick so the last write to each pad wins.
+// No mutable cursor to rewind, and no extra copy of a long input recording.
+static auto after(const std::vector<Script::Change>& changes, uint64_t frame) {
+  return std::upper_bound(changes.begin(), changes.end(), frame,
+                          [](uint64_t f, const Script::Change& k) { return f < k.frame; });
+}
+os::Pad Script::player_at(uint64_t frame, int slot) const {
+  if (slot < 0 || slot >= PLAYERS) return {};
+  auto it = after(changes, frame);
+  while (it != changes.begin()) {
+    const auto& k = *--it;
+    if (k.player == slot) return k.pad;
+  }
+  return {};
+}
 Pads Script::at(uint64_t frame) const {
-  Pads p;
-  for (const Change& k : changes) { if (k.frame > frame) break; p.player[k.player] = k.pad; }
+  Pads p{};
+  bool found[PLAYERS]{};
+  int left = PLAYERS;
+  auto it = after(changes, frame);
+  while (left && it != changes.begin()) {
+    const auto& k = *--it;
+    if (!found[k.player]) {
+      p.player[k.player] = k.pad;
+      found[k.player] = true;
+      --left;
+    }
+  }
   return p;
 }
 }  // namespace driver

@@ -39,11 +39,11 @@ class Incremental(unittest.TestCase):
                 combat.main()
                 calls = [c.args[0] for c in run.call_args_list]
                 self.assertEqual(calls[0][1], "-j1")
-                self.assertEqual(len(calls[0][4:]),12)
+                self.assertEqual(len(calls[0][4:]),14)
                 self.assertEqual(sum("tests/game/air_drift.py" in cmd and cmd[-1]==disc for cmd in calls),1)
                 for binary in calls[0][4:]:
                     self.assertTrue(any(str(self.root / binary) in map(str,cmd) for cmd in calls[1:]))
-                self.assertEqual(sum("game/prepare.py" in cmd for cmd in calls),3)
+                self.assertEqual(sum("game/prepare.py" in cmd for cmd in calls),4)
                 self.assertNotIn(str(private), (self.build/"combat-ninja/build.ninja").read_text())
 
     def test_fallback_and_compiler_signature(self):

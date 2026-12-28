@@ -8,6 +8,14 @@ Seimy, tu agente puede empezar por las cuatro tareas de abajo. Tú llevas Vulkan
 
 ## First five minutes
 
+When your graphics run reaches two-player gameplay, note the exact
+inclusive frame range, the two controller slots and whether the full
+US base mounted. The [full-title owner check](../../tests/rollback/PEER-TIMING.md#full-title-owner-check)
+lets the owner run Hero's timing test locally from the same reviewed
+inputs. Keep the archive, script, paths and raw evidence private.
+Continue the Vulkan work independently. Hero owns the timing code and
+the review of any shared summary.
+
 Work in your own checkout of [seiiimy/smash4-legacy](https://github.com/seiiimy/smash4-legacy). Start from current main with PR #10 included. The reviewed rendering baseline is `26e7b72`. Check for newer changes before editing. Keep your branch separate from Hero's integration checkout. Record your starting revision and active paths in a draft PR. Keep other people's changes intact.
 
 Read `docs/VISION.md`, Tasks 8 and 11 of `docs/PLAN.md`, `tests/gfx/draw_bridge.md` and `tools/native-preview/README.md`. Run commands from repository root in an x64 Visual Studio developer PowerShell with Python 3.12, Clang, CMake, Ninja, LLD and Zig. Use an isolated background session and no live desktop or controllers. Keep locally supplied game files, generated units, binaries, images, traces, private URLs and logs out of Git. Use only synthetic inputs in committed regression tests.

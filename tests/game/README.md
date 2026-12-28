@@ -200,3 +200,13 @@ and veteran takeoffs. The synthetic fall and jump cases run first as controls.
 Use the local verified source inventory, linked move report and Melee rules
 JSON in that order. The suite checks scripted events and scalar outputs.
 It cannot certify a real match, collision timing or fighter parity.
+
+The two-player dash case exercises multiple reversals, one seat losing
+the turn window before the other, and a late remote correction. The
+fighter supplies the legal windows. The test also replays Vanilla without
+the custom turns. The SHFFL case runs jump squat, release, ascent, an
+eligible aerial input, fast-fall boundaries and landing in one sequence.
+It revises the descent repeatedly and checks each port with automatic
+and manual landing reduction. Aerial eligibility, tilt age and contact
+are scripted. Confirm those transitions on the live fighter before
+accepting either check.
