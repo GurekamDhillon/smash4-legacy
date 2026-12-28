@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
+#include <random>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -285,6 +286,54 @@ void one_texel() {
     check(green == 1, "one changed texel is seen, wherever it is");
     wr32(PAPER + at * 4, ppc::swapped(R)); call("GX2Invalidate", {0x42, PAPER, 256});
   }
+}
+// Lists of indices in all four forms, against the same triangles without indices
+void index_lists() {
+  std::mt19937 random(5);
+  auto corner = [&](uint32_t at, const std::array<float, 8>& v) { floats(at, {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]}); };
+  for (unsigned round = 0; round < 40; ++round) {
+    const uint32_t type = std::array{0u, 1u, 4u, 9u}[round & 3], corners = 3 * (1 + random() % 12), base = round % 3 ? 0 : 2;
+    std::vector<std::array<float, 8>> v(24);
+    for (auto& c : v) c = {float(random() % 17) / 8 - 1, float(random() % 17) / 8 - 1, 0, 1, float(random() % 2), float(random() % 2), float(random() % 2), 1};
+    std::vector<uint32_t> index(corners);
+    uint32_t most = 0;
+    for (auto& i : index) { i = random() % (24 - base); most = std::max(most, i + base); }
+    std::vector<uint32_t> want;
+    { Stage s; for (uint32_t i = 0; i < corners; ++i) corner(VERTS + i * 32, v[index[i] + base]);
+      call("GX2SetAttribBuffer", {0, 32 * corners, 32, VERTS}); call("GX2DrawEx", {4, corners, 0, 1}); if (const auto* p = s.screen()) want = *p; }
+    Stage s;
+    for (uint32_t i = 0; i < 24; ++i) corner(VERTS + i * 32, v[i]);
+    call("GX2SetAttribBuffer", {0, 32 * 24, 32, VERTS});
+    for (uint32_t i = 0; i < corners; ++i) for (uint32_t k = 0, n = type & 1 ? 4 : 2; k < n; ++k) *ppc::span(STREAM + 0x40 + i * n + k, 1, true) = uint8_t(index[i] >> 8 * (type < 2 ? k : n - 1 - k));
+    call("GX2SetPrimitiveRestartIndex", {round & 4 ? 0xFFFFFFFF : 0xFFFF}); call("GX2DrawIndexedEx", {4, corners, type, STREAM + 0x40, base, 1});
+    const auto* p = s.screen();
+    check(p && !want.empty() && *p == want && s.bridge.last() && s.bridge.last()->draw.max_vertex == most, "a list of indices, form " + std::to_string(type));
+    const uint32_t bad = random() % corners;                         // and a restart inside of it is refused wherever it is
+    for (uint32_t k = 0, n = type & 1 ? 4 : 2; k < n; ++k) *ppc::span(STREAM + 0x40 + bad * n + k, 1, true) = 0xFF;
+    call("GX2SetPrimitiveRestartIndex", {type & 1 ? 0xFFFFFFFF : 0xFFFF}); call("GX2DrawIndexedEx", {4, corners, type, STREAM + 0x40, base, 1}); s.refused("restart inside primitive list");
+  }
+}
+// A texture that the game writes in every frame, while another one keeps its bytes and a third goes back and forth
+void written_every_frame() {
+  gfx::Card* const other = card;
+  std::string why;
+  const std::unique_ptr<gfx::Card> mine(card ? gfx::open_vulkan(why, true) : nullptr);     // its report is about these frames alone
+  card = mine.get();
+  constexpr uint32_t PAPER = 0x19080000, STILL = 0x19081000, TWO = 0x19082000;
+  Stage s;
+  auto paint = [](uint32_t at, uint32_t c) { for (uint32_t i = 0; i < 64; ++i) wr32(at + i * 4, ppc::swapped(c)); call("GX2Invalidate", {0x42, at, 256}); };
+  paint(STILL, B);
+  for (uint32_t frame = 0; frame < 40; ++frame) {
+    const uint32_t c = 0xFF0000FF | (frame * 6 + 3) << 16 | (255 - frame * 5) << 8, both = frame & 1 ? R : G;
+    paint(PAPER, c); paint(TWO, both);
+    for (const auto& [at, seen] : {std::pair{PAPER, c}, std::pair{STILL, uint32_t(B)}, std::pair{TWO, both}}) {
+      sampling(at, 0x1A, 2); textured_full(s);
+      const auto* p = s.screen();
+      check(p && std::all_of(p->begin(), p->end(), [&, want = seen](uint32_t x) { return x == ppc::swapped(want); }), "a texture written in every frame, frame " + std::to_string(frame));
+    }
+  }
+  if (card) check(card->report().find(", 0.00 textures sent into an old one") == std::string::npos, "old textures are used again");
+  card = other;
 }
 void reuse() {
   { Stage s; s.left(RED);                                            // draw into the first, then use it as a texture
@@ -2438,7 +2487,7 @@ int main(int argc, char** argv) {
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
            {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels},
-           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}}) {
+           {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}}) {
     const unsigned before = failures;
     run();
     if (failures != before) std::fprintf(stderr, "%s: %u failed\n", name, failures - before);

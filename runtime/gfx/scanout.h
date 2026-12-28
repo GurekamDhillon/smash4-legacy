@@ -852,14 +852,15 @@ private:
     if (dim > surface::D2_ARRAY) return true;                        // the sampler refuses it
     // Exactly what the sampler will read: a neighbour in memory must not be dragged along
     const surface::Shape shape{dim, 1 + (t[0] >> 19), latte::Sampler::is_line(t) ? 1 : 1 + (t[1] & 8191), slices, format, 0, mode, (t[0] & 128) != 0, false};
-    const auto top = surface::level(shape, 0);
+    const auto& levels = latte::Levels::of(shape, last < 14 ? last : 0, last && last < 14 && macro ? t[3] & 0x700 : 0);
+    const auto top = levels.level[0];                                // copies: storing a surface may look up others
     uint64_t from = 0, size = top.size;
     if (latte::Sampler::kind_of(t) == latte::Sampler::STACK && top.depth) {
       const uint32_t thick = aperture::Slice{top.pitch, top.height, 4, top.mode, 0, 0, 0, 0}.thickness(), first = (t[5] >> 4 & 0x1FFF) & ~(thick - 1), end = ((t[5] >> 17 & 0x1FFF) + thick) & ~(thick - 1);
       if (first < end && end <= top.depth) { from = top.size / top.depth * first; size = top.size / top.depth * (end - first); }
     }
-    const auto all = last && last < 14 ? surface::layout(shape, last + 1, 0, macro ? t[3] & 0x700 : 0) : surface::Layout{};
-    for (const auto& [at, much] : {std::pair<uint32_t, uint64_t>{(macro ? t[2] & ~2047u : t[2]) + (uint32_t)from, size}, {last ? t[3] & (macro ? ~2047u : ~0u) : 0u, all.mip_size}}) {
+    const auto below = levels.all.mip_size;
+    for (const auto& [at, much] : {std::pair<uint32_t, uint64_t>{(macro ? t[2] & ~2047u : t[2]) + (uint32_t)from, size}, {last ? t[3] & (macro ? ~2047u : ~0u) : 0u, below}}) {
       const uint32_t bytes = (uint32_t)std::min<uint64_t>(much, 1u << 28);
       if (!at || !bytes) continue;
       for (auto& c : colors_) if (c.s.address && touches(at, bytes, c.s.address, c.s.bytes())) { carried_ += c.other; c.lasting |= c.frame != swaps_; }

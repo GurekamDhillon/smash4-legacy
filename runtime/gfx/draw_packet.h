@@ -181,20 +181,31 @@ private:
     if (draw.count > 1048576 || !mapped(draw.indices, uint64_t(draw.count) * width))
       return problem(DrawIssue::IndexRange);
     const auto* data = ppc::span(draw.indices, draw.count * width, false);
-    bool any = false;
+    const Found f = width == 4 ? type < 2 ? find<uint32_t, false>(data) : find<uint32_t, true>(data) : type < 2 ? find<uint16_t, false>(data) : find<uint16_t, true>(data);
+    if (!f.any) return problem(DrawIssue::EmptyDraw);
+    const int64_t first = int32_t(draw.first);
+    if (f.low + first < 0 || f.high + first > UINT32_MAX) return problem(DrawIssue::IndexRange);
+    draw.max_vertex = uint32_t(f.high + first);
+    short_index_ = f.last && bindings.restart == 0xFFFFFFFF;
+    without_ = !short_index_ ? draw.max_vertex : f.others ? uint32_t(f.below + first) : 0;
+  }
+  // The smallest and the largest index besides restarts. last: some are FFFF. below: the largest without those, if there
+  // are others. No branches, so that the compiler can take many at once: a frame has hundreds of thousands.
+  struct Found { bool any, last, others; int64_t low, high, below; };
+  template <typename T, bool Swap> Found find(const uint8_t* data) const {
+    const T skip = T(bindings.restart);
+    const bool restarts = bindings.restart_set && bindings.restart == uint32_t(skip);
+    T low = T(~T(0)), high = 0, below = 0, any = 0, last = 0, others = 0;
     for (uint32_t i = 0; i < draw.count; ++i) {
-      const auto* p = data + i * width;
-      uint32_t index = 0;
-      for (uint32_t j = 0; j < width; ++j)
-        index = (index << 8) | p[type < 2 ? width - 1 - j : j];
-      if (bindings.restart_set && index == bindings.restart) continue;
-      const int64_t vertex = int64_t(index) + int32_t(draw.first);
-      if (vertex < 0 || vertex > UINT32_MAX) return problem(DrawIssue::IndexRange);
-      draw.max_vertex = std::max(draw.max_vertex, (uint32_t)vertex);
-      if (width == 2 && index == 0xFFFF && bindings.restart == 0xFFFFFFFF) short_index_ = true; else without_ = std::max(without_, (uint32_t)vertex);
-      any = true;
+      T index;
+      std::memcpy(&index, data + size_t(i) * sizeof(T), sizeof(T));
+      if constexpr (Swap) index = ppc::swapped(index);
+      const T counts = !restarts || index != skip ? T(~T(0)) : T(0);
+      const T short_one = sizeof(T) == 2 && index == T(~T(0)) ? counts : T(0), other = T(counts & ~short_one);
+      any |= counts; last |= short_one; others |= other;
+      low = std::min(low, T(index | T(~counts))); high = std::max(high, T(index & counts)); below = std::max(below, T(index & other));
     }
-    if (!any) problem(DrawIssue::EmptyDraw);
+    return {any != 0, last != 0, others != 0, int64_t(low), int64_t(high), int64_t(below)};
   }
   void targets() {
     bool any = false;

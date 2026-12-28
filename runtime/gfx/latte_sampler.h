@@ -13,6 +13,25 @@
 
 namespace gfx { class VulkanDraw; }
 namespace gfx::latte {
+// What surface.h works out for the levels 0 to `last` of a texture. A frame asks a thousand times for the same few sizes.
+struct Levels {
+  std::array<surface::Level, 14> level;
+  surface::Layout all{};                         // empty when there is only one level
+  static const Levels& of(const surface::Shape& s, uint32_t last, uint32_t swizzle) {
+    struct Entry { std::array<uint32_t, 11> key{}; Levels value; };
+    static thread_local std::array<Entry, 64> known;
+    const std::array<uint32_t, 11> key{s.dim, s.width, s.height, s.depth, s.format, s.aa, s.mode, uint32_t(s.for_depth) | uint32_t(s.for_screen) << 1, last, swizzle, 1};
+    uint32_t h = 0;
+    for (const uint32_t v : key) h = (h ^ v) * 0x9E3779B1u, h ^= h >> 15;
+    auto& e = known[h & 63];
+    if (e.key == key) return e.value;
+    e.value = {};
+    for (uint32_t i = 0; i <= last && i < e.value.level.size(); ++i) e.value.level[i] = surface::level(s, i);
+    if (last) e.value.all = surface::layout(s, last + 1, 0, swizzle);
+    e.key = key;
+    return e.value;
+  }
+};
 class Sampler {
   friend class gfx::VulkanDraw;
 public:
@@ -90,14 +109,15 @@ public:
     const unsigned first = t[4] >> 28, last = std::max(t[5] & 15, first);
     if (last > 13) return refuse("too many mipmaps");
     const surface::Shape shape{dim, width, height, cube() ? 6 : slices, format_, 0, mode, deep, false};
-    const auto top = surface::level(shape, 0);
-    if (top.pitch != pitch || top.pitch * block < width || top.height * block < height || top.mode != mode) return refuse("texture layout");
     // GX2 mixes bank and pipe bits into the address of a macro-tiled image. See texture() in os/gx2.cpp.
-    const bool macro = last && surface::macro_tiled(surface::level(shape, 1).mode);
-    const auto all = last ? surface::layout(shape, last + 1, 0, macro ? t[3] & 0x700 : 0) : surface::Layout{};
+    const bool macro = last && surface::macro_tiled(Levels::of(shape, last, 0).level[1].mode);
+    const auto& levels = Levels::of(shape, last, macro ? t[3] & 0x700 : 0);
+    const auto& top = levels.level[0];
+    if (top.pitch != pitch || top.pitch * block < width || top.height * block < height || top.mode != mode) return refuse("texture layout");
+    const auto& all = levels.all;
     for (unsigned mip = first; mip <= last; ++mip) {
       auto& to = levels_[mip - first];
-      const auto l = mip ? surface::level(shape, mip) : top;
+      const auto& l = levels.level[mip];
       const bool tiled = surface::macro_tiled(l.mode);
       const uint32_t given = mip ? t[3] : t[2], origin = mip ? (macro ? given & ~2047u : given) : (tiled ? given & ~2047u : given);
       const uint32_t base = origin + (mip > 1 ? all.offsets[mip - 1] : 0);
