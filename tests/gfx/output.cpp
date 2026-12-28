@@ -164,8 +164,8 @@ void depth() {
     s.left(RED, .25f); call("GX2SetColorControl", {0xCC, 0, 0, 1}); s.full(GREEN, .5f);
     s.expect(K, G, "depth is written with color writes off"); }
   { Stage s; call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused(gfx::explain(DrawIssue::DepthTarget)); }
-  { Stage s; depth_buffer(0x11); wr32(DEPTH + 0x78, 1); call("GX2SetDepthBuffer", {DEPTH});                // the second of several slices
-    call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("unsupported depth target"); }
+  { Stage s; depth_buffer(0x11); wr32(DEPTH + 0x7C, 2); call("GX2SetDepthBuffer", {DEPTH});                // two slices at once
+    call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("depth target with several slices"); }
   { Stage s; depth_buffer(0x11, 0, 2); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("no matching depth target"); }
 }
 void stencil() {
@@ -2295,7 +2295,7 @@ void three_corners() {
     each_pixel(s, closed ? "flat colors around a loop" : "flat colors along a strip", [&](uint32_t x, uint32_t y) { return x == 1 && y > 0 && y < 6 ? R : y == 6 && x > 0 && x < 6 ? G : x == 6 && y > 1 && y < 7 ? B : closed && y == 1 && x > 1 && x < 7 ? 0xFFFFFFFF : K; }); }
   { Stage s; flat({{4, 0}, {0, 0}, {0, 8}, {4, 8}}); draw(5, 4);        // red in the middle never shows. The first triangle is above the line from (0, 8) to (4, 0)
     each_pixel(s, "flat colors in a fan", [](uint32_t x, uint32_t y) { return x > 3 ? K : 2 * (x + .5f) + (y + .5f) < 8 ? G : 2 * (x + .5f) + (y + .5f) > 8 ? B : B; }); }
-  { Stage s; flat({{4, 0}, {4, 4}, {0, 4}, {0, 0}}); call("GX2SetPrimitiveRestartIndex", {0xFFFF}); set(STREAM + 0x40, {0x00000001, 0x0002FFFF, 0x00030001, 0x00020000});
+  { Stage s; flat({{4, 0}, {4, 4}, {0, 4}, {0, 0}}); call("GX2SetPrimitiveRestartIndex", {0xFFFF}); set(STREAM + 0x40, {0x00000001, 0x0002FFFF, 0x00010003, 0x00020000});
     call("GX2SetPolygonControl", {0, 0, 0, 0, 2, 2, 0, 0, 0}); call("GX2DrawIndexedEx", {5, 7, 4, STREAM + 0x40, 0, 1});
     const auto* p = s.screen(); check(p && same((*p)[1 * 8 + 3], G) && same((*p)[2 * 8], 0xFFFFFFFF), "two fans with flat colors"); }
   for (const uint32_t shape : {17u, 19u, 20u, 21u}) { Stage s; flat({{0, 0}, {0, 8}, {4, 0}, {4, 8}}); draw(shape, shape == 17 ? 3 : 4); s.refused("flat color of four corners or more"); }
@@ -2314,6 +2314,44 @@ void three_corners() {
   { Stage s; call("GX2SetPointSize", {}, {4, 2}); put({{4, 4}}, 0, 1, red); draw(1, 1); each_pixel(s, "a point of four by two pixels", [](uint32_t x, uint32_t y) { return x > 1 && x < 6 && y > 2 && y < 5 ? R : K; }); }
   { Stage s; call("GX2SetPointSize", {}, {4000, 4000}); put({{0, 0}}, 0, 1, red); draw(1, 1); s.expect(R, R, "a point of 4000 pixels"); }
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(MORE + i, 0);
+}
+// A row of depth buffers, as shadows of several distances use them: cleared and drawn one by one, then compared in one texture.
+void depth_slices() {
+  constexpr uint32_t PLACE = 0x1A000000, SPAN = 0x20000, FLAT = 11;
+  auto bind = [&](uint32_t dim, uint32_t format, uint32_t mode, uint32_t swizzle, uint32_t first, uint32_t slices) {
+    for (uint32_t i = 0; i < 0x100; i += 4) wr32(DEPTH + i, 0);
+    set(DEPTH, {dim, 32, 32, dim == surface::CUBE ? 6u : dim == surface::D2 ? 1u : 5u, 1, format, 0, 4, 0, 0, 0, 0, mode, swizzle << 8}); call("GX2CalcSurfaceSizeAndAlignment", {DEPTH}); wr32(DEPTH + 36, PLACE);
+    set(DEPTH + 0x74, {0, first, slices}); call("GX2InitDepthBufferRegs", {DEPTH}); };
+  auto look = [&](uint32_t dim, uint32_t format, uint32_t mode, uint32_t swizzle, float slice, float reference) {
+    for (uint32_t i = 0; i < 0x100; i += 4) wr32(TEX + i, 0);
+    set(TEX, {dim, 32, 32, dim == surface::CUBE ? 6u : 5u, 1, format, 0, 5, 0, 0, 0, 0, mode, swizzle << 8 | (swizzle ? 0x10000u : 0)}); set(TEX + 0x74, {0, 1, 0, dim == surface::CUBE ? 6u : 5u, 0x00010203}); call("GX2CalcSurfaceSizeAndAlignment", {TEX}); wr32(TEX + 36, PLACE);
+    call("GX2InitTextureRegs", {TEX}); call("GX2SetPixelTexture", {TEX, 0}); sampler_at("GX2SetPixelSampler", 0, 0, 2, 1); sampler_at("GX2SetPixelSampler", 1, 0, 2);
+    pixel_fetches({{BY_LEVEL, 1, 0 | 7u << 3 | 7u << 6 | 7u << 9, parts_of(0, 1, 2, 4), FLAT << 28}, {COMPARES_FIRST, 0, only(1, 0), parts_of(0, 1, 2, 3), FLAT << 28}});
+    code(PIXEL_CODE + 1, 1u << 15, DONE | END | (0 | 1u << 3 | 4u << 6 | 5u << 9)); set(TABLE, {2, 1, 0});
+    call("GX2SetDepthOnlyControl", {0, 0, 0}); call("GX2SetColorBuffer", {COLOR, 0}); floats(VIEW, {4, 4, -4, 4, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, SIDE, SIDE});
+    quad(0, 1, slice, reference); };
+  struct Kind { uint32_t format, mode, swizzle; };
+  for (const auto& k : {Kind{0x80E, 4, 0}, {0x80E, 2, 0}, {0x5, 4, 0}, {0x11, 4, 0}, {0x80E, 4, 3}, {0x80E, 8, 0}, {0x80E, 12, 0}}) {
+    const std::string name = ", format " + std::to_string(k.format) + ", tile mode " + std::to_string(k.mode) + ", turned by " + std::to_string(k.swizzle);
+    Stage s;
+    if (k.swizzle) { bind(surface::D2_ARRAY, k.format, k.mode, k.swizzle, 0, 1); }
+    bind(surface::D2_ARRAY, k.format, k.mode, k.swizzle, 0, 5); call("GX2ClearDepthStencilEx", {DEPTH, 0, k.format == 0x11 ? 3u : 1u}, {1});       // all five at once
+    for (uint32_t z = 0; z < 5; ++z) {
+      bind(surface::D2_ARRAY, k.format, k.mode, k.swizzle, z, 1); if (z == 3) call("GX2ClearDepthStencilEx", {DEPTH, 0, k.format == 0x11 ? 3u : 1u}, {.75}); call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 1});
+      floats(VIEW, {16, 16, -16, 16, .5f, .5f}); call("GX2SetViewportReg", {VIEW}); call("GX2SetScissor", {0, 0, 32, 32}); Stage::plain();
+      surface_at(SECOND, 0x1A, 4, IMAGE2, 2); set(SECOND + 4, {32, 32}); call("GX2CalcSurfaceSizeAndAlignment", {SECOND}); call("GX2InitColorBufferRegs", {SECOND}); call("GX2SetColorBuffer", {SECOND, 0});
+      s.left(RED, .1f * float(z + 1) + .01f); s.full(GREEN, .8f); }           // the second one only where nothing is nearer, and not in slice 3
+    for (uint32_t z = 0; z < 5; ++z) for (const bool nearer : {false, true}) {
+      const float far = z == 3 ? .75f : .8f, near = .1f * float(z + 1) + .01f;
+      look(surface::D2_ARRAY, k.format, k.mode, k.swizzle, float(z), nearer ? near - .05f : near + .05f);
+      auto red = [](float v) { return uint32_t(v * 255 + .5f) << 24; };
+      s.expect(red(near) | (nearer ? 0xFF0000u : 0) | 0xFF, red(far) | 0xFF00FF, "depth slice " + std::to_string(z) + name); } }
+  for (uint32_t i = 0; i < SPAN; i += 4) wr32(PLACE + i, 0);
+  { Stage s; bind(surface::CUBE, 0x80E, 4, 0, 0, 6); call("GX2ClearDepthStencilEx", {DEPTH, 0, 1}, {.5}); bind(surface::CUBE, 0x80E, 4, 0, 4, 1); call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 1});
+    s.left(RED, .4f); s.full(GREEN, .6f); s.expect(R, K, "one side of a cube as a depth buffer"); }
+  { Stage s; bind(surface::D2_ARRAY, 0x80E, 4, 0, 1, 2); call("GX2SetDepthBuffer", {DEPTH}); call("GX2SetDepthOnlyControl", {1, 1, 1}); s.full(RED); s.refused("depth target with several slices"); }
+  for (const auto& [dim, first, slices] : {std::tuple{surface::D2, 1u, 1u}, std::tuple{surface::D2_ARRAY, 4u, 2u}, std::tuple{surface::D2_ARRAY, 0u, 0u}}) { Stage s; bind(dim, 0x80E, 4, 0, first, slices); call("GX2ClearDepthStencilEx", {DEPTH, 0, 1}, {1}); s.refused("clear of a depth buffer without this slice"); }
+  { Stage s; bind(surface::D3, 0x80E, 4, 0, 0, 1); call("GX2ClearDepthStencilEx", {DEPTH, 0, 1}, {1}); s.refused("clear of a depth buffer that is not flat"); }
 }
 // The same for what random pictures cannot show: shapes with their own rules for turning bytes into colors.
 void memory_as_textures() {
@@ -2901,7 +2939,7 @@ int main(int argc, char** argv) {
   for (const auto& [name, run] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"depth", depth}, {"stencil", stencil}, {"blending", blending}, {"sides", sides}, {"limits", limits},
            {"conditional signs", conditional_signs}, {"extended inputs", extended_inputs}, {"scene history", scene_history},
-           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses}, {"three corners", three_corners},
+           {"reuse", reuse}, {"without a clear", without_clear}, {"formats", formats}, {"signs", signs}, {"coarse alpha", coarse_alpha}, {"small formats", small_formats}, {"cubes", cubes}, {"texture instructions", texture_instructions}, {"several targets", several_targets}, {"missing vertices", missing_vertices}, {"depth offset", depth_offset}, {"own depth", own_depth}, {"depth from memory", depth_from_memory}, {"shapes", shapes}, {"random lines", random_lines}, {"line modes", line_modes}, {"missing buffers", missing_buffers}, {"pieces", pieces}, {"slices", slices}, {"random textures", random_textures}, {"four texels", four_texels}, {"several samplers", several_samplers}, {"vertex textures", vertex_textures}, {"random uses", random_uses}, {"three corners", three_corners}, {"depth slices", depth_slices},
            {"mipmaps", mipmaps}, {"streams", streams}, {"chip memory", chip_memory}, {"shared memory", shared_memory}, {"whole surfaces", whole_surfaces}, {"memory in other forms", memory_in_other_forms}, {"memory as textures", memory_as_textures}, {"keep going", keep_going}, {"picture files", picture_files}, {"compiled programs", compiled_programs}, {"in a window", in_a_window}, {"a long match", a_long_match}, {"accounts", accounts}, {"presentation", presentation}, {"going back", going_back}, {"ten bits", ten_bits}, {"starting state", starting_state}, {"contexts", contexts}, {"one texel", one_texel}, {"index lists", index_lists}, {"written every frame", written_every_frame}, {"lines and textures", lines_with_textures}}) {
     const unsigned before = failures;
     run();
