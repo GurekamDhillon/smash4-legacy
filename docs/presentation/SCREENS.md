@@ -9,6 +9,7 @@ controller yet.
 ```cpp
 ScreenInfo info;
 info.stages = menus.stage_screen().offered();              // once stage select has been open
+info.stage = ...                                            // names from read_names(stages.txt). See TABLES.md
 info.fighter = [&](const std::string& id) { return fighters.name(id); };
 for (const Sprite& s : other_screen(preview(menus), info)) draw(s);
 ```
@@ -52,7 +53,6 @@ Some layers that exist are not used, because they say something the menus do not
 
 ## Still open
 
-- Names of the stages. The game has them in its text files, which nothing here reads yet, so the ID is shown.
 - Real controllers, a real renderer and the linked game.
 
 ## Checks

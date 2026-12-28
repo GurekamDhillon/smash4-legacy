@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from dump import Dump, Invalid, need
 import stages
+import tables
 import textures
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +51,8 @@ def stage_folder(args, folder):
         if kind == "melee" and picture:
             stages.write(folder / name / "legal", stages.geometry(*stages.legal(dump, stage), stage))
             (folder / name / "picture.nut").write_bytes(dump.read(picture))
+    names = tables.stage_names(dump, tables.messages(dump.read(tables.MESSAGES), tables.MESSAGES))
+    (folder / "stages.txt").write_text("s4-names-1\n" + "".join(f"{i}\t{n}\n" for i, n in names.items()), "utf-8", newline="\n")
     return folder
 
 

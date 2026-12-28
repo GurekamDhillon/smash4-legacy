@@ -57,6 +57,20 @@ inline std::vector<std::string> split(const std::string& line, char at) {
 }
 } // namespace files
 
+// Names to show by ID, such as the stages.txt of tools/presentation/tables.py. Empty if it is missing or damaged. An
+// ID without a name is shown as it is.
+inline std::map<std::string, std::string> read_names(const files::fs::path& path) {
+    std::map<std::string, std::string> names;
+    std::istringstream in(files::read(path));
+    std::string line;
+    if (!std::getline(in, line) || line != "s4-names-1") return {};
+    while (std::getline(in, line)) {
+        const auto parts = files::split(line, '\t');
+        if (parts.size() != 2 || parts[0].empty() || parts[1].empty() || !names.emplace(parts[0], parts[1]).second) return {};
+    }
+    return names;
+}
+
 // Both take the Legacy profile's folder. They make nothing in it until something is saved.
 struct FileOptions final : OptionStore {
     files::fs::path folder;

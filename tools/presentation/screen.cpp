@@ -8,7 +8,8 @@
 
 using namespace presentation;
 namespace {
-// The stages screen.py put in a folder: <stage>/picture.nut and <stage>/legal/. Replays are kept in memory.
+// The stages screen.py put in a folder: <stage>/picture.nut and <stage>/legal/, and stages.txt with the
+// names. Replays are kept in memory.
 struct Content final : StageCatalog, ReplayStore {
     files::fs::path folder;
     std::map<std::string, std::string> games;
@@ -72,6 +73,8 @@ int main(int count, char** words) {
     ScreenInfo info;
     info.stages = menus.stage_screen().offered();
     info.fighter = name;
+    const auto stage_names = read_names(content.folder / "stages.txt");
+    info.stage = [&](const std::string& id) { return stage_names.contains(id) ? stage_names.at(id) : id; };
     auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
     if (menus.place() == Place::Fighters && !screen.empty()) screen.push_back(fighter_status(preview(menus)));
     if (screen.empty()) return std::fputs("Nothing to draw. A game runs, or the outfit list changed.\n", stderr), 1;
