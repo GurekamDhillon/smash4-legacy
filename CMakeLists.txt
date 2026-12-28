@@ -118,7 +118,9 @@ if(S4_GENERATED)
   string(REPLACE ";" " " shown "${exact}")
   option(S4_LOCAL_HOT_UNITS "Tune five profiled generated units to this CPU for local experiments" OFF)
   if(S4_LOCAL_HOT_UNITS)
-    if(S4_BOOT_BUILD OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+    if(S4_BOOT_BUILD OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
+       NOT (CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64" OR
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$"))
       message(FATAL_ERROR "Local CPU comparison requires a native x86-64 optimized build")
     endif()
     # Specific to the current private generator layout. Keep all FP rules
