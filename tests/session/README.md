@@ -25,6 +25,7 @@ ctest --test-dir build/session --output-on-failure
 python tests/session/direct_session.py
 python tests/session/pair.py --compare --profile legacy --frames 300 --report build/legacy-ab.json
 python tests/session/pair.py --compare --profile vanilla --frames 300 --report build/vanilla-ab.json
+python tests/session/profile_matrix.py build/legacy-ab.json build/vanilla-ab.json
 python tests/session/pair.py --frames 300 --report build/session-check.json
 python tests/session/pair.py --profile vanilla --frames 300 --report build/vanilla-check.json
 ```
@@ -37,6 +38,18 @@ In the two-process test a different image on each side must fail setup
 with exit 4. Two identical non-fixture images must both fail validation
 with exit 5, including when the peer has left while setup ACKs drain.
 Neither failure may produce a success receipt.
+
+The offline profile comparison requires full runs on the same build and platform,
+with identical controller scripts, listener and test order. Repeat both commands
+with `--listener 1 --off-first` and fresh paths to reverse the host and order.
+It checks the delayed corrections, provisional input use, audio counts, paired
+actions, 80 ms rematch and landing events. Vanilla must have no Legacy actions.
+These are synthetic sessions. Retail parity and launcher switching remain separate.
+
+The defense_rewind test drives both controller slots through seven missing frames.
+It checks both a false prediction and a missed input for power shield, platform
+drop, floor tech and wall tech. It compares the corrected events to the reference,
+including on duplicate delivery, using a synthetic driver without sockets.
 
 ### Locating expensive network ticks
 

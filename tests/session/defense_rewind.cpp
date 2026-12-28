@@ -131,10 +131,121 @@ void trial(int victim, bool crouching, bool early) {
     tick();
     CHECK(published == end_frame && peer.counts().rewinds == 1);
 }
+enum class Route { Platform, Floor, Wall, Power };
+
+// Without hints the peer repeats neutral and misses the action. With hints
+// it speculates a phantom action which the authoritative history must undo.
+void delayed(int slot, Route route, bool phantom) {
+    MatchSetup cfg{};
+    cfg.rules.air_dodge_speed = 3;
+    for (auto& p : cfg.players) {
+        p.flick = .7f;
+        p.jump_buttons = os::PAD_X;
+    }
+    RuntimeAdapter direct;
+    CHECK(direct.start({},cfg) && corrected.start({},cfg));
+    mu_net::InputTransport tx, rx;
+    rx.set_accept_samples(phantom);
+    s4net::DriverPeer peer(1-slot);
+    std::array<Effects,end_frame+1> reference{}, speculative{};
+    auto event = [&](int n, const driver::Pads& pads) {
+        Events result{};
+        result[0].present = result[1].present = true;
+        auto& e = result[slot];
+        const auto& remote = pads.player[slot];
+        e.facing = slot ? -1 : 1;
+        if (route == Route::Platform) {
+            if (n >= 2 && n <= 4)
+                e.platform_drop = platform::Window{platform::Action::Squat,0,true,false,n == 2};
+        } else {
+            auto& f = e.defense;
+            f.pressure = remote.buttons & os::PAD_L ? 1.f : 0.f;
+            if (route == Route::Power && n >= 2 && n <= 6) {
+                f.guard = n == 2 ? defense_input::GuardCheck::Raise : defense_input::GuardCheck::Continue;
+                f.age = unsigned(n-2);
+            } else if (n == end_frame && route != Route::Power) {
+                f.contact = tech::Contact{route == Route::Floor ? tech::Surface::Floor :
+                                        slot ? tech::Surface::LeftWallHug : tech::Surface::RightWallHug};
+            }
+        }
+        return result;
+    };
+    auto check_effect = [&](const Effects& row, int n, bool action) {
+        const auto& effect = row[slot];
+        const auto& other = row[1-slot];
+        CHECK(!other.platform_pass && other.defense == defense_input::Result{});
+        CHECK(bool(effect.platform_pass) == (action && route == Route::Platform && n == 4));
+        if (effect.platform_pass)
+            CHECK(effect.platform_pass->vertical == -.5f && effect.platform_pass->tilt_age == 0xfe);
+        const auto& r = effect.defense;
+        CHECK(bool(r.contact) == ((route == Route::Floor || route == Route::Wall) && n == end_frame));
+        if (r.contact) {
+            using A = tech::Action;
+            const A expected = route == Route::Floor ? (action ? A::RollForward : A::MissFloor)
+                                                      : (action ? A::WallJump : A::MissWall);
+            CHECK(r.contact->action == expected && r.contact->facing == (slot ? -1 : 1));
+        }
+        CHECK(r.entered == (action && route == Route::Power && n == 2));
+        CHECK(bool(r.power) == (action && route == Route::Power && n >= 2 && n <= 6));
+        if (r.power) CHECK(r.power->reflect == (n < 4) && r.power->guard == (n < 6));
+    };
+    int published = 0;
+    auto tick = [&] {
+        CHECK(peer.tick(rx,[&](int n, const driver::Pads& pads) {
+            return corrected.tick(n-1,pads,event(n,pads),speculative[n]);
+        }, [](int){}, [&](int n) {
+            CHECK(++published == n);
+            check_effect(speculative[n],n,!phantom);
+            CHECK(speculative[n][slot].defense == reference[n][slot].defense);
+            CHECK(bool(speculative[n][slot].platform_pass) == bool(reference[n][slot].platform_pass));
+        }));
+    };
+    Packet packet, reply;
+    auto send = [&] { CHECK(!packet.empty() && rx.on_message(packet.data(),packet.size(),100,reply)); };
+    for (int n=1; n<=end_frame; ++n) {
+        Bytes command = stick();
+        if (n == 2)
+            command = route == Route::Platform ? stick(0,-1) :
+                      stick(0,0,0,os::PAD_L | (route == Route::Wall ? os::PAD_X : 0u));
+        if (route == Route::Floor && n == end_frame) command = stick(slot ? -1 : 1);
+        const auto remote = phantom ? stick() : command;
+        const auto own = stick();
+        driver::Pads pads{};
+        CHECK(host::pad_wire::unpack(own,pads.player[1-slot]) &&
+              host::pad_wire::unpack(remote,pads.player[slot]));
+        CHECK(direct.tick(n-1,pads,event(n,pads),reference[n]));
+        check_effect(reference[n],n,!phantom);
+        CHECK(rx.commit(n,own.data()) && tx.commit(n,remote.data()));
+        if (n == 1) {
+            tx.build_commit(1,packet);
+            send();
+        } else if (phantom && (n == 2 || n == 3 || n == end_frame)) {
+            tx.build_sample(n,command.data(),packet);
+            send();
+        }
+        tick();
+        CHECK(published == 1);
+        check_effect(speculative[n],n,phantom);
+    }
+    CHECK(!peer.counts().rewinds);
+    tx.build_commit(200,packet);
+    send();
+    tick();
+    CHECK(published == end_frame && peer.counts().rewinds == 1);
+    CHECK(peer.counts().largest == s4net::horizon && peer.counts().replayed == s4net::horizon);
+    send();
+    tick();
+    CHECK(published == end_frame && peer.counts().rewinds == 1);
+}
+
 }
 
 int main() {
     for (int victim : {0,1}) for (bool crouching : {false,true}) for (bool early : {false,true})
         trial(victim, crouching, early);
+    for (int slot : {0,1}) for (bool phantom : {false,true})
+        for (auto route : {Route::Platform,Route::Floor,Route::Wall,Route::Power})
+            delayed(slot,route,phantom);
+    std::puts("PASS 16 depth-seven platform, floor tech, wall jump and power guard corrections, synthetic driver");
     std::puts("PASS eight synthetic defense corrections across seven frames, both ports, crouch and early input on/off");
 }
