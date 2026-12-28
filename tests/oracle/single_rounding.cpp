@@ -2,6 +2,9 @@
 // clang++ -std=c++20 -O3 -ffp-contract=off -fno-strict-aliasing -Iruntime/ppc tests/oracle/single_rounding.cpp
 // Bit comparison with the original single rounding and multiplier helpers.
 #include <local_step_math.h>
+// Compare with the unmodified helpers even when the local option was passed.
+#undef madds
+#undef msubs
 #include <cfenv>
 #include <cstdio>
 #include <cstdlib>
@@ -24,7 +27,8 @@ using namespace ppc;
 unsigned checked;
 void compare(uint64_t raw) {
     const auto x = std::bit_cast<double>(raw);
-    if (bits(step_f25(x)) != bits(reference_factor(raw))) {
+    const auto factor = bits(reference_factor(raw));
+    if (bits(step_f25(x)) != factor || bits(step_factor(x)) != factor) {
         std::fprintf(stderr,"factor mismatch %016llx\n",(unsigned long long)raw);
         std::exit(1);
     }
@@ -37,6 +41,16 @@ void compare(uint64_t raw) {
         }
     }
     ++checked;
+}
+
+void mac(double a, double factor, double b) {
+    if (bits(step_mac<false>(a,factor,b)) != bits(madds(a,factor,b)) ||
+        bits(step_mac<true>(a,factor,b)) != bits(msubs(a,factor,b))) {
+        std::fprintf(stderr,"multiply-add mismatch %016llx %016llx %016llx\n",
+                     (unsigned long long)bits(a), (unsigned long long)bits(factor),
+                     (unsigned long long)bits(b));
+        std::exit(1);
+    }
 }
 }
 
@@ -53,6 +67,18 @@ int main() {
                 compare((head << 52) | frac);
         std::mt19937_64 random(613);
         for (int i=0; i<250000; ++i) compare(random());
+        for (int i=0; i<25000; ++i) {
+            const double a = std::bit_cast<double>(random());
+            const double b = std::bit_cast<double>(random());
+            const auto x = random();
+            mac(a,from_single(uint32_t(x)),b);
+            mac(a,std::bit_cast<double>(x),b);
+            mac(a,std::bit_cast<double>(x & 0xfffffffff0000000ull),b);
+        }
+        // Exact halfway values must still pass through the tie correction.
+        for (double x : {1.0, -1.0, 0.0, -0.0})
+            mac(1.0,x,0x1p-24);
+        mac(from_single(0x7f800001),from_single(0xff800042),from_single(0x7fc00007));
     }
     if (std::fesetround(original) != 0) return 2;
     std::printf("PASS %u inputs, both NI settings, four rounding modes\n",checked);

@@ -19,6 +19,11 @@ def require(ok, reason):
 
 
 def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False):
+    return _analyze(lines, reference, first, windows, stride, repeats,
+                    allow_cross_revision=allow_cross_revision)[0]
+
+
+def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision):
     require(windows > 0 and repeats > 0 and first >= 0 and stride >= 8 and
             windows * repeats <= 10000, "invalid diagnostic range")
     starts = range(first, first + windows * stride, stride)
@@ -129,14 +134,7 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
         summary["step_profile"] = by_step
     # Same nearest-rank rule as profile_replay.py. Pair fields before sorting:
     # seven also includes six captures, seven hashes and timer overhead.
-    ordered = sorted(r + s for r, s in zip(values["restore"], values["steps"]))
-    n = len(ordered)
-    def quantile(p):
-        return ordered[(n*p + 99)//100 - 1] / 1_000_000
-    summary["load_plus_seven_ms"] = dict(
-        samples=n, min=ordered[0]/1_000_000, p50=quantile(50), p95=quantile(95),
-        p99=quantile(99), max=ordered[-1]/1_000_000,
-        at_or_over_12=sum(ns >= LIMIT_NS for ns in ordered))
+    summary["load_plus_seven_ms"] = ranked_ms(r+s for r, s in zip(values["restore"], values["steps"]))
     # Keep the individual stage costs of the same trial together. An inert
     # prediction or a fast port must not disguise slow responsive corrections.
     summary["responsive_by_port"] = {}
@@ -162,12 +160,73 @@ def analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_re
     if totals:
         summary["slice_wall_percent"] = round(100*totals[1]/sum(values["steps"]),2)
         summary["top_slice_percent"] = [round(100*t/totals[1],2) for _,t in buckets[:5]]
+    return summary, values
+
+
+def ranked_ms(times):
+    ordered = sorted(times)
+    n = len(ordered)
+
+    def rank(p):
+        return ordered[(n*p - 1)//100] / 1_000_000
+
+    return dict(samples=n, min=ordered[0]/1_000_000, p50=rank(50), p95=rank(95),
+                p99=rank(99), max=rank(100), at_or_over_12=sum(x >= LIMIT_NS for x in ordered))
+
+
+def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False):
+    """Check six complete diagnostics, preserving their independent predictions and warmups."""
+    require(windows == 3 and first >= 0 and stride >= 23 and first + 2*stride + 8 <= 100000000
+            and 1 <= repeats <= 1000 and 6*repeats <= 10000, "invalid match sweep range")
+    require(len(lines) >= 2 and re.fullmatch(r"match sweep 1 [0-9A-F]{16} [0-9A-F]{16}", lines[0]) and
+            lines[-1] == "complete match sweep diagnostic only", "incomplete match sweep")
+    memory, script = lines[0].split()[-2:]
+    origin = int(bool(reference and reference[0] == PARTIAL))
+    require(reference[origin+4:origin+7] == [f"start_memory {memory}", f"script {script}", "start_time 0"],
+            "sweep start state or input script mismatch")
+    cursor = 1
+    starts = (first, first+7, first+10, first+15, first+stride, first+2*stride)
+    details = []
+    phases = {key: [] for key in FIELDS[:6]}
+    header = None
+    for start in starts:
+        end = lines.index("complete diagnostic only", cursor) + 1
+        block = lines[cursor:end]
+        cursor = end
+        report, values = _analyze(block, reference, start, 1, stride, repeats,
+                                  allow_cross_revision=allow_cross_revision)
+        offset = int(report["partial"])
+        expected = "held" if start == first+10 else "opposite_x"
+        require(report["prediction"] == expected, "wrong sweep prediction")
+        common = block[offset].removesuffix(" prediction=held")
+        if header is None:
+            header = common
+        require(common == header, "mixed sweep headers")
+        # Reference rows precede all trials. Slice totals, if present, come last.
+        require(all(row.startswith("reference ") for row in block[offset+1:offset+9]),
+                "misplaced sweep reference")
+        if "slice_wall_percent" in report:
+            tail = offset + 9 + 2*repeats*(2 if "step_profile" in report else 1)
+            require(block[tail].startswith("slices "), "misplaced sweep slices")
+        details.append(dict(start=start, **report))
+        for key in phases:
+            phases[key].extend(values[key])
+    require(cursor == len(lines)-1, "extra sweep rows")
+    summary = {key: details[0][key] for key in ("revision", "reference_revision", "cross_revision",
+                                               "revision_identified", "mode", "instrumented", "partial")}
+    for key in ("samples", "changed", "inert", "compared_points", "corrected_points"):
+        summary[key] = sum(row[key] for row in details)
+    # Pool raw trials, never window percentiles or rounded phase medians.
+    summary["load_plus_seven_ms"] = ranked_ms(r+s for r, s in zip(phases["restore"], phases["steps"]))
+    summary["phase_ms"] = {key: ranked_ms(values) for key, values in phases.items()}
+    summary["by_start"] = details
     return summary
 
 
 if __name__ == "__main__":
     import json
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--match-sweep", action="store_true", help="check all six match sweep windows")
     parser.add_argument("--allow-cross-revision", action="store_true",
                         help="compare different revisions explicitly and label the result")
     for key in ("log", "reference"):
@@ -176,9 +235,10 @@ if __name__ == "__main__":
         parser.add_argument(key, type=int)
     args = parser.parse_args()
     try:
-        print(json.dumps(analyze(args.log.read_text().splitlines(), args.reference.read_text().splitlines(),
-                                 args.first, args.windows, args.stride, args.repeats,
-                                 allow_cross_revision=args.allow_cross_revision)))
+        reader = analyze_sweep if args.match_sweep else analyze
+        print(json.dumps(reader(args.log.read_text().splitlines(), args.reference.read_text().splitlines(),
+                                args.first, args.windows, args.stride, args.repeats,
+                                allow_cross_revision=args.allow_cross_revision)))
     except (ValueError, OSError) as exc:
         print(str(exc),file=sys.stderr)
         sys.exit(1)

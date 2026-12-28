@@ -69,6 +69,49 @@ def inventory(actor, names, ids, commands):
     return families, excluded, custom
 
 
+# Restrict article checks to known namespaces. A matching weapon animation,
+# motion and game script do not establish invocation by the fighter.
+ARTICLES = {("rosetta", "specials"): "tico", ("wario", "specialairsbump"): "wariobike"}
+
+
+def article_link(actor, article, label, read):
+    base = f"fighter/{actor}/"
+    directory = base + f"script/animcmd/weapon/{article}/"
+    names = animation_names(read(base + f"motion/{article}/main.pac"))
+    key = crc(label)
+    expected = f"fit{actor}{article}maind01{label}.omo".encode("ascii")
+    table = read(directory + "motion.mtable")
+    ids = [v for v, in struct.iter_unpack(">I", table)]
+    commands = scripts(read(directory + "game.bin"))
+    if names.get(expected) != [True] or ids.count(key) != 1 or key not in commands:
+        return False
+    probe(commands[key])
+    return True
+
+
+def unresolved(actor, labels, ids, params, commands, read):
+    """Classify one unresolved family. Never select an ambiguous motion."""
+    need("linked" not in labels.values(), "unexpected linked family")
+    if not labels:
+        return "no_canonical_animation"
+    duplicates = []
+    for label, state in labels.items():
+        key = crc(label)
+        article = ARTICLES.get((actor, label))
+        if article and state == "no_body_script" and article_link(actor, article, label, read):
+            return "separate_weapon_link"
+        if state == "duplicate_motion" and key in commands:
+            fields = [struct.unpack("6b", params[14+12*i:26+12*i:2])
+                      for i, motion in enumerate(ids) if motion == key]
+            need(len(fields) > 1, "expected multiple motion rows")
+            duplicates.append(len(set(fields)) == 1)
+    if duplicates:
+        return "duplicate_motion_with_script_equal_fields" if all(duplicates) else "duplicate_motion_with_script_different_fields"
+    if "no_body_script" in labels.values():
+        return "motion_without_body_script"
+    return "no_unique_motion"
+
+
 def compare(families, ids, params, commands, ticks, command_rows):
     labels = {label + suffix for rows in families.values() for label in rows for suffix in SUFFIXES}
     rows = {name: row for name, row in ticks.items() if name.startswith("Special")}
@@ -111,6 +154,7 @@ def audit(game, update, reference):
 
     totals, excluded, custom = Counter(), Counter(), Counter()
     by_family = {}
+    review = Counter()
     anchors = None
     complete = 0
     for actor in roster.outfits.NAMES:
@@ -137,10 +181,13 @@ def audit(game, update, reference):
             state = "empty" if not labels else "linked" if "linked" in labels.values() else "unlinked"
             by_family.setdefault(family, Counter())[state] += 1
             linked += state == "linked"
+            if state != "linked":
+                review[unresolved(actor, labels, ids, params, commands, read)] += 1
         complete += linked == 8
     need(anchors is not None, "missing reference actor")
     return dict(fighters=len(roster.outfits.NAMES), fighters_with_links_in_all_eight=complete,
                 stock_labels=totals, stock_families=by_family, excluded=excluded,
+                unresolved_families=review,
                 custom_candidates=custom, reference=anchors, gameplay_accepted=False)
 
 

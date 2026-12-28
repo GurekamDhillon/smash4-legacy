@@ -51,6 +51,42 @@ class SpecialTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.inventory("fox", {anim("d00specialn"): headers}, [key], {key: script})
 
+    def test_duplicate_rows_never_grant_a_stock_link(self):
+        key = check.crc("speciallw")
+        ids, commands = [key, key], {key: SCRIPT}
+        families, _, _ = check.inventory("fox", {anim("d03speciallw"): [True]}, ids, commands)
+        labels = families["speciallw"]
+        params = bytearray(37)
+        self.assertEqual(check.unresolved("fox", labels, ids, params, commands, None),
+                         "duplicate_motion_with_script_equal_fields")
+        params[36] = 255
+        self.assertEqual(check.unresolved("fox", labels, ids, params, commands, None),
+                         "duplicate_motion_with_script_different_fields")
+        self.assertEqual(labels, {"speciallw": "duplicate_motion"})
+        self.assertEqual(check.unresolved("fox", labels, ids, params, {}, None), "no_unique_motion")
+
+    def test_separate_weapon_link_requires_exact_sources(self):
+        key = check.crc("specials")
+        label = {"specials": "no_body_script"}
+        name = b"fitrosettaticomaind01specials.omo\0"
+        blob = struct.pack(">4s6I", b"KCAP", 0, 1, 0, 28, 28+len(name), 4) + name + b"OMO "
+        weapon = "fighter/rosetta/script/animcmd/weapon/tico/"
+        motion = "fighter/rosetta/motion/tico/main.pac"
+        inputs = {motion: blob, weapon+"motion.mtable": struct.pack(">I", key),
+                  weapon+"game.bin": b"ACMD\0\0\0\2"+struct.pack(">4I", 1, 0, key, 24)+SCRIPT}
+        def review(files):
+            return check.unresolved("rosetta", label, [key], b"", {}, files.__getitem__)
+        self.assertEqual(review(inputs), "separate_weapon_link")
+        self.assertEqual(label["specials"], "no_body_script")
+        for path, value in ((motion, blob.replace(b"d01", b"d02")),
+                            (weapon+"motion.mtable", inputs[weapon+"motion.mtable"]*2),
+                            (weapon+"game.bin", inputs[weapon+"game.bin"][:16]+bytes(4)+inputs[weapon+"game.bin"][20:])):
+            self.assertEqual(review({**inputs, path: value}), "motion_without_body_script")
+        self.assertEqual(check.unresolved("fox", label, [key], b"", {}, None), "motion_without_body_script")
+        self.assertEqual(check.unresolved("fox", {}, [], b"", {}, None), "no_canonical_animation")
+        with self.assertRaises(ValueError):
+            check.unresolved("fox", {"specials": "linked"}, [key], b"", {}, None)
+
     def test_reference_integrity(self):
         labels = ["SpecialN", "SpecialN_C2", "SpecialN_C3"]
         ids = [check.crc(name.lower()) for name in labels]

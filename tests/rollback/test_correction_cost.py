@@ -192,5 +192,103 @@ class CorrectionTests(unittest.TestCase):
             seq[i] = before
 
 
+class SweepTests(unittest.TestCase):
+    def setUp(self):
+        self.starts = (3000, 3007, 3010, 3015, 3023, 3046)
+        rows = [f"{i} {i-1}" + " 0000000000000000"*4 for i in range(3000, 3054)]
+        self.trace = [cost.PARTIAL, "s4 frame log 1", "revision aabbcc0", "build clang", "platform windows",
+                      "start_memory 0000000000000001", "script 0000000000000002", "start_time 0", "from 3000",
+                      "frames 3054", "system_functions_missing 0", "frame pictures memory threads drawn heard",
+                      *rows, "restores 1 different 0", "complete"]
+        self.blocks = []
+        for start in self.starts:
+            prediction = " prediction=held" if start == 3010 else ""
+            self.blocks.append([cost.PARTIAL, "correction diagnostic revision=aabbcc0 mode=VERIFY slices=0 ns"
+                                + prediction,
+                                *["reference "+rows[i-3000] for i in range(start, start+8)],
+                                f"cost {start} 1 1 0 100 100 11999899 100 12000200 12000300 26 20 7",
+                                f"cost {start} 2 1 1 100 100 11999900 100 12000200 12000300 26 20 7",
+                                "complete diagnostic only"])
+
+    def log(self):
+        return ["match sweep 1 0000000000000001 0000000000000002", *[row for block in self.blocks for row in block],
+                "complete match sweep diagnostic only"]
+
+    def read(self, lines=None, **kwargs):
+        return cost.analyze_sweep(self.log() if lines is None else lines, self.trace, 3000, 3, 23, 1, **kwargs)
+
+    def test_pool_trials_and_separate_predictions(self):
+        s = self.read()
+        self.assertTrue(s["partial"])
+        self.assertEqual([row["start"] for row in s["by_start"]], list(self.starts))
+        self.assertEqual(s["by_start"][2]["prediction"], "held")
+        self.assertEqual((s["samples"], s["changed"], s["compared_points"], s["corrected_points"]),
+                         (12, 6, 96, 48))
+        self.assertEqual(s["load_plus_seven_ms"], dict(samples=12, min=11.999999, p50=11.999999,
+                         p95=12.0, p99=12.0, max=12.0, at_or_over_12=6))
+        self.assertEqual(s["phase_ms"]["steps"]["p50"], 11.999899)
+        self.assertEqual(s["phase_ms"]["seven"]["at_or_over_12"], 12)
+        self.trace.pop(0)
+        for block in self.blocks:
+            block.pop(0)
+        self.assertFalse(self.read()["partial"])
+
+    def test_bounds_and_framing(self):
+        log = self.log()
+        for args in ((3000, 2, 23, 1), (3000, 3, 22, 1), (99999947, 3, 23, 1), (3000, 3, 23, 1001)):
+            with self.assertRaisesRegex(ValueError, "sweep range"):
+                cost.analyze_sweep(log, self.trace, *args)
+        for bad in (log[1:], log[:-1], log + [""], log[:-1] + self.blocks[0] + log[-1:],
+                    log[:1] + log[14:], log[:1] + self.blocks[1] + self.blocks[0] + log[27:]):
+            with self.assertRaises(ValueError):
+                self.read(bad)
+
+    def test_start_state_script_and_time_are_bound_to_reference(self):
+        for index in (5, 6, 7):
+            with self.subTest(index=index):
+                original = self.trace[index]
+                self.trace[index] = original[:-1] + "9"
+                with self.assertRaisesRegex(ValueError, "start state"):
+                    self.read(allow_cross_revision=True)
+                self.trace[index] = original
+
+    def test_independent_reference_and_build_identity(self):
+        self.trace[2] = "revision other"
+        with self.assertRaisesRegex(ValueError, "revisions differ"):
+            self.read()
+        self.assertTrue(self.read(allow_cross_revision=True)["cross_revision"])
+        for i, line, replacement in ((1, 1, "correction diagnostic revision=other mode=VERIFY slices=0 ns"),
+                                     (4, 1, self.blocks[4][1].replace("VERIFY", "WATCH")),
+                                     (2, 1, self.blocks[0][1]), (5, 1, self.blocks[2][1]),
+                                     (1, 0, ""), (5, 9, self.blocks[5][9][:-1]+"A")):
+            old = self.blocks[i][line]
+            self.blocks[i][line] = replacement
+            with self.assertRaises(ValueError):
+                self.read(allow_cross_revision=True)
+            self.blocks[i][line] = old
+
+    def test_profile_and_slice_consistency(self):
+        for block in self.blocks:
+            block[1] = block[1].replace("slices=0 ns", "slices=1 ns steps=7")
+            for port in (2, 1):
+                start = block[10][5:9]
+                block.insert(10+port, f"steps {start} {port} 1 " + "1 "*6 + str(11999892+port) + " 0"*7)
+            block[-1:-1] = ["slices 14 180", "bucket 2 00000000 00000000 11 100"]
+        self.assertTrue(self.read()["instrumented"])
+        block = self.blocks[-1]
+        block[1] = block[1].replace(" steps=7", "")
+        del block[13], block[11]
+        with self.assertRaisesRegex(ValueError, "mixed sweep"):
+            self.read()
+        for block in self.blocks[:-1]:
+            block[1] = block[1].replace(" steps=7", "")
+            del block[13], block[11]
+        block = self.blocks[-1]
+        block[1] = block[1].replace("slices=1", "slices=0")
+        del block[-3:-1]
+        with self.assertRaisesRegex(ValueError, "mixed sweep"):
+            self.read()
+
+
 if __name__ == "__main__":
     unittest.main()
