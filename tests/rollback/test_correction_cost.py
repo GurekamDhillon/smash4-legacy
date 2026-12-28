@@ -294,6 +294,16 @@ class SweepTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.read(bad)
 
+    def test_old_logs_stay_diagnostic_and_version_two_requires_build(self):
+        log = self.log()
+        legacy = self.read(log)
+        v2 = log[0].replace("sweep 1 ", "sweep 2 ")
+        # A diagnostic comparison can intentionally use a different configuration.
+        self.assertEqual(self.read([v2 + " build clang config=Debug", *log[1:]]), legacy)
+        for header in (log[0] + " build clang", v2, v2 + " build ", v2.replace("sweep 2 ", "sweep 3 ")):
+            with self.subTest(header=header), self.assertRaises(ValueError):
+                self.read([header, *log[1:]])
+
     def test_start_state_script_and_time_are_bound_to_reference(self):
         for index in (5, 6, 7):
             with self.subTest(index=index):

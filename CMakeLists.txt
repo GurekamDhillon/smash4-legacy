@@ -161,8 +161,7 @@ if(S4_GENERATED)
       endif()
     endif()
   endif()
-  target_compile_definitions(correction_cost PRIVATE
-    S4_REVISION="${S4_REVISION}" S4_COST_DIGEST_MODE="${S4_PAGE_DIGEST_MODE}")
+  target_compile_definitions(correction_cost PRIVATE S4_COST_DIGEST_MODE="${S4_PAGE_DIGEST_MODE}")
   if(S4_PROFILE_SLICES)
     set_property(SOURCE "${rt}/sched/scheduler.cpp" APPEND PROPERTY COMPILE_DEFINITIONS S4_PROFILE_SLICES)
     target_compile_definitions(correction_cost PRIVATE S4_PROFILE_SLICES)
@@ -198,8 +197,8 @@ if(S4_GENERATED)
     string(APPEND shown " -DS4_CHECK_RETURNS")
   endif()
   set_source_files_properties("${rt}/driver/headless.cpp" "tests/rollback/peer_trial.cpp"
-    "tests/rollback/rollback_trial.cpp" PROPERTIES COMPILE_DEFINITIONS
-    "S4_REVISION=\"${S4_REVISION}\";S4_BUILD=\"clang ${CMAKE_CXX_COMPILER_VERSION} ${shown}\"")
+    "tests/rollback/rollback_trial.cpp" "tests/rollback/correction_cost.cpp" PROPERTIES COMPILE_DEFINITIONS
+    "S4_REVISION=\"${S4_REVISION}\";S4_BUILD=\"clang ${CMAKE_CXX_COMPILER_VERSION} config=$<CONFIG> ${shown}\"")
   foreach(t ${programs})
     target_link_libraries(${t} PRIVATE content)
     if(WIN32)

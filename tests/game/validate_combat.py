@@ -101,7 +101,7 @@ def main():
                "peer_controls", "launch_decay", "air_launch_replay", "attack_modifiers", "hit_replay",
                "air_drift", "air_jump",
                "shffl", "dash_dance", "training_feedback", "shield", "platform_drop",
-               "tech_contact", "power_shield", "defense_replay", "ground_evade", "ledge", "amsah"]
+               "tech_contact", "power_shield", "defense_replay", "ground_evade", "ledge", "amsah", "support"]
     if args.sources:
         targets.extend(["roster_pairs", "roster_motion"])
     build = ROOT / "build"

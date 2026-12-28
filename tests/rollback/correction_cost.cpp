@@ -281,8 +281,14 @@ int main(int argc, char** argv) {
     if (!sweep) header(hold);
     if (!driver::start(argv[1],opts)) return 1;
     if (sweep) {
+#ifdef S4_BUILD
+        std::printf("match sweep 2 %016llX %016llX build %s\n", (unsigned long long)driver::hashes().memory,
+                    (unsigned long long)script.id, S4_BUILD);
+#else
+        // Older standalone configurations are usable for diagnostics only.
         std::printf("match sweep 1 %016llX %016llX\n", (unsigned long long)driver::hashes().memory,
                     (unsigned long long)script.id);
+#endif
     }
     // The last replay captures all eight *corrected* states. Reuse those
     // checkpoints where the input-transition probes overlap. The consumer

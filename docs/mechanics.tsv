@@ -15,7 +15,8 @@ double-jump	fixture	air_jump.exercise	jump->velocity.vx == vx	Ordinary second ju
 air-drift	fixture	air_drift.seat_and_replay	drift_acceleration	Ordinary falling, both seats and seven corrected input ticks
 normal-fall fast-fall	fixture	fall.exercise	fall->vertical == -stats.fast_fall_velocity	Vertical speed and descent eligibility
 air-dodge	fixture	techniques.slides	Land::Special	Remove actionable air dodges, test special landing only
-wavedash-left wavedash-right waveland floor-contact	fixture	techniques.slides	Land::Wavedash : Land::Waveland	Both directions and contact events, collision geometry open
+wavedash-left wavedash-right waveland	fixture	techniques.slides	Land::Wavedash : Land::Waveland	Both directions and contact events, collision geometry open
+floor-contact	fixture	support.floor_contact	hit->x == x && hit->y == y	Point feet on synthetic flat and sloped segments, no game collision data
 platform-drop shield-drop	fixture	platform_drop.exercise	result->vertical == -.5f	Squat timer and held guard eligibility. Stage pass-through and drift remain external
 rar turn-priority	fixture	runtime_adapter.dash_links	Turn::ReverseJump	Reverse aerial rush and jump priority
 b-reverse wavebounce	fixture	gesture_fixture.gestures	out[i].facing == (bounce ? face : -face)	Reversible specials only, momentum and facing
@@ -51,12 +52,13 @@ missed-tech	fixture	defense_replay.test	Action::MissFloor	Missing and locked-out
 wall-tech	fixture	defense_replay.test	Action::WallJump	Wall entry and jump decisions. Real wall contacts open
 ledge-hog	fixture	ledge.occupancy	!catch_facing(occupied,{},0)	Connected active holder blocks entry. No simultaneous claim test
 ledge-options	fixture	ledge.options	w.remaining == duration	Ledge wait duration and option decisions. No live invulnerability proof
-ledge-dash ledgedash-timing	gap	-	-	Regrab rules, launch and intangibility
+ledge-dash ledgedash-timing	fixture	support.ledgedash	corrected.ground_speed == straight.ground_speed	Drop, jump and corrected dodge over a static lip with supplied timing, real actionable protection open
 auto-l-cancel	fixture	l_cancel.lag_and_edges	!automatic.manual()	Automatic by default, exclude genuine autocancel landings
 landing-neutral landing-forward landing-back landing-up landing-down	fixture	rule_fixture.verify	result[i].landing_lag == expected	All five aerials on both ports
 shffl	fixture	shffl.exercise	first.fall->entered == fast	Short hop, injected aerial opportunity, fast fall and landing through replay
 defense-fixture	fixture	defense_cases.exercise	adapter.corrected	Restored launch and shield events
 landing-fixture manual-l-cancel	fixture	roster_pairs.run	manual && !hit ? full	Manual per player, miss keeps full lag and Vanilla bypasses
 l-cancel-feedback	fixture	l_cancel.feedback_and_rollback	left.flash() == (scale ? green	Green success and red miss after restore
-asdi-floor amsah-tech slideoff	gap	-	-	Floor contact, collision and tech interaction
+asdi-floor amsah-tech	fixture	amsah.verify	f.defense.contact->action == (r.success ? tech::Action::InPlace : tech::Action::MissFloor)	Down shift and tech with host-supplied contact, real floor handling open
+slideoff	fixture	support.slideoff	f.hitstun_ticks == stun-t	Ordinary hitstun across synthetic support loss, live transitions unverified
 multihit-defense throw-launch defense-ab	gap	-	-	Escape balance, throw steering and playtest review

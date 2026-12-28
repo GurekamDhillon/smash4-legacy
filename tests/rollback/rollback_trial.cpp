@@ -2,6 +2,7 @@
 // Consume an independent headless trace. Run through verify.py, which validates
 // every reference row and requires two independent processes before this one.
 #include "../../runtime/driver/script.h"
+#include "../../runtime/state/save.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -182,6 +183,8 @@ void run(const Trace& t, const std::vector<Pads>& inputs) {
     }
     if (!changed || compared != t.count || endpoints != t.count || guessed != t.count * depth ||
         samples.size() != t.count) fail(t.from, "summary", "incomplete-or-inert");
+    // A fallback in this process is not covered by either straight run.
+    if (state::stats.digest_fallback) fail(t.from, "summary", "digest-fallback");
     std::sort(samples.begin(), samples.end());
     const auto percentile = [&](unsigned p) { return samples[(samples.size() * p + 99) / 100 - 1]; };
     const auto over = samples.end() - std::lower_bound(samples.begin(), samples.end(), 12.);

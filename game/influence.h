@@ -43,6 +43,11 @@ public:
         shift.begin(stick_at_impact);
         pending = true;
     }
+    // A pad change cannot cancel a fighter's pending launch. Treat the
+    // replacement's initial direction as held, not a new SDI flick.
+    constexpr void rebind(Stick current) {
+        if (pending) shift.begin(current);
+    }
     constexpr Stick tick(Stick main, bool sdi_allowed = true) {
         return shift.during(main, sdi_allowed);
     }

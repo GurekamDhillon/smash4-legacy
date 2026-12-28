@@ -220,15 +220,33 @@ def execute(args):
     require(summary.get("reference_kind") == "straight-no-restores" and summary["partial"] is False and summary["instrumented"] is False
             and summary["revision_identified"] is True and summary["cross_revision"] is False
             and summary["revision"] == result["headless"]["revision"]
+            and isinstance(summary.get("build"), str) and summary["build"].strip()
+            and summary["build"] == result["headless"].get("build")
             and summary["samples"] == 60 and summary["compared_points"] == 480,
             "incomplete sweep")
+    require(type(summary.get("changed")) is int and type(summary.get("inert")) is int
+            and 0 <= summary["changed"] <= 60 and summary["inert"] == 60 - summary["changed"],
+            "invalid sweep responsiveness")
+    # Keep the narrow timing separate from the continuous seven-step
+    # correction and the correction plus the next forward frame.
+    phases = summary["phase_ms"]
+    times = (summary["load_plus_seven_ms"], phases["seven"], phases["full"])
+    try:
+        for stats in times:
+            verify.validate_timings(stats, 60)
+    except verify.Failed as exc:
+        raise ValueError("invalid sweep timing") from exc
+    for key in ("p50", "p95", "p99", "max", "at_or_over_12"):
+        require(times[0][key] <= times[1][key] <= times[2][key], "inconsistent sweep phases")
     def public_times(values):
         return {key: values[key] for key in ("samples","min","p50","p95","p99","max","at_or_over_12")
                 if type(values.get(key)) in (float,int)}
     return dict(scope=job["scope"], short_diagnostic=job["short_diagnostic"],
                 reference_kind=summary["reference_kind"], task7_accepted=False, confirmed=result["confirmed"], revision=summary["revision"],
                 changed_draws=result["changed_draws"], trial_ms=public_times(result["load_plus_seven_ms"]),
-                responsive_sweep=summary["changed"], sweep_ms=public_times(summary["load_plus_seven_ms"]))
+                responsive_sweep=summary["changed"], inert_sweep=summary["inert"],
+                sweep_ms=public_times(summary["load_plus_seven_ms"]),
+                phase_ms={name:public_times(phases[name]) for name in ("seven","full")})
 
 
 if __name__ == "__main__":

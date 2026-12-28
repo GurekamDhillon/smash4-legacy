@@ -83,17 +83,32 @@ class RouteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan(last=73)
 
+    def test_failed_verifier_cannot_feed_sweep(self):
+        # A digest fallback makes the native trial exit before its summary.
+        self.plan()
+        failure = route.subprocess.CalledProcessError(1, ["verify.py"], stderr=b"field=digest-fallback")
+        with patch.object(route.subprocess, "run", side_effect=failure) as launch:
+            with self.assertRaises(route.subprocess.CalledProcessError):
+                route.execute(self.args)
+        launch.assert_called_once()
+        self.assertIn("--evidence", launch.call_args.args[0])
+        self.assertTrue(launch.call_args.kwargs["check"])
+
     def test_private_execution_and_bad_sweep(self):
         output = self.root / self.args.out
         self.plan()
         report = dict(scope="external-unverified", archive_supplied=True, depth=7,
                       task7_accepted=False, first_confirmed=20, last_confirmed=10019,
                       straight_processes=2, differences=0, confirmed=10000,
-                      replayed_endpoints=10000, headless={"revision":"abc"},
+                      replayed_endpoints=10000, headless={"revision":"abc","build":"clang config=Release"},
                       changed_draws=12, load_plus_seven_ms={"max":30,"private":str(self.root)})
+        def times(maximum, misses):
+            return dict(samples=60, min=1, p50=6, p95=9, p99=maximum, max=maximum,
+                        at_or_over_12=misses, private=str(self.root))
         summary = dict(reference_kind="straight-no-restores", partial=False, instrumented=False, revision_identified=True,
-                       cross_revision=False, revision="abc", samples=60, compared_points=480,
-                       changed=60, load_plus_seven_ms={"max":20})
+                       cross_revision=False, revision="abc", build="clang config=Release",
+                       samples=60, compared_points=480, changed=48, inert=12,
+                       load_plus_seven_ms=times(11,0), phase_ms={"seven":times(12,1),"full":times(15,2)})
 
         def run(argv, **options):
             self.assertTrue(options["check"])
@@ -112,18 +127,25 @@ class RouteTests(unittest.TestCase):
             self.assertFalse(result["task7_accepted"])
             self.assertEqual(result["trial_ms"]["max"],30)
             self.assertEqual(result["reference_kind"],"straight-no-restores")
+            self.assertEqual((result["responsive_sweep"],result["inert_sweep"]),(48,12))
+            self.assertEqual(result["sweep_ms"]["at_or_over_12"],0)
+            self.assertEqual(result["phase_ms"]["seven"]["at_or_over_12"],1)
+            self.assertEqual(result["phase_ms"]["full"]["at_or_over_12"],2)
             self.assertNotIn(str(self.root),json.dumps(result))
-            self.args.out = "private/mismatch"
-            output = self.root / self.args.out
-            summary["revision"] = "other"
-            with self.assertRaisesRegex(ValueError,"incomplete sweep"):
-                route.execute(self.args)
+            for field, bad, reason in (("revision","other","incomplete sweep"),
+                                       ("build","clang config=Debug","incomplete sweep"),
+                                       ("inert",11,"responsiveness"),
+                                       ("phase_ms",{"seven":times(13,1),"full":times(11,0)},"inconsistent sweep phases")):
+                self.args.out = "private/mismatch-"+field
+                output = self.root / self.args.out
+                with patch.dict(summary,{field:bad}), self.assertRaisesRegex(ValueError,reason):
+                    route.execute(self.args)
             self.args.out = "private/short"
             output = self.root / self.args.out
             report["confirmed"] = 9999
             with self.assertRaisesRegex(ValueError,"incomplete trial"):
                 route.execute(self.args)
-            self.assertEqual(launched.call_count,7)
+            self.assertEqual(launched.call_count,16)
 
     def test_separate_proof_cannot_alias_input(self):
         proof = self.root/"private/alias"
@@ -159,7 +181,7 @@ class RouteTests(unittest.TestCase):
                           f"load_plus_seven_ms n={n} p50=1.0 p95=2.0 p99=3.0 max=3.0 at_or_over_12=0",n))
         receipt = out/"result.json"
         receipt.write_text(json.dumps(report))
-        sweep = ["match sweep 1 0000000000000001 0000000000000002"]
+        sweep = ["match sweep 2 0000000000000001 0000000000000002 build clang"]
         for i in (21,28,31,36,44,67):
             sweep.append("correction diagnostic revision=aabbcc0 mode=WATCH slices=0 ns"+
                          (" prediction=held" if i==31 else ""))
@@ -175,6 +197,14 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(parsed,trace)
         result = read(parsed)
         self.assertEqual(result["reference_kind"],"straight-no-restores")
+        self.assertEqual(result["build"],"clang")
+        header = sweep[0]
+        for bad in (header.replace("clang","other"), header.replace("clang","unknown"),
+                    header.replace("sweep 2 ","sweep 1 ").removesuffix(" build clang")):
+            sweep[0] = bad
+            with self.assertRaisesRegex(ValueError,"sweep build"):
+                read(parsed)
+        sweep[0] = header
         self.assertEqual((result["samples"],result["compared_points"]),(60,480))
         import contextlib
         import io
