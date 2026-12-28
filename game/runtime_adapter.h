@@ -15,6 +15,7 @@ struct FighterSetup {
     float flick = 0, neutral = 0;  // caller's calibrated horizontal gates
     uint32_t jump_buttons = 0;
     uint32_t dodge_buttons = os::PAD_L | os::PAD_R;
+    uint32_t grab_buttons = 0; // supplied by the player's action mapping
 };
 struct MatchSetup {
     Rules rules{};
@@ -52,6 +53,8 @@ struct FighterEvents {
     influence::Velocity velocity{};
     // Separate callbacks for a blocked hit. can_sdi gates frozen ticks only.
     shield::Event guard{};
+    // Windows supplied by the fighter resolver, never inferred from a stick alone.
+    bool can_redash = false, can_extend_dash = false, can_pivot_grab = false;
 };
 using Events = std::array<FighterEvents,driver::PLAYERS>;
 
@@ -79,6 +82,8 @@ class RuntimeAdapter {
         os::PadKind kind = os::PadKind::None;
         uint32_t held = 0;
         int direction = 0;
+        int grab_facing = 0;
+        bool redash_ready = false;
         Dacus dacus{};
         AirDodgeSlide dodge{};
         influence::Reaction reaction{};
@@ -123,7 +128,8 @@ class RuntimeAdapter {
         const auto edges = pad.buttons & ~f.held;
         f.held = pad.buttons;
         const int side = int(pad.left_x >= cfg.flick) - int(pad.left_x <= -cfg.flick);
-        const bool back = side == -e.facing && side != f.direction;
+        const bool flick = side && side != f.direction;
+        const bool back = side == -e.facing && flick;
         f.direction = side;
         const crouch::Stick main{pad.left_x, pad.left_y};
         const crouch::Stick secondary = e.secondary_available
@@ -194,8 +200,27 @@ class RuntimeAdapter {
             out.speed = speed;
         }
         busy |= e.special != SpecialPhase::Outside || e.dash.conflicting_action;
-        out.turn = c.turn[i].update(!busy && e.can_turn, back, std::abs(main.x) <= cfg.neutral,
-                                    e.can_jump && (edges & cfg.jump_buttons), !busy && e.can_pivot);
+        const bool neutral = std::abs(main.x) <= cfg.neutral;
+        const bool jump = e.can_jump && (edges & cfg.jump_buttons);
+        const bool turnable = !busy && (e.can_turn || e.can_extend_dash);
+        out.turn = c.turn[i].update(turnable, back, neutral, jump, !busy && e.can_pivot);
+        // A fresh direction replaces an older pivot. Retain the target facing
+        // through the fighter's turn window even if its facing already flipped.
+        if (busy || !e.can_pivot_grab || jump || flick)
+            f.grab_facing = back && turnable && e.can_pivot_grab && !jump ? side : 0;
+        if (f.grab_facing && (edges & cfg.grab_buttons)) {
+            out.turn = Turn::PivotGrab;
+            out.facing = f.grab_facing;
+            out.speed = e.speed;
+            f.grab_facing = 0;
+            c.turn[i].pending = false;
+            c.buttons[i].consume_live(edges & cfg.grab_buttons);
+        }
+        const bool redash = f.redash_ready && e.can_redash && !busy && !jump;
+        f.redash_ready = e.can_redash && !busy && (neutral || (redash && !side))
+                         && !jump && out.turn == Turn::None;
+        if (redash && flick && side == e.facing && out.turn == Turn::None)
+            out.turn = Turn::Foxtrot;
         if (out.turn == Turn::ReverseJump) c.buttons[i].consume_live(edges & cfg.jump_buttons);
         if (!busy && out.turn == Turn::None && e.eligible_press &&
             (!e.cancel || (*e.cancel != Cancel::DashAttackUpSmash &&

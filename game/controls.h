@@ -81,7 +81,7 @@ constexpr bool allow(const Switches& s, Cancel action, unsigned state_age) {
 // A proposed input interpretation for playtesting. The host supplies its
 // own calibrated flick/neutral edges and the fighter's eligible state window.
 // Keep the turn immediate. An early return to neutral changes the follow-up.
-enum class Turn { None, ReverseDash, PivotSlide, ReverseJump };
+enum class Turn { None, ReverseDash, PivotSlide, ReverseJump, Foxtrot, PivotGrab };
 struct DashTurn {
     bool pending = false;
     Turn update(bool can_turn, bool opposite_flick, bool neutral, bool jump, bool can_pivot) {

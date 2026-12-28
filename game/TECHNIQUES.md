@@ -91,3 +91,23 @@ They do not establish live controller timing, the fighter's actual
 cancel windows, terrain collision geometry, friction after contact or exact
 cross-platform trigonometric results. Verify those with the movement traces
 on the target build before counting the techniques as playable.
+
+## Repeated dash and pivot-grab windows
+
+The fighter resolver owns the legal windows. Enable `can_extend_dash` only
+when a reverse flick can still start another dash. After that window the
+ordinary turn passes back to the fighter. For a foxtrot, `can_redash` must
+remain true from neutral through a fresh forward flick. Holding forward
+or dipping only into a tilt does not arm a second dash.
+
+Set each player's `grab_buttons` to their mapped grab mask. A fresh grab
+during `can_pivot_grab` can join a legal reversal or its follow-up. The
+adapter remembers the intended facing even after the caller updates the
+fighter's facing. A jump wins over a pivot grab. A successful grab consumes
+the live edge and cancels the pending slide. Closing the window, hitlag,
+stock loss or controller replacement clears the armed grab. All three new
+gates default off. Vanilla bypasses the adapter.
+
+The adapter and host peer tests exercise scripted eligibility, both directions
+and restoration. The real fighter callback must still provide the windows
+and apply the requested action, velocity and animation.

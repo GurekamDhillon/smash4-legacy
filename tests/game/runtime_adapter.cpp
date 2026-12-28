@@ -406,7 +406,64 @@ void fixture(const char* image) {
 }
 #endif
 }
+static void dash_links() {
+    auto cfg = setup();
+    for (auto& p : cfg.players) p.grab_buttons = os::PAD_ZR;
+    for (int direction : {-1, 1}) for (int slot : {0, 1}) {
+        RuntimeAdapter a;
+        Trace t;
+        Effects out;
+        auto& e = t.actors[slot];
+        e.facing = direction;
+        e.speed = 1.5f * direction;
+        e.can_redash = e.can_extend_dash = e.can_pivot_grab = true;
+        auto tick = [&](float axis, uint32_t buttons = 0) {
+            t.pads.player[slot].left_x = axis * direction;
+            t.pads.player[slot].buttons = buttons;
+            CHECK(a.tick(a.frame(), t.pads, t.actors, out));
+            CHECK(out[1-slot].turn == Turn::None);
+            return out[slot].turn;
+        };
+        CHECK(a.start(legacy(),cfg));
+        CHECK(tick(1) == Turn::None && tick(1) == Turn::None);
+        CHECK(tick(.4f) == Turn::None && tick(1) == Turn::None);
+        CHECK(tick(0) == Turn::None && tick(.4f) == Turn::None);
+        CHECK(tick(1) == Turn::Foxtrot && tick(1) == Turn::None);
+        CHECK(tick(0) == Turn::None && tick(1) == Turn::Foxtrot);
+        e.can_extend_dash = false;
+        CHECK(tick(-1) == Turn::None);
+        CHECK(tick(0) == Turn::None);
+        e.can_extend_dash = true;
+        e.can_pivot = true;
+        const auto start = a.frame();
+        CHECK(tick(-1,os::PAD_ZR) == Turn::PivotGrab);
+        CHECK(out[slot].facing == -direction && out[slot].speed == e.speed);
+        e.eligible_press = os::PAD_ZR;
+        CHECK(tick(0,os::PAD_ZR) == Turn::None && !out[slot].press.buttons);
+        CHECK(a.restore(start));
+        CHECK(tick(-1) == Turn::ReverseDash);
+        e.facing = -direction;
+        CHECK(tick(0,os::PAD_ZR) == Turn::PivotGrab);
+        CHECK(out[slot].facing == -direction);
+        CHECK(a.restore(start+1));
+        e.can_pivot_grab = false;
+        CHECK(tick(0,os::PAD_ZR) == Turn::PivotSlide);
+        CHECK(a.restore(start));
+        e.facing = direction;
+        e.can_pivot_grab = e.can_jump = true;
+        CHECK(tick(-1,os::PAD_X | os::PAD_ZR) == Turn::ReverseJump);
+        CHECK(a.restore(start));
+        CHECK(tick(-1) == Turn::ReverseDash);
+        e.new_stock = true;
+        CHECK(tick(0,os::PAD_ZR) == Turn::None);
+        e.new_stock = false;
+        CHECK(a.start(stock()));
+        CHECK(tick(-1,os::PAD_ZR) == Turn::None);
+        CHECK(tick(0) == Turn::None && tick(1) == Turn::None);
+    }
+}
 int main(int argc, char** argv) {
+    dash_links();
     profiles();
     corrections();
     eligibility();
