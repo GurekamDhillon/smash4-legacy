@@ -6,6 +6,7 @@ Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio
 text file whose first line says where it is. --fast uses the game's code compiled with optimization, in private/fast: see
 tools/card_check.py. Without it the game is slow. Save data goes to a folder of its own, private/vanilla-saves: nothing of
 Legacy, Cemu or a console is read or changed.
+Fast runs share private/fast/pipelines.bin with card_check.py. Use --cold-pipelines for a cold run.
 
 --measure N plays N frames as fast as this PC can, without a script, sums or waiting, and only prints the times.
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -23,6 +24,8 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("game", type=Path, nargs="?")
     parser.add_argument("--fast", action="store_true", help="the game's code compiled with optimization. The first time takes long")
+    parser.add_argument("--cold-pipelines", action="store_true", help="leave the local Vulkan pipeline cache untouched")
+    parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: delay signed color rounding between blends, which can change lighting")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--measure", type=int, metavar="N", help="stop after N frames and do not wait for the clock")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
@@ -55,7 +58,8 @@ def main():
     log = private / "play-log.txt"
     print(f"Playing. Messages: {log.relative_to(private.parent)}", flush=True)
     with log.open("wb") as to:
-        code = subprocess.run(command, cwd=private, stdin=subprocess.DEVNULL, stdout=to, stderr=to).returncode
+        code = subprocess.run(command, cwd=private, stdin=subprocess.DEVNULL, stdout=to, stderr=to,
+                              env=card_check.pipeline_environment(args, private)).returncode
     lines = card_check.text(log).splitlines()
     first = next((i for i, line in enumerate(lines) if " a second. " in line and "went into drawing" in line), None)
     print("\n".join(lines[first:] if first is not None else lines[-12:]))

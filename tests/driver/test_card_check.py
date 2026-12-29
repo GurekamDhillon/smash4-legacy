@@ -20,6 +20,34 @@ import frame_phases
 
 
 class PhaseTests(unittest.TestCase):
+    def test_wide_blending_is_opt_in(self):
+        args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, wide_blend=False)
+        with mock.patch.dict(card_check.os.environ, {}, clear=True):
+            self.assertNotIn("S4_WIDE_BLEND", card_check.pipeline_environment(args, Path("private")))
+            args.wide_blend = True
+            self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_WIDE_BLEND"], "1")
+            self.assertNotIn("S4_WIDE_BLEND", card_check.os.environ)
+
+    def test_pipeline_cache_is_private_and_optional(self):
+        args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, where="card")
+        def cache():
+            return card_check.pipeline_environment(args, Path("private")).get("S4_PIPELINES")
+        with mock.patch.dict(card_check.os.environ, {}, clear=True):
+            self.assertEqual(cache(), str(Path("private/fast/pipelines.bin")))
+            args.fixture = True
+            self.assertIsNone(cache())
+            args.fixture = False
+            args.where = "cpu"
+            self.assertIsNone(cache())
+            args.where = "card"
+            del args.where  # play.py always uses Vulkan
+            self.assertEqual(cache(), str(Path("private/fast/pipelines.bin")))
+            card_check.os.environ["S4_PIPELINES"] = "custom"
+            self.assertEqual(cache(), "custom")
+            args.cold_pipelines = True
+            self.assertIsNone(cache())
+            self.assertEqual(card_check.os.environ["S4_PIPELINES"], "custom")
+
     lines = ["PHASE 4 step_with_draw_ms 1 after_step_ms 2 hashes_ms 5",
              "PHASE 5 step_with_draw_ms 12 after_step_ms 3 hashes_ms 90"]
     times = ["frame ms game drawing waiting", "5 17 10 6 1"]

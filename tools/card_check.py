@@ -62,6 +62,8 @@ frame, then run python tools/frame_phases.py private/card-check-... to split out
 This uses the build's current page digest mode (see frames.txt). It does not select WATCH. To profile without
 captures, set S4_FRAME_PHASES=1 instead. Both are diagnostic runs and include log verification overhead.
 
+--fast reuses the driver's compiled Vulkan pipelines in private/fast across runs. Use --cold-pipelines for a
+first-run measurement. An explicit S4_PIPELINES path overrides the default, and an empty value disables it.
 --fast compiles the game's code again with optimization, in private/fast, and plays that. The first time takes long: the
 plan reckons with a bit over two hours of one core, shared between the ones it may use (--jobs). It runs at low priority,
 can be stopped and goes on where it was. The build given is only read. The game must play exactly as in the other one.
@@ -515,6 +517,17 @@ def in_order(*lists):
     return ",".join(map(str, sorted({int(f) for frames in lists for f in frames.split(",")})))
 
 
+def pipeline_environment(args, private):
+    env = dict(os.environ)
+    if getattr(args, "wide_blend", False):
+        env["S4_WIDE_BLEND"] = "1"
+    if args.cold_pipelines:
+        env.pop("S4_PIPELINES", None)
+    elif args.fast and not args.fixture and getattr(args, "where", "card") != "cpu":
+        env.setdefault("S4_PIPELINES", str(private / "fast" / "pipelines.bin"))
+    return env
+
+
 def arguments(argv=None):
     """The options, with everything that follows from them. Returns (parser, options, frames to take pictures of)."""
     parser = argparse.ArgumentParser(description="Draw the scripted match with the new renderer and save pictures.")
@@ -544,6 +557,8 @@ def arguments(argv=None):
     parser.add_argument("--static", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to stand still")
     parser.add_argument("--black", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to be black")
     parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
+    parser.add_argument("--cold-pipelines", action="store_true", help="do not load or update the local Vulkan pipeline cache")
+    parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: keep signed RGB10A2 at higher precision between blends, which can change colors")
     parser.add_argument("--profile-restore", action="store_true",
                         help="time frame phases with a capture every frame and one seven-frame replay at the end. Uses the build's existing digest mode")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
@@ -599,6 +614,8 @@ def arguments(argv=None):
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
+    if args.wide_blend and args.where == "cpu":
+        parser.error("--wide-blend requires Vulkan")
     if args.profile_restore and not 7 <= args.frames <= 1000000:
         parser.error("--profile-restore needs 7 to 1000000 frames")
     if args.frames < 1 or not re.fullmatch(r"\d{1,9}(,\d{1,9})*", args.pictures):
@@ -666,7 +683,9 @@ def main():
         if args.sample_only:
             drawn.update(f - n for f in samples for n in range(3) if f >= n)
         print(f"Drawing every frame of {', '.join(f'{a}-{b}' for a, b in args.windows)}, after a warm-up of {args.warm_up} frames each that is neither judged nor timed: {len(drawn)} frames in all.")
-    environment = dict(os.environ)
+    environment = pipeline_environment(args, private)
+    if environment.get("S4_WIDE_BLEND") == "1":
+        print("Experimental wide blending. Intermediate signed colors can differ from strict output.")
     if args.profile_restore:
         command += ["--check-restore", str(args.frames)]
         environment["S4_FRAME_PHASES"] = "1"
@@ -686,7 +705,7 @@ def main():
     seconds = time.monotonic() - started
     console = text(out / "console.txt").splitlines()
     for line in console:
-        if line.startswith(("drawing on", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
+        if line.startswith(("drawing on", "COMPILED BEFORE:", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
             print(line)
     print("".join(line + "\n" for line in totals(console)), end="")
     print(f"exit {code}, requested {args.frames} frames in {seconds:.0f} s, loading included")
