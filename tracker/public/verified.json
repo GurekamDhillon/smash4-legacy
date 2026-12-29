@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T11:15:29.570Z",
+  "updated": "2026-12-29T11:32:47.853Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1860,11 +1860,11 @@
     },
     "vanilla-match": {
       "state": "active",
-      "at": "2026-12-28T07:53:06.842Z",
-      "revision": "0dfaebca8be651fc4849be1477c8675f0e5c0bdb",
-      "proof": "tests/session/profile_matrix.py",
-      "milestone": "integration",
-      "note": "Build 37ed476. Two processes, 20 synthetic games per profile, each with 120 confirmed frames, 0/40/80/120 ms one way, 80 ms rematches and both early-input orders. Paired scripts matched, zero transcript differences and no Legacy actions in Vanilla. Live stock parity and launcher switching remain open."
+      "at": "2026-12-29T11:32:47.853Z",
+      "revision": "4061b48551ed577427392dd8fc21a43b7c334ed6",
+      "milestone": "partial",
+      "proof": "runtime/driver/headless.cpp",
+      "note": "A complete-base Vanilla headless boot on 4061b48 matched the earlier 3,126-frame reference including 126 combat ticks and 2,866 swaps. Prior launcher checks switched Vanilla to Legacy and back for 60 startup frames. The timed Vanilla match reached results and a rematch. Still need the same gameplay sequence across profile switches and stock-console comparisons."
     },
     "legacy-match": {
       "state": "active",
@@ -5276,6 +5276,30 @@
       "source": "4c4dd09dc2e7500cfb0b9c2647d3f652d4bbbe99",
       "name": "Hero · Test an optional CPU scene history diagnostic",
       "note": "2,404 graphics fixture checks passed. Two 45-frame synthetic traces agreed with the diagnostic off and on. No full-title retest with the diagnostic yet. No graphics approval."
+    },
+    {
+      "at": "2026-12-29T11:32:47.853Z",
+      "id": "vanilla-match",
+      "author": "Hero",
+      "source": "4061b48551ed577427392dd8fc21a43b7c334ed6",
+      "name": "Hero · Repeat the full US opening through combat on the rebuilt driver",
+      "note": "A complete-base Vanilla headless boot on 4061b48 matched the earlier 3,126-frame reference including 126 combat ticks and 2,866 swaps. Prior launcher checks switched Vanilla to Legacy and back for 60 startup frames. The timed Vanilla match reached results and a rematch. Still need the same gameplay sequence across profile switches and stock-console comparisons."
+    },
+    {
+      "at": "2026-12-29T11:32:47.853Z",
+      "id": "native-loopback",
+      "author": "Hero",
+      "source": "4061b48551ed577427392dd8fc21a43b7c334ed6",
+      "name": "Hero · Recognize the embedded base table in peer preflight",
+      "note": "A loose-only presence check refused the verified install. Now the peer validates a unique resource entry inside either archive. Both archives and the index are still fingerprinted. Malformed and out-of-bounds fixtures refused."
+    },
+    {
+      "at": "2026-12-29T11:32:47.853Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "873959b019e846dc5111e0db9168affb1b59c6b2",
+      "name": "Hero · Check peers against a third run",
+      "note": "The offline checker compares both peers against independent input, state, output and swap evidence. Two matching but wrong peers were rejected in tests. Independent wire encoding matched every synthetic 0, 40, 80 and 120 ms run. No online credit."
     }
   ]
 }
