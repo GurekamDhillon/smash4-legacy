@@ -30,6 +30,42 @@ Step step(const Pads&) { ++steps; ++frame_number; return Step::Done; }
 }
 
 namespace {
+void trust_cutoff(int seat) {
+    frame_number = steps = restores = 0;
+    s4net::DriverPeer peer(seat);
+    mu_net::InputTransport tx, rx;
+    rx.set_accept_samples(true);
+    Packet wire, reply;
+    auto deliver = [&] { CHECK(rx.on_message(wire.data(), wire.size(), 100, reply)); };
+    auto advance = [&](int n) {
+        CHECK(rx.commit(n, pad(0).data()));
+        CHECK(peer.tick(rx, [](int, const driver::Pads&){}, [](int){}, [](int){}));
+    };
+    // Six incorrect button edges after the initial commit exhaust trust.
+    for (int n = 1; n <= 7; ++n) {
+        if (n > 1) {
+            tx.build_sample(n, pad(os::PAD_A).data(), wire);
+            deliver();
+        }
+        CHECK(tx.commit(n, pad(0).data()));
+        tx.build_commit(n, wire);
+        deliver();
+        advance(n);
+    }
+    CHECK(rx.samples().ignored() && rx.samples().worse() == 6);
+    tx.build_sample(8, pad(os::PAD_B).data(), wire);
+    deliver();
+    CHECK(rx.stats().samples_received == 6 && rx.stats().samples_ignored == 1);
+    for (int n = 8; n < 8 + s4net::horizon; ++n) advance(n);
+    CHECK(peer.confirmed() == 7 && !peer.counts().early);
+    // The discarded hint was right. Its commit must still rewind all seven.
+    CHECK(tx.commit(8, pad(os::PAD_B).data()));
+    tx.build_commit(8, wire);
+    deliver();
+    advance(8 + s4net::horizon);
+    CHECK(peer.confirmed() == 8 && restores == 1 && peer.counts().replayed == s4net::horizon);
+}
+
 void run(int seat, bool contradict, s4net::LateHints policy) {
     frame_number = steps = restores = 0;
     s4net::DriverPeer peer(seat, 0, policy);
@@ -94,6 +130,7 @@ void run(int seat, bool contradict, s4net::LateHints policy) {
 }
 
 int main() {
+    for (int seat : {0,1}) trust_cutoff(seat);
     for (int seat : {0,1}) for (bool contradict : {false,true})
         for (auto policy : {s4net::LateHints::Immediate, s4net::LateHints::CoalesceLeftStick})
             run(seat, contradict, policy);
