@@ -85,6 +85,9 @@ bool parse_args(int argc, char** argv, Options& opts) {
         if (value.empty()) return false;
 #ifdef S4_DIRECT_SESSION
         if (key == "--image" && !sim.image) { sim.image = argv[i]; continue; }
+#ifdef S4_DIRECT_TITLE
+        if (key == "--game" && !sim.game_root) { sim.game_root = argv[i]; continue; }
+#endif
         if (key == "--script" && !sim.script) { sim.script = argv[i]; continue; }
 #ifdef _WIN32
         if (key == "--xinput-port" && sim.xinput_port < 0) {
@@ -116,6 +119,13 @@ bool parse_args(int argc, char** argv, Options& opts) {
     }
 #ifdef S4_DIRECT_SESSION
     const bool native = sim.xinput_port >= 0;
+#ifdef S4_DIRECT_TITLE
+#ifdef S4_TITLE_OUTPUT_TEST
+    if (!opts.loopback || native) return false;
+#endif
+    if (!sim.game_root || opts.profile != GameplayProfile::Vanilla || sim.synthetic_pads ||
+        sim.games != 1) return false;
+#endif
     if (!session || !sim.image || bool(sim.script) + sim.synthetic_pads + native != 1 ||
         !sim.frames || !sim.games || ((sim.stress || native) && !opts.loopback)) return false;
 #endif
@@ -184,9 +194,17 @@ int run(Options& opts) {
     descriptor.build_id = std::string(kPadSchema) + S4_REVISION;
 #ifdef S4_DIRECT_SESSION
     if (!opts.simulation.prepare(descriptor, opts.slot)) {
+#ifdef S4_DIRECT_TITLE
+        std::fputs("Expected the pinned image, complete US title and local slot input. No partial mode.\n", stderr);
+#else
         std::fputs("Expected a readable fixture image and one valid input source for this slot.\n", stderr);
+#endif
         return 2;
     }
+#endif
+#ifdef S4_DIRECT_TITLE
+    std::fputs("S4_TITLE_READY\n", stderr);
+    std::fflush(stderr);
 #endif
     Bytes32 invite{};
     if (!invitation(invite)) {
@@ -240,7 +258,7 @@ int run(Options& opts) {
         // ACKs after both descriptors matched. Report a local fixture refusal
         // consistently. This branch can only fail, even with a valid image.
         if (session.counters().setup_matched) {
-            if (const int error = opts.simulation.check_fixture(session.descriptor())) return error;
+            if (const int error = opts.simulation.check_input(session.descriptor())) return error;
         }
 #endif
         std::fputs("Peer did not confirm. Check the invitation, opposite slots, build, profile, endpoint and setup.\n", stderr);
@@ -262,7 +280,12 @@ int run(Options& opts) {
 int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
-#ifdef S4_DIRECT_SESSION
+#ifdef S4_DIRECT_TITLE
+        std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE --script LOCAL "
+                   "--frames 16..10000 --games 1 --profile vanilla --slot 0|1 --port N "
+                   "--peer IPv4:port --loopback|--direct [--stress]\n"
+                   "Muted headless title diagnostic. Stress and Windows XInput require loopback.\n", stderr);
+#elif defined(S4_DIRECT_SESSION)
         std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
 #ifdef _WIN32
                    "|--xinput-port 1..4"
