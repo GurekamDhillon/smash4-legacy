@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from roster_landings import SIDES, prepare
+from roster_landings import SIDES, prepare, review_counts
 
 
 class RosterLandings(unittest.TestCase):
@@ -51,6 +51,31 @@ class RosterLandings(unittest.TestCase):
                 data["fighters"][0]["moves"][0].update(change)
                 with self.assertRaises(ValueError):
                     prepare(self.roster, data, {"a": "A"})
+
+    def test_two_aerials_and_three_reasons_still_one_fighter(self):
+        self.roster["fighters"][0].update(native_source_sets=[], modular_sources=True)
+        moves = self.moves["fighters"][0]["moves"]
+        for move in moves[:2]:
+            move.update(flag13_signature="set_only", flag13_set_then_clear_signature=False)
+        moves[0].update(attack_timing_review=True, attack_field_2=0)
+        reasons, actions = {}, {}
+        _, review = prepare(self.roster, self.moves, {"a": "A"}, reasons=reasons, move_reasons=actions)
+        self.assertEqual(review, {"a"})
+        self.assertEqual(actions, {("a", "n"): {"flag_signature", "attack_timing"},
+                                   ("a", "f"): {"flag_signature"}})
+        self.assertEqual(review_counts(reasons, actions),
+                         dict(combat_fighters=1, combat_moves=2, outfit_fighters=1,
+                              move_reasons={"attack_timing": 1, "flag_signature": 2},
+                              outfit_only=0, combat_and_outfit=1, source_findings=0, unique_fighters=1))
+
+    def test_outfits_do_not_count_as_combat_or_hide_unclassified_findings(self):
+        reasons = {"modular_outfit_review": {"a", "b"}, "no_native_set": {"c"},
+                   "source_findings": {"b", "d"}}
+        counts = review_counts(reasons, {})
+        self.assertEqual(counts["outfit_fighters"], 3)
+        self.assertEqual(counts["outfit_only"], 2)
+        self.assertEqual(counts["combat_fighters"], 0)
+        self.assertEqual(counts["unique_fighters"], 4)
 
     def test_both_script_directories_must_agree(self):
         keys = self.roster["fighters"][0]["action_keys"]

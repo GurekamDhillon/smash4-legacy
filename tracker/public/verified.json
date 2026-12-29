@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T00:18:03.671Z",
+  "updated": "2026-12-29T01:00:46.029Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4309,6 +4309,46 @@
       "source": "a224ad3f4818d1f04999f319ff3474575f50bcb8",
       "name": "Hero · Reject the experimental inner loop for default use",
       "note": "A separate four-run partial-title trial matched 1,920 reference points. All 240 corrections missed 12 ms. Control medians were 87.21 and 89.24 ms versus 104.81 and 124.48 ms experimental on a busy PC. This did not measure the new packet change."
+    },
+    {
+      "at": "2026-12-29T01:00:46.029Z",
+      "id": "desync-controls",
+      "author": "Hero",
+      "source": "139236bcad18ff46d0f32ce82c58f9a065b077ce",
+      "name": "Hero · Catch a mismatch hidden by a matching endpoint",
+      "note": "The previous driver missed a frame-four mismatch when frame eight agreed. Both seats in Legacy and Vanilla now detect it. Eight clean corrections including rematches passed. Duplicate reports are compared once."
+    },
+    {
+      "at": "2026-12-29T01:00:46.029Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "139236bcad18ff46d0f32ce82c58f9a065b077ce",
+      "name": "Hero · Compare both connection directions",
+      "note": "Forty synthetic two-client games covered Legacy and Vanilla, each listener, early input on and off, and 0, 40, 80 and 120 ms simulated delay. Both profile comparisons passed over 2,400 confirmed frames. Independent PCs and real matches remain open."
+    },
+    {
+      "at": "2026-12-29T01:00:46.029Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "139236bcad18ff46d0f32ce82c58f9a065b077ce",
+      "name": "Hero · Separate combat and costume reviews",
+      "note": "Five fighters have six unresolved aerials, four with uncertain flag signatures and two with timing issues. Three fighters need outfit review, including one of the five. Seven unique reviews remain. The paired harness passed 1,640,250 synthetic cases."
+    },
+    {
+      "at": "2026-12-29T01:00:46.029Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "139236bcad18ff46d0f32ce82c58f9a065b077ce",
+      "name": "Hero · Complete the partial mixer and graphics comparison",
+      "note": "All 1,920 reference checks matched. Both builds missed 120 of 120 deadlines. Median restore plus seven measured 64.75 ms on the candidate and 85.89 ms on the control. Worst candidate 176.22 ms. Busy host, partial installation, no real-match credit."
+    },
+    {
+      "at": "2026-12-29T01:00:46.029Z",
+      "source": "139236bcad18ff46d0f32ce82c58f9a065b077ce",
+      "author": "Hero",
+      "id": "vulkan-output",
+      "name": "Hero · Recheck integration with Seimy’s rendering update",
+      "note": "Combined revision passed 139 driver tests and 2,400 headless graphics output checks. The two-client matrix also passed on this revision. Vulkan presentation and signed target parity in a real match remain open."
     }
   ]
 }

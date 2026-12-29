@@ -8,6 +8,7 @@
 #include "session_types.h"
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -133,8 +134,11 @@ class RollbackSession {
   // Native two-player boundary. Wire numbers start at one, with no hidden
   // local delay. Pass nullptr for a heartbeat while waiting for confirmation.
   // The snapshot belongs to this tick. Simulate without holding the session lock.
+  // Optionally retain every newly confirmed local frame for comparison.
+  // The wire still advertises just the latest confirmed frame.
   bool driver_exchange(int32_t frame, const uint8_t* next_pad, int32_t confirmed,
-                       uint32_t state_check, InputTransport& snapshot);
+                       uint32_t state_check, InputTransport& snapshot,
+                       std::span<const uint32_t> newly_confirmed = {});
 
   // Command 0xB0. `reply` always comes back kInputsReplySize bytes long.
   void on_inputs(int32_t frame, int32_t finalized, uint32_t finalized_checksum, uint8_t delay,

@@ -214,6 +214,11 @@ struct RollbackSession::Impl {
     bool gap_logged = false, risk_logged = false;
     int32_t floor = 0;   // highest finalized frame the game has reported
     int32_t last_compared = 0;
+    // The network pump can receive multiple checks before simulation catches
+    // up. Keep each accepted native frame once, bounded by the commit window.
+    struct Pending { int32_t frame; uint32_t value; };
+    Pending pending[kMaxCommitHistory]{};
+    size_t pending_count = 0;
     int32_t transcript_frames = 0;
     bool transcript_ok = true;
     bool have_peer_result = false;
@@ -572,6 +577,12 @@ struct RollbackSession::Impl {
     if (channel == kChannelControl) { on_control(now_us); return; }
     answer.clear();
     if (!transport.on_message(plain.data(), plain.size(), now_us, answer)) { ++counters.messages_malformed; return; }
+    const auto frame = transport.remote_checksum_frame();
+    const auto value = transport.remote_checksum();
+    if (!desc.input_delay && value && frame > run.last_compared &&
+        frame <= transport.local_latest() && run.pending_count < kMaxCommitHistory &&
+        (!run.pending_count || frame > run.pending[run.pending_count - 1].frame))
+      run.pending[run.pending_count++] = {frame, value};
     if (!answer.empty()) send_plain(kChannelInput, answer, false);
   }
 
@@ -808,8 +819,21 @@ struct RollbackSession::Impl {
   }
 
   void compare_checksums() {
-    const int32_t frame = transport.remote_checksum_frame();
-    const uint32_t theirs = transport.remote_checksum();
+    compare_one(transport.remote_checksum_frame(), transport.remote_checksum());
+  }
+
+  void compare_native_checks() {
+    size_t remaining = 0;
+    for (size_t i = 0; i < run.pending_count; ++i) {
+      const auto item = run.pending[i];
+      if (item.frame <= run.floor) compare_one(item.frame, item.value);
+      else run.pending[remaining++] = item;
+    }
+    run.pending_count = remaining;
+    compare_checksums();
+  }
+
+  void compare_one(int32_t frame, uint32_t theirs) {
     if (frame <= run.last_compared || theirs == 0) return;
     const auto* value = checksums.find(frame);
     if (!value) return;
@@ -1097,7 +1121,8 @@ void RollbackSession::tick() {
 }
 
 bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t confirmed,
-                                      uint32_t check, InputTransport& snapshot) {
+                                      uint32_t check, InputTransport& snapshot,
+                                      std::span<const uint32_t> newly_confirmed) {
   std::lock_guard<std::mutex> lock(impl_->mu);
   auto& s = *impl_;
   const auto now = s.now();
@@ -1110,16 +1135,21 @@ bool RollbackSession::driver_exchange(int32_t frame, const uint8_t* pad, int32_t
       (confirmed > 0) != (check != 0) || frame != local + (pad ? 1 : 0) ||
       frame - confirmed > kMaxCommitHistory || frame >= kGameFrameSpan ||
       (!pad && !local) || (pad && !host::pad_wire::valid(pad))) return false;
+  if (!newly_confirmed.empty() &&
+      (newly_confirmed.size() != size_t(confirmed - s.run.floor) || newly_confirmed.back() != check ||
+       std::find(newly_confirmed.begin(), newly_confirmed.end(), 0u) != newly_confirmed.end())) return false;
   if (!s.run.match_begun) s.begin_match(0, now);
   if (s.native_input_timeout(frame, !pad, now)) return false;
-  if (confirmed && !s.checksums.record(confirmed, check)) return false;
+  int32_t next = s.run.floor;
+  for (auto value : newly_confirmed) if (!s.checksums.record(++next, value)) return false;
+  if (newly_confirmed.empty() && confirmed && !s.checksums.record(confirmed, check)) return false;
   s.run.floor = confirmed;
   t.set_floor(confirmed);
   t.set_checksum(confirmed, check);
   if (pad && !t.commit(frame, pad)) return false;
   t.drop_samples_through(t.remote_latest());
   s.advance_transcript();
-  s.compare_checksums();
+  s.compare_native_checks();
   if (t.stats().conflicts || t.stats().gaps || !s.run.transcript_ok) return false;
   if (!s.counters.desync && s.native_confirmation_timeout(frame, !pad && confirmed == frame, check, now)) return false;
   t.build_commit(now, s.message);

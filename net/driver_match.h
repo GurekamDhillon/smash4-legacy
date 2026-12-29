@@ -48,6 +48,7 @@ class DriverMatch {
     // edge tracking, automatic landing reduction or gameplay callbacks run.
     std::optional<std::array<ControlFrame, horizon + 2>> controls;
     uint32_t last_check = 0;
+    std::array<uint32_t, horizon + 1> confirmed_checks{};
     int submitted = 0, advertised = 0;
     bool ready = false;
 public:
@@ -189,7 +190,8 @@ private:
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
         if (device && pad && !device->matches(bytes)) return false;
         if (!session.driver_exchange(submitted + int(pad != nullptr), pad ? bytes.data() : nullptr,
-                                     confirmed(), last_check, inputs)) return ready = false;
+                                     confirmed(), last_check, inputs,
+                                     std::span(confirmed_checks).first(confirmed() - advertised))) return ready = false;
         advertised = confirmed();
         if (pad) {
             ++submitted;
@@ -215,7 +217,8 @@ private:
         auto publish = [&](int n) {
             const auto& frame = frames[n % frames.size()];
             if (!ready || frame.number != n || !audio.publish(n, play)) { ready = false; return; }
-            last_check = frame.check();
+            if (n <= advertised || n - advertised > horizon + 1) { ready = false; return; }
+            confirmed_checks[n - advertised - 1] = last_check = frame.check();
             observe(frame);
         };
         if (!peer.tick(inputs, begin, record, publish)) ready = false;

@@ -27,7 +27,8 @@ def duration(x):
     return x
 
 
-def prepare(roster, moves, ids, *, reasons=None):
+def prepare(roster, moves, ids, *, reasons=None, move_reasons=None):
+    """Collect per-move reasons privately by (fighter ID, aerial direction)."""
     require(roster["accepted"] is False and moves["accepted"] is False, "unexpected approval")
     by_name = {row["name"]: row for row in roster["fighters"]}
     require(len(by_name) == len(roster["fighters"]) == len(ids), "bad roster")
@@ -69,10 +70,15 @@ def prepare(roster, moves, ids, *, reasons=None):
             require(type(m.get("attack_field_2")) is int and -128 <= m["attack_field_2"] <= 127
                     and m["attack_timing_review"] is (m["attack_field_2"] <= 0),
                     "missing or contradictory action timing")
-            if m["flag13_set_then_clear_signature"] is not True:
-                issues.add("flag_signature")
-            if m["attack_timing_review"] is not False:
-                issues.add("attack_timing")
+            flags = set()
+            if not m["flag13_set_then_clear_signature"]:
+                flags.add("flag_signature")
+            if m["attack_timing_review"]:
+                flags.add("attack_timing")
+            if flags:
+                issues.update(flags)
+                if move_reasons is not None:
+                    move_reasons[key, m["side"]] = flags
             native.append(duration(m["native_landing_lag"]))
             if veteran:
                 target.append(duration(m["melee_landing_lag"]))
@@ -92,6 +98,19 @@ def prepare(roster, moves, ids, *, reasons=None):
     return rows, review
 
 
+def review_counts(reasons, move_reasons):
+    """Report only totals. One fighter can have both combat and outfit issues."""
+    combat = {key for key, side in move_reasons}
+    outfits = reasons.get("modular_outfit_review", set()) | reasons.get("no_native_set", set())
+    other = reasons.get("source_findings", set())
+    return dict(combat_fighters=len(combat), combat_moves=len(move_reasons),
+                move_reasons={reason: sum(reason in flags for flags in move_reasons.values())
+                              for reason in ("flag_signature", "attack_timing")},
+                outfit_fighters=len(outfits), outfit_only=len(outfits - combat - other),
+                combat_and_outfit=len(combat & outfits), source_findings=len(other),
+                unique_fighters=len(combat | outfits | other))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", action="store_true", help="run the paired RuntimeAdapter harness")
@@ -104,9 +123,12 @@ def main():
     require(len(ids) == 58, "unexpected course")
     for p in (args.roster, args.moves):
         require(p.resolve().is_relative_to(ROOT / "private"), "keep input audits private")
-    reasons = {}
+    reasons, move_reasons = {}, {}
     rows, review = prepare(json.loads(args.roster.read_text(encoding="utf8")),
-                           json.loads(args.moves.read_text(encoding="utf8")), ids, reasons=reasons)
+                           json.loads(args.moves.read_text(encoding="utf8")), ids,
+                           reasons=reasons, move_reasons=move_reasons)
+    counts = review_counts(reasons, move_reasons)
+    require(counts["unique_fighters"] == len(review), "review totals disagree")
     require(len(rows) == 58 + 23, "missing veteran references")
     data = "".join(" ".join(map(str, row)) + "\n" for row in rows)
     if args.pairs:
@@ -124,6 +146,7 @@ def main():
     require(test.returncode == 0 and test.stdout.strip() == expected, "landing regression failed")
     print(test.stdout.strip())
     print("Overlapping fighter counts", json.dumps({k: len(v) for k, v in reasons.items()}, sort_keys=True))
+    print("Source review breakdown", json.dumps(counts, sort_keys=True))
     print(f"Native rows {len(ids)}, veteran references {len(rows)-len(ids)}, source review {len(review)}")
 
 
