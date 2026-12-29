@@ -21,6 +21,17 @@ END = 0x5766F889
 # These are evidence to inspect, not an interpreter or a predicted cancel window.
 SET = (0x661B30DA, 0x2100000D)
 CLEAR = (0x17232732, 0x2100000D)
+ABS, WAIT = 0x42ACFE7D, 0x4B7B6E51
+# Width in words, including the opcode. Only straight-line operations with
+# matching command boundaries in the independent ZSS command export.
+LINEAR = {
+    ABS: 2, WAIT: 2, SET[0]: 2, CLEAR[0]: 2, END: 1,
+    0xB738EABD: 25, 0x14FCC7E4: 42, 0x2988D50F: 28, 0x7075DC5A: 44,  # hitboxes
+    0x9245E1A8: 1,  # remove all hitboxes
+    0x96114CFC: 3, 0xF38E805D: 3,  # model changer, basic variable set
+    0x23A9AC4B: 2, 0x425848C8: 3, 0xC436BF6E: 2,  # article generation, action, removal
+    0xA4DE708D: 4, 0xAC811479: 3,  # momentum, attack reference node
+}
 
 
 def need(condition, label):
@@ -115,6 +126,47 @@ def probe(script):
     return signature(script) == "paired"
 
 
+def flag13_commands(script):
+    """One-based script timers at actual flag instructions, or None for an
+    unsupported body. Never treat a trailing timer or Script_End as a clear."""
+    offset, timer = 0, 1
+    events = []
+    while offset + 4 <= len(script):
+        op, = struct.unpack_from(">I", script, offset)
+        size = 4 * LINEAR.get(op, 0)
+        if not size or offset + size > len(script):
+            return None
+        if op == END:
+            return events if offset + size == len(script) else None
+        if op in (ABS, WAIT):
+            value, = struct.unpack_from(">f", script, offset+4)
+            if not value.is_integer() or not 1 <= value <= 1024 or (op == WAIT and timer == 1):
+                return None
+            target = int(value) + (timer if op == WAIT else 0)
+            if not timer <= target <= 1024:
+                return None
+            timer = target
+        elif op in (SET[0], CLEAR[0]):
+            variable, = struct.unpack_from(">I", script, offset+4)
+            if variable == SET[1]:
+                events.append(dict(timer=timer, command="set" if op == SET[0] else "clear"))
+        offset += size
+    return None
+
+
+def verify_flag_reference(script, commands):
+    """Compare a supported body to independently named commands and timers."""
+    expected, timer = [], 1
+    for command in commands:
+        if command.startswith(("Asynchronous_Timer(", "Synchronous_Timer(")):
+            value = int(command.split("=", 1)[1].removesuffix(")"))
+            timer = value if command.startswith("Asynchronous") else timer + value
+        elif command in ("Bit_Variable_Set(Variable=RA-Bit[13])",
+                         "Bit_Variable_Clear(Variable=RA-Bit[13])"):
+            expected.append(dict(timer=timer, command="set" if "_Set(" in command else "clear"))
+    need(expected and flag13_commands(script) == expected, "ZSS flag timer mismatch")
+
+
 def link(actor, label, ids, params, names, commands):
     key = zlib.crc32(label.encode("ascii"))
     need(ids.count(key) == 1, label + " motion key")
@@ -170,6 +222,7 @@ def audit_fighter(dump, actor, refs, row, zss):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
             move.update(attack=attack, landing=landing, landing_script=extra is not None,
                         landing_flag13_signature=landing_flag,
+                        flag13_commands=flag13_commands(script),
                         flag13_set_then_clear_signature=flag == "paired", flag13_signature=flag,
                         native_landing_lag=native[n],
                         attack_field_2=fields[2], attack_timing_review=fields[2] <= 0)
@@ -187,6 +240,7 @@ def summarize(rows):
     good = [m for r in rows for m in r["moves"] if "error" not in m]
     review = [m for m in good if m["attack_timing_review"] or not m["flag13_set_then_clear_signature"]]
     return dict(fighters=len(rows), linked=len(good), missing_links=5*len(rows)-len(good),
+                linear_attacks=sum(m.get("flag13_commands") is not None for m in good),
                 actions_for_review=len(review),
                 review_landing_absent=sum(m["landing_flag13_signature"] == "absent" for m in review),
                 review_landing_no_markers=sum(m["landing_flag13_signature"] == "neither" for m in review),
@@ -213,6 +267,12 @@ def audit(args):
                           indices={p.side.value.lower(): (p.attack, p.landing) for p in verified.pairs},
                           game=bindings.read(args.reference / "references/source-contracts-update" /
                                              bindings.BODY / "game.bin"))
+    body = scripts(zss.game)
+    for side in ("n", "f", "b", "hi"):
+        key = zlib.crc32(("attackair" + side).encode("ascii"))
+        source, = (r for r in reports[bindings.COMMANDS]
+                   if r["file"] == bindings.BODY + "/game.bin" and r["hash"] == key)
+        verify_flag_reference(body[key], source["commands"])
     report = json.loads(bindings.read(args.reference / "reports/source-zss-attributes.json"),
                         object_pairs_hook=bindings.unique)
     attrs = landing_rows(dump.read("param/fighter/fighter_param.bin"), report)

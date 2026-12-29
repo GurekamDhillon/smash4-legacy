@@ -4,6 +4,7 @@
 // owns the catalog bindings, session identity, build, content and seed.
 #pragma once
 #include "../game/presentation/preview.h"
+#include "../game/modes/singles.h"
 #include "../launcher/session_input.h"
 #include <map>
 #include <optional>
@@ -78,5 +79,15 @@ inline std::optional<mu_net::SessionDescriptor> versus(
     }
     if (!menus.options().apply(result) || !mu_net::validate(result, nullptr)) return {};
     return result;
+}
+// Explicit selection only. Stock hosts use Singles::resolve directly without
+// loading Legacy menus. Never turn a rejected room into a default match.
+inline std::optional<modes::Singles> singles(
+    const presentation::Menus& menus, presentation::Go event, const driver::Pads& raw,
+    const Bindings& ids, const mu_net::SessionDescriptor& base,
+    std::span<const modes::SinglesStage> approved) {
+    const auto d = versus(menus,event,raw,ids,base);
+    if (!d) return {};
+    return modes::Singles::resolve(*d,approved);
 }
 } // namespace host::menu

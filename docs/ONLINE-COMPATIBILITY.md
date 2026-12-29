@@ -20,6 +20,8 @@ Inside a profile the player chooses Local or Online. Online offers Direct Connec
 
 > Vanilla · For Glory singles · 2 stocks · 5 minutes · Ω stages · Direct Connect
 
+The private singles adapter in [game/modes/singles.h](../game/modes/singles.h) takes approved stage and alternate IDs from the host. Legacy can resolve a committed menu selection with `host::menu::singles`. Vanilla calls `modes::Singles::resolve` directly. Compare the invitation with `accepts` before starting the handshake. The preset preserves the profile and binds versioned rules, two stocks, five minutes and no pause. The game still needs to enforce the preset's no-items and no-custom-moves policy and validate the actual stage list. This check does not connect to an external service.
+
 If Legacy uses the same settings, label them **Legacy · For Glory rules**. Avoid implying a connection to Nintendo. A room using different physics must never appear as a compatible Vanilla opponent.
 
 ## What the names mean

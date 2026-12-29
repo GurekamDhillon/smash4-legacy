@@ -39,6 +39,28 @@ struct State {
 State guest;
 std::array<State,end> saved;
 int restores, steps, captures;
+bool paired;
+struct Bridge {
+    struct Scan {
+        struct Range { uint32_t at, bytes; };
+        uint64_t carried() const { return 0; }
+    } screen;
+    using Moment = State;
+    bool fail = false, broken = false;
+    int moments = 0, rollbacks = 0;
+    const Scan& scan() const { return screen; }
+    const char* stream_error() const { return broken ? "test" : nullptr; }
+    const char* render_error() const { return nullptr; }
+    Moment moment() { CHECK(moments == captures); ++moments; return guest; }
+    void back_to(const Moment&) { CHECK(false); }
+    void back_to(const Moment& m, const Scan::Range* ranges, size_t count) {
+        CHECK(count == 1 && ranges[0].at == ppc::MEM1_BASE && ranges[0].bytes == 4096);
+        CHECK(m.tick == origin && m.tick == guest.tick && m.score == guest.score);
+        CHECK(steps == 7 && restores == 1);
+        ++rollbacks;
+        broken = fail;
+    }
+};
 os::Pad sample(int slot,int n) {
     os::Pad p{slot ? os::PadKind::Pro : os::PadKind::GameCube};
     p.buttons = (n+slot)%2 ? os::PAD_A : os::PAD_B;
@@ -58,7 +80,7 @@ uint32_t pictures() { return uint32_t(frame()/2); }
 void capture() {
     // Seven original checkpoints plus the forward step. No intermediate
     // recaptures when all seven inputs have just become authoritative.
-    CHECK(frame() == origin + unsigned(captures));
+    CHECK(frame() == origin + unsigned(captures - (paired && restores ? 6 : 0)));
     saved.at(size_t(frame()-origin)) = guest;
     ++captures;
 }
@@ -67,6 +89,11 @@ bool restore(uint64_t n) {
     guest = saved[0];
     ++restores;
     return true;
+}
+bool restore(uint64_t n, RestoredRange emit, void* user) {
+    CHECK(paired && emit);
+    emit(user, ppc::MEM1_BASE, 4096);
+    return restore(n);
 }
 Step step(const Pads& pads) {
     ++steps;
@@ -79,7 +106,8 @@ Step step(const Pads& pads) {
 }
 
 namespace {
-void run(int seat,GameplayProfile profile,bool mismatch=false) {
+void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=false,bool fail=false) {
+    paired = graphics;
     Wire wires[2];
     RollbackSession sessions[2];
     SessionDescriptor desc;
@@ -112,7 +140,11 @@ void run(int seat,GameplayProfile profile,bool mismatch=false) {
         steps = captures = restores = 0;
         const Match::TrialCheckpoint pin{digest(remote.descriptor()),game,origin,
                                           uint32_t(origin/2),State{}.hashes()};
+        Bridge bridge;
+        bridge.fail = fail;
+        host::GraphicsRestore pair(bridge);
         auto m = std::make_unique<Match>(local,seat);
+        CHECK(!m->bind_graphics(pair));
         CHECK(!m->start());
         auto reject = [&](auto bad) {
             CHECK(!m->start_trial(bad) && !sound::sink && !m->can_sample());
@@ -134,12 +166,18 @@ void run(int seat,GameplayProfile profile,bool mismatch=false) {
         }
         guest = {};
         CHECK(m->start_trial(pin) && !m->start_trial(pin));
+        if (paired) CHECK(m->bind_graphics(pair) && !m->bind_graphics(pair));
         int shown=0, audio=0, callbacks=0;
         const bool legacy = profile==GameplayProfile::Legacy;
         // Direct input oracle: both slots score on odd ticks, neither on even.
         auto oracle = [](int n) { return State{origin+unsigned(n),100u+3u*((unsigned(n)+1)/2)}; };
         auto observe = [&](const s4net::Completed& f) {
             CHECK(f.number == ++shown && f.hashes == oracle(shown).hashes());
+            for (int slot : {0,1}) {
+                host::pad_wire::Bytes got{}, want{};
+                CHECK(host::pad_wire::pack(sample(slot,shown),want));
+                CHECK(host::pad_wire::pack(f.pads.player[slot],got) && got==want);
+            }
             CHECK(f.pictures == oracle(shown).tick/2);
             CHECK(f.actions == (legacy && shown%2 ? 3u : 0u));
         };
@@ -156,6 +194,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false) {
             CHECK(!shown && !audio && !m->confirmed());
         }
         CHECK(guest.score != oracle(7).score);
+        CHECK(!m->bind_graphics(pair));
         InputTransport transport;
         for (int n=1;n<=end;++n) {
             host::pad_wire::Bytes bytes{};
@@ -179,9 +218,19 @@ void run(int seat,GameplayProfile profile,bool mismatch=false) {
         CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
         const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
+        if (fail) {
+            CHECK(!m->advance(&pad,observe,play,actions));
+            CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
+            CHECK(pair.needs_redraw() && bridge.rollbacks == 1 && captures == 7 && steps == 7);
+            return;
+        }
         CHECK(m->advance(&pad,observe,play,actions));
         CHECK(m->confirmed()==end && shown==end && audio==end && callbacks==(legacy?15:0));
-        CHECK(steps==15 && captures==8 && restores==1 && driver::frame()==origin+end);
+        CHECK(steps==15 && captures==(paired?14:8) && restores==1 && driver::frame()==origin+end);
+        CHECK(bridge.moments==(paired?14:0) && bridge.rollbacks==int(paired) && !pair.needs_redraw());
+        if (paired) {
+            for (int n=0;n<end;++n) CHECK(saved[n].hashes()==oracle(n).hashes());
+        }
         CHECK(m->counts().captures == captures);
         CHECK(m->counts().largest==7 && m->counts().replayed==7);
         const auto final = oracle(end);
@@ -214,6 +263,8 @@ int main() {
     for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {
         run(seat,p,true);
         run(seat,p);
+        run(seat,p,false,true);
+        run(seat,p,false,true,true);
     }
-    std::puts("PASS synthetic checkpoint 3000, both seats and profiles, 8 clean corrections including rematches, 4 intermediate desyncs detected");
+    std::puts("PASS synthetic checkpoint 3000, both seats and profiles, 8 headless and 8 graphics corrections including rematches, 4 intermediate desyncs and 4 broken bridge restores detected");
 }

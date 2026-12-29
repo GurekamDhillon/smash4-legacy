@@ -10,6 +10,16 @@ device_event or adapter_event and latch the local pad before advance. Use pack
 and unpack for offline comparisons so both paths see identical hundredths.
 Disconnect clears the pad.
 
+For a rendered network match, construct a fresh `GraphicsRestore` around
+the attached draw bridge. Call `match.bind_graphics(pair)` once after
+`start()` and before the first input. Keep the bridge and pair alive until
+the match is destroyed. The peer owns captures and restores during play.
+Do not issue a second capture or restore from the display callback.
+Check `advance()` and `pair.needs_redraw()` before presenting. On a failed
+advance stop the match. On a carried surface withhold presentation until
+the renderer has rebuilt it. Binding the pair does not provide a redraw
+pass or select the display sink. See `runtime/gfx/HOST.md`.
+
 The sender treats a change in fast-fall eligibility at -0.67 on the wire,
 horizontal shield displacement at ±0.70, and damage-stick deflection after
 filtering through ±0.28 as immediate input edges. Jump edges include main Y

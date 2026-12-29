@@ -23,6 +23,9 @@ def main():
         exe = Path(folder) / ("stage_restore.exe" if os.name == "nt" else "stage_restore")
         subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I",
                         ROOT / "runtime/ppc", HERE / "stage_restore.cpp", "-o", exe], check=True)
+        for action in ("write", "read"):
+            subprocess.run([exe, action, Path(folder) / "replays"], check=True, timeout=30)
+        print("PASS 300 two-seat replay frames across restart, retry, conflicts and damage")
         for seed in (0, 71, 4294967295):
             def worker(action, checkpoint=b""):
                 return subprocess.check_output([exe, action, str(seed)], input=checkpoint, timeout=15)

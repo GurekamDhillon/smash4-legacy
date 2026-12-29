@@ -136,6 +136,36 @@ class TestMoves(unittest.TestCase):
             self.assertEqual(moves.signature(script), expected)
             self.assertEqual(moves.probe(script), expected == "paired")
 
+    def test_flag_commands_skip_parameters_and_other_variables(self):
+        timer = lambda op, value: struct.pack(">If", op, value)
+        data = timer(moves.ABS, 6) + words(*moves.SET, moves.CLEAR[0], 0x21000000)
+        data += words(0xB738EABD, *moves.CLEAR) + bytes(22*4)
+        script = data + timer(moves.ABS, 27) + words(moves.END)
+        self.assertEqual(moves.signature(script), "paired")  # marker inside hitbox
+        self.assertEqual(moves.flag13_commands(script), [dict(timer=6, command="set")])
+        script = data + timer(moves.WAIT, 3) + words(*moves.CLEAR, moves.END)
+        self.assertEqual(moves.flag13_commands(script),
+                         [dict(timer=6, command="set"), dict(timer=9, command="clear")])
+
+    def test_incomplete_flag_decode_cannot_prove_one_sided_script(self):
+        prefix = struct.pack(">If", moves.ABS, 8) + words(*moves.SET)
+        for suffix in (b"", words(moves.END, 0), words(0xB738EABD, moves.END),
+                       words(0x12345678, *moves.CLEAR, moves.END),
+                       struct.pack(">IfI", moves.ABS, 3, moves.END),
+                       struct.pack(">IfI", moves.WAIT, 1.5, moves.END)):
+            self.assertIsNone(moves.flag13_commands(prefix + suffix))
+        self.assertEqual(moves.flag13_commands(words(moves.CLEAR[0], 0x21000000, moves.END)), [])
+
+    def test_independent_command_timers(self):
+        script = (words(*moves.SET) + struct.pack(">If", moves.ABS, 6) +
+                  struct.pack(">If", moves.WAIT, 2) + words(*moves.CLEAR, moves.END))
+        commands = ["Bit_Variable_Set(Variable=RA-Bit[13])", "Asynchronous_Timer(Frames=6)",
+                    "Synchronous_Timer(Frames=2)", "Bit_Variable_Clear(Variable=RA-Bit[13])"]
+        moves.verify_flag_reference(script, commands)
+        commands[2] = "Synchronous_Timer(Frames=3)"
+        with self.assertRaisesRegex(ValueError, "ZSS flag timer mismatch"):
+            moves.verify_flag_reference(script, commands)
+
     def test_bad_group_disqualifies_all(self):
         f = Fixture("mario")
         f.data[f.params] = f.data[f.params][:-1]

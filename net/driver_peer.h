@@ -4,6 +4,7 @@
 #pragma once
 #include "input_transport.h"
 #include "../host/driver_pad.h"
+#include "../host/graphics_restore.h"
 #include "../host/subframe.h"
 #include <algorithm>
 #include <array>
@@ -32,6 +33,18 @@ public:
         : local(slot), origin(start_frame), hints(policy) {}
     int confirmed() const { return final; }
     const Counters& counts() const { return stats; }
+
+    // Bind once before simulation. The host owns this pair for the entire
+    // match and must check needs_redraw() before presenting a replay.
+    template<class Bridge, std::size_t Capacity>
+    bool bind_graphics(host::GraphicsRestore<Bridge, Capacity>& pair) {
+        if (head || graphics || driver::frame() != origin || pair.needs_redraw()) return false;
+        using Owner = host::GraphicsRestore<Bridge, Capacity>;
+        graphics = &pair;
+        save_graphics = [](void* p, uint64_t n) { return static_cast<Owner*>(p)->capture(n); };
+        restore_graphics = [](void* p, uint64_t n) { return static_cast<Owner*>(p)->restore(n); };
+        return true;
+    }
 
     // Wire frame n starts at driver frame origin+n-1. A sample may correct a prediction,
     // but cannot release a single frame to the confirmed-output consumer.
@@ -70,7 +83,9 @@ public:
         }
         const int depth = head + 1 - first;
         if (depth) {
-            if (depth > horizon || !driver::restore(origin + (first - 1))) return false;
+            const auto frame = origin + (first - 1);
+            if (depth > horizon ||
+                !(graphics ? restore_graphics(graphics, frame) : driver::restore(frame))) return false;
             ++stats.rewinds;
             stats.replayed += depth;
             stats.largest = std::max(stats.largest, depth);
@@ -105,8 +120,14 @@ public:
             // restore() retained the first checkpoint. Within an authoritative
             // replay prefix no intermediate state can be requested again.
             // All frames still run begin/step/observe and confirm in order.
-            if (!skip && (!depth || (n != first && (n > through || n > head)))) {
-                driver::capture();
+            // The renderer can need the preceding moment to rebuild a
+            // carried picture. Keep adjacent moments even across commits.
+            const bool save = graphics ? (!depth || n != first)
+                                       : (!skip && (!depth || (n != first && (n > through || n > head))));
+            if (save) {
+                if (graphics) {
+                    if (!save_graphics(graphics, origin + (n - 1))) return false;
+                } else driver::capture();
                 ++stats.captures;
             }
             // A failed host binding must stop before a guest step, output
@@ -189,6 +210,9 @@ private:
     uint64_t origin;
     LateHints hints;
     bool pair_ready = false;
+    void* graphics = nullptr;
+    bool (*save_graphics)(void*, uint64_t) = nullptr;
+    bool (*restore_graphics)(void*, uint64_t) = nullptr;
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};
