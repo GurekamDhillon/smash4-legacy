@@ -1,0 +1,139 @@
+"""Build or verify a local source review ZIP for an exact Git commit.
+
+No working-tree files are packaged. Excludes the website, original artwork,
+private captures, platform builds and optional preview controls. This is not
+an installer, proof of licensing, or authorization to distribute.
+"""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import hashlib
+import io
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import test_no_game_files as audit
+
+
+TOP = {"README.md", "CREDITS.md", "LICENSE", "CMakeLists.txt", "Smash4Legacy.pyw",
+       ".gitignore", ".gitattributes"}
+TREES = {"game", "host", "launcher", "net", "recomp", "runtime", "sourceport",
+         "tests", "third_party", "tools", "docs"}
+SUFFIXES = {".py", ".md", ".cpp", ".h", ".c", ".S", ".bat", ".sh", ".ps1"}
+SPECIAL = {"docs/mechanics.tsv", "runtime/ppc/ppc_estimates.inc",
+           "tests/oracle/PowerPC.h.in", "tests/program/link.ld",
+           "tests/oracle/LICENSE-smash4pc.txt", "tests/session/CMakeLists.txt",
+           "tests/windows/CMakeLists.txt", "third_party/vulkan/LICENSE.txt",
+           "third_party/zstd/LICENSE"}
+SKIP = ("tracker/", "mod/", "tools/native-preview/", "tools/check_game/page/")
+
+
+def select(name, seen):
+    parts = name.split("/")
+    if any(not re.fullmatch(r"[a-zA-Z0-9_.+-]+", p) or p.endswith(".")
+           or re.fullmatch(r"CON|PRN|AUX|NUL|(?:COM|LPT)[0-9]", p.split(".")[0].upper())
+           for p in parts):
+        raise ValueError("non-portable archive name")
+    if name.casefold() in seen:
+        raise ValueError("duplicate archive entry")
+    seen.add(name.casefold())
+    if name in TOP or name in SPECIAL:
+        return True
+    if name.startswith(SKIP) or name in {"AGENTS.md", "CLAUDE.md", "tools/presentation/recolors.json"}:
+        return False
+    if (parts[0] not in TREES or PurePosixPath(name).suffix not in SUFFIXES
+            or any(p.startswith(".") or p.casefold() in {"private", "generated", "build"} for p in parts)
+            or audit.PATCH_FILE.search(name.lower())):
+        raise ValueError("unreviewed archive path")
+    return True
+
+
+def source(data):
+    if len(data) > audit.MAX_BYTES or b"\0" in data or audit.derived(data):
+        raise ValueError("binary or derived input")
+    data.decode("utf8")
+    if re.search(rb"(?im)^\s*(?:-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|"
+                 rb"(?:GH_TOKEN|GITHUB_TOKEN|DISCORD_TOKEN|CLOUDFLARE_API_TOKEN)\s*=\s*[^\s$]+)", data):
+        raise ValueError("unreviewed account material")
+    return data
+
+
+def entries(revision):
+    seen = set()
+    records = audit.git("ls-tree", "-rz", revision, "--").split(b"\0")
+    with subprocess.Popen(["git", "-C", str(audit.ROOT), "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        try:
+            for record in records:
+                if not record:
+                    continue
+                fields, raw = record.split(b"\t", 1)
+                mode, kind, oid = fields.split()
+                if mode not in (b"100644", b"100755") or kind != b"blob":
+                    raise ValueError("non-file object")
+                name = raw.decode("utf8")
+                if select(name, seen):
+                    data = audit.read_object(proc, oid, kind, name)
+                    yield name, int(mode, 8), source(data)
+            proc.stdin.close()
+            if proc.wait():
+                raise ValueError("Git object read failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def build(revision, files):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.comment = revision.encode("ascii")
+        for name, mode, data in files:
+            info = zipfile.ZipInfo("source/" + name)
+            info.create_system = 3
+            info.external_attr = mode << 16
+            archive.writestr(info, data)
+    return output.getvalue()
+
+
+def verify(path, expected):
+    # Match the complete byte stream, including metadata and any trailing data.
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != len(expected):
+        raise ValueError("not the expected regular archive")
+    with path.open("rb") as stream:
+        if stream.read(len(expected) + 1) != expected:
+            raise ValueError("archive differs from reviewed tree")
+    with zipfile.ZipFile(io.BytesIO(expected)) as archive:
+        if archive.testzip() or not {"source/" + p for p in TOP}.issubset(archive.namelist()):
+            raise ValueError("incomplete archive")
+        return len(archive.infolist())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revision")
+    parser.add_argument("--create", action="store_true")
+    args = parser.parse_args()
+    rev = args.revision
+    if not re.fullmatch("[0-9a-f]{40}", rev) or audit.git("rev-parse", "HEAD").decode().strip() != rev:
+        raise ValueError("expected full current commit ID")
+    target = audit.ROOT / "private" / ("source-" + rev + ".zip")
+    if target.parent.resolve() != target.parent or audit.not_ignored([target.relative_to(audit.ROOT).as_posix()]):
+        raise ValueError("expected an ignored private folder")
+    if audit.scan():
+        raise ValueError("history audit failed")
+    data = build(rev, entries(rev))
+    if args.create:
+        target.parent.mkdir(exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write(data)
+    count = verify(target, data)
+    if audit.git("rev-parse", "HEAD").decode().strip() != rev:
+        raise ValueError("revision changed during verification")
+    print("Local source review only", rev, count, "files", hashlib.sha256(data).hexdigest())
+
+
+if __name__ == "__main__":
+    main()

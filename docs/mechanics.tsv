@@ -10,7 +10,7 @@ dash-dance perfect-pivot	fixture	techniques.turns	Turn::PivotSlide	Immediate rev
 extended-dash-dance	fixture	dash_dance.scenario	Turn::ReverseDash	Repeated reversals through staggered eligibility windows supplied by the test
 foxtrot	fixture	runtime_adapter.dash_links	Turn::Foxtrot	Fresh forward flick
 pivot-grab	fixture	runtime_adapter.dash_links	Turn::PivotGrab	Turning grab priority
-pivot-feel	gap	-	-	Hero judges intentional pivots versus dash dance
+pivot-feel	review	test_mechanic_coverage.test_pivot_feel	def test_pivot_feel(	Hero alternates pivots and dash dances on both sides. Count mistakes by intent
 jump-squat short-hop full-hop	fixture	jump_squat.exercise	launch->short_hop == (release < last)	Button and stick release boundaries
 double-jump	fixture	air_jump.exercise	jump->velocity.vx == vx	Ordinary second jump and exhaustion on both ports. Fighter-specific paths and contact reset unverified
 air-drift	fixture	air_drift.seat_and_replay	drift_acceleration	Ordinary falling, both seats and seven corrected input ticks
@@ -68,4 +68,4 @@ asdi-floor amsah-tech	fixture	amsah.verify	f.defense.contact->action == (r.succe
 slideoff	fixture	support.slideoff	f.hitstun_ticks == stun-t	Ordinary hitstun across synthetic support loss, live transitions unverified
 multihit-defense	fixture	host/peer_controls.defense	CHECK(result[5][slot].impact->knockback == 120 && result[5][slot].impact->hitlag == 12)	Second impact and SDI reset through paired controls. Live linking hitboxes and escape balance open
 throw-launch	fixture	throw_launch.verify	CHECK(std::abs(o.launch->y + speed * std::sin(angle)) < 1.e-5)	Two supplied speeds and both seats. Actual grabs, percent dependence and first tumble open
-defense-ab	gap	-	-	Stock and Legacy playtest review
+defense-ab	review	test_mechanic_coverage.test_defense_ab	def test_defense_ab(	Compare stock and Legacy outcomes on matched inputs for light and heavy victims. Hero decides

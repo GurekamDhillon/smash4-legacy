@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T03:58:49.033Z",
+  "updated": "2026-12-29T04:07:36.120Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -601,12 +601,14 @@
       "review": "Checked against test output"
     },
     "mechanic-coverage": {
-      "state": "active",
-      "at": "2026-12-29T03:58:49.033Z",
-      "note": "95 checks mapped to 84 fixtures, one script, eight trace tests and two open player reviews. Peer tests now cover forward dash and run braking. Roster regression covered 6,561 pairs, 3,280,500 restores and 3,827,844 takeoffs. Six aerial actions and three outfit sources still need review.",
-      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "at": "2026-12-29T04:07:36.120Z",
+      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
       "proof": "docs/mechanics.tsv",
-      "milestone": "fixture"
+      "note": "Reviewed plan sections 2, 9 and 10 against 84 fixtures, one input script, eight trace comparisons and two named player protocols. Fourteen routes, five independent cancel switches and exclusions are mapped. Seven inventory tests passed. Source mapping only. Hero still judges pivot feel and defense.",
+      "state": "pass",
+      "kind": "source",
+      "environment": "local",
+      "review": "Checked plan and named tests against the pinned source inventory"
     },
     "storage-fixture": {
       "state": "pass",
@@ -1710,11 +1712,11 @@
       "milestone": "integration"
     },
     "roster-catalog": {
+      "at": "2026-12-29T04:07:36.120Z",
+      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "proof": "tools/roster_reconcile.py",
+      "note": "All seven DLC and three modular slots included. 1,034 of 1,044 ground links, 74 fields for review, 290 aerials with six exceptions, 414 of 464 special families linked. The special summary lacks per-actor IDs. Eight regressions passed. Catalog remains incomplete.",
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "All 58 rows have ten offline sources each. The first 580 include 442 originals, 108 additions and 30 Mii kits. No duplicate texture, portrait or stock payloads within any row. The five aerials per fighter cover only part of the move list. Seven fighter rows still need review across modular Miis, missing flag clears and zero timing values.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
-      "proof": "tools/hero_roster.py",
       "milestone": "integration"
     },
     "online-0ms": {
@@ -1848,12 +1850,12 @@
       "note": "Windows x64 linked both host targets with the optimized generated code. A preceding partial-data run reached frame 12,100 on Windows. Physical controls, audio, complete match and release packaging remain open."
     },
     "distribution-privacy": {
+      "at": "2026-12-29T04:07:36.120Z",
+      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "proof": "tests/release/source_archive.py",
+      "note": "A source review ZIP matched all bytes in a second independent invocation. Two history checks scanned 499 commits. 34 privacy and four archive regression tests passed. Reviewed subset only. The final release archive and distribution approval remain open.",
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/test_no_game_files.py",
-      "milestone": "fixture",
-      "note": "All 31 guard tests passed. Added outfit packs, extracted model files and private patch paths. The batched history audit matched 1,861 prior path and object pairs. The distribution archive and final revision still require inspection."
+      "milestone": "integration"
     },
     "live-crossplay": {
       "state": "blocked",
@@ -2013,12 +2015,12 @@
       "milestone": "integration"
     },
     "credits": {
+      "at": "2026-12-29T04:07:36.120Z",
+      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "proof": "tests/test_credits.py",
+      "note": "Four checks passed covering 55 menu layers, seven font files and vendor paths and credits. Runtime versions, checker dependencies and artwork provenance still need independent review.",
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Added missing acknowledgments and license links for Three.js, Lucide, Feather and three type families. A full source and release review is still required.",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "CREDITS.md",
-      "milestone": "code"
+      "milestone": "fixture"
     },
     "input-latency": {
       "state": "active",
@@ -4649,6 +4651,38 @@
       "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
       "name": "Hero · Run the roster regression after the movement changes",
       "note": "95 checks mapped to 84 fixtures, one script, eight trace tests and two open player reviews. Peer tests now cover forward dash and run braking. Roster regression covered 6,561 pairs, 3,280,500 restores and 3,827,844 takeoffs. Six aerial actions and three outfit sources still need review."
+    },
+    {
+      "at": "2026-12-29T04:07:36.120Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "name": "Hero · Reconcile all 95 movement and combat tests",
+      "note": "Reviewed plan sections 2, 9 and 10 against 84 fixtures, one input script, eight trace comparisons and two named player protocols. Fourteen routes, five independent cancel switches and exclusions are mapped. Seven inventory tests passed. Source mapping only. Hero still judges pivot feel and defense."
+    },
+    {
+      "at": "2026-12-29T04:07:36.120Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "name": "Hero · Check all 58 slots across four reports",
+      "note": "All seven DLC and three modular slots included. 1,034 of 1,044 ground links, 74 fields for review, 290 aerials with six exceptions, 414 of 464 special families linked. The special summary lacks per-actor IDs. Eight regressions passed. Catalog remains incomplete."
+    },
+    {
+      "at": "2026-12-29T04:07:36.120Z",
+      "id": "credits",
+      "author": "Hero",
+      "source": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "name": "Hero · Compare menu layers, font files and source credits",
+      "note": "Four checks passed covering 55 menu layers, seven font files and vendor paths and credits. Runtime versions, checker dependencies and artwork provenance still need independent review."
+    },
+    {
+      "at": "2026-12-29T04:07:36.120Z",
+      "id": "distribution-privacy",
+      "author": "Hero",
+      "source": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "name": "Hero · Compare a local 601-file source ZIP with its revision",
+      "note": "A source review ZIP matched all bytes in a second independent invocation. Two history checks scanned 499 commits. 34 privacy and four archive regression tests passed. Reviewed subset only. The final release archive and distribution approval remain open."
     }
   ]
 }
