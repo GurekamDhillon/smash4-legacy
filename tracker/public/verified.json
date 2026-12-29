@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T06:10:25.211Z",
+  "updated": "2026-12-29T06:22:03.447Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4907,6 +4907,22 @@
       "source": "cec011729fb8661527358326ef5d53a2a22961bc",
       "name": "Hero · Validate same-tick changes for both players",
       "note": "The recording splitter keeps the final input for each player on a tick. 25 session tests passed, including detection of mismatches between delays, conflicting timing ranks and missing depth-seven samples. No independent PC or match approval."
+    },
+    {
+      "at": "2026-12-29T06:22:03.447Z",
+      "id": "build-reuse",
+      "author": "Hero",
+      "source": "e2a384d11bd5ff357a1a9029c9e5b5b0449b8699",
+      "name": "Hero · Share the game compilation across four runners",
+      "note": "All four Release link rules referenced the same 1,525 generated objects. Both title launcher files compiled separately and 25 build tests passed. No full four-way link or complete title boot was measured."
+    },
+    {
+      "at": "2026-12-29T06:22:03.447Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "e2a384d11bd5ff357a1a9029c9e5b5b0449b8699",
+      "name": "Hero · Measure the work inside each replay step",
+      "note": "Across both players and six starts on the partial route, 96 state comparisons matched. Measured slices accounted for 98.57% of step cycles. The five largest groups together represented 27.98%. This identifies where slices ended. A full match and uninstrumented timing remain open."
     }
   ]
 }
