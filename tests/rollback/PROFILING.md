@@ -233,6 +233,21 @@ tick and the number of misses within that group. Logging happens after
 confirmation, outside the timer. Only the final report and a successful
 exit establish a complete trial. Keep progress logs private.
 
+Inspect one snapshot without keeping a watcher running. Match the first
+frame and count to your own invocation.
+
+```powershell
+python -B tests/rollback/replay_progress.py private/run/rollback.log --first 3132 --count 10000
+```
+
+The reader ignores an unfinished line during a run. It checks group
+boundaries, the slowest tick, the reported maximum and the miss count.
+A failed endpoint leaves the previous group intact. If the raw trial
+stdout was retained separately, add `--summary PATH` after exit to check
+all groups against its two summary lines. This mode rejects incomplete
+records. The JSON result from verify.py is a different file. Neither
+mode checks the underlying title, control inputs or executable identity.
+
 `tools/build_game.py --page-digests full|verify|cached|watch|watch_verify` selects the same
 mode and resets profiling on normal builds. For an exploratory build only,
 `-DS4_PROFILE_SLICES=ON` records elapsed time between fiber switches for
