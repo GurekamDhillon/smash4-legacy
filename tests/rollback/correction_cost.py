@@ -51,9 +51,20 @@ def _add_profile(summary, step_rows):
     # percentiles. Capture, verification and the following tick are separate.
     crossings = [0] * 8
     within = 0
+    misses = [0] * 8
+    speedups = []
     for _, wall, _, _, restore, changed in step_rows:
         if not changed:
             continue
+        # An optimistic bound using matched measurements, not a proposal to
+        # skip simulation. Charge the actual restore even for seven free steps.
+        remainder = sum(wall)
+        if restore < LIMIT_NS:
+            speedups.append(remainder / (LIMIT_NS - restore))
+        misses[0] += restore + remainder >= LIMIT_NS
+        for n, debit in enumerate(sorted(wall, reverse=True), 1):
+            remainder -= debit
+            misses[n] += restore + remainder >= LIMIT_NS
         elapsed = 0
         for i, ns in enumerate([restore, *wall]):
             elapsed += ns
@@ -64,6 +75,11 @@ def _add_profile(summary, step_rows):
             within += 1
     summary["responsive_first_12ms_crossing"] = dict(
         restore=crossings[0], steps=crossings[1:], within=within)
+    summary["responsive_12ms_budget"] = dict(
+        trials=sum(crossings) + within,
+        misses_if_largest_steps_free=misses,
+        restore_alone_misses=crossings[0],
+        median_step_cost_over_remaining_budget=median(speedups) if speedups else None)
     # Sum the seven samples of each individual correction. A missing
     # counter anywhere in a trial makes its total unknown, not cheaper.
     summary["seven_step_cycles"] = distribution(sum(row[2]) for row in step_rows if all(row[2]))

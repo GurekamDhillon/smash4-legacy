@@ -8,6 +8,14 @@ Run `node verify.cjs` for isolated local checks and `node verify.cjs --live` for
 
 ## Live data
 
+When the Relay feed is unavailable, GitHub supplies the 50 most recently
+updated pull requests. One additional read of Relay's public archive has
+a 1.8 second timeout. The tracker restores missing merged entries only
+when the archive's main head appears in GitHub's recent main history
+and each merge appears in the archive's main commits. Live PR status
+always takes precedence. The archive supplies display history only. It
+cannot change scores, branch heads, online status or open PRs.
+
 The visible tracker checks for changes every 30 seconds. It also refreshes
 after tab resume, browser history restoration or network reconnection. A
 failed or partial refresh gets one early retry after five seconds. If the

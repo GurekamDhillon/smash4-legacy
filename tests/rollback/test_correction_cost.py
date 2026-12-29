@@ -69,6 +69,25 @@ class CorrectionTests(unittest.TestCase):
             self.assertEqual(self.read()["responsive_first_12ms_crossing"],
                              dict(restore=restore, steps=steps, within=within))
 
+    def test_optimistic_budget(self):
+        self.profile_log()
+        def measure(delays, responsive):
+            for index, delay, changed in zip((10, 12), delays, responsive):
+                port = 1 if index == 10 else 2
+                self.log[index] = f"cost 3000 {port} 1 {changed} {delay} 100 100 100 13000000 14000000 26 20 7"
+            return self.read()["responsive_12ms_budget"]
+        # First port has 60 ns left. Removing the largest (40 ns) still
+        # exactly hits 12 ms. The second port cannot meet the budget at all.
+        self.assertEqual(measure([11999940,12000000], [1,1]), dict(
+            trials=2, misses_if_largest_steps_free=[2,2,1,1,1,1,1,1],
+            restore_alone_misses=1, median_step_cost_over_remaining_budget=100/60))
+        self.assertEqual(measure([11999940,12000000], [0,1]), dict(
+            trials=1, misses_if_largest_steps_free=[1]*8,
+            restore_alone_misses=1, median_step_cost_over_remaining_budget=None))
+        self.assertEqual(measure([11999940,11999939], [1,1])["misses_if_largest_steps_free"],
+                         [2,1,0,0,0,0,0,0])
+        self.assertEqual(measure([11999940,11999939], [0,0])["trials"], 0)
+
     def test_restore_cycles(self):
         self.profile_log()
         self.log[1] += " restore-cycles=1"

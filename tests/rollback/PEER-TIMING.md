@@ -423,3 +423,17 @@ largest shared buckets would leave a mean of at least 68.65 ms of step
 work. Inspect the code that runs across buckets. Scheduler overhead alone
 cannot close this gap. No new match or release result follows from that
 estimate.
+
+For logs with per-step timings, `responsive_12ms_budget` counts missed
+deadlines if the largest N measured steps took zero time, for N from zero
+to seven. It holds each trial's restore cost fixed. A correction at exactly
+12 ms misses the deadline. The ratio uses the actual sum of the steps
+divided by that trial's remaining time after restore. A restore that exhausts
+the budget is counted separately and excluded from the median ratio.
+These are diagnostic bounds only. All seven steps must still run.
+
+In a four-run partial-title transfer experiment, all 1,920 reference points
+matched and all 240 corrections missed 12 ms even with the five largest step
+costs removed. The two control runs had median ratios of 5.62 and 5.58.
+The candidate consumed more cycles in both run orders, winning 24 of
+120 pairs. Keep it disabled. A faster restore alone cannot close this gap.
