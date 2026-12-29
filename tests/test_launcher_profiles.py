@@ -76,6 +76,22 @@ class LauncherTests(unittest.TestCase):
                 self.legacy.connect(51420, "127.0.0.1:51421", 0, bad)
         run.assert_not_called()
 
+    @patch.object(client, "run")
+    def test_incomplete_title_explains_missing_layer_before_launch(self, run):
+        from test_base_readiness import title
+        dump = self.store / "selected-dump"
+        title(dump / "update-only", "update", 304)
+        title(dump / "addon", "dlc", 96)
+        for profile in (self.stock, self.legacy):
+            with self.assertRaises(Unavailable) as error:
+                profile.boot(dump, self.store)
+            message = str(error.exception)
+            self.assertIn("0005000010144F00", message)
+            self.assertIn("content/movie/", message)
+            self.assertNotIn(str(self.store), message)
+            self.assertFalse(profile.directory.exists())
+        run.assert_not_called()
+
     def test_native_saves_and_no_overlays(self):
         target = self.store / "build/game" / ("headless" + client.EXT)
         target.parent.mkdir(parents=True)

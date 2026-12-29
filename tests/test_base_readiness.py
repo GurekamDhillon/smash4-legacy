@@ -59,6 +59,31 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(report["complete_content_verified"])
         return result, report
 
+    def test_explain_distinguishes_update_dlc_and_archives_from_base(self):
+        title(self.dump / "title-b", "dlc", 96)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = preflight.main(["--game", str(self.dump), "--probe-base-files", str(self.loose),
+                                     "--explain"])
+        message = output.getvalue()
+        self.assertEqual(result, 1)
+        for expected in ("0005000010144F00", "update v304", "DLC v96", "four loose archives",
+                         "code/app.xml", "movie/", "sound/", "common parent"):
+            self.assertIn(expected, message)
+        for private in ("private-user-folder", "title-a", "title-b", str(self.loose)):
+            self.assertNotIn(private, message)
+
+    def test_explain_names_partial_tree_and_duplicate_without_suggesting_another_copy(self):
+        base = title(self.dump / "title-b", "base", 16)
+        (base / "content/movie").rmdir()
+        message = preflight.guidance(preflight.inspect(self.dump))
+        self.assertIn("Missing or invalid in base folder: content/movie/", message)
+        self.assertNotIn("Restore the complete", message)
+        title(self.dump / "title-c", "base", 16)
+        message = preflight.guidance(preflight.inspect(self.dump))
+        self.assertIn("Multiple base titles", message)
+        self.assertNotIn("Restore the complete", message)
+
     def test_probe_is_never_a_complete_title(self):
         title(self.dump / "title-b", "dlc", 96)
         result, report = self.run_cli()

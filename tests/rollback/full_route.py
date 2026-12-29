@@ -45,7 +45,7 @@ def digest(path):
 def check_game(game):
     if game.is_dir():
         report = base_readiness.inspect(game)
-        require(report["route"] == "layout_candidate", "complete US base and update layout required")
+        require(report["route"] == "layout_candidate", base_readiness.guidance(report))
         return "extracted layout and target update RPX checked, payload unverified"
     # Same footer and root directory format as runtime/files/content.cpp.
     # Read only top-level names. Never decompress or certify the payload.

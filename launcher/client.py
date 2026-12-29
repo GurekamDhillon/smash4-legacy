@@ -234,9 +234,10 @@ class Profile:
         if Path(game).is_dir():
             sys.path.insert(0, str(ROOT / "tools"))
             try:
-                from base_readiness import inspect
-                if inspect(game).get("route") != "layout_candidate":
-                    raise Unavailable("The US base and update are both required. Check the title folder.")
+                from base_readiness import guidance, inspect
+                report = inspect(game)
+                if report.get("route") != "layout_candidate":
+                    raise Unavailable(guidance(report))
             finally:
                 sys.path.pop(0)
         elif Path(game).suffix.lower() != ".wua":

@@ -38,6 +38,24 @@ Exit 1 means a setup issue. This cannot verify all payloads, detect every mod,
 authenticate a client or establish crossplay. The check ignores saved settings
 and uses no overlay, profile writes, executable launch or network connection.
 
+## Diagnose an incomplete installation
+
+Run this read-only check on the parent of your own extracted titles.
+The optional second folder may contain loose data from a modding project.
+
+```text
+python -B tools/base_readiness.py --game "TITLE_PARENT" --probe-base-files "ARCHIVE_FOLDER" --explain
+```
+
+Use one subfolder per title. Folder names can vary. The launcher reads
+the identity in each `code/app.xml`. The original US game is
+`0005000010144F00`. Its `code/cross_f.rpx`, `content/dt00`, `content/dt01`,
+`content/ls`, `content/resource`, `content/movie/` and `content/sound/`
+belong together. Keep the v304 update beside that folder. DLC is optional.
+Loose archives can support a diagnostic. They cannot supply the base
+manifest or all the startup media. A successful layout check still needs a
+boot test. Omit `--explain` for JSON.
+
 ## Check a private Legacy outfit overlay
 
 For an offline 60-frame startup diagnostic, pass a complete US title and a separate staging directory. Rebuild the native headless target with overlay support first.
