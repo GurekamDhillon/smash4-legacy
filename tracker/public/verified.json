@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T04:07:36.120Z",
+  "updated": "2026-12-29T04:15:15.468Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -566,9 +566,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T02:31:55.388Z",
-      "note": "Across 240 partial checkpoint trials, eight missed 12 ms during restore, 155 during the first step and 77 during the second. None met the seven-step deadline. Instrumented timing only. Real match validation remains open.",
-      "revision": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "at": "2026-12-29T04:15:15.468Z",
+      "note": "Partial instrumented test. All 1,920 reference points matched. All 240 corrections missed 12 ms. Two missed on restore, 80 on step one and 158 on step two. Median control times 57.97 and 58.34 ms. Transfer change needed 14.38% more cycles at paired median, so it stays disabled. Real match remains open.",
+      "revision": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
       "proof": "tests/rollback/correction_cost.py",
       "milestone": "partial"
     },
@@ -1712,10 +1712,10 @@
       "milestone": "integration"
     },
     "roster-catalog": {
-      "at": "2026-12-29T04:07:36.120Z",
-      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "at": "2026-12-29T04:15:15.468Z",
+      "revision": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
       "proof": "tools/roster_reconcile.py",
-      "note": "All seven DLC and three modular slots included. 1,034 of 1,044 ground links, 74 fields for review, 290 aerials with six exceptions, 414 of 464 special families linked. The special summary lacks per-actor IDs. Eight regressions passed. Catalog remains incomplete.",
+      "note": "57 of 58 slots have at least one review flag. 28 have unresolved special families, 27 of those overlap other flags. 10 ground links, 74 fields, six aerials and 50 special families need review. The new private slot report reproduced all earlier aggregate counts. No fighter approval.",
       "state": "active",
       "milestone": "integration"
     },
@@ -4683,6 +4683,22 @@
       "source": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
       "name": "Hero · Compare a local 601-file source ZIP with its revision",
       "note": "A source review ZIP matched all bytes in a second independent invocation. Two history checks scanned 499 commits. 34 privacy and four archive regression tests passed. Reviewed subset only. The final release archive and distribution approval remain open."
+    },
+    {
+      "at": "2026-12-29T04:15:15.468Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
+      "name": "Hero · Resolve the exact overlap in fighter reviews",
+      "note": "57 of 58 slots have at least one review flag. 28 have unresolved special families, 27 of those overlap other flags. 10 ground links, 74 fields, six aerials and 50 special families need review. The new private slot report reproduced all earlier aggregate counts. No fighter approval."
+    },
+    {
+      "at": "2026-12-29T04:15:15.468Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
+      "name": "Hero · Reject a slower transfer option after 240 trials",
+      "note": "Partial instrumented test. All 1,920 reference points matched. All 240 corrections missed 12 ms. Two missed on restore, 80 on step one and 158 on step two. Median control times 57.97 and 58.34 ms. Transfer change needed 14.38% more cycles at paired median, so it stays disabled. Real match remains open."
     }
   ]
 }
