@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T04:41:05.439Z",
+  "updated": "2026-12-29T04:48:46.179Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4763,6 +4763,14 @@
       "source": "519e341adaf4444655052419c11e535da763ff2a",
       "name": "Hero · Compare repeat runs on Windows",
       "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit."
+    },
+    {
+      "at": "2026-12-29T04:48:46.179Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "97a626f2d497cf6e5af6d7c2619fe7b00047ba49",
+      "name": "Hero · Rewind the full seven frames on both peers",
+      "note": "Five consecutive loopback stress tests forced ten full-depth corrections. Both synthetic peers matched the offline reference each time. The new two-process runner waits for both mounts and rejects a wrong seat or changed state, output or transcript. No real match timing or new pass."
     }
   ]
 }
