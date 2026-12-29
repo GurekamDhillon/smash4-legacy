@@ -1,5 +1,9 @@
 # Hero | Host, simulation and acceptance
 
+## Current coverage after PR 88
+
+Own the mode adapters in game/modes and tests/modes alongside the host. Start with seeded stage restore across processes and Vanilla isolation. Consume Peace’s stable IDs. Then check replay, paired input, version mismatches and platform results. Continue seven-step timing and real-match validation independently.
+
 Read START.md first. Own host integration, gameplay, launcher, audio, controllers, netplay, rollback, branch integration, release evidence and the public tracker. Keep generated files and private runs local. Never borrow live input or replay a teammate's credentials.
 
 1. Compare the optimized executable with the diagnostic reference on the same input. Use the documented partial-title diagnostic in tests/rollback/README.md where needed. Check the executable revision and build flags, 220 reference rows, 31 sampled restores and both ports. Run input_window with one warmup and five repeats on each start and port. Report restore and seven-step durations separately. Compare the entire production peer correction, including hashes and captures. Keep strict acceptance at 10,000 corrected windows, zero divergence and every window under 12 ms on the complete target.

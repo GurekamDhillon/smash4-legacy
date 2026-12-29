@@ -1,5 +1,9 @@
 # Seimy | Vulkan through a complete match
 
+## Current coverage after PR 88
+
+Keep changes in rendering. Verify restored texture ranges in #78, then compare CPU and Vulkan output through results and rematch. Report the first differing frame and surface ID. Hero owns restore behavior and Peace owns preview state.
+
 Forward this file and START.md unchanged. Your scope is graphics only. PR #12 contains a standalone Windows host prototype. Preserve that branch for Hero to review. Leave play.cpp, play_window.h, tools/play.py, window events, keyboard/XInput, saves, sound, network and rollback integration to Hero. Continue changes to GPU format handling, shader accuracy, surface lifetime and presentation accounting independently. Count successful presents only, with discarded or out-of-date submissions recorded separately. Use isolated headless checks. No player launch on an active desktop.
 
 Seimy, tu agente puede empezar por las cuatro tareas de abajo. Tú llevas Vulkan y la presentación de imágenes. Hero se encarga de la ventana, los dispositivos y los controles. Si una prueba necesita archivos que no tienes, deja constancia y sigue con la siguiente tarea.
@@ -91,7 +95,7 @@ Inspect each fresh `private/card-check-*` directory locally. Keep `frames.txt`, 
 | Seimy | Own Vulkan device resources, surface-specific capabilities, swapchain, synchronization, rendering and graphics diagnostics. Preserve guest state and forward the existing draw sink. Treat packet storage as borrowed. Rebuild or restore graphics history after a rewind. |
 | Hero | Own host window, device and event hooks, input, audio, gameplay, rollback, networking and launcher. Agree on native surface creation, resize events, frame IDs, discard/confirm notifications and teardown order before shared edits. Supply a synthetic consumer while waiting. Hero covers rendering only after an explicit handoff. |
 | Peace | Own menu presentation and option models. Accept stable stage, variant, outfit and preview IDs. Return missing-texture and focus visibility defects with frame IDs. Leave catalog order, navigation and gameplay settings to Peace. |
-| T26 | Own mode integration and cross-process restore tests under the modes directories. Provide render observations for practice, friendlies, replay and stage variants. Compare the same frame after restart and restore. T26 owns mode state and validation. |
+| Modes | Hero owns implementation. Peace owns the controls. T26 reviews independent results. |
 
 Coordinate changes to shared driver files, GX2 service code, scheduler or CMake with Hero first. Keep patches small and parallelize with synthetic adapters. Do not create another host window, input loop, settings store or rollback engine.
 
@@ -101,6 +105,6 @@ Coordinate changes to shared driver files, GX2 service code, scheduler or CMake 
 2. Compare continuous boot, menus, selections, match, pause, results and second match against private references. Repeat on another supported GPU when available. Preserve separate Legacy and Vanilla startup behavior.
 3. Compare straight play with corrected play after a seven-frame rewind. Validate reconstructed surfaces and subsequent motion, including pause and resumed frames. Show no speculative or duplicate presents. Hero owns the full rollback and network proofs.
 4. Measure the integrated optimized build through an entire match and rematch at normal cadence. Record hardware, driver, display, resolution, refresh mode and cold versus warm behavior. Use the simulation's 1001/60000-second tick for cadence comparisons. Explain every sustained hitch. Compare button-to-screen delay with Melee Unlocked using the same instrument and settings.
-5. After the normal path passes, compare 120 Hz or higher on and off. Require identical authoritative simulation, no leaked predictions, smooth output and no added measured input delay. Keep this gate separate from the normal 60 Hz gate.
+5. After the normal path passes, target over 120 distinct rendered frames per second on Seimy’s Windows PC. Compare stock and high refresh in the same match. Record build, GPU, driver, resolution, monitor Hz, p95/p99 frame times, input latency and replay hashes. Exclude repeated pictures and free-running tests. Hero’s runtime/driver/display_clock.h assigns fractional phases within a tick. Only the stock tick deadlines are wired. For extra phases, sample validated motion on the rendering side, hold unsupported draws and discard history on restore or camera cuts. Count actual new poses separately from queued presents. Require identical authoritative simulation, no leaked predictions, smooth output and no added measured input delay. Keep this gate separate from the normal 60 Hz gate.
 
 Before each PR run `git diff --check` and `python tests/test_no_game_files.py`. Include revision, scope, tested backend, exact commands with placeholders, counts, timings, remaining defects and next action. Keep sensitive evidence local. Ask Hero to review the exact candidate. Only Hero can grant release approval.

@@ -1,5 +1,9 @@
 # Fantastic Four • start or resume a shift
 
+## Current coverage after PR 88
+
+Hero covers deterministic stage restore, replay, paired input and compatibility. Peace covers stage selection, friendlies and practice controls in presentation. Seimy owns graphics through rematch. T26 can link existing work or independently compare the same build on a second platform. Check open PRs before editing. Keep each change in its own directory. The original 15-point modes group stays intact for scoring.
+
 ## Automatic check-in and disconnect
 
 Once the current main branch is available, compatible agents read AGENTS.md or CLAUDE.md on startup. No packets, account connection or background service are required. A running agent must read the new instructions before they apply. Agents in isolated cloud sessions may need their next checkout. Sync cannot start a stopped agent or send commands to another computer.
@@ -26,7 +30,7 @@ The starting PC runtime uses static recompilation of the owner's Smash 4 executa
 
 ## Crossplay dependency
 
-Hero owns the [4Glory connection](../ONLINE-COMPATIBILITY.md). T26 maintains paired input, replay and version-mismatch evidence. Peace labels the connection separately from the For Glory rules. Seimy verifies visible output. Retain ordinary cross-platform matches and the independent speed comparison. Neither establishes 4Glory support.
+Hero owns the [4Glory connection](../ONLINE-COMPATIBILITY.md). Hero maintains paired input, replay and version-mismatch evidence. Peace labels the connection separately from the For Glory rules. Seimy verifies visible output. Retain ordinary cross-platform matches and the independent speed comparison. Neither establishes 4Glory support.
 
 ## Assignments
 
@@ -39,7 +43,7 @@ Use main at `3ddfc28` or later. PR #60 includes #26, #27, #32 and #34 with the o
 | Hero | Connect both player orders to the existing host. Check stock isolation, base readiness and the correction path. | Controller and mount results plus separate restore and replay costs. Keep partial-title timings diagnostic. |
 | Seimy | Draw the existing preview layers. Compare CPU and Vulkan through pause, results and rematch. | Frame and surface IDs, the first bad picture and counts of displayed, discarded and missing frames. |
 | Peace | Exercise reconnect, settings persistence, missing portraits and unavailable costume slots. | A failing and fixed navigation sequence and expected layer IDs in presentation tests. Keep the launcher and mode adapters separate. |
-| T26 | Use the current stage model to replay seeded selection and restore in independent processes. Continue through friendlies, training and replays. | A portable worker and tests in `tests/modes` with selected IDs and the first mismatch. Use a [T26] PR from the contributor's fork. No private files needed. |
+| T26 | Independent cross-platform review | Compare matching seed, revision and restored ID. Link any existing branch first. |
 
 Keep ongoing branches intact. If two PRs touch the same interface, the provider owns its implementation and the consumer tests the boundary. Review the actual diff before moving any work. A stage model in a menu test does not transfer ownership of the mode adapter.
 
@@ -49,14 +53,14 @@ Each person starts with four work items. The project score records the scope of 
 |---|---|---|
 | [Hero](HERO.md) | Optimized correction timing, host and output safety, input and defense rollback, two-peer verification | T26 for portable tests, Seimy for render observations only |
 | [Seimy](SEIMY.md) | Surface counts, first rendering discrepancy, pause recovery, sustained Vulkan presentation | Hero |
-| [Peace](PEACE.md) | P2, outfit previews, options persistence, integrated menu tests | T26 |
-| [T26](T26.md) | Seed and restore, friendlies, practice, replay adapters | Peace |
+| [Peace](PEACE.md) | P2, outfit previews, options persistence, integrated menu tests | Hero |
+| [T26](T26.md) | Independent platform comparison | Hero |
 
-Seimy owns graphics and GPU presentation only. The window loop, event handling, controller identity, audio, saves, rollback and launcher belong to Hero. Preserve the standalone player from #12 for review. Do not start a second host. Peace owns the presentation models. T26 consumes them from the modes directories. For a shared interface report the provider, consumer, signature, invariants, test fixture and missing call site.
+Seimy owns graphics and GPU presentation only. The window loop, event handling, controller identity, audio, saves, rollback and launcher belong to Hero. Preserve the standalone player from #12 for review. Do not start a second host. Peace owns the presentation models. Hero consumes them from the modes directories. For a shared interface report the provider, consumer, signature, invariants, test fixture and missing call site.
 
 ## Known baseline and proof
 
-* Main at `c277281` includes the renderer and evidence changes through #21. Peace's #22 supplies the [menu contract](../presentation/PREVIEW.md). Seimy consumes `preview(menus)`, T26 reads the confirmed stage from `match` and Hero owns [the host adapter](../../host/menu_bridge.h). Confirm the current tree before starting. Run `python tests/presentation/run.py` and `python tests/host/run.py --dependencies <dependencies>`. Both are synthetic. Neither demonstrates the retail player displaying menus.
+* Main at `c277281` includes the renderer and evidence changes through #21. Peace's #22 supplies the [menu contract](../presentation/PREVIEW.md). Seimy consumes `preview(menus)`, Hero reads the confirmed stage from `match` and Hero owns [the host adapter](../../host/menu_bridge.h). Confirm the current tree before starting. Run `python tests/presentation/run.py` and `python tests/host/run.py --dependencies <dependencies>`. Both are synthetic. Neither demonstrates the retail player displaying menus.
 * In the team's dev channel an explicit Walter mention followed by `#22 is up` or the corresponding project PR link is enough to flag a review. Use the actual PR number. Walter verifies the public GitHub revision before acknowledging it. The next Hero sync labels that exact open head. Changes and closures invalidate old labels. No chat content is included, no collaborator must install a reporter, and a notice never grants merge approval. All PRs remain discoverable without a message.
 * Hero's partial-title CPU preview produced ten visible samples including GO at frame 2,940. An optimized diagnostic at `7a71bca` matched 220 rows against straight execution across 31 restores. All 30 timed seven-frame corrections missed 12 ms. See [the timing audit](../EARLY-INPUTS.md) for conditions and limitations.
 * Read the 282 checks in `tracker/public/course.json` and current results in `tracker/public/verified.json`. A fixture cannot prove gameplay. Only a complete, reviewed build with the required evidence and owner approval can reach 100%.
