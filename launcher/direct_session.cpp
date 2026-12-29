@@ -13,10 +13,12 @@
 #include "../runtime/driver/script.h"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <thread>
 #ifdef _WIN32
@@ -407,7 +409,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 auto ns = [](auto delta) { return std::chrono::duration_cast<std::chrono::nanoseconds>(delta).count(); };
                 correction.push_back(ns(marks.back() - marks.front()));
                 for (size_t i = 0; i < phases.size(); ++i)
-                    phases[i].push_back(ns(marks[i+1] - marks[i]));
+                    phases[i].push_back(ns(marks[i+1] - marks.front()) - ns(marks[i] - marks.front()));
                 seven.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
                 if (driver::frame() > head) ++seven_forward;
             }
@@ -441,7 +443,8 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             auto percentile = [&](size_t p) {
                 return times.empty() ? "null" : std::to_string(times[(times.size()*p + 99)/100 - 1]);
             };
-            reply << "{\"samples\":" << times.size();
+            reply << "{\"samples\":" << times.size()
+                  << ",\"sum\":" << std::accumulate(times.begin(), times.end(), int64_t{0});
             if (call) reply << ",\"with_forward\":" << seven_forward;
             reply << ",\"misses_12ms\":"
                   << (times.end() - std::lower_bound(times.begin(), times.end(), 12000000LL))
@@ -484,7 +487,20 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"controls_digest\":\"" << output.finish(output.controls) << "\""
               << ",\"first_predictions\":" << r.first_predictions << ",\"first_early\":" << r.first_early
               << ",\"rescued\":" << r.rescued << ",\"introduced\":" << r.introduced
-              << ",\"timed_rewinds\":" << timed << ",\"depth7_call_ns\":";
+              << ",\"timed_rewinds\":" << timed << ",\"depth7_worst_phases_ns\":";
+        // Keep one actual critical path before sorting the individual series.
+        if (correction.empty()) {
+            reply << "null";
+        } else {
+            const auto worst = std::max_element(correction.begin(), correction.end()) - correction.begin();
+            reply << '[';
+            for (size_t i = 0; i < phases.size(); ++i) {
+                if (i) reply << ',';
+                reply << phases[i][worst];
+            }
+            reply << ']';
+        }
+        reply << ",\"depth7_call_ns\":";
         distribution(seven, true);
         reply << ",\"depth7_replay_ns\":";
         distribution(correction, false);

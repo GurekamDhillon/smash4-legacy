@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from direct_session import EXT, FLAGS, check, local_ports
 
 DELAYS = (0, 40, 80, 120)
+DEADLINE_NS = 12_000_000
 
 
 def split_recording(path, frames, folder):
@@ -95,6 +96,41 @@ def validate_delay(game, delay_ms):
         check(queued == delivered == peak == 0, "unexpected delayed traffic")
 
 
+def timing_sum_bounds(ranks, on_time):
+    """Bound a sorted series' sum using its known ranks and deadline count."""
+    low = high = previous = floor = 0
+    for rank, value in sorted(ranks.items()):
+        # Unreported samples between two ranks lie between their values.
+        # Split that gap at the last strictly-under-deadline sample.
+        fast = max(0, min(rank - 1, on_time) - previous)
+        slow = rank - previous - 1 - fast
+        low += fast * floor + slow * max(floor, DEADLINE_NS) + value
+        high += fast * min(value, DEADLINE_NS - 1) + slow * value + value
+        previous, floor = rank, value
+    return low, high
+
+
+def can_contain(ranks, on_time, total, ns):
+    """Can one of the measured samples be ns without changing the summary?"""
+    if type(ns) is not int or ns < 0 or ns > ranks[max(ranks)]:
+        return False
+    if ns in ranks.values():
+        return True
+    first = max((r for r, v in ranks.items() if v < ns), default=0) + 1
+    last = min(r for r, v in ranks.items() if v > ns) - 1
+    if ns < DEADLINE_NS:
+        last = min(last, on_time)
+    else:
+        first = max(first, on_time + 1)
+    if first > last:
+        return False
+    # A later slot leaves more room for small values. Adjacent placements
+    # overlap since both slots can hold ns. Only test the two extremes.
+    low, _ = timing_sum_bounds({**ranks, last: ns}, on_time)
+    _, high = timing_sum_bounds({**ranks, first: ns}, on_time)
+    return low <= total <= high
+
+
 def validate_timing(game):
     """Require one restore and seven replay intervals per full correction."""
     outer = game.get("depth7_call_ns")
@@ -118,13 +154,18 @@ def validate_timing(game):
     maximum = 7*count + rest*min(game["depth"], 6)
     check(minimum <= game["replayed"] <= maximum, "inconsistent replay depth")
     ranks = ("p50", "p95", "p99", "max")
-    for row in (outer, inner, *phases):
+    worst = game.get("depth7_worst_phases_ns")
+    check("depth7_worst_phases_ns" in game and
+          (isinstance(worst, list) and len(worst) == 8 if count else worst is None),
+          "missing or unexpected worst correction")
+    for index, row in enumerate((outer, inner, *phases)):
         check(isinstance(row, dict) and type(row.get("samples")) is int and row["samples"] == count
               and type(row.get("misses_12ms")) is int and 0 <= row["misses_12ms"] <= count
-              and all(key in row for key in ranks), "inconsistent timing samples")
+              and type(row.get("sum")) is int and all(key in row for key in ranks),
+              "inconsistent timing samples")
         values = [row[key] for key in ranks]
         if not count:
-            check(values == [None]*4, "empty timing series must use null")
+            check(values == [None]*4 and row["sum"] == 0, "empty timing series must use null")
             continue
         check(all(type(v) is int and v >= 0 for v in values) and values == sorted(values),
               "invalid timing distribution")
@@ -132,14 +173,25 @@ def validate_timing(game):
         for percent, value in zip((50, 95, 99, 100), values):
             rank = (count*percent + 99)//100
             check(ranks_seen.setdefault(rank, value) == value, "conflicting timing ranks")
-            check((value >= 12_000_000) == (rank > count-row["misses_12ms"]),
+            check((value >= DEADLINE_NS) == (rank > count-row["misses_12ms"]),
                   "inconsistent deadline count")
+        low, high = timing_sum_bounds(ranks_seen, count - row["misses_12ms"])
+        check(low <= row["sum"] <= high, "impossible timing sum")
+        if index >= 2:
+            check(can_contain(ranks_seen, count - row["misses_12ms"], row["sum"], worst[index - 2]),
+                  "impossible phase in worst correction")
     for key in ("misses_12ms", *ranks):
         if count:
             check(all(row[key] <= inner[key] <= outer[key] for row in phases),
                   "timing intervals escaped their parent")
     if count:
         check(inner["max"] <= sum(row["max"] for row in phases), "unaccounted replay time")
+        # The restore and seven steps partition each replay. Their sums
+        # across all corrections must agree even if slow steps occur on
+        # different frames. Only the outer call can include forward work.
+        check(sum(row["sum"] for row in phases) == inner["sum"] <= outer["sum"],
+              "inconsistent replay time across measured phases")
+        check(sum(worst) == inner["max"], "inconsistent worst correction")
 
 
 def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
@@ -212,6 +264,11 @@ def compare(baseline, early):
                                 call_misses=sum(r["misses_12ms"] for r in calls),
                                 worst_replay_ns=max((r["max"] for r in replays if r["samples"]),
                                                     default=None))
+        worst = max((i for i, r in enumerate(replays) if r["samples"]),
+                    key=lambda i: replays[i]["max"], default=None)
+        totals["depth7"]["worst_slot"] = worst
+        totals["depth7"]["worst_phases_ns"] = (
+            reports[worst]["games"][0]["depth7_worst_phases_ns"] if worst is not None else None)
         return totals
     return {"full_ticks": counts(baseline), "early_inputs": counts(early)}
 

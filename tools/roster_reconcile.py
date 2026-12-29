@@ -141,6 +141,17 @@ def reconcile(source, moves, floor, specials):
     summary = ground.summarize(rows)
     require(floor["summary"]["gameplay_accepted"] is False and
             all(floor["summary"][k] == v for k, v in summary.items()), "ground totals disagree")
+    # Old reports without OMO counts cannot provide this cross-check.
+    clips = {}
+    if "clip_comparison" in floor["summary"] or any(
+            "clip_frames" in row or "field_2" in row for row in floor["fighters"].values()):
+        comparison = ground.clip_summary(floor["fighters"])
+        recorded = floor["summary"].get("clip_comparison")
+        require(floor["interval_units"] == "1-based [start,end) script ticks"
+                and recorded == comparison and all(type(x) is int for x in recorded.values())
+                and floor["summary"]["linear_hitboxes"] == ground.interval_summary(floor["fighters"]),
+                "ground event or clip totals disagree")
+        clips["ground_clip_comparison"] = comparison
     sc = families(specials, len(names))
     lower = max(len(affected), sc["slots_with_gaps"])
     upper = min(len(names), len(affected) + sc["slots_with_gaps"])
@@ -159,7 +170,7 @@ def reconcile(source, moves, floor, specials):
                 ground_fields_for_review=summary["totals"]["review_field_2"],
                 ground_and_aerial_and_outfit_review_slots=len(affected),
                 special=sc, known_review_slots_min=lower, known_review_slots_max=upper,
-                catalog_verified=False, gameplay_accepted=False)
+                catalog_verified=False, gameplay_accepted=False, **clips)
 
 
 def main():

@@ -108,6 +108,11 @@ head. The nested `depth7_replay_ns` spans the start of restore through
 recording the seventh corrected frame, including captures and hashes.
 It excludes a subsequent forward step and delivery. `depth7_phases_ns`
 gives eight distributions in order, restore followed by steps 1 through 7.
+Each distribution includes its exact sum in nanoseconds. The eight phase
+sums must account for every nanosecond of replay. The peer also saves
+the eight durations of the first slowest replay in `depth7_worst_phases_ns`,
+or null with no full corrections. The delay comparison identifies that
+peer and includes those same durations. Rebuild both peers before testing.
 Use the total measured for each correction. Percentiles of separate phases
 cannot be added to get a total percentile. The diagnostic adds clock reads
 only for full rewinds. The ordinary gameplay path has no timing hooks.

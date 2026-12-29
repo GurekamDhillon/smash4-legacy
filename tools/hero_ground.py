@@ -6,6 +6,8 @@ Positive field 2 and a bounded script do not establish in-game timing.
 Optional reference verifies the linear decoder against twelve local body scripts.
 Only the private report lists actors, one-based throw application command
 ticks, and half-open, one-based hitbox intervals. Neither implies a connection.
+Compare recorded event ticks to OMO sample counts as a structural cross-check.
+No assumption that a clip length or a zero field gives the first actionable tick.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
@@ -298,6 +300,59 @@ def directional_throws(ids, params, names, commands, cues, momentum):
     return events
 
 
+def clip_summary(evidence):
+    """Compare straight-line event magnitudes to clip sizes, without equating clocks."""
+    counts = Counter(dict(linked=0, with_event=0, beyond_clip=0, zero=0, negative=0,
+                          zero_with_event=0, zero_pummels=0, zero_pummels_with_event=0))
+    for actor, row in evidence.items():
+        fields, clips = row["field_2"], row["clip_frames"]
+        windows, throws = row["intervals"], row["throw_applications"]
+        # This entry only selects a directional script. Never attribute a
+        # branch's application to the entry, even if the tick would fit.
+        if actor == "donkey" and row["status"].get("throwf") == "review_field_2":
+            branches = row.get("directional_throws")
+            moves.need(isinstance(branches, dict)
+                       and set(branches) == {"throwff", "throwfb", "throwfhi", "throwflw"}
+                       and all(type(n) is int and 1 <= n <= 1024 for n in branches.values())
+                       and "throwf" not in throws and "throwf" not in windows,
+                       "inconsistent directional throw evidence")
+        else:
+            moves.need("directional_throws" not in row, "unexpected directional throws")
+        linked = {k for k, v in row["status"].items() if v in ("positive_field_2", "review_field_2")}
+        moves.need(fields.keys() == clips.keys() == linked and windows.keys() <= linked
+                   and throws.keys() <= (linked & set(GROUPS["e01"])), "unlinked clip or event")
+        for label, frames in clips.items():
+            field = fields[label]
+            moves.need(type(frames) is int and 1 <= frames <= 65535 and type(field) is int
+                       and -128 <= field <= 127 and (field > 0) == (row["status"][label] == "positive_field_2"),
+                       "invalid clip length or field")
+            end = 0
+            if label in windows:
+                spans = windows[label]
+                moves.need(isinstance(spans, list) and spans, "empty hitbox evidence")
+                for span in spans:
+                    moves.need(isinstance(span, (tuple, list)) and len(span) == 2
+                               and all(type(n) is int for n in span)
+                               and max(1, end) <= span[0] < span[1] <= 1024, "invalid hitbox ticks")
+                    end = span[1]
+            if label in throws:
+                ticks = throws[label]
+                moves.need(isinstance(ticks, list) and len(ticks) == 1 and type(ticks[0]) is int
+                           and 1 <= ticks[0] <= 1024, "invalid throw tick")
+                end = max(end, ticks[0])
+            counts["linked"] += 1
+            counts["with_event"] += end > 0
+            counts["beyond_clip"] += end > frames
+            counts["negative"] += field < 0
+            if field == 0:
+                counts["zero"] += 1
+                counts["zero_with_event"] += end > 0
+                if label == "catchattack":
+                    counts["zero_pummels"] += 1
+                    counts["zero_pummels_with_event"] += end > 0
+    return dict(counts)
+
+
 def fighter(dump, actor, evidence=None, reference=None):
     def read(path):
         _, stored, size, _ = dump.files[path]
@@ -309,7 +364,8 @@ def fighter(dump, actor, evidence=None, reference=None):
     params = read(f"param/fighter/fighter_param_vl_{actor}.bin")
     moves.need(moves.roster.aligned_params(params, binary), "unaligned parameters")
     ids = [value for value, in struct.iter_unpack(">I", binary)]
-    names = moves.animation_names(read(f"fighter/{actor}/motion/body/main.pac"))
+    frames = {} if evidence is not None and reference is not None else None
+    names = moves.animation_names(read(f"fighter/{actor}/motion/body/main.pac"), frame_counts=frames)
     game = read(body + "game.bin")
     commands = moves.scripts(game)
 
@@ -323,9 +379,14 @@ def fighter(dump, actor, evidence=None, reference=None):
     if evidence is not None:
         windows, throws, other = {}, {}, {}
         if reference is not None:
+            other.update(field_2={}, clip_frames={})
             for label, result in status.items():
                 if result in ("positive_field_2", "review_field_2"):
-                    decoded = linear(commands[zlib.crc32(label.encode("ascii"))])
+                    key = zlib.crc32(label.encode("ascii"))
+                    name = f"fit{actor}bodymain{ACTIONS[label]}{label}.omo".encode("ascii")
+                    other["clip_frames"][label], = frames[name]
+                    other["field_2"][label], = struct.unpack_from("b", params, 18+12*ids.index(key))
+                    decoded = linear(commands[key])
                     if decoded and decoded[0]:
                         windows[label] = decoded[0]
                     if decoded and decoded[2] and label.startswith("throw"):
@@ -400,6 +461,7 @@ def main():
         summary = summarize(rows)
         if args.reference:
             summary["linear_hitboxes"] = interval_summary(evidence)
+            summary["clip_comparison"] = clip_summary(evidence)
         if args.report:
             write_private(args.report, summary, evidence)
     except (ValueError, KeyError, OSError, OverflowError, struct.error, TypeError, IndexError, AttributeError):
