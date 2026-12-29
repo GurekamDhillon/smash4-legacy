@@ -72,6 +72,26 @@ class Reconciliation(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_clip_events_rebuilt_from_all_slots(self):
+        self.assertNotIn("ground_clip_comparison", self.check())
+        self.floor["interval_units"] = "1-based [start,end) script ticks"
+        actors = self.floor["fighters"]
+        for entry in actors.values():
+            entry.update(field_2=dict.fromkeys(entry["status"], 2), clip_frames=dict.fromkeys(entry["status"], 10),
+                         intervals={}, throw_applications={})
+        actors["fox"]["intervals"]["catchattack"] = [[3, 10]]
+        summary = self.floor["summary"]
+        summary["clip_comparison"] = audit.ground.clip_summary(actors)
+        summary["linear_hitboxes"] = audit.ground.interval_summary(actors)
+        self.assertEqual(self.check()["ground_clip_comparison"]["with_event"], 1)
+        actors["fox"]["intervals"]["catchattack"] = [[3, 11]]
+        with self.assertRaises(ValueError):
+            self.check()
+        actors["fox"]["intervals"]["catchattack"] = [[3, 10]]
+        del summary["clip_comparison"]
+        with self.assertRaises(ValueError):
+            self.check()
+
     def test_wrong_dlc_slot(self):
         row = self.sources["fighters"][0]
         row["dlc"] = not row["dlc"]

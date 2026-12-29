@@ -81,6 +81,54 @@ class TestGround(unittest.TestCase):
         self.data[self.dump.pac] = self.data[self.dump.pac].replace(b"C04", b"C05")
         self.assertEqual(self.row()[0]["attackhi4"], "unresolved_animation")
 
+    def test_clip_lengths_use_the_named_clip_and_signed_motion_row(self):
+        pack = bytearray(self.data[self.dump.pac])
+        pack[pack.index(b"OMO ")+16:pack.index(b"OMO ")+20] = struct.pack(">HH", 37, 0)
+        self.data[self.dump.pac] = bytes(pack)
+        params = bytearray(self.data[self.dump.params])
+        params[18], params[30] = 255, 0
+        self.data[self.dump.params] = params
+        evidence = {}
+        ground.fighter(self.dump, "fox", evidence, Path("unused"))
+        self.assertEqual(evidence["fox"]["clip_frames"], {"attackdash": 37, "attackhi4": 1})
+        self.assertEqual(evidence["fox"]["field_2"], {"attackdash": 0, "attackhi4": -1})
+        result = ground.clip_summary(evidence)
+        self.assertEqual((result["linked"], result["zero"], result["negative"]), (2, 1, 1))
+
+    def test_clip_magnitude_checks_clear_and_throw_once_per_motion(self):
+        row = dict(status=dict.fromkeys(["throwb", "catchattack"], "review_field_2"),
+                   field_2={"throwb": 0, "catchattack": 0}, clip_frames={"throwb": 8, "catchattack": 6},
+                   intervals={"throwb": [(3, 6)], "catchattack": [(2, 3), (4, 6)]},
+                   throw_applications={"throwb": [9]})
+        summary = ground.clip_summary({"fox": row})
+        self.assertEqual((summary["with_event"], summary["zero_with_event"], summary["beyond_clip"]), (2, 2, 1))
+        self.assertEqual((summary["zero_pummels"], summary["zero_pummels_with_event"]), (1, 1))
+        row["throw_applications"]["throwb"] = [8]
+        self.assertEqual(ground.clip_summary({"fox": row})["beyond_clip"], 0)
+        for changes in [dict(field_2={"throwb": 1, "catchattack": 0}),
+                        dict(clip_frames={"throwb": False, "catchattack": 6}),
+                        dict(clip_frames={"throwb": 8}), dict(throw_applications={"catchattack": [1]}),
+                        dict(throw_applications={"throwb": [True]}), dict(intervals={"other": [(3, 4)]}),
+                        dict(intervals={"throwb": [(1, 4), (3, 5)]}), dict(intervals={"throwb": [(0, 1)]}),
+                        dict(intervals={"throwb": []})]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                ground.clip_summary({"fox": dict(row, **changes)})
+
+    def test_setup_motion_cannot_borrow_a_directional_event(self):
+        branches = dict(throwff=15, throwfb=16, throwfhi=15, throwflw=17)
+        row = dict(status={"throwf": "review_field_2"}, field_2={"throwf": 0},
+                   clip_frames={"throwf": 20}, intervals={}, throw_applications={},
+                   directional_throws=branches)
+        self.assertEqual(ground.clip_summary({"donkey": row})["zero_with_event"], 0)
+        for bad in [None, {}, dict(branches, extra=2), *(dict(branches, throwff=v)
+                    for v in (True, 0, 1025))]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ground.clip_summary({"donkey": dict(row, directional_throws=bad)})
+        with self.assertRaises(ValueError):
+            ground.clip_summary({"donkey": dict(row, throw_applications={"throwf": [15]})})
+        with self.assertRaises(ValueError):
+            ground.clip_summary({"fox": row})
+
     def test_no_article_fallback(self):
         path = self.dump.body+"game.bin"
         self.data[path.replace("/body/", "/weapon/")] = self.data[path]

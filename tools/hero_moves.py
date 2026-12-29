@@ -81,7 +81,7 @@ def animation_fits(pack, start, size):
             nodes + 16*bones <= inter <= keys and keys + frames*stride <= size)
 
 
-def animation_names(pack):
+def animation_names(pack, *, frame_counts=None):
     need(pack[:4] == b"KCAP", "motion header")
     n, = struct.unpack_from(">I", pack, 8)
     need(0 < n <= 8192 and 16+12*n <= len(pack), "motion directory")
@@ -93,7 +93,12 @@ def animation_names(pack):
         end = pack.find(b"\0", pos, table[n])
         need(end > pos, "motion name")
         key = pack[pos:end].lower()
-        names.setdefault(key, []).append(animation_fits(pack, start, size))
+        valid = animation_fits(pack, start, size)
+        names.setdefault(key, []).append(valid)
+        if frame_counts is not None:
+            # Preserve collisions, even when one of the two headers is invalid.
+            frames = struct.unpack_from(">H", pack, start+16)[0] if valid else None
+            frame_counts.setdefault(key, []).append(frames)
     return names
 
 

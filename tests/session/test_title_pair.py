@@ -24,7 +24,8 @@ def reports(delay, full_ticks=False):
                     delayed_delivered=10 if delay else 0, delayed_peak=3+slot if delay else 0,
                     transcript="a"*64, controls_digest="b"*64, state_digest="c"*64,
                     output_digest="d"*64)
-        empty = dict(samples=0, misses_12ms=0, p50=None, p95=None, p99=None, max=None)
+        empty = dict(samples=0, misses_12ms=0, sum=0, p50=None, p95=None, p99=None, max=None)
+        game["depth7_worst_phases_ns"] = None
         game.update(depth=2, timed_rewinds=1, depth7_call_ns=dict(empty, with_forward=0),
                     depth7_replay_ns=empty.copy(), depth7_phases_ns=[empty.copy() for _ in range(8)])
         result.append(dict(slot=slot, status="headless-title", profile="vanilla", input="script",
@@ -132,13 +133,14 @@ class TitleDelay(unittest.TestCase):
 
     def test_seven_excludes_the_forward_step_and_counts_a_tie_as_a_miss(self):
         def single(ns):
-            return dict(samples=1, misses_12ms=int(ns >= 12_000_000), p50=ns, p95=ns, p99=ns, max=ns)
+            return dict(samples=1, sum=ns, misses_12ms=int(ns >= 12_000_000), p50=ns, p95=ns, p99=ns, max=ns)
         game = reports(0)[0]["games"][0]
         game.update(depth=7, replayed=7, depth7_call_ns=dict(single(15_000_000), with_forward=1),
-                    depth7_replay_ns=single(12_000_000),
+                    depth7_replay_ns=single(12_000_000), depth7_worst_phases_ns=[1_500_000]*8,
                     depth7_phases_ns=[single(1_500_000) for _ in range(8)])
         pair.validate_timing(game)
-        for change in (dict(depth7_replay_ns=single(12_000_001)), dict(timed_rewinds=0),
+        for change in (dict(depth7_replay_ns=single(11_999_999)),
+                       dict(depth7_replay_ns=single(12_000_001)), dict(timed_rewinds=0),
                        dict(rewinds=2,timed_rewinds=2,replayed=14),
                        dict(depth7_call_ns=dict(game["depth7_call_ns"],p50=14_000_000)),
                        dict(depth7_replay_ns=dict(single(12_000_000), misses_12ms=0)),
@@ -146,6 +148,74 @@ class TitleDelay(unittest.TestCase):
                        dict(depth7_call_ns=dict(single(11_999_999), with_forward=1))):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 pair.validate_timing(dict(game, **change))
+
+    def test_seven_disjoint_slow_steps_and_impossible_totals(self):
+        def row(lo, hi):
+            return dict(samples=2, sum=lo+hi, misses_12ms=int(lo >= 12_000_000) + int(hi >= 12_000_000),
+                        p50=lo, p95=hi, p99=hi, max=hi)
+        game = reports(0)[0]["games"][0]
+        # Two corrections. In the first, restore takes 5 ms. In the second,
+        # step one takes 5 ms. Both totals hit 12 ms although the summed
+        # medians are only 8 ms and the summed maxima are 16 ms.
+        game.update(depth=7, rewinds=2, replayed=14, timed_rewinds=2,
+                    depth7_call_ns=dict(row(13_000_000, 16_000_000), with_forward=1),
+                    depth7_replay_ns=row(12_000_000, 12_000_000),
+                    depth7_worst_phases_ns=[5_000_000] + [1_000_000]*7,
+                    depth7_phases_ns=[row(1_000_000, 5_000_000) for _ in range(2)] +
+                                     [row(1_000_000, 1_000_000) for _ in range(6)])
+        pair.validate_timing(game)
+        for ns in (11_999_999, 12_000_001):
+            with self.subTest(ns=ns), self.assertRaisesRegex(RuntimeError, "replay time"):
+                pair.validate_timing(dict(game, depth7_replay_ns=row(ns, ns)))
+        for bad in (None, [5_000_000]*2 + [1_000_000]*6, [1_000_000]*6 + [5_000_000, 1_000_000],
+                    [3_000_000]*2 + [1_000_000]*6):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "worst correction"):
+                pair.validate_timing(dict(game, depth7_worst_phases_ns=bad))
+        for bad in (True, 23_999_999, 24_000_001):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "timing"):
+                pair.validate_timing(dict(game, depth7_replay_ns=dict(game["depth7_replay_ns"], sum=bad)))
+
+    def test_comparison_keeps_the_slowest_seats_actual_phase_breakdown(self):
+        full, early = reports(0, True), reports(0)
+        def sample(ns):
+            return dict(samples=1, sum=ns, misses_12ms=int(ns >= 12_000_000),
+                        p50=ns, p95=ns, p99=ns, max=ns)
+        for seat, first in enumerate([8_000_000, 9_000_000]):
+            phases = [first] + [500_000]*7
+            game = early[seat]["games"][0]
+            game.update(depth=7, replayed=7, depth7_call_ns=dict(sample(17_000_000-seat), with_forward=1),
+                        depth7_replay_ns=sample(sum(phases)), depth7_worst_phases_ns=phases,
+                        depth7_phases_ns=list(map(sample, phases)))
+        result = pair.compare(full, early)
+        fields = result["early_inputs"]["depth7"]
+        self.assertEqual(fields["worst_slot"], 1)
+        self.assertEqual(fields["worst_phases_ns"], [9_000_000] + [500_000]*7)
+        self.assertEqual(fields["replay_misses"], 1)
+        self.assertIsNone(result["full_ticks"]["depth7"]["worst_slot"])
+        self.assertIsNone(result["full_ticks"]["depth7"]["worst_phases_ns"])
+        early[0]["games"][0].update({k: v for k, v in early[1]["games"][0].items()
+                                    if k.startswith("depth7_")})
+        self.assertEqual(pair.compare(full, early)["early_inputs"]["depth7"]["worst_slot"], 0)
+
+    def test_unreported_phase_needs_a_slot_and_a_feasible_total(self):
+        # Five observations, with two slots below the median and one above.
+        ranks = {3: 7, 5: 20}
+        self.assertTrue(pair.can_contain(ranks, 5, 35, 8))
+        self.assertFalse(pair.can_contain(ranks, 5, 35, 9))
+        self.assertFalse(pair.can_contain(ranks, 5, 35, True))
+        # Once both slow slots are accounted for, a third slow value cannot fit.
+        ranks = {3: 7, 4: 12_000_000, 5: 12_000_010}
+        self.assertFalse(pair.can_contain(ranks, 3, 24_000_024, 12_000_005))
+        self.assertTrue(pair.can_contain(ranks, 3, 24_000_024, 4))
+
+    def test_timing_bounds_split_unreported_ranks_at_the_deadline(self):
+        # Seven samples. Ranks 1-3 precede the median, rank 5 is the
+        # last on-time sample, rank 6 must miss, and rank 7 is known.
+        ranks = {4: 10_000_000, 7: 15_000_000}
+        self.assertEqual(pair.timing_sum_bounds(ranks, 5), (47_000_000, 81_999_999))
+        self.assertEqual(pair.timing_sum_bounds({4: 12_000_000, 7: 12_000_000}, 0),
+                         (84_000_000, 84_000_000))
+        self.assertEqual(pair.timing_sum_bounds({4: 0, 7: 0}, 7), (0, 0))
 
     def test_compare_runs_both_directions_with_identical_latency(self):
         for delay in (0, 40, 80, 120):
