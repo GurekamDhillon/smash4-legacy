@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import review_seats as seats
+import capture_seats as capture
 
 
 class TestSeats(unittest.TestCase):
@@ -47,6 +48,42 @@ class TestSeats(unittest.TestCase):
         target = self.home/source
         target.parent.mkdir(exist_ok=True)
         target.write_text(text, encoding="ascii")
+
+    def test_resume_only_launches_missing_seats(self):
+        self.write("dummy.exe", "dummy binary")
+        self.write("image.bin", "test")
+        args = (self.home, self.home/"dummy.exe", self.home/"image.bin", self.home, 45)
+        for name in seats.SEATS:
+            (self.home/("stick-"+name)).rename(self.home/name)
+        calls = []
+
+        def fake(cmd, folder, timeout):
+            self.assertEqual(timeout, 45)
+            self.assertEqual(cmd[cmd.index("--check-restore")+1], "3007")
+            name = folder.name.removeprefix("stick-")
+            calls.append(name)
+            if calls == ["neutral", "p1"]:
+                raise OSError("interrupted")
+            for f in ("trace.txt", "screens.txt"):
+                (folder/f).write_bytes((self.home/name/f).read_bytes())
+
+        with patch.object(capture, "launch", side_effect=fake):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                capture.run(*args)
+            self.assertFalse((self.home/"stick-p1").exists())
+            self.assertFalse(capture.run(*args)["accepted"])
+            self.assertFalse(capture.run(*args)["accepted"])
+            self.write("dummy.exe", "different")
+            with self.assertRaisesRegex(ValueError, "different inputs"):
+                capture.run(*args)
+        self.assertEqual(calls, ["neutral", "p1", "p1", "p2"])
+
+    def test_capture_rejects_stale_baseline_before_boot(self):
+        self.write("repeat1/title.txt", "incomplete")
+        with patch.object(capture, "launch") as start:
+            with self.assertRaises(seats.verify.Failed):
+                capture.run(self.home, Path(__file__), Path(__file__), self.home, 45)
+            start.assert_not_called()
 
     def test_review_never_confirms_control(self):
         result = seats.review(self.home, self.record)
