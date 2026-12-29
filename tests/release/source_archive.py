@@ -6,8 +6,10 @@ an installer, proof of licensing, or authorization to distribute.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+import contextlib
 import hashlib
 import io
+import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -29,6 +31,7 @@ SPECIAL = {"docs/mechanics.tsv", "runtime/ppc/ppc_estimates.inc",
            "tests/windows/CMakeLists.txt", "third_party/vulkan/LICENSE.txt",
            "third_party/zstd/LICENSE"}
 SKIP = ("tracker/", "mod/", "tools/native-preview/", "tools/check_game/page/")
+SKIP_FILES = ("AGENTS.md", "CLAUDE.md", "tools/presentation/recolors.json")
 
 
 def select(name, seen):
@@ -42,7 +45,7 @@ def select(name, seen):
     seen.add(name.casefold())
     if name in TOP or name in SPECIAL:
         return True
-    if name.startswith(SKIP) or name in {"AGENTS.md", "CLAUDE.md", "tools/presentation/recolors.json"}:
+    if name.startswith(SKIP) or name in SKIP_FILES:
         return False
     if (parts[0] not in TREES or PurePosixPath(name).suffix not in SUFFIXES
             or any(p.startswith(".") or p.casefold() in {"private", "generated", "build"} for p in parts)
@@ -111,28 +114,43 @@ def verify(path, expected):
         return len(archive.infolist())
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("revision")
-    parser.add_argument("--create", action="store_true")
-    args = parser.parse_args()
-    rev = args.revision
+def review(rev, *, create=False, quiet=True):
+    """Verify against Git independently of any claim in a candidate folder."""
     if not re.fullmatch("[0-9a-f]{40}", rev) or audit.git("rev-parse", "HEAD").decode().strip() != rev:
         raise ValueError("expected full current commit ID")
     target = audit.ROOT / "private" / ("source-" + rev + ".zip")
     if target.parent.resolve() != target.parent or audit.not_ignored([target.relative_to(audit.ROOT).as_posix()]):
         raise ValueError("expected an ignored private folder")
-    if audit.scan():
-        raise ValueError("history audit failed")
+    # audit.py emits one JSON result. Keep the local scanner's paths and
+    # human-readable progress out of that stream, including on failure.
+    with contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext():
+        if audit.scan():
+            raise ValueError("history audit failed")
     data = build(rev, entries(rev))
-    if args.create:
+    if create:
         target.parent.mkdir(exist_ok=True)
         with target.open("xb") as stream:
             stream.write(data)
     count = verify(target, data)
     if audit.git("rev-parse", "HEAD").decode().strip() != rev:
         raise ValueError("revision changed during verification")
-    print("Local source review only", rev, count, "files", hashlib.sha256(data).hexdigest())
+    return dict(schema="s4-source-review-1", scope="source-subset", revision=rev,
+                files=count, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                excluded=[*SKIP, *SKIP_FILES])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revision")
+    parser.add_argument("--create", action="store_true")
+    parser.add_argument("--receipt", action="store_true",
+                        help="emit private JSON for reviews.json checks.source_audit.archive")
+    args = parser.parse_args(argv)
+    result = review(args.revision, create=args.create, quiet=args.receipt)
+    if args.receipt:
+        print(json.dumps(result, sort_keys=True))
+    else:
+        print("Local source review only", args.revision, result["files"], "files", result["sha256"])
 
 
 if __name__ == "__main__":

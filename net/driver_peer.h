@@ -52,8 +52,10 @@ public:
 
     // Wire frame n starts at driver frame origin+n-1. A sample may correct a prediction,
     // but cannot release a single frame to the confirmed-output consumer.
-    template<class Begin, class Observe, class Confirm, class Rebuild = std::nullptr_t>
-    bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm, Rebuild rebuild = nullptr) {
+    template<class Begin, class Observe, class Confirm, class Rebuild = std::nullptr_t,
+             class Mark = std::nullptr_t>
+    bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm, Rebuild rebuild = nullptr,
+              Mark mark = nullptr) {
         if ((local != 0 && local != 1) || origin > UINT64_MAX - mu_net::kGameFrameSpan ||
             driver::frame() != origin + head || (graphics && redraw(graphics)) ||
             link.remote_latest() < final || link.local_latest() < head ||
@@ -88,8 +90,14 @@ public:
         const int depth = head + 1 - first;
         if (depth) {
             const auto frame = origin + (first - 1);
+            // Diagnostic only. Mark 0 starts a full rewind, 1 is restored,
+            // 2..8 include completed replay frames through the previous head.
+            if constexpr (!std::is_same_v<Mark, std::nullptr_t>)
+                if (depth == horizon) mark(0);
             if (depth > horizon ||
                 !(graphics ? restore_graphics(graphics, frame) : driver::restore(frame))) return false;
+            if constexpr (!std::is_same_v<Mark, std::nullptr_t>)
+                if (depth == horizon) mark(1);
             ++stats.rewinds;
             stats.replayed += depth;
             stats.largest = std::max(stats.largest, depth);
@@ -146,6 +154,8 @@ public:
             } else if (driver::step(pads) != driver::Step::Done) return false;
             if (driver::frame() != origin + n) return false;
             observe(n);
+            if constexpr (!std::is_same_v<Mark, std::nullptr_t>)
+                if (depth == horizon && n <= head) mark(n - first + 2);
         }
         if (graphics && redraw(graphics)) {
             // Reconstruct a carried surface once, including its predecessor

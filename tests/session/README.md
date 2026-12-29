@@ -68,7 +68,14 @@ The process returns a headless receipt only after peer agreement. It hashes
 confirmed guest draw output and checks muted PCM, without presenting pictures.
 `depth7_call_ns` includes transport, restore, replay, confirmation and any
 forward step within the call. `with_forward` counts calls also advancing the
-head. A 12 ms tie is a miss. Missing samples produce null percentiles.
+head. The nested `depth7_replay_ns` spans the start of restore through
+recording the seventh corrected frame, including captures and hashes.
+It excludes a subsequent forward step and delivery. `depth7_phases_ns`
+gives eight distributions in order, restore followed by steps 1 through 7.
+Use the total measured for each correction. Percentiles of separate phases
+cannot be added to get a total percentile. The diagnostic adds clock reads
+only for full rewinds. The ordinary gameplay path has no timing hooks.
+A 12 ms tie is a miss. Missing samples produce null percentiles.
 Neither the timing nor the transcript establishes a real match or release.
 
 For a synthetic regression use the fixture configuration below, build

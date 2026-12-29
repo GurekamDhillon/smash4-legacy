@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T05:24:51.827Z",
+  "updated": "2026-12-29T05:42:00.793Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -566,9 +566,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T04:15:15.468Z",
-      "note": "Partial instrumented test. All 1,920 reference points matched. All 240 corrections missed 12 ms. Two missed on restore, 80 on step one and 158 on step two. Median control times 57.97 and 58.34 ms. Transfer change needed 14.38% more cycles at paired median, so it stays disabled. Real match remains open.",
-      "revision": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
+      "at": "2026-12-29T05:42:00.793Z",
+      "note": "All 1,920 register transfer reference checks agreed. All 240 corrections missed 12 ms. Three crossed at restore, 53 on step one and 184 on step two. The new timing probe passed its synthetic controls. No real match was measured.",
+      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
       "proof": "tests/rollback/correction_cost.py",
       "milestone": "partial"
     },
@@ -1032,12 +1032,12 @@
       "proof": "tests/host/session_fake.py"
     },
     "vanilla-direct": {
-      "at": "2026-12-29T04:41:05.439Z",
-      "note": "Two loopback peers each confirmed 60 synthetic frames against offline state and output with and without loss and reordering. Rejected mismatched content, missing media and changed executables. Live match and two computers still open.",
+      "at": "2026-12-29T05:42:00.793Z",
+      "note": "Both synthetic peers agreed with offline output for 600 frames per seat in each mode at 120 ms one way. All 332 full-depth calls also advanced the game by one frame. The new replay timer excludes that frame and records restore and all seven steps. Hardware and live match remain open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "519e341adaf4444655052419c11e535da763ff2a",
-      "proof": "tests/session/title_output.py"
+      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
+      "proof": "tests/session/title_pair.py"
     },
     "legacy-direct": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1850,10 +1850,10 @@
       "note": "Windows x64 linked both host targets with the optimized generated code. A preceding partial-data run reached frame 12,100 on Windows. Physical controls, audio, complete match and release packaging remain open."
     },
     "distribution-privacy": {
-      "at": "2026-12-29T04:07:36.120Z",
-      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
+      "at": "2026-12-29T05:42:00.793Z",
+      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
       "proof": "tests/release/source_archive.py",
-      "note": "A source review ZIP matched all bytes in a second independent invocation. Two history checks scanned 499 commits. 34 privacy and four archive regression tests passed. Reviewed subset only. The final release archive and distribution approval remain open.",
+      "note": "Verified the same 615 files and 7,330,309 bytes twice. The audit now rebuilds the source subset from the current commit and rejects a stale or changed receipt. 34 privacy and 34 release tests passed. Final distribution and human review remain open.",
       "state": "active",
       "milestone": "integration"
     },
@@ -2015,12 +2015,12 @@
       "milestone": "integration"
     },
     "credits": {
-      "at": "2026-12-29T04:07:36.120Z",
-      "revision": "e78a1682e99e7ec29e1edb681a859c87de9328b2",
-      "proof": "tests/test_credits.py",
-      "note": "Four checks passed covering 55 menu layers, seven font files and vendor paths and credits. Runtime versions, checker dependencies and artwork provenance still need independent review.",
+      "at": "2026-12-29T05:42:00.793Z",
+      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
+      "proof": "tools/credit_inputs.py",
+      "note": "The Windows input audit matched all five Monocypher 4.0.3 files. Seven fonts passed metadata checks. The two Manrope copyright years also occur upstream. Actual linked binaries, final credits and artwork remain open.",
       "state": "active",
-      "milestone": "fixture"
+      "milestone": "integration"
     },
     "input-latency": {
       "state": "active",
@@ -4819,6 +4819,46 @@
       "source": "2e2dca59a2feed36963e7c639a98b0786e13830d",
       "name": "Hero · Reject slower register transfers",
       "note": "All 1,920 state checks matched. All 240 partial boot corrections missed 12 ms. The budget ran out during restore 3 times, on the first step 53 times and on the second 184 times. Paired median cycles rose 1.68% and 12.03% in opposite run orders. Keep the experiment off."
+    },
+    {
+      "at": "2026-12-29T05:42:00.793Z",
+      "id": "credits",
+      "author": "Hero",
+      "source": "04626782790c358ed46cc434f03c24662bd3163e",
+      "name": "Hero · Compare the build sources and font notices",
+      "note": "The Windows input audit matched all five Monocypher 4.0.3 files. Seven fonts passed metadata checks. The two Manrope copyright years also occur upstream. Actual linked binaries, final credits and artwork remain open."
+    },
+    {
+      "at": "2026-12-29T05:42:00.793Z",
+      "id": "distribution-privacy",
+      "author": "Hero",
+      "source": "04626782790c358ed46cc434f03c24662bd3163e",
+      "name": "Hero · Bind the archive review to one revision",
+      "note": "Verified the same 615 files and 7,330,309 bytes twice. The audit now rebuilds the source subset from the current commit and rejects a stale or changed receipt. 34 privacy and 34 release tests passed. Final distribution and human review remain open."
+    },
+    {
+      "at": "2026-12-29T05:42:00.793Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "04626782790c358ed46cc434f03c24662bd3163e",
+      "name": "Hero · Separate the seventh correction from the next tick",
+      "note": "Both synthetic peers agreed with offline output for 600 frames per seat in each mode at 120 ms one way. All 332 full-depth calls also advanced the game by one frame. The new replay timer excludes that frame and records restore and all seven steps. Hardware and live match remain open."
+    },
+    {
+      "at": "2026-12-29T05:42:00.793Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "04626782790c358ed46cc434f03c24662bd3163e",
+      "name": "Hero · Replay the same two scripts at 120 ms each way",
+      "note": "Synthetic loopback replayed 2,339 frames with full ticks and 2,183 with early samples. Full-depth corrections fell from 244 to 88. Both runs had 350 rewinds. Scheduling can vary. This does not establish real match speed."
+    },
+    {
+      "at": "2026-12-29T05:42:00.793Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "04626782790c358ed46cc434f03c24662bd3163e",
+      "name": "Hero · Locate the 12 ms failures in the partial title",
+      "note": "All 1,920 register transfer reference checks agreed. All 240 corrections missed 12 ms. Three crossed at restore, 53 on step one and 184 on step two. The new timing probe passed its synthetic controls. No real match was measured."
     }
   ]
 }

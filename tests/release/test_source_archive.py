@@ -1,8 +1,13 @@
 """Local source package regressions. No private input required."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import contextlib
+import hashlib
+import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import source_archive as arc
 
@@ -46,6 +51,34 @@ class Archive(unittest.TestCase):
             path.write_bytes(short)
             with self.assertRaises(ValueError):
                 arc.verify(path, short)
+
+    def test_private_receipt_and_revision_change(self):
+        rev = "a" * 40
+        files = [(name, 0o100644, b"sample") for name in sorted(arc.TOP)]
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(arc.audit, "ROOT", Path(folder).resolve()),
+              patch.object(arc.audit, "git", return_value=rev.encode()) as git,
+              patch.object(arc.audit, "not_ignored", return_value=[]),
+              patch.object(arc.audit, "scan", side_effect=lambda: print("local scan")) as scan,
+              patch.object(arc, "entries", return_value=files)):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                arc.main([rev, "--create", "--receipt"])
+                arc.main([rev, "--receipt"])
+            first, second = map(json.loads, output.getvalue().splitlines())
+            self.assertEqual(first, second)
+            self.assertEqual(scan.call_count, 2)
+            data = (Path(folder) / "private" / f"source-{rev}.zip").read_bytes()
+            self.assertEqual(first, dict(
+                schema="s4-source-review-1", scope="source-subset", revision=rev,
+                files=len(files), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                excluded=["tracker/", "mod/", "tools/native-preview/", "tools/check_game/page/",
+                          "AGENTS.md", "CLAUDE.md", "tools/presentation/recolors.json"]))
+            with self.assertRaises(FileExistsError):
+                arc.review(rev, create=True)
+            git.side_effect = [rev.encode(), b"b" * 40]
+            with self.assertRaisesRegex(ValueError, "revision changed"):
+                arc.review(rev)
 
 
 if __name__ == "__main__":

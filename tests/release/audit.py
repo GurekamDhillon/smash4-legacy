@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +16,7 @@ from melee_stats import FILES
 import verify as replay
 import shootout
 import crossplay
+import source_archive
 
 VETERANS = frozenset(FILES.values())
 PILOTS = {FILES[n] for n in ("Fox", "Falco", "Marth", "Sheik", "Captain Falcon", "Mario")}
@@ -289,9 +291,22 @@ def reviews(report, revision):
          "reviews.json", "stale review or unresolved defects")
     exact(report["checks"], REVIEWS, "reviews.json")
     for name, row in report["checks"].items():
-        exact(row, ("checked", "failed", "record"), name)
+        fields = ("checked", "failed", "record")
+        exact(row, (*fields, "archive") if name == "source_audit" else fields, name)
         need(count(row["checked"]) and zero(row["failed"]) and text(row["record"]),
              name, "review incomplete or failed")
+    # The full receipt is bound by the reviews.json hash in evidence_sha256.
+    # A matching digest in a self-reported row alone cannot establish that
+    # the archive still exists or corresponds to the current committed tree.
+    claim = report["checks"]["source_audit"]["archive"]
+    need(type(claim) is dict and claim.get("revision") == revision and
+         count(claim.get("files")) and count(claim.get("bytes")),
+         "source_audit", "incomplete or stale source archive receipt")
+    try:
+        verified = source_archive.review(revision)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Invalid("source_audit", "source archive or history verification failed") from None
+    need(claim == verified, "source_audit", "source archive receipt differs from verified ZIP")
 
 
 def inspect(root, catalog_path, revision):

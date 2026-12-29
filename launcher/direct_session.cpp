@@ -299,7 +299,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         io::Sampler sampler(*provider);
         Confirmations output;
 #ifdef S4_DIRECT_TITLE
-        // Only time the call. Formatting, pacing and input capture stay outside.
+        // Keep the enclosing call as a separate measure. The eight inner
+        // intervals include restore, all seven steps and their frame hashes.
+        static_assert(s4net::horizon == 7);
+        std::vector<int64_t> correction;
+        correction.reserve(frames);
+        std::array<std::vector<int64_t>, 8> phases;
         std::vector<int64_t> seven;
         seven.reserve(frames);
         int timed = 0, seven_forward = 0;
@@ -358,16 +363,29 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             }
             const auto previous = match.counts().replayed;
             const auto head = driver::frame();
+            std::array<Clock::time_point, 9> marks{};
+            int marked = 0;
+            auto mark = [&](int index) {
+                if (index == marked && index < int(marks.size())) marks[marked++] = Clock::now();
+                else marked = -1;
+            };
             const auto begin = Clock::now();
             if (!match.advance(commit ? &pad : nullptr,
                                [&](const s4net::Completed& f) { output.append(f); },
-                               [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); }) ||
+                               [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); },
+                               [](int, gameplay::Controls&) -> uint32_t { return 0; },
+                               [](int) { return gameplay::Controls::Hitlag{}; }, mark) ||
                 !output.progressing || !output.sink.ok())
                 return fail(6, "The title peer or confirmed stream failed.");
             const auto elapsed = Clock::now() - begin;
             const auto depth = match.counts().replayed - previous;
             if (depth) ++timed;
+            if (marked != (depth == 7 ? 9 : 0)) return fail(6, "Missing or out-of-order rewind timing.");
             if (depth == 7) {
+                auto ns = [](auto delta) { return std::chrono::duration_cast<std::chrono::nanoseconds>(delta).count(); };
+                correction.push_back(ns(marks.back() - marks.front()));
+                for (size_t i = 0; i < phases.size(); ++i)
+                    phases[i].push_back(ns(marks[i+1] - marks[i]));
                 seven.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
                 if (driver::frame() > head) ++seven_forward;
             }
@@ -393,9 +411,17 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         }
         GameResult result{};
 #ifdef S4_DIRECT_TITLE
-        std::sort(seven.begin(), seven.end());
-        auto percentile = [&](size_t p) {
-            return seven.empty() ? "null" : std::to_string(seven[(seven.size()*p + 99)/100 - 1]);
+        auto distribution = [&](std::vector<int64_t>& times, bool call) {
+            std::sort(times.begin(), times.end());
+            auto percentile = [&](size_t p) {
+                return times.empty() ? "null" : std::to_string(times[(times.size()*p + 99)/100 - 1]);
+            };
+            reply << "{\"samples\":" << times.size();
+            if (call) reply << ",\"with_forward\":" << seven_forward;
+            reply << ",\"misses_12ms\":"
+                  << (times.end() - std::lower_bound(times.begin(), times.end(), 12000000LL))
+                  << ",\"p50\":" << percentile(50) << ",\"p95\":" << percentile(95)
+                  << ",\"p99\":" << percentile(99) << ",\"max\":" << percentile(100) << "}";
         };
         if (timed != match.counts().rewinds) return fail(6, "Correction accounting mismatch.");
 #endif
@@ -432,11 +458,16 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"controls_digest\":\"" << output.finish(output.controls) << "\""
               << ",\"first_predictions\":" << r.first_predictions << ",\"first_early\":" << r.first_early
               << ",\"rescued\":" << r.rescued << ",\"introduced\":" << r.introduced
-              << ",\"timed_rewinds\":" << timed << ",\"depth7_call_ns\":{\"samples\":" << seven.size()
-              << ",\"with_forward\":" << seven_forward << ",\"misses_12ms\":"
-              << (seven.end() - std::lower_bound(seven.begin(), seven.end(), 12000000LL))
-              << ",\"p50\":" << percentile(50) << ",\"p95\":" << percentile(95)
-              << ",\"p99\":" << percentile(99) << ",\"max\":" << percentile(100) << "}"
+              << ",\"timed_rewinds\":" << timed << ",\"depth7_call_ns\":";
+        distribution(seven, true);
+        reply << ",\"depth7_replay_ns\":";
+        distribution(correction, false);
+        reply << ",\"depth7_phases_ns\":[";
+        for (size_t i = 0; i < phases.size(); ++i) {
+            if (i) reply << ',';
+            distribution(phases[i], false);
+        }
+        reply << "]"
 #else
               << ",\"presented\":" << output.sink.presented << ",\"replaced\":" << capture.output.replaced
 #endif
