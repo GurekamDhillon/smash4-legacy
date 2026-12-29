@@ -1,5 +1,19 @@
 # Private Task 12 evidence audit
 
+## Local source review
+
+Run `python -B tests/release/test_source_archive.py` first. In PowerShell, run
+`python -B tests/release/source_archive.py (git rev-parse HEAD) --create`
+once, then omit `--create` to verify the ignored ZIP under private/. Each
+command checks reachable Git history and the index, selects source from
+committed objects and compares all archive bytes including the file modes,
+entry order and commit comment. The private candidate deliberately omits
+websites, menu assets, preview controls and the recolor catalog. It is for
+source review only. Recheck on each release revision and review permissions,
+source provenance and any additional distribution files independently.
+
+## Candidate evidence
+
 The release identity also covers [the private same-PC comparison](../../docs/PC-COMPARISON.md). Include `shootout.json` for the exact candidate. Both cache groups must meet the target for every control.
 
 For each `4glory-*` control, record the actual running 4Glory release as
