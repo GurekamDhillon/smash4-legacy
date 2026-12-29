@@ -148,6 +148,36 @@ class TitleReference(unittest.TestCase):
             self.assertEqual(mode["replay"]["p50"], 12_000_000)
             self.assertEqual(mode["misses_through"], [1]*7 + [2])
 
+    def test_stressed_combat_requires_observed_faults_on_every_slot(self):
+        arms = self.modes()
+
+        def stressed():
+            return compare_combat.compare(arms, self.trace, self.recording, self.revision,
+                                          60, 5, 20, stress=True)
+
+        with self.assertRaises(RuntimeError):
+            stressed()
+        for arm in arms.values():
+            arm["stress"] = True
+            for slot, peer in enumerate(arm["peers"]):
+                peer["games"][0].update(dropped=slot+1, reordered=slot+2)
+        with self.assertRaises(RuntimeError):
+            self.combat(arms)
+        result = stressed()
+        self.assertTrue(result["stress"])
+        self.assertFalse(result["gameplay_accepted"])
+        for mode in result["modes"].values():
+            self.assertEqual(mode["whole_run"]["faults_by_slot"],
+                             [dict(dropped=1, reordered=2), dict(dropped=2, reordered=3)])
+        for arm in arms.values():
+            for peer in arm["peers"]:
+                game = peer["games"][0]
+                for key in ("dropped", "reordered"):
+                    value, game[key] = game[key], 0
+                    with self.assertRaisesRegex(RuntimeError, "missing per-peer"):
+                        stressed()
+                    game[key] = value
+
     def test_combat_requires_matching_arms_and_bounds(self):
         for end in (11, 61, 20.0):
             with self.assertRaises(RuntimeError):

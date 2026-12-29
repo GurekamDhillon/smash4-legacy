@@ -157,6 +157,23 @@ CLEAR = words(ground.CLEAR)
 
 
 class TestLinear(unittest.TestCase):
+    def test_collision_and_weight_operands_never_delimit_or_extend_an_interval(self):
+        # Opcode-shaped operands must not change clocks or emit throw events.
+        bone = words(0xF13BFE8D, ground.WAIT, ground.APPLY)
+        undo = words(0xCEDC237E, ground.moves.END)
+        weight = words(0x853CD75E, ground.CLEAR)
+        start = timer(ground.ABS, 5)
+        tail = timer(ground.WAIT, 3) + CLEAR + END
+        decoded = ground.linear(start + bone + HIT + weight + undo + tail)
+        self.assertEqual((decoded[0], decoded[2]), ([(5, 8)], []))
+        self.assertEqual(decoded[1][1:5], ["Set_Bone_Intangability", "Hitbox",
+                                          "Set_Weight_All_Hitboxes", "Undo_Bone_Collision"])
+        for op in (bone, undo, weight):
+            self.assertIsNone(ground.linear(start + HIT + op[:-4]))
+            self.assertIsNone(ground.linear(start + op + END))
+            for unknown in (0x1D09E516, 0xA1B6E607, ground.moves.DURATION, 0x0EB375E3):
+                self.assertIsNone(ground.linear(start + HIT + op + words(unknown, 1) + tail))
+
     def test_attack_node_only_skips_its_two_operands(self):
         node = words(ground.NODE, ground.CLEAR, ground.moves.END)
         start = timer(ground.ABS, 7)

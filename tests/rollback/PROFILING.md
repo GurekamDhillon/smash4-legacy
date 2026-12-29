@@ -369,3 +369,37 @@ timings in A/B/B/A order. On the original local full-scan diagnostic,
 1,920 reference points agreed. The candidate reduced median restore plus
 seven steps by 11.18% across 120 pairs but its maximum increased 1.275%.
 All 240 corrections missed the budget. Keep this option off by default.
+
+## Compare several input routes from one boot
+
+Build the `compare_routes` target alongside `headless`. Give it the local
+image, complete install, first divergent tick, exclusive end and two to
+sixteen ordinary two-player input scripts. Both controllers must be
+connected from tick zero. Example with a 161-tick window
+
+    compare_routes IMAGE GAME 3000 3161 CONTROL ATTACK_P1 ATTACK_P2 BOTH
+
+The runner first resolves held controls and repeated changes on each tick.
+It rejects different prefixes and identical input histories before starting
+the title. It plays the common prefix once, captures at the start of the
+window, then checks each route twice, reversing their order on the second
+pass. Every restore must reproduce the checkpoint. Every repeated frame must
+match memory, threads, draws, sound and swap count.
+
+`comparisons` uses zero-based script indices. Each field reports the first
+different tick and number of differences between two distinct scripts.
+A first tick of -1 means the field never differed. The top-level
+`differences` instead counts mismatches on a repeat of the same script.
+Any such mismatch stops the run without a success report.
+
+For 16 routes after 3,000 shared ticks this reduces the scheduled work
+from 101,152 steps for two separate boots per route to 8,152. Wall time
+depends on the cost of each tick. Use this to select interesting inputs.
+Verify selected scripts in separate uninterrupted runs and compare both
+peers with those references. A draw difference alone cannot prove damage,
+and these shared checkpoints cannot qualify for the rollback timing gate.
+
+For a loss and reordering run, use `--stress` on all three `title_pair.py`
+captures and on `tests/session/compare_combat.py`. Omit fixed delay.
+Each peer must report both fault types. The fault counts cover the whole
+recording, even when the timing rows cover a shorter combat interval.

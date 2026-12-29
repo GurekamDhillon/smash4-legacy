@@ -70,7 +70,11 @@ HITS = {0xB738EABD: ("Hitbox", 25), 0x14FCC7E4: ("Special_Hitbox", 42),
 SPECIFY, APPLY, REVERSE = 0xDF057B20, 0xD8DF1DCC, moves.REVERSE
 MODEL = 0x96114CFC  # existing model changer in hero_moves.LINEAR
 NODE = 0xAC811479  # Attack reference node. Do not infer contact geometry from its two operands.
-OPS = {**HITS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Applier", 6),
+# These commands change bone collision or hitbox weighting, never the
+# interval clock. Only their boundaries are relevant to this inventory.
+BODY_FLAGS = {op: (moves.aerial_body.COMMANDS[op][0], moves.aerial_body.WIDTHS[op])
+              for op in (0xF13BFE8D, 0xCEDC237E, 0x853CD75E)}
+OPS = {**HITS, **BODY_FLAGS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Applier", 6),
        REVERSE: ("Reverse_Direction", moves.LINEAR[REVERSE]),
        ABS: ("Asynchronous_Timer", 2), WAIT: ("Synchronous_Timer", 2),
        MODEL: ("Model_Changer", moves.LINEAR[MODEL]),
@@ -268,6 +272,7 @@ def verify_reference(dump, folder, binary, game, params, ids, commands, status):
     moves.need(moves.sha256(binary).hexdigest() == digest and game == ab.read(source/"game.bin"),
                "different body revision")
     reports = ab.load_reports(folder/"reports")
+    moves.aerial_body.verify(commands, reports[ab.COMMANDS], ab.BODY+"/game.bin", moves.LINEAR)
     verify_model_channels(dump, folder, reports)
     ticks = json.loads(ab.read(folder/"reports/source-ticks.json", 12 << 20), object_pairs_hook=ab.unique)
     key = zlib.crc32(b"attackairlw")
