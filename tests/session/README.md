@@ -162,6 +162,25 @@ replays by the zero-based interval [head−7, head). A head at F ends before
 the first fight tick. Heads F+1 through F+6 span the boundary. A head of
 F+7 or later is entirely in the requested suffix. Choose an independently
 verified fight start and stop the recording before any results or menus.
+
+To compare three separately recorded runs at one delay, use the same
+executable, source recording and environment. Keep the private files
+outside version control. Inspect gameplay at both ends and in between.
+
+```text
+python -B tests/session/compare_combat.py --baseline FULL --serial SERIAL --worker WORKER --trace OFFLINE --recording SCRIPT --revision TRACE_COMMIT --frames 3360 --fight 3000 --end 3360
+```
+
+FULL is the raw `--full-ticks` pair. SERIAL uses ordinary early reads.
+WORKER adds `--overlap-input`. The example includes only corrections
+wholly within ticks 3000 through 3359. End is exclusive. The comparison
+rechecks both seats in each mode against OFFLINE. It cannot identify the
+peer binary or prove the chosen interval contains player interaction.
+Record binary identities separately. `whole_run` includes startup.
+All other timing fields use only complete seven-step windows inside the
+chosen interval. The eight `misses_through` counts show how many corrections
+already cost at least 12 ms after the restore, then after each replay step.
+Step time includes state checks. Zero observations give null percentiles.
 The boundary is supplied by the reviewer. It cannot detect the scene.
 The summaries exclude the following forward step, keep null ranks for
 empty groups and leave older receipts without a range breakdown.

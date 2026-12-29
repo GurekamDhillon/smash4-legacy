@@ -1,6 +1,8 @@
 """Independent recorded title comparison, no network or title files."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import hashlib
+from copy import deepcopy
+import compare_combat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -121,6 +123,48 @@ class TitleReference(unittest.TestCase):
         self.windows(1, [])
         with self.assertRaisesRegex(RuntimeError, "window coverage"):
             ref.title_pair.compare(baseline, self.data["peers"])
+
+    def modes(self):
+        self.windows(0, [(11, 10), (12, 12_000_000), (20, 11_999_999), (21, 20)])
+        self.windows(1, [(20, 17_000_000)])
+        arms = {name: deepcopy(self.data) for name in compare_combat.MODES}
+        for peer in arms["baseline"]["peers"]:
+            peer["games"][0].update(early_inputs=False, early_polls=0, samples=0)
+        arms["worker"]["overlap_input"] = True
+        for peer in arms["worker"]["peers"]:
+            peer["games"][0].update(early_polls=59, revisions=59, overlap_input=True)
+        return arms
+
+    def combat(self, arms, end=20):
+        return compare_combat.compare(arms, self.trace, self.recording, self.revision, 60, 5, end)
+
+    def test_bounded_combat(self):
+        result = self.combat(self.modes())
+        self.assertFalse(result["gameplay_accepted"])
+        for mode in result["modes"].values():
+            self.assertEqual(mode["per_slot"], [2, 1])
+            self.assertEqual(mode["excluded"], 2)
+            self.assertEqual(mode["steps"]["samples"], 21)
+            self.assertEqual(mode["replay"]["p50"], 12_000_000)
+            self.assertEqual(mode["misses_through"], [1]*7 + [2])
+
+    def test_combat_requires_matching_arms_and_bounds(self):
+        for end in (11, 61, 20.0):
+            with self.assertRaises(RuntimeError):
+                self.combat(self.modes(), end)
+        arms = self.modes()
+        del arms["serial"]
+        with self.assertRaises(RuntimeError):
+            self.combat(arms)
+        arms = self.modes()
+        arms["serial"], arms["worker"] = arms["worker"], arms["serial"]
+        with self.assertRaises(RuntimeError):
+            self.combat(arms)
+        arms = self.modes()
+        for peer in arms["worker"]["peers"]:
+            peer["games"][0].update(pad_blocks=299, tv_blocks=299)
+        with self.assertRaises(RuntimeError):
+            self.combat(arms)
 
     def test_malformed_peer(self):
         for bad in (None, {"games": [None]}, {"games": []}):
