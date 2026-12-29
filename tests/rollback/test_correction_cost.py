@@ -40,6 +40,7 @@ class CorrectionTests(unittest.TestCase):
     def test_seven_step_profile(self):
         self.profile_log()
         s = self.read()
+        self.assertNotIn("restore_cycles", s)
         self.assertTrue(s["instrumented"])
         self.assertEqual(len(s["step_profile"]),7)
         last = s["step_profile"][-1]
@@ -53,6 +54,27 @@ class CorrectionTests(unittest.TestCase):
         self.assertTrue(self.read()["instrumented"])
         self.log.pop(-2)
         with self.assertRaisesRegex(ValueError,"missing seven-step"):
+            self.read()
+
+    def test_restore_cycles(self):
+        self.profile_log()
+        self.log[1] += " restore-cycles=1"
+        self.log[11] += " 71"
+        self.log[12] = self.log[12].replace("1 1 100 ", "1 1 108 ")
+        self.log[13] += " 0"
+        s = self.read()
+        self.assertEqual(s["restore_cycles"]["samples"], 1)
+        self.assertEqual(s["restore_cycles"]["p50"], 71)
+        self.assertEqual(s["load_plus_seven_cycles"]["samples"], 1)
+        self.assertEqual(s["load_plus_seven_cycles"]["max"], 176)
+        self.assertEqual(s["worst_restore"], dict(start=3000,port=2,trial=1,ns=108,thread_cycles=None))
+        self.log[13] = self.log[13][:-2] + " 92"
+        self.assertEqual(self.read()["load_plus_seven_cycles"]["samples"], 1)
+        self.log[13] = self.log[13][:-3] + " " + str(2**64)
+        with self.assertRaisesRegex(ValueError, "invalid restore cycles"):
+            self.read()
+        self.log[13] = self.log[13].rsplit(" ",1)[0]
+        with self.assertRaisesRegex(ValueError, "missing seven-step"):
             self.read()
 
     def test_slice_steps(self):

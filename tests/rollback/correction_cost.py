@@ -41,7 +41,7 @@ def _add_profile(summary, step_rows):
         return dict(samples=size,p50=rank(50),p95=rank(95),p99=rank(99),max=rank(100))
     by_step = []
     for i in range(7):
-        (frame,port,trial),wall,cycles = max(step_rows,key=lambda row: row[1][i])
+        (frame,port,trial),wall,cycles,_,_ = max(step_rows,key=lambda row: row[1][i])
         by_step.append(dict(step=i+1,wall_ns=distribution(row[1][i] for row in step_rows),
                             thread_cycles=distribution(row[2][i] for row in step_rows),
                             worst=dict(frame=frame+i, start=frame, port=port, trial=trial,
@@ -50,6 +50,13 @@ def _add_profile(summary, step_rows):
     # Sum the seven samples of each individual correction. A missing
     # counter anywhere in a trial makes its total unknown, not cheaper.
     summary["seven_step_cycles"] = distribution(sum(row[2]) for row in step_rows if all(row[2]))
+    if any(row[3] is not None for row in step_rows):
+        require(all(row[3] is not None for row in step_rows), "mixed restore cycle formats")
+        summary["restore_cycles"] = distribution(row[3] for row in step_rows)
+        summary["load_plus_seven_cycles"] = distribution(
+            row[3] + sum(row[2]) for row in step_rows if row[3] and all(row[2]))
+        (start,port,trial),_,_,cycles,ns = max(step_rows,key=lambda row: row[4])
+        summary["worst_restore"] = dict(start=start,port=port,trial=trial,ns=ns,thread_cycles=cycles or None)
 
 
 def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_revision, straight_reference=False):
@@ -82,7 +89,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7)?( slice-steps=7)?( prediction=held)?",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7(?: restore-cycles=1)?)?( slice-steps=7)?( prediction=held)?",
                          lines[0])
     require(match, "unknown diagnostic header")
     revision, mode, slices, profile, by_step, held = match.groups()
@@ -115,13 +122,17 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     pending = None
     for line in lines[1:-1]:
         if pending:
-            require(re.fullmatch(r"steps(?: [0-9]{1,20}){17}",line), "missing seven-step record")
+            has_restore = profile.endswith(" restore-cycles=1")
+            pattern = r"steps(?: [0-9]{1,20})" + ("{18}" if has_restore else "{17}")
+            require(re.fullmatch(pattern,line), "missing seven-step record")
             tick, player, attempt, *fields = map(int,line.split()[1:])
             require((tick,player,attempt) == pending, "wrong step trial")
+            restore_cycles = fields.pop() if has_restore else None
+            require(restore_cycles is None or restore_cycles < 2**64, "invalid restore cycles")
             wall, cycles = fields[:7], fields[7:]
             require(min(wall) > 0 and sum(wall) == values["steps"][-1] and max(cycles) < 2**64,
                     "inconsistent step costs")
-            step_rows.append((pending,wall,cycles))
+            step_rows.append((pending,wall,cycles,restore_cycles,values["restore"][-1]))
             pending = None
         elif line.startswith("reference "):
             row = line[10:]

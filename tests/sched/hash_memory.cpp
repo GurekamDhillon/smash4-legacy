@@ -293,6 +293,31 @@ void restored_ranges() {
   ppc::st8(c,ppc::g_memory,mem,33);
   check(state::load(0,nullptr,nullptr) && state::stats.pages_loaded==1 && !state::hash_memory());
   std::puts("PASS coalesced guest restore ranges, six mappings, seven deltas, dirty head and failed restores");
+  // Two dirty runs cross scan boundaries. Keep a clean page between
+  // them and vary the source delta of each page, including an unsaved head.
+  check(state::init());
+  for (uint32_t p=62;p<=260;++p)
+    ppc::st32(c,ppc::g_memory,p*page,p);
+  state::save(0);
+  const auto original=state::hash_memory();
+  for (uint32_t n=1;n<=8;++n) {
+    for (uint32_t p=61+n;p<=260;p+=8) {
+      if (p==130) continue;
+      ppc::st32(c,ppc::g_memory,p*page,p+n);
+      ppc::st32(c,ppc::g_memory,(p+1)*page-4,0x80000000u+n);
+    }
+    if (n<8) state::save(n);
+  }
+  check(state::hash_memory()!=original);
+  log.count=0;
+  check(state::load(0,collect,&log) && log.count==2);
+  check(log.runs[0]==Range{62*page,68*page} && log.runs[1]==Range{131*page,130*page});
+  check(state::stats.pages_loaded==198 && state::hash_memory()==original);
+  for (uint32_t p=62;p<=260;++p) {
+    check(!ppc::g_dirty[p] && ppc::ld32(c,ppc::g_memory,p*page)==p);
+    check(!ppc::ld32(c,ppc::g_memory,(p+1)*page-4));
+  }
+  std::puts("PASS long restore runs across bitmap boundaries and a clean gap");
 }
 
 void rollback_chain() {

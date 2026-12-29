@@ -169,6 +169,14 @@ change does not set it. Check `responsive_by_port` in each window before
 drawing conclusions. Corrected comparisons still check all four hashes,
 the picture counter and the frame number.
 
+With `restore-cycles=1`, each step row ends with the calling thread's
+cycle delta across restore, including the wall-clock timer reads. Compare
+`worst_restore` with the distribution of `restore_cycles` to investigate
+elapsed-time spikes. Cycles alone cannot distinguish waiting from clock
+changes. `load_plus_seven_cycles` adds the restore and seven step deltas
+for the same correction only when all eight readings are available.
+Older profiles and platforms without thread counters still report wall time.
+
 ### Scripted seat routing
 
 An independent probe checked 1,028 ticks including 224 variants run in
