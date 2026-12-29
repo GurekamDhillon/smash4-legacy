@@ -116,6 +116,32 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(report["route"], "blocked")
         self.assertEqual(report["titles"]["base"]["missing_or_invalid"], ["content/dt00", "content/movie/"])
 
+    def test_bad_update_archive_blocks_loose_and_base_fallback(self):
+        entry = self.update / "content/dt00"
+        entry.write_bytes(b"")
+        _, report = self.run_cli()
+        self.assertEqual(report["route"], "blocked")
+        self.assertIn("Invalid update entry masks content/dt00", report["issues"])
+        title(self.dump / "base", "base", 16)
+        self.assertEqual(preflight.inspect(self.dump)["route"], "blocked")
+        entry.write_bytes(b"synthetic")
+        self.assertEqual(preflight.inspect(self.dump)["route"], "layout_candidate")
+        entry.unlink()
+        entry.mkdir()
+        self.assertEqual(preflight.inspect(self.dump)["route"], "blocked")
+
+    def test_invalid_update_media_does_not_expose_hidden_base_file(self):
+        base = title(self.dump / "base", "base", 16)
+        movie, menu, other = preflight.STARTUP_MEDIA
+        for path in (movie, menu, other):
+            (base / path).parent.mkdir(parents=True, exist_ok=True)
+            (base / path).write_bytes(b"synthetic")
+        (self.update / "content/movie").write_bytes(b"file instead of directory")
+        (self.update / menu).parent.mkdir(parents=True)
+        (self.update / menu).write_bytes(b"")
+        result = preflight.inspect(self.dump)["base_recovery"]["observed_media_paths"]
+        self.assertEqual(result, {movie: "missing", menu: "missing", other: "base"})
+
     def test_no_content_or_media_payload_reads(self):
         base = title(self.dump / "base", "base", 16)
         (base / "content/movie/unused.bin").write_bytes(b"never read")

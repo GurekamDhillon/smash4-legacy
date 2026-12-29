@@ -131,15 +131,25 @@ These are synthetic work counts. They do not establish wall-clock latency.
 
 While replaying the peer retains its first restored checkpoint. It skips
 the intervening saves covered by newly confirmed inputs. The earliest
-remaining speculative frame still gets a checkpoint before it runs. A
-forward step also keeps its normal save. Each step still runs the controls,
+remaining speculative frame still gets a checkpoint before it runs. The
+forward step in a replay tick keeps its normal save. Each step still runs the controls,
 guest, output and digest callbacks. Only the simulation thread may change
 the input transport between calls to `tick`.
 
 `checkpoint_match` exercises both seats and profiles, including rematches
 from frame 3000. Receiving all seven remote commits at once takes eight
 saves instead of fourteen across the original seven frames, seven replay
-steps and one new step. Receiving just one new commit saves no extra work.
+steps and one new step. A single newly confirmed input in a replay saves
+no extra work.
+
+When both inputs are final before the tick starts and there are no
+outstanding predictions, adjacent forward steps share one save. This
+bounds the dirty interval in steady play at two steps. A speculative step
+always starts with its own checkpoint. A late correction, even immediately
+after a skipped save, must restore the first speculative boundary. The
+`hint_timing` zero-delay control checks this reduction separately from its
+delayed schedules. A reduced capture count does not establish lower
+seven-step latency.
 
 For a second correction during the same burst, build the `peer_burst`
 target against the synthetic driver fixture. Run it with
@@ -147,7 +157,9 @@ target against the synthetic driver fixture. Run it with
 writing to synthetic guest scratch pages. Repeat in FULL and WATCH_VERIFY
 digest modes. Both players must confirm the same memory, thread, picture,
 draw and muted audio results as the linear run, for every split from one
-through seven. Keep the independent continuous seven-step benchmark separate.
+through seven. Two additional cases per seat check eight steady steps
+with four saves and a one-frame input gap with five saves. Keep the
+independent continuous seven-step benchmark separate.
 
 ### Local input and asymmetric links
 

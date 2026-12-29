@@ -122,7 +122,7 @@ void run(int slot, int delay_us, Totals& stats, LateHints policy, Trace& trace) 
         }
         int committed = rx.remote_latest();
         for (int f : received) stats.same_tick += f <= committed;
-        int prev = head;
+        int prev = head, confirmed_before = published;
         auto before = peer.counts();
         CHECK(peer.tick(rx,[](int,const driver::Pads&){},[](int){},[&](int f) {
             CHECK(f == ++published && f <= committed);
@@ -141,7 +141,11 @@ void run(int slot, int delay_us, Totals& stats, LateHints policy, Trace& trace) 
         const int old_cost = head-prev + std::max(0,depth-1);
         const int locked = std::min(prev,committed) - (prev-depth+1);
         CHECK(peer.counts().captures == captures);
-        CHECK(captures-before.captures == old_cost-std::max(0,locked));
+        // Only the zero-delay route delivers all commits before first use.
+        // All other schedules retain the ordinary speculative save count.
+        const bool paired = delay_us == 0 && head > prev && head % 2 == 0;
+        if (paired) CHECK(confirmed_before == prev && published == head);
+        CHECK(captures-before.captures == old_cost-std::max(0,locked)-int(paired));
         // Any unconfirmed input may still change, including on a drain.
         for (int f=published; f<head; ++f) CHECK(saved[f]);
         stats.baseline += old_cost;

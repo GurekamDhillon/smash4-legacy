@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T23:53:06.890Z",
+  "updated": "2026-12-28T23:59:43.955Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4221,6 +4221,38 @@
       "source": "0d721dcbe4ae3290ae5b3323393c650466d23afb",
       "name": "Hero · Separate attack and landing script evidence",
       "note": "The local audit matched 290 aerial links for 58 fighters. Six still need review. Four lack a landing script and two have no flag markers there. A landing marker cannot certify its attack. All 42 Hero source tests passed. No live timing approval."
+    },
+    {
+      "at": "2026-12-28T23:59:43.955Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "864f1acda3d27044ba3abad4a2b13ba59e188737",
+      "name": "Hero · Pair saves on fully confirmed ticks",
+      "note": "Eight fully confirmed ticks used four checkpoint saves. Both FULL and WATCH_VERIFY matched 144 synthetic outputs including first speculation after a skipped save. All speculative boundaries stay restorable. Real-match rollback timing is open."
+    },
+    {
+      "at": "2026-12-28T23:59:43.955Z",
+      "id": "input-latency",
+      "author": "Hero",
+      "source": "864f1acda3d27044ba3abad4a2b13ba59e188737",
+      "name": "Hero · Compare physical press and first visible response",
+      "note": "A private comparator validates paired edge logs against Melee Unlocked. The tracker rejects missing physical setup evidence and any p95 regression. Three offline tests passed. Physical capture is pending."
+    },
+    {
+      "at": "2026-12-28T23:59:43.955Z",
+      "id": "base-preflight",
+      "author": "Hero",
+      "source": "864f1acda3d27044ba3abad4a2b13ba59e188737",
+      "name": "Hero · Respect update layer precedence",
+      "note": "Empty files and wrong-type paths in the update can hide working archives in a lower layer. All twelve layout tests passed. The current US update and DLC still lack the original base title."
+    },
+    {
+      "at": "2026-12-28T23:59:43.955Z",
+      "id": "legacy-cpu",
+      "author": "Hero",
+      "source": "864f1acda3d27044ba3abad4a2b13ba59e188737",
+      "name": "Hero · Reject nonportable release evidence",
+      "note": "Release checks now reject locally tuned, instrumented or boot builds and incompatible baseline CPU flags. 41 offline release tests passed. Physical hardware verification remains open."
     }
   ]
 }

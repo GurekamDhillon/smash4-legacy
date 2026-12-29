@@ -95,12 +95,17 @@ public:
             used[n % used.size()] = remote;
             if (hints != LateHints::Immediate)
                 used_target[n % used.size()] = early ? link.samples().best(n,link.remote_latest())->target : 0;
+            // In a fully confirmed run neither player can revise these pads.
+            // Pair adjacent forward steps so dirty pages accumulate for at
+            // most two such steps. Never pair across a speculative boundary,
+            // a replay or the first forward step after a correction.
+            const bool steady = head == final && n <= through;
+            const bool skip = steady && pair_ready;
+            pair_ready = steady && !skip;
             // restore() retained the first checkpoint. Within an authoritative
             // replay prefix no intermediate state can be requested again.
-            // Keep every speculative boundary and the regular forward save,
-            // even when the new frame is already confirmed. All frames still
-            // run begin/step/observe and are confirmed in order below.
-            if (!depth || (n != first && (n > through || n > head))) {
+            // All frames still run begin/step/observe and confirm in order.
+            if (!skip && (!depth || (n != first && (n > through || n > head)))) {
                 driver::capture();
                 ++stats.captures;
             }
@@ -183,6 +188,7 @@ private:
     int local, head = 0, final = 0;
     uint64_t origin;
     LateHints hints;
+    bool pair_ready = false;
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};
