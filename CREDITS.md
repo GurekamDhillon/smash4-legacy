@@ -17,11 +17,18 @@ The project defaults to GPL-3.0-or-later. See [LICENSE](LICENSE). Retain each fi
 
 | Component | Scope | Evidence and notices |
 |---|---|---|
-| ENet and Monocypher | [Session build](tests/session/CMakeLists.txt) compiles externally supplied sources, including Monocypher's Ed25519 module. [Host checks](tests/host/run.py) also compile Monocypher. | ENet MIT, Lee Salzman. Monocypher BSD-2-Clause or CC0-1.0, Loup Vaillant. Record the actual dependency versions and carry their selected notices with any distributed build. |
+| ENet and Monocypher | [Session build](tests/session/CMakeLists.txt) compiles externally supplied sources, including Monocypher's Ed25519 module. [Host checks](tests/host/run.py) also compile Monocypher. | ENet MIT, Lee Salzman. Monocypher BSD-2-Clause or CC0-1.0. Its package notice credits Loup Vaillant, Michael Savage and Fabio Scotoni. Retain individual file notices and carry the selected package notices with any distributed build. |
 | libusb | [Optional GameCube adapter](host/gc_usb.h) links externally as documented in [device tests](tests/devices/README.md). | LGPL-2.1-or-later in the reviewed header. Record the exact library, linking method, source and replacement instructions before distribution. |
 | zlib and zstd | [Native checker](tools/check_game/build.sh) builds Tarea5.exe using caller-supplied libraries. The [browser build](tools/check_game/build_page.sh) also compiles them into [analyzer.js](tools/check_game/page/analyzer.js) using Emscripten. | zlib license and zstd BSD-3-Clause option. The separate decompressor above does not establish the versions used here. Verify inputs and compiler runtime notices before shipping the checker. |
 | OpenCV, NumPy, Playwright and Fontsource | [Menu design tools](mod/menus/source/menus_v9.py) | Local authoring dependencies. [Menu documentation](mod/menus/README.md) identifies excluded source images. |
 | esbuild and Playwright | [Tracker build](tracker/build.cjs) and [headless checks](tracker/verify.cjs) | Development dependencies listed in [package.json](tracker/package.json). Retain the Three.js notice with the bundle. |
+| fontTools and Brotli | [WOFF2 metadata inspection](tools/credit_inputs.py) | Optional local review tools only. |
+
+### Windows source kit reviewed for the session tests
+
+The inspected ENet headers report 1.3.13. Its notice is `enet/LICENSE`. This kit includes the Windows transport and lacks the separate `unix.c` needed for Unix. The four Monocypher source and header files say `__git__`. The four files and `monocypher/LICENCE.md` match the Git objects in [Monocypher 4.0.3](https://github.com/LoupVaillant/Monocypher/tree/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f). The Ed25519 files are under `src/optional` upstream. This identifies the reviewed files only. The optional adapter's libusb headers report 1.0.27.11882. See `libusb/COPYING`. These observations apply to one source kit. Inspect any installed library or replacement kit separately.
+
+Run `python -B tools/credit_inputs.py --dependencies PATH` with the session build's `S4_DEPENDENCIES` folder. The report contains no machine paths. It compares the local source kit to the reviewed versions and Monocypher file fingerprints. It cannot establish which files were compiled into a binary.
 
 ## Menu graphics and type
 
@@ -29,13 +36,17 @@ The team’s [v9 layers](mod/menus/layers/layout.json) and [vector artwork](mod/
 
 Menu WOFF2 files use SIL Open Font License 1.1. Preserve the notices for [Anton](mod/menus/fonts/LICENSE-anton.txt), [Russo One](mod/menus/fonts/LICENSE-russo-one.txt) and [Barlow Condensed](mod/menus/fonts/LICENSE-barlow-condensed.txt) including both Barlow weights.
 
+The menu fonts identify The Anton Project Authors, Jovanny Lemonad and The Barlow Project Authors. Preserve the reserved name Russo.
+
 ## Tracker site
 
 | Project | Where we use it | License and notice |
 |---|---|---|
-| Three.js | `tracker/scene.js`, bundled by `tracker/build.cjs` | MIT, [notice](tracker/public/three-license.txt) |
+| Three.js 0.188.0 | `tracker/scene.js`, version requested by `tracker/package.json`, bundled by `tracker/build.cjs` | MIT, [notice](tracker/public/three-license.txt) |
 | Lucide and Feather | `tracker/public/icons.js` | ISC and MIT, [notices](tracker/public/lucide-license.txt) |
 | IBM Plex Mono, Manrope, Oxanium | `tracker/public/fonts/` | SIL Open Font License 1.1, [IBM Plex Mono](tracker/public/fonts/ibm-plex-mono-license.txt), [Manrope](tracker/public/fonts/manrope-license.txt), [Oxanium](tracker/public/fonts/oxanium-license.txt) |
+
+The tracker uses IBM Plex Mono Medium (IBM Corp., reserved name Plex) and variable weights 200–800 for Manrope and Oxanium. Run `python -B tools/credit_inputs.py --fonts` with fontTools and Brotli installed to compare all seven files against their family names, weights and copyright notices. The Manrope 4.505 file names The Manrope Project Authors and carries a 2019 copyright. Its accompanying OFL text credits the same authors in 2018. The [Google Fonts Manrope package](https://github.com/google/fonts/tree/b31870aff700ab7a1d74fa0c6887d95beb9e0037/ofl/manrope) has the same two dates. The embedded copyright, version and PostScript name match the upstream variable font. The OFL text matches after whitespace normalization. Preserve both dates. These comparisons do not identify the web subset encoder.
 
 ## References
 

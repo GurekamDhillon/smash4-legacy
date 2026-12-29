@@ -169,8 +169,9 @@ public:
     }
     // Resolve hitlag from the restored simulation for each corrected frame.
     // A display tick can cover several different fighter states.
-    template<class Observe, class Play, class Actions, class Hitlag>
-    bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag) {
+    template<class Observe, class Play, class Actions, class Hitlag, class Mark = std::nullptr_t>
+    bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag,
+                 Mark mark = nullptr) {
         auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
                            uint32_t& digest, ControlFrame& saved, bool rebuilding) {
             if (rebuilding && saved.effects) return false;
@@ -179,7 +180,7 @@ public:
             digest = actions(n, state);
             return true;
         };
-        return advance_prepared(pad, observe, play, prepare);
+        return advance_prepared(pad, observe, play, prepare, mark);
     }
 
     // One provider per Legacy match. Read and apply are replay-safe guest
@@ -205,8 +206,9 @@ public:
     }
 
 private:
-    template<class Observe, class Play, class Prepare>
-    bool advance_prepared(const os::Pad* pad, Observe& observe, Play& play, Prepare& prepare) {
+    template<class Observe, class Play, class Prepare, class Mark = std::nullptr_t>
+    bool advance_prepared(const os::Pad* pad, Observe& observe, Play& play, Prepare& prepare,
+                          Mark mark = nullptr) {
         Bytes bytes;
         if (!ready || (pad && (!can_sample() || !host::pad_wire::pack(*pad, bytes)))) return false;
         if (device && pad && !device->matches(bytes)) return false;
@@ -262,7 +264,7 @@ private:
                        driver::hashes() == original.hashes;
             });
         };
-        if (!peer.tick(inputs, begin, record, publish, rebuild)) ready = false;
+        if (!peer.tick(inputs, begin, record, publish, rebuild, mark)) ready = false;
         if (device && can_sample()) device->resume(sender());
         return ready;
     }

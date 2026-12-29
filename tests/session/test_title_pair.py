@@ -21,6 +21,9 @@ def reports(delay, full_ticks=False):
                     delayed_delivered=10 if delay else 0, delayed_peak=3+slot if delay else 0,
                     transcript="a"*64, controls_digest="b"*64, state_digest="c"*64,
                     output_digest="d"*64)
+        empty = dict(samples=0, misses_12ms=0, p50=None, p95=None, p99=None, max=None)
+        game.update(depth=2, timed_rewinds=1, depth7_call_ns=dict(empty, with_forward=0),
+                    depth7_replay_ns=empty.copy(), depth7_phases_ns=[empty.copy() for _ in range(8)])
         result.append(dict(slot=slot, status="headless-title", profile="vanilla", input="script",
                            playable=False, games=[game]))
     return result
@@ -29,6 +32,21 @@ def reports(delay, full_ticks=False):
 class TitleDelay(unittest.TestCase):
     args = ["--bin-dir", ".", "--image", "img", "--game", "root", "--left", "p1",
             "--right", "p2", "--frames", "60"]
+
+    def test_seven_excludes_the_forward_step_and_counts_a_tie_as_a_miss(self):
+        def single(ns):
+            return dict(samples=1, misses_12ms=int(ns >= 12_000_000), p50=ns, p95=ns, p99=ns, max=ns)
+        game = reports(0)[0]["games"][0]
+        game.update(depth=7, replayed=7, depth7_call_ns=dict(single(15_000_000), with_forward=1),
+                    depth7_replay_ns=single(12_000_000),
+                    depth7_phases_ns=[single(1_500_000) for _ in range(8)])
+        pair.validate_timing(game)
+        for change in (dict(depth7_replay_ns=single(12_000_001)), dict(timed_rewinds=0),
+                       dict(depth7_replay_ns=dict(single(12_000_000), misses_12ms=0)),
+                       dict(depth7_phases_ns=game["depth7_phases_ns"][:-1]),
+                       dict(depth7_call_ns=dict(single(11_999_999), with_forward=1))):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                pair.validate_timing(dict(game, **change))
 
     def test_compare_runs_both_directions_with_identical_latency(self):
         for delay in (0, 40, 80, 120):

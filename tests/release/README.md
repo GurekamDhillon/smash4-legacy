@@ -2,15 +2,27 @@
 
 ## Local source review
 
-Run `python -B tests/release/test_source_archive.py` first. In PowerShell, run
-`python -B tests/release/source_archive.py (git rev-parse HEAD) --create`
-once, then omit `--create` to verify the ignored ZIP under private/. Each
-command checks reachable Git history and the index, selects source from
-committed objects and compares all archive bytes including the file modes,
-entry order and commit comment. The private candidate deliberately omits
-websites, menu assets, preview controls and the recolor catalog. It is for
-source review only. Recheck on each release revision and review permissions,
-source provenance and any additional distribution files independently.
+Use a full checkout with the candidate commit at HEAD. In PowerShell, run
+the following from the repository root. Use `--create` only once per revision.
+
+~~~powershell
+python -B tests/release/test_source_archive.py
+$rev = git rev-parse HEAD
+python -B tests/release/source_archive.py $rev --create --receipt
+python -B tests/release/source_archive.py $rev --receipt
+~~~
+
+Keep `private/source-<revision>.zip` ignored and outside the review folder.
+Copy the entire JSON object printed by `--receipt` into `reviews.json` at
+`checks.source_audit.archive`. Both measurement and final audit rerun the
+history and index checks, reconstruct the ZIP from committed objects and
+compare all bytes, including modes, entry order and the commit comment.
+Changing the receipt changes the evidence digest and requires fresh review.
+
+The source subset excludes `tracker/`, `mod/`, `tools/native-preview/`,
+`tools/check_game/page/`, `AGENTS.md`, `CLAUDE.md` and
+`tools/presentation/recolors.json`. Review permissions, source provenance
+and any additional distribution files independently.
 
 ## Candidate evidence
 
@@ -29,7 +41,7 @@ of version information. A matching release number alone cannot identify a build.
 Run from the repository root with Python 3.12. The script reads a private
 review folder. It never stages files, publishes a build or grants approval.
 Keep that entire folder, the catalog and all measurements out of distribution.
-The repository's source audit remains a separate check.
+The repository's source audit runs during archive verification.
 
 ~~~powershell
 python tests/release/test_audit.py -v
@@ -117,7 +129,8 @@ decisions.json
   `credits`, `licenses`, `source_audit`, `integration` and `presentation`
   needs an object with integer `checked` greater than zero, `failed`
   equal to zero and a nonempty `record` reference to the local review.
-  Run `python tests/test_no_game_files.py` against the exact source revision.
+  The `source_audit` row also requires the `archive` object described above.
+  Run `python tests/test_no_game_files.py` separately for local diagnostics.
   A human still needs to verify the review references and distribution files.
 
 ## Native platform runs

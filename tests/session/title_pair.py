@@ -42,6 +42,45 @@ def validate_delay(game, delay_ms):
         check(queued == delivered == peak == 0, "unexpected delayed traffic")
 
 
+def validate_timing(game):
+    """Require one restore and seven replay intervals per full correction."""
+    outer = game.get("depth7_call_ns")
+    inner = game.get("depth7_replay_ns")
+    phases = game.get("depth7_phases_ns")
+    check(isinstance(outer, dict) and isinstance(inner, dict) and
+          isinstance(phases, list) and len(phases) == 8, "missing depth-seven timings")
+    count = outer.get("samples")
+    check(all(type(n) is int and n >= 0 for n in
+              (count, outer.get("with_forward"), game.get("depth"), game.get("rewinds"),
+               game.get("replayed"), game.get("timed_rewinds"))) and
+          game["rewinds"] == game["timed_rewinds"] and
+          outer["with_forward"] <= count <= game["rewinds"] and
+          game["depth"] <= 7 and bool(count) == (game["depth"] == 7) and
+          game["rewinds"] + count*6 <= game["replayed"] <= game["rewinds"]*game["depth"],
+          "inconsistent rewind counts")
+    ranks = ("p50", "p95", "p99", "max")
+    for row in (outer, inner, *phases):
+        check(isinstance(row, dict) and type(row.get("samples")) is int and row["samples"] == count
+              and type(row.get("misses_12ms")) is int and 0 <= row["misses_12ms"] <= count
+              and all(key in row for key in ranks), "inconsistent timing samples")
+        values = [row[key] for key in ranks]
+        if not count:
+            check(values == [None]*4, "empty timing series must use null")
+            continue
+        check(all(type(v) is int and v >= 0 for v in values) and values == sorted(values),
+              "invalid timing distribution")
+        for percent, value in zip((50, 95, 99, 100), values):
+            rank = (count*percent + 99)//100
+            check((value >= 12_000_000) == (rank > count-row["misses_12ms"]),
+                  "inconsistent deadline count")
+    for key in ("misses_12ms", *ranks):
+        if count:
+            check(all(row[key] <= inner[key] <= outer[key] for row in phases),
+                  "timing intervals escaped their parent")
+    if count:
+        check(inner["max"] <= sum(row["max"] for row in phases), "unaccounted replay time")
+
+
 def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
     check(len(receipts) == 2, "need two receipts")
     games = []
@@ -56,6 +95,7 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
               game["presented"] == 0, "unconfirmed or incomplete peer")
         check(game["early_inputs"] is (not full_ticks), "incorrect early input mode")
         validate_delay(game, delay_ms)
+        validate_timing(game)
         check(0 <= game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
         if full_ticks:

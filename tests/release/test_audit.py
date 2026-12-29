@@ -40,8 +40,19 @@ def results():
 
 
 def records():
-    return {"revision": REV, "open_defects": [],
-            "checks": {key: {"checked": 1, "failed": 0, "record": "dummy"} for key in audit.REVIEWS}}
+    checks = {key: {"checked": 1, "failed": 0, "record": "dummy"} for key in audit.REVIEWS}
+    checks["source_audit"]["archive"] = archive_record()
+    return {"revision": REV, "open_defects": [], "checks": checks}
+
+
+FILES = [(name, 0o100644, b"fixture") for name in sorted(audit.source_archive.TOP)]
+ZIP = audit.source_archive.build(REV, FILES)
+
+
+def archive_record():
+    return dict(schema="s4-source-review-1", scope="source-subset", revision=REV,
+                files=len(FILES), bytes=len(ZIP), sha256=hashlib.sha256(ZIP).hexdigest(),
+                excluded=[*audit.source_archive.SKIP, *audit.source_archive.SKIP_FILES])
 
 
 def dummy_decisions(identity):
@@ -94,7 +105,24 @@ class Matrix(unittest.TestCase):
     def test_full_mock_scope(self):
         self.assertEqual(audit.motion(report(), inventory(), REV), 48)
         self.assertEqual(audit.platforms(results(), inventory(), REV), 4)
-        audit.reviews(records(), REV)
+        with patch.object(audit.source_archive, "review", return_value=archive_record()) as source:
+            audit.reviews(records(), REV)
+            source.assert_called_once_with(REV)
+
+    def test_source_claim_must_match_all_verified_fields(self):
+        with patch.object(audit.source_archive, "review", return_value=archive_record()):
+            for key, value in (("files", float(len(FILES))), ("files", 1), ("bytes", False),
+                               ("sha256", "b"*64), ("revision", OTHER), ("excluded", []),
+                               ("scope", "release"), ("extra", "unexpected")):
+                doc = records()
+                doc["checks"]["source_audit"]["archive"][key] = value
+                with self.subTest(field=key), self.assertRaises(audit.Invalid):
+                    audit.reviews(doc, REV)
+            for field in ("archive", "record"):
+                doc = records()
+                del doc["checks"]["source_audit"][field]
+                with self.assertRaises(audit.Invalid):
+                    audit.reviews(doc, REV)
 
     def test_catalog_incomplete(self):
         for key in (*audit.PILOTS, NEW, next(iter(audit.VETERANS - audit.PILOTS))):
@@ -195,6 +223,20 @@ class PrivateFolder(unittest.TestCase):
         cls.catalog = Path(temp.name) / "catalog.json"
         write(cls.catalog, inventory())
         materialize(cls.root)
+        # Only the Git boundary is mocked. Rebuild from synthetic entries
+        # and verify a real temporary ZIP on every candidate inspection.
+        archive = audit.source_archive
+        for target, field, value in (
+                (archive.audit, "ROOT", Path(temp.name).resolve()),
+                (archive.audit, "git", lambda *a: REV.encode()),
+                (archive.audit, "not_ignored", lambda paths: []),
+                (archive.audit, "scan", lambda: 0),
+                (archive, "entries", lambda revision: FILES)):
+            mock = patch.object(target, field, value)
+            mock.start()
+            cls.addClassCleanup(mock.stop)
+        cls.zip_path = cls.root / f"source-{REV}.zip"
+        cls.zip_path.write_bytes(ZIP)
         cls.counts, cls.identity = audit.inspect(cls.root, cls.catalog, REV)
         cls.args = ["--catalog", str(cls.catalog), "--candidate", str(cls.root), "--revision", REV]
         write(cls.root / "candidate.json", {"schema": "s4-candidate-1", **cls.identity})
@@ -298,6 +340,44 @@ class PrivateFolder(unittest.TestCase):
         self.assertEqual((code, result["status"], result["identity"]), (0, "identity_only", self.identity))
         self.assertFalse(result["release_authorized"])
         self.assertEqual(self.cli()[0], 1)
+
+    def test_changed_zip_stops_measurement_and_final_review(self):
+        self.replace(self.zip_path, ZIP + b"extra")
+        for flags in (("--measure",), ()):
+            code, result = self.cli(*flags)
+            self.assertEqual(code, 1)
+            self.assertIn("source archive", result["error"])
+            self.assertNotIn("identity", result)
+        self.live.assert_not_called()
+        self.zip_path.unlink()
+        self.assertEqual(self.cli("--measure")[0], 1)
+        self.assertFalse(self.zip_path.exists())
+
+    def test_history_failure_does_not_leak_or_approve(self):
+        def failed():
+            print(self.root)
+            return 1
+        with patch.object(audit.source_archive.audit, "scan", side_effect=failed):
+            code, result = self.cli()
+            self.assertEqual(code, 1)
+            self.assertIn("history", result["error"])
+            self.live.assert_not_called()
+
+    def test_updated_archive_invalidates_prior_identity(self):
+        # Simulate a change to the source packaging recipe at the same
+        # revision. Even a newly consistent receipt requires fresh review.
+        changed = [*FILES, ("tests/a.py", 0o100644, b"# local test")]
+        data = audit.source_archive.build(REV, changed)
+        self.replace(self.zip_path, data)
+        doc = records()
+        claim = doc["checks"]["source_audit"]["archive"]
+        claim.update(files=len(changed), bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        self.replace(self.root / "reviews.json", json.dumps(doc, sort_keys=True).encode())
+        with patch.object(audit.source_archive, "entries", return_value=changed):
+            code, result = self.cli("--measure")
+            self.assertEqual(code, 0)
+            self.assertNotEqual(result["identity"]["evidence_sha256"], self.identity["evidence_sha256"])
+            self.assertIn("stale", self.cli()[1]["error"])
 
     def test_distinct_explicit_decisions(self):
         target = self.root / "decisions.json"

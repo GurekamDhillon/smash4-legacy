@@ -4,9 +4,50 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import credit_inputs
+
+
+class CreditInputs(unittest.TestCase):
+    def test_versions_in_credits(self):
+        credits = (ROOT / "CREDITS.md").read_text(encoding="utf8")
+        vulkan = (ROOT / "third_party/vulkan/vulkan_core.h").read_text(encoding="utf8")
+        self.assertIn("VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION)", vulkan)
+        self.assertIn("1.3." + credit_inputs.version(vulkan, "VK_HEADER", "VERSION"), credits)
+        zstd = (ROOT / "third_party/zstd/zstddeclib.c").read_text(encoding="utf8")
+        self.assertIn(credit_inputs.version(zstd, "ZSTD_VERSION", "MAJOR MINOR RELEASE"), credits)
+        tracker = json.loads((ROOT / "tracker/package.json").read_text(encoding="utf8"))
+        self.assertIn("Three.js " + tracker["dependencies"]["three"], credits)
+        with (ROOT / "tools/check_game/page/fzstd.js").open(encoding="utf8") as file:
+            tag = file.readline().strip()
+        self.assertRegex(tag, r"^/\* fzstd \d+\.\d+\.\d+$")
+        self.assertIn(tag[3:], credits)
+
+    def test_missing_or_ambiguous_header(self):
+        header = "#define MY_MAJOR 2\n#define MY_MINOR 7\n"
+        self.assertEqual(credit_inputs.version(header, "MY", "MAJOR MINOR"), "2.7")
+        for bad in (header * 2, header.replace("7", "beta"), header.replace("MY_MINOR", "MY_PATCH")):
+            with self.assertRaisesRegex(ValueError, "MY_"):
+                credit_inputs.version(bad, "MY", "MAJOR MINOR")
+
+    def test_unreviewed_external_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "enet/include/enet").mkdir(parents=True)
+            (root / "enet/include/enet/enet.h").write_text(
+                "#define ENET_VERSION_MAJOR 1\n#define ENET_VERSION_MINOR 3\n#define ENET_VERSION_PATCH 13\n")
+            (root / "enet/LICENSE").write_text("Lee Salzman\nPermission is hereby granted")
+            for unit in "callbacks compress host list packet peer protocol win32".split():
+                (root / "enet" / (unit + ".c")).write_text("placeholder")
+            (root / "monocypher").mkdir()
+            (root / "monocypher/monocypher.c").write_text("// Monocypher version __git__")
+            with self.assertRaisesRegex(ValueError, "Monocypher monocypher.c"):
+                credit_inputs.windows(root)
 
 
 class SourceCredits(unittest.TestCase):
