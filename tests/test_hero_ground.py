@@ -157,6 +157,35 @@ CLEAR = words(ground.CLEAR)
 
 
 class TestLinear(unittest.TestCase):
+    def test_attack_node_only_skips_its_two_operands(self):
+        node = words(ground.NODE, ground.CLEAR, ground.moves.END)
+        start = timer(ground.ABS, 7)
+        end = HIT + timer(ground.WAIT, 2) + CLEAR + END
+        self.assertEqual(ground.linear(start+node+end)[0], [(7, 9)])
+        for bad in (node[:8], node+END, node+words(0xA1B6E607), words(0x1D09E516)+node):
+            self.assertIsNone(ground.linear(start+bad+end))
+
+    def test_attack_node_requires_exact_reference_and_first_active_tick(self):
+        data = timer(ground.ABS, 2) + words(ground.NODE, 3, 8) + HIT + CLEAR + END
+        labels = ["Asynchronous_Timer(Frames=2)", "ATK_REFERENCE_NODE(Unknown=0x3, Unknown=0x8)",
+                  "Hitbox("+",".join(["x"]*24)+")", "Remove_All_Hitboxes()", "Script_End()"]
+        key = zlib.crc32(b"attackairlw")
+        events = [dict(t=2, script="game", src=dict(index=i, hash=hex(key)), raw=labels[i]) for i in (1, 2)]
+        ticks = [dict(t=1, hitboxes=[]), dict(t=2, hitboxes=[1], events=events)]
+        variant = dict(ticks=ticks, conditions={}, anomalies=[], uses_frame_speed_change=False,
+                       hitbox_timing_same_in_other_clock_modes={"exact": True, "f32acc": True})
+        motion = dict(name="AttackAirLw", owner="body", hash_decimal=key, variants={"default": variant})
+        ground.verify_node(data, labels, motion)
+        for bad in (data+END, data[:18], data[:12]+words(4)+data[16:],
+                    timer(ground.ABS, 1)+data[8:], timer(ground.WAIT, 2)+data[8:]):
+            with self.assertRaises(ValueError):
+                ground.verify_node(bad, labels, motion)
+        for obj, change in ((motion, dict(owner="weapon")), (ticks[0], dict(hitboxes=[1])),
+                            (ticks[1], dict(events=events[:1])), (events[0], dict(t=3)),
+                            (events[1]["src"], dict(hash="0x1234")), (variant, dict(anomalies=[1]))):
+            with patch.dict(obj, change), self.assertRaises(ValueError):
+                ground.verify_node(data, labels, motion)
+
     def test_model_changes_do_not_advance_the_clock_or_create_events(self):
         model = words(ground.MODEL, ground.APPLY, ground.CLEAR)
         pummel = model + model + timer(ground.ABS, 3) + HIT + model + timer(ground.WAIT, 2) + CLEAR + END

@@ -13,6 +13,10 @@ from direct_session import EXT, FLAGS, check, local_ports
 
 DELAYS = (0, 40, 80, 120)
 DEADLINE_NS = 12_000_000
+# Corrected output is shared across seats, input modes and network delays.
+# Only the session transcript is expected to change with a fresh invitation.
+CONFIRMED = ("frames", "controls_digest", "state_digest", "output_digest",
+             "swaps", "tv_blocks", "pad_blocks")
 
 
 def split_recording(path, frames, folder):
@@ -195,17 +199,25 @@ def validate_timing(game):
 
 
 def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
-    check(len(receipts) == 2, "need two receipts")
+    check(len(receipts) == 2 and type(frames) is int and 16 <= frames <= 65535,
+          "need two receipts for a valid title frame range")
     games = []
     for slot, report in enumerate(receipts):
-        check(report["slot"] == slot and report["status"] == status and
+        check(type(report.get("slot")) is int and report["slot"] == slot and report["status"] == status and
               report["profile"] == "vanilla" and report["input"] == "script"
               and report["playable"] is False, "incorrect peer or diagnostic mode")
         game, = report["games"]
-        check(game["number"] == 1 and game["frames"] == game["commits"] ==
+        check(all(type(game.get(k)) is int for k in ("number", "frames", "commits", "acknowledged",
+                  "confirmed", "checksums", "presented", "swaps", "tv_blocks", "pad_blocks")) and
+              game["number"] == 1 and game["frames"] == game["commits"] ==
               game["acknowledged"] == game["confirmed"] == frames and
               game["checksums"] > 0 and game["agreement"] is True and
-              game["presented"] == 0, "unconfirmed or incomplete peer")
+              game["presented"] == 0, f"unconfirmed or incomplete peer at slot {slot}")
+        # title::Confirmed accepts zero or more swaps, and at most sixteen
+        # audio blocks per frame in strictly alternating TV/GamePad pairs.
+        check(0 <= game["swaps"] < 2**32 and
+              0 <= game["tv_blocks"] == game["pad_blocks"] <= 8*frames,
+              f"invalid confirmed output at slot {slot}")
         check(game["early_inputs"] is (not full_ticks), "incorrect early input mode")
         validate_delay(game, delay_ms)
         validate_timing(game)
@@ -226,9 +238,18 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
             check(not game["early"] or game["samples"],
                   "early prediction without a received sample")
         games.append(game)
+    for slot, game in enumerate(games):
+        # Scripted senders have one opportunity per early poll and no
+        # revisions. A retained SAMPLE is a separate input packet from
+        # the COMMIT required for the confirmed remote frame history.
+        check(game["samples"] <= games[1-slot]["early_polls"],
+              f"slot {slot} received more samples than remote polls")
+        check(not delay_ms or game["samples"] < game["delayed_delivered"],
+              f"slot {slot} lacks delayed deliveries for samples and commits")
     for field in ("transcript", "controls_digest", "state_digest", "output_digest"):
-        check(re.fullmatch("[a-f0-9]{64}", games[0][field]) and
-              games[0][field] == games[1][field], "peer disagreement on " + field)
+        check(re.fullmatch("[a-f0-9]{64}", games[0][field]), "invalid " + field)
+    for field in ("transcript", *CONFIRMED):
+        check(games[0][field] == games[1][field], "peer disagreement on " + field)
     return games
 
 
@@ -245,7 +266,7 @@ def compare(baseline, early):
         # A retained sample need not win the race against the final input.
         check(game["samples"] > 0,
               f"slot {slot} at {delay_ms} ms received no early samples for comparison")
-    for field in ("frames", "controls_digest", "state_digest", "output_digest"):
+    for field in CONFIRMED:
         check(baseline[0]["games"][0][field] == early[0]["games"][0][field],
               "full ticks and early inputs disagree on " + field)
     def counts(reports):
@@ -285,7 +306,7 @@ def delay_matrix(pair):
         game = baseline[0]["games"][0]
         if first is None:
             first = game
-        for field in ("frames", "controls_digest", "state_digest", "output_digest"):
+        for field in CONFIRMED:
             check(game[field] == first[field], f"delay {delay} ms changed {field}")
         runs.append(dict(delay_ms=delay, comparison=comparison, baseline=baseline, peers=early))
     return runs
