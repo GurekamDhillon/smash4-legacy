@@ -43,7 +43,84 @@ class TitleReference(unittest.TestCase):
         return ref.review(self.data, self.trace, self.recording, self.revision, 60, 5)
 
     def test_matching_diagnostic(self):
-        self.assertFalse(self.review()["gameplay_accepted"])
+        result = self.review()
+        self.assertFalse(result["gameplay_accepted"])
+        self.assertNotIn("depth7_replay_ranges_ns", result)
+
+    def windows(self, slot, observations):
+        game = self.data["peers"][slot]["games"][0]
+        rows = [[head, int(head < 60), ns + 2_000_000, ns - 7, *([1]*7)]
+                for head, ns in observations]
+        summary = ref.title_pair.timing_distribution
+        worst = max(rows, key=lambda row: sum(row[3:]), default=None)
+        game.update(depth7_windows=rows, depth=7 if rows else 0, rewinds=len(rows),
+                    timed_rewinds=len(rows), replayed=7*len(rows),
+                    depth7_call_ns=dict(summary(r[2] for r in rows), with_forward=sum(r[1] for r in rows)),
+                    depth7_replay_ns=summary(sum(r[3:]) for r in rows),
+                    depth7_phases_ns=[summary(r[i] for r in rows) for i in range(3, 11)],
+                    depth7_worst_phases_ns=worst[3:] if worst else None)
+        return game
+
+    def test_window_boundaries_and_pooled_ranks(self):
+        self.windows(0, [(20, 17_000_000), (21, 10), (26, 20), (27, 11_999_999), (60, 12_000_000)])
+        self.windows(1, [(27, 10_500_000)])
+        result = ref.review(self.data, self.trace, self.recording, self.revision, 60, 20)
+        self.assertEqual(result["fight_from"], 20)
+        ranges = result["depth7_replay_ranges_ns"]
+        self.assertEqual(ranges["before"]["sum"], 17_000_000)
+        self.assertEqual(ranges["crossing"]["sum"], 30)
+        self.assertEqual(ranges["from_fight"], dict(samples=3, misses_12ms=1, sum=34_499_999,
+                         p50=11_999_999, p95=12_000_000, p99=12_000_000, max=12_000_000))
+        self.assertFalse(result["gameplay_accepted"])
+
+    def test_no_full_rewinds_in_range(self):
+        self.windows(0, [(11, 12_000_000)])
+        game = self.windows(1, [])
+        result = self.review()["depth7_replay_ranges_ns"]
+        self.assertEqual(result["crossing"]["misses_12ms"], 1)
+        self.assertEqual(result["from_fight"]["samples"], 0)
+        self.assertIsNone(result["from_fight"]["max"])
+        del game["depth7_windows"]
+        with self.assertRaisesRegex(RuntimeError, "window coverage"):
+            self.review()
+
+    def test_bad_window_rows(self):
+        self.windows(1, [])
+        for index, value in ((0, 6), (0, True), (0, 60), (0, 61), (1, 0), (1, True),
+                             (2, 1), (2, 11_000_001), (3, -1), (4, 1.0), (10, 2)):
+            with self.subTest(index=index, value=value):
+                game = self.windows(0, [(10, 9_000_000)])
+                game["depth7_windows"][0][index] = value
+                with self.assertRaises(RuntimeError):
+                    self.review()
+        for head in (9, 10):
+            self.windows(0, [(10, 10), (head, 20)])
+            with self.assertRaisesRegex(RuntimeError, "replay range"):
+                self.review()
+        game = self.windows(0, [(15, 20)])
+        for invalid in (None, [], [[15, 1, 3]], [game["depth7_windows"][0] + [0]]):
+            game["depth7_windows"] = invalid
+            with self.assertRaisesRegex(RuntimeError, "window"):
+                self.review()
+
+    def test_reject_phase_swap_and_false_forward(self):
+        self.windows(1, [])
+        game = self.windows(0, [(10, 20), (60, 10)])
+        game["depth7_call_ns"]["with_forward"] = 2
+        with self.assertRaisesRegex(RuntimeError, "timing summaries"):
+            self.review()
+        game["depth7_call_ns"]["with_forward"] = 1
+        row = game["depth7_windows"][0]
+        row[3], row[4] = row[4], row[3]
+        with self.assertRaisesRegex(RuntimeError, "timing summaries"):
+            self.review()
+
+    def test_window_modes_cannot_mix(self):
+        baseline = self.pair(True, 0)
+        self.windows(0, [])
+        self.windows(1, [])
+        with self.assertRaisesRegex(RuntimeError, "window coverage"):
+            ref.title_pair.compare(baseline, self.data["peers"])
 
     def test_malformed_peer(self):
         for bad in (None, {"games": [None]}, {"games": []}):

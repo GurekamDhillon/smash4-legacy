@@ -311,6 +311,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         std::array<std::vector<int64_t>, 8> phases;
         std::vector<int64_t> seven;
         seven.reserve(frames);
+        // The pre-advance frame count is the exclusive end of the replay.
+        // Keep numeric offsets only for scripted diagnostics.
+        struct Window { uint64_t head; bool advanced; };
+        std::vector<Window> windows;
+        if (xinput_port < 0) windows.reserve(frames);
         int timed = 0, seven_forward = 0;
         uint64_t paced_stalls = 0;
         const bool use_hints = !full_ticks;
@@ -423,7 +428,9 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 for (size_t i = 0; i < phases.size(); ++i)
                     phases[i].push_back(ns(marks[i+1] - marks.front()) - ns(marks[i] - marks.front()));
                 seven.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
-                if (driver::frame() > head) ++seven_forward;
+                const bool advanced = driver::frame() > head;
+                if (advanced) ++seven_forward;
+                if (xinput_port < 0) windows.push_back({head, advanced});
             }
 #else
             capture.output.begin_tick();
@@ -522,6 +529,18 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             for (size_t i = 0; i < phases.size(); ++i) {
                 if (i) reply << ',';
                 reply << phases[i][worst];
+            }
+            reply << ']';
+        }
+        // Emit the unsorted observations only after the session is complete.
+        // No trace writes, extra clock reads or pad data inside advance().
+        if (xinput_port < 0) {
+            reply << ",\"depth7_windows\":[";
+            for (size_t i = 0; i < windows.size(); ++i) {
+                if (i) reply << ',';
+                reply << '[' << windows[i].head << ',' << int(windows[i].advanced) << ',' << seven[i];
+                for (const auto& phase : phases) reply << ',' << phase[i];
+                reply << ']';
             }
             reply << ']';
         }
