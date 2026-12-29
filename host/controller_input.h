@@ -6,9 +6,9 @@
 #include <optional>
 
 namespace host {
-// One instance per local device per match. The device owner must supply periodic
-// full reports (even if unchanged), a serial increasing across reconnects, and
-// capture times on this clock. Only Sampler polls it, never rollback replay.
+// One instance per local device per match. Supply full reports, a serial
+// increasing across reconnects and capture times on this clock. Periodic
+// sources must report even when unchanged. Only Sampler polls this object.
 class ControllerInput final : public launcher::io::InputProvider {
     using Phase = launcher::io::Phase;
 public:
@@ -17,6 +17,7 @@ public:
         return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
     }
     enum class State { Waiting, Connected, Disconnected, Expired };
+    enum class Delivery { Periodic, OnDemand };
     struct Poll {
         int frame = -1;
         Phase phase = Phase::Commit;
@@ -24,7 +25,8 @@ public:
         State state = State::Waiting;
     };
     using Clock = uint64_t (*)();
-    explicit ControllerInput(Clock clock = now_us) : now(clock) {}
+    explicit ControllerInput(Clock clock = now_us, Delivery mode = Delivery::Periodic)
+        : now(clock), delivery(mode) {}
 
     // Explicit opt-in. A new physical source requires a fresh instance.
     bool bind(unsigned port, os::PadKind kind, uint64_t timeout_us) {
@@ -79,11 +81,12 @@ private:
         if (!timeout || serial <= sequence || us < captured) return false;
         const uint64_t t = now();
         if (us > t || (pad.kind != os::PadKind::None && t - us > timeout)) return false;
-        // Preserve one neutral commit even when a new pad arrives before the
-        // next poll, or the entire outage fell inside a simulation stall.
+        // A periodic source can miss its heartbeat during a stall. For an
+        // on-demand device the same gap can simply mean no read was requested.
+        // Both paths still reject stale reports and latch explicit disconnects.
         if (latest.kind != os::PadKind::None) {
             if (pad.kind == os::PadKind::None) release = State::Disconnected;
-            else if (us - captured > timeout) release = State::Expired;
+            else if (delivery == Delivery::Periodic && us - captured > timeout) release = State::Expired;
         }
         sequence = serial;
         captured = us;
@@ -93,6 +96,7 @@ private:
     }
     mutable std::mutex mutex;
     Clock now;
+    const Delivery delivery;
     unsigned physical = 4;
     os::PadKind expected = os::PadKind::None;
     uint64_t sequence = 0, captured = 0, timeout = 0;

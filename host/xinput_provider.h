@@ -17,7 +17,7 @@ class XInputProvider final : public launcher::io::InputProvider {
 public:
     XInputProvider(unsigned port, uint64_t timeout_us, decltype(&XInputGetState) get,
                    ControllerInput::Clock clock = ControllerInput::now_us)
-        : source(clock), now(clock), query(get), physical(port),
+        : source(clock, ControllerInput::Delivery::OnDemand), now(clock), query(get), physical(port),
           bound(query && source.bind(port, os::PadKind::Pro, timeout_us)) {}
 
     bool sample(int frame, launcher::io::Phase phase, os::Pad& result) override {

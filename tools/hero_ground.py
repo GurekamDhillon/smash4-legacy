@@ -11,7 +11,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 from collections import Counter
 import json
+import math
 from pathlib import Path
+import re
 import struct
 import zlib
 
@@ -64,20 +66,31 @@ ABS, WAIT, CLEAR = 0x42ACFE7D, 0x4B7B6E51, 0x9245E1A8
 HITS = {0xB738EABD: ("Hitbox", 25), 0x14FCC7E4: ("Special_Hitbox", 42),
         0x2988D50F: ("Extended_Hitbox", 28), 0x7075DC5A: ("Extended_Special_Hitbox", 44)}
 SPECIFY, APPLY, REVERSE = 0xDF057B20, 0xD8DF1DCC, 0x63623560
+MODEL = 0x96114CFC  # existing model changer in hero_moves.LINEAR
 OPS = {**HITS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Applier", 6),
        REVERSE: ("Reverse_Direction", 1), ABS: ("Asynchronous_Timer", 2), WAIT: ("Synchronous_Timer", 2),
+       MODEL: ("Model_Changer", moves.LINEAR[MODEL]),
        moves.SET[0]: ("Bit_Variable_Set", 2), CLEAR: ("Remove_All_Hitboxes", 1),
        moves.END: ("Script_End", 1)}
 ANCHORS = ("Attack11", "AttackDash", "AttackLw3", "AttackLw4", "CatchAttack",
            "DownAttackU", "DownAttackD", "CliffAttackQuick", "SlipAttack", "ThrowB", "ThrowHi", "ThrowLw")
 
 
-def linear(data):
+def linear(data, *, terminal_momentum=None):
     """Return intervals, names and throw application ticks for a complete linear body."""
     pos, tick, active = 0, 1, None
     intervals, names, applications = [], [], []
     while pos + 4 <= len(data):
         op, = struct.unpack_from(">I", data, pos)
+        # Optional, independently labeled trailer for the directional throws.
+        # Never allow momentum before an application or between timers.
+        if op == terminal_momentum:
+            if (op in OPS or moves.LINEAR.get(op) != 4 or not names
+                    or names[-1] != "Throw_Applier" or pos+20 != len(data)):
+                return None
+            names.append("Add/Set_Momentum")
+            pos += 16
+            continue
         if op not in OPS:
             return None
         name, size = OPS[op]
@@ -156,6 +169,42 @@ def verify_anchor(label, motion, ids, params, data, reports):
         moves.need(not applications, "unexpected throw")
 
 
+def verify_model_endings(data, rows):
+    """Bind the shared opcode and both operands to labeled terminal commands.
+
+    The terminator fixes the end offset. Never scan an unknown prefix for
+    opcode-shaped operands or infer any gameplay effect from the model change.
+    """
+    scripts = moves.scripts(data)
+    moves.need(len(rows) == len(scripts) and {r["hash"] for r in rows} == scripts.keys(),
+               "different model reference directory")
+    matched = 0
+    for row in rows:
+        commands = row["commands"]
+        if len(commands) < 2 or commands[-2].split("(")[0] != "Model_Changer":
+            continue
+        match = re.fullmatch(r"Model_Changer\(ChangerID=(0x[0-9a-fA-F]{1,8}), "
+                             r"ChangerState=(0x[0-9a-fA-F]{1,8})\)", commands[-2])
+        moves.need(match and commands[-1] == "Script_End()", "different model reference command")
+        script = scripts[row["hash"]]
+        expected = struct.pack(">4I", MODEL, *(int(x, 16) for x in match.groups()), moves.END)
+        moves.need(script.endswith(expected) and len(expected) == 4*(OPS[MODEL][1]+1),
+                   "different model reference operands")
+        matched += 1
+    moves.need(matched, "no terminal model change")
+    return matched
+
+
+def verify_model_channels(dump, folder, reports):
+    ab = moves.bindings
+    # Check independent expression and weapon directories. Neither supplies
+    # a missing fighter body action or counts as another ground motion.
+    for path in (ab.BODY+"/expression.bin", ab.BODY.rsplit("/", 1)[0]+"/weapon/whip/game.bin"):
+        data = ab.read(folder/"references/source-contracts-update"/path)
+        moves.need(dump.read(path.removeprefix("data/")) == data, "different model reference revision")
+        verify_model_endings(data, [r for r in reports[ab.COMMANDS] if r["file"] == path])
+
+
 def verify_reference(dump, folder, binary, game, params, ids, commands, status):
     ab = moves.bindings
     digest = ab.inspect(dump.patch, folder).table_digest
@@ -163,6 +212,7 @@ def verify_reference(dump, folder, binary, game, params, ids, commands, status):
     moves.need(moves.sha256(binary).hexdigest() == digest and game == ab.read(source/"game.bin"),
                "different body revision")
     reports = ab.load_reports(folder/"reports")
+    verify_model_channels(dump, folder, reports)
     ticks = json.loads(ab.read(folder/"reports/source-ticks.json", 12 << 20), object_pairs_hook=ab.unique)
     for label in ANCHORS:
         name = label.lower()
@@ -204,6 +254,50 @@ def duplicate_jab(ids, params, names, commands):
     return True
 
 
+def momentum_prefix(data, rows):
+    """Identify a single existing four-word operation from a matching labeled body."""
+    scripts = moves.scripts(data)
+    candidates = [r for r in rows if r["commands"][0].startswith("Add/Set_Momentum(")]
+    moves.need(len(candidates) == 1, "missing or ambiguous momentum reference")
+    row = candidates[0]
+    moves.need(sum(r["hash"] == row["hash"] for r in rows) == 1, "duplicate momentum script")
+    script = scripts[row["hash"]]
+    moves.need(len(script) >= 24 and len(row["commands"]) >= 2, "short momentum reference")
+    op, = struct.unpack_from(">I", script)
+    match = re.fullmatch(r"Add/Set_Momentum\(Horizontal=([^,]+), Vertical=([^,]+), Mode=([^)]+)\)",
+                         row["commands"][0])
+    moves.need(match and moves.LINEAR.get(op) == 4 and op not in OPS, "different momentum opcode")
+    x, y, mode = float(match[1]), float(match[2]), int(match[3], 0)
+    timer, value = struct.unpack_from(">If", script, 16)
+    moves.need(math.isfinite(x) and math.isfinite(y) and 0 <= mode < 1 << 32
+               and struct.pack(">ffI", x, y, mode) == script[4:16]
+               and timer == ABS and value.is_integer() and 1 <= value <= 1024
+               and row["commands"][1] == f"Asynchronous_Timer(Frames={int(value)})",
+               "different momentum operands or boundary")
+    return op
+
+
+def directional_throws(ids, params, names, commands, cues, momentum):
+    """Separate body evidence only. No inference about which throw is dispatched."""
+    entry = commands.get(zlib.crc32(b"throwf"), b"")
+    moves.need(len(entry) == 4*(OPS[SPECIFY][1]+1) and entry.startswith(struct.pack(">I", SPECIFY))
+               and entry.endswith(struct.pack(">I", moves.END)), "different forward throw entry")
+    moves.need(set(cues) == {"effect", "sound", "expression"}, "missing throw channels")
+    events = {}
+    for label in ("throwf", "throwff", "throwfb", "throwfhi", "throwflw"):
+        result = action("donkey", label, "e01", ids, params, names, commands)
+        moves.need(result in ("positive_field_2", "review_field_2"), "unlinked throw motion")
+        key = zlib.crc32(label.encode("ascii"))
+        for channel in cues.values():
+            moves.need(key in channel, "missing throw cue")
+            moves.probe(channel[key])
+        if label != "throwf":
+            decoded = linear(commands[key], terminal_momentum=momentum)
+            moves.need(decoded and len(decoded[2]) == 1, "unsupported directional throw")
+            events[label] = decoded[2][0]
+    return events
+
+
 def fighter(dump, actor, evidence=None, reference=None):
     def read(path):
         _, stored, size, _ = dump.files[path]
@@ -240,6 +334,15 @@ def fighter(dump, actor, evidence=None, reference=None):
                 other["weapon_only"] = pikmin_articles(read, status)
             if actor == "rockman" and status["attack11"] == "ambiguous_motion":
                 other["duplicate_jab_equal_fields"] = duplicate_jab(ids, params, names, commands)
+            if actor == "donkey" and status["throwf"] == "review_field_2":
+                ab = moves.bindings
+                path = ab.BODY+"/game.bin"
+                source = ab.read(reference/"references/source-contracts-update"/path)
+                moves.need(read(path.removeprefix("data/")) == source, "different momentum body revision")
+                rows = ab.load_reports(reference/"reports")[ab.COMMANDS]
+                momentum = momentum_prefix(source, [r for r in rows if r["file"] == path])
+                cues = {c: moves.scripts(read(body+c+".bin")) for c in ("effect", "sound", "expression")}
+                other["directional_throws"] = directional_throws(ids, params, names, commands, cues, momentum)
         evidence[actor] = dict(status=status, variants=variants, intervals=windows,
                                throw_applications=throws, **other)
     return status, variants
@@ -262,6 +365,7 @@ def interval_summary(evidence):
             for label, spans in record["intervals"].items()]
     records = list(evidence.values())
     return dict(reference_scripts=len(ANCHORS), linked_scripts=len(rows),
+                separate_directional_applications=sum(len(r.get("directional_throws", {})) for r in records),
                 weapon_only=sum(len(r.get("weapon_only", [])) for r in records),
                 equal_field_duplicates=sum(r.get("duplicate_jab_equal_fields", False) for r in records),
                 throw_applications=sum(len(r.get("throw_applications", {})) for r in records),
@@ -298,7 +402,7 @@ def main():
             summary["linear_hitboxes"] = interval_summary(evidence)
         if args.report:
             write_private(args.report, summary, evidence)
-    except (ValueError, KeyError, OSError, struct.error, TypeError, IndexError, AttributeError):
+    except (ValueError, KeyError, OSError, OverflowError, struct.error, TypeError, IndexError, AttributeError):
         raise SystemExit("Ground action audit incomplete. Check source files and update.") from None
     print(json.dumps(summary, sort_keys=True))
 

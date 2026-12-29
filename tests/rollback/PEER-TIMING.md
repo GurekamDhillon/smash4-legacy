@@ -1,5 +1,45 @@
 # Timed checkpoint peers
 
+## Paired load and store experiment
+
+On the short partial-title route, 252 out of 1,340 execution samples
+inside the seven steps landed in paired floating-point transfers
+(146 loads and 106 stores). This is a sampling estimate. A private
+experiment combined contiguous two-lane transfers, translation within
+a single locked cache bank and a different conversion on stores.
+The default build is unchanged.
+
+Four separate WATCH runs used the same 1,525 generated objects, input
+script, reference and compiler options. The scalar control was 412d11c.
+The experimental build was based on b218bba. Two orders compared the
+same start, port and repetition, including neutral and held predictions.
+All 1,920 reference checks agreed. All 240 corrections changed output.
+
+| Profiled measurement | Control | Experiment |
+|---|---:|---:|
+| Median thread cycles for seven steps | 253.04 million | 230.18 million |
+| Median restore plus seven steps | 79.62 ms | 78.81 ms |
+| 95th percentile | 110.18 ms | 116.03 ms |
+| Maximum | 143.95 ms | 174.62 ms |
+| At or above 12 ms | 120/120 | 120/120 |
+
+The experiment used fewer simulation cycles in 85 of 120 paired trials.
+Only 19 of 60 keys were faster in elapsed time in both orders. In two
+trials restore alone exceeded the deadline. Even dividing simulation
+time by ten while keeping each measured restore would leave 19 misses
+in the experimental series. Profiled partial-title results cannot
+establish real-match speed or justify switching the default.
+
+For a separate diagnostic with all four logs captured using
+`--step-profile`, use the following command from the repository root.
+The ordinary comparison still rejects instrumentation. This option
+requires all seven thread counters and the restore counter for each
+trial and rejects mismatched headers and slice sampling.
+
+```text
+python tests/rollback/compare_sweeps.py --allow-cross-revision --step-cycles A1 B1 B2 A2 REFERENCE 3000 60 5
+```
+
 ## Optimized Windows build at 412d11c
 
 All four Release executables linked from one set of 1,525 generated

@@ -60,17 +60,28 @@ class Sampler {
     InputProvider& source;
     Phase previous = Phase::Commit;
     host::pad_wire::Bytes last{};
+    bool read(int target, Phase phase, os::Pad& result, host::pad_wire::Bytes& packed) {
+        os::Pad raw{};
+        return source.sample(target, phase, raw) && host::pad_wire::pack(raw, packed) &&
+               host::pad_wire::unpack(packed, result);
+    }
 public:
     int commits = 0, early = 0, revisions = 0, revised_changes = 0, final_changes = 0;
     explicit Sampler(InputProvider& source) : source(source) {}
+    // After the worker's two reads the window can stay closed for many
+    // ticks. Refresh only its pending hint. Keep the measured revision
+    // for final_changes and never consume a disconnect as a commit here.
+    bool refresh_stalled(int target, os::Pad& result) {
+        host::pad_wire::Bytes packed{};
+        return target == commits && previous == Phase::Revised &&
+               read(target, Phase::Revised, result, packed);
+    }
     bool poll(int target, Phase phase, os::Pad& result) {
         if ((phase != Phase::Early && phase != Phase::Revised && phase != Phase::Commit) ||
             target != commits || (phase == Phase::Early && previous != Phase::Commit) ||
             (phase == Phase::Revised && previous != Phase::Early)) return false;
-        os::Pad raw{};
         host::pad_wire::Bytes packed{};
-        if (!source.sample(target, phase, raw) || !host::pad_wire::pack(raw, packed) ||
-            !host::pad_wire::unpack(packed, result)) return false;
+        if (!read(target, phase, result, packed)) return false;
         if (phase == Phase::Early) ++early;
         if (phase == Phase::Revised) {
             ++revisions;
