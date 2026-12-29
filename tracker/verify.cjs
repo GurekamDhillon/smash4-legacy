@@ -81,6 +81,12 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     await page.waitForFunction(()=>document.querySelector('#live-strip span').textContent==='Subframe report received')
     assert.ok(ticks>before)
     assert.ok(parseFloat(await hero.innerText())>initial,'stale Hero score after automatic refresh')
+    const team=page.locator('#team-pulse')
+    assert.equal(await team.locator('.pulse-grid a').count(),4)
+    assert.match(await team.innerText(),/3 merged/)
+    assert.match(await team.locator('.pulse-grid a').nth(2).innerText(),/#32/)
+    assert.equal(parseFloat(await team.locator('.pulse-grid strong').first().innerText()),parseFloat(await hero.innerText()))
+    assert.ok(await team.evaluate(el=>el.scrollWidth<=el.clientWidth),'team activity overflow')
     const current=await hero.innerText(), fresh=ticks
     response=older
     await page.waitForResponse(r=>r.url()===origin+'/api/progress')
@@ -118,7 +124,8 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     assert.equal(links.reduce((sum,s)=>sum+Number(s.match(/\/ (\d+) passed/)[1]),0),total)
     for(const name of ['Hero','Seimy','Peace','T26']){
       await page.locator('#crew .crew-checks[href$="='+name+'"]').click()
-      await page.waitForFunction(name=>document.querySelector('#found').textContent.startsWith(name+' · '),name)
+      const heading=name==='T26'?'Modes · Hero + Peace · T26 review':name
+      await page.waitForFunction(label=>document.querySelector('#found').textContent.startsWith(label+' · '),heading)
       await fit()
       const rows=page.locator('#rows [data-id]')
       assert.ok(await rows.count()>0)
