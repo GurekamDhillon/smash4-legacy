@@ -34,14 +34,37 @@ class Archive(unittest.TestCase):
                 arc.source(data)
         self.assertEqual(arc.source(b"// ordinary source"), b"// ordinary source")
 
+    def test_notice_boundaries(self):
+        original = b"first\n  second\n"
+        for good in (original, b"first\r\n  second", original + b"\nextra notice\n"):
+            self.assertTrue(arc.matches_notice(original, good))
+        for bad in (b"first", b"first\nsecond", b"first\n  second extra", original + b"extra",
+                    original + b"\n\0", original + b"\n\r", original + b"\n   "):
+            self.assertFalse(arc.matches_notice(original, bad))
+
+    def test_missing_or_empty_vendor_notice(self):
+        rev = "a" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.zip"
+            for missing in ("tests/oracle/LICENSE-smash4pc.txt", "third_party/zstd/LICENSE",
+                            "third_party/vulkan/LICENSE.txt"):
+                files = [(name, 0o100644, b"fixture") for name in sorted(arc.REQUIRED - {missing})]
+                for batch in (files, [*files, (missing, 0o100644, b"   ")]):
+                    data = arc.build(rev, batch)
+                    path.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        arc.verify(path, data)
+
     def test_complete_archive(self):
         rev = "a" * 40
-        files = [(name, 0o100644, b"sample") for name in sorted(arc.TOP)]
+        files = [(name, 0o100644, b"sample") for name in sorted(arc.REQUIRED)]
         data = arc.build(rev, files)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.zip"
             path.write_bytes(data)
             self.assertEqual(arc.verify(path, arc.build(rev, files)), len(files))
+            with self.assertRaises(arc.NoticeMismatch):
+                arc.verify(path, data, documents={"LICENSE": b"sample"})
             for bad in (data + b"extra", data[:-1], arc.build("b" * 40, files),
                         arc.build(rev, files + [("tests/extra.h", 0o100644, b"extra")])):
                 path.write_bytes(bad)
@@ -54,7 +77,7 @@ class Archive(unittest.TestCase):
 
     def test_private_receipt_and_revision_change(self):
         rev = "a" * 40
-        files = [(name, 0o100644, b"sample") for name in sorted(arc.TOP)]
+        files = [(name, 0o100644, b"sample") for name in sorted(arc.REQUIRED)]
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(arc.audit, "ROOT", Path(folder).resolve()),
               patch.object(arc.audit, "git", return_value=rev.encode()) as git,

@@ -45,7 +45,9 @@ def records():
     return {"revision": REV, "open_defects": [], "checks": checks}
 
 
-FILES = [(name, 0o100644, b"fixture") for name in sorted(audit.source_archive.TOP)]
+DOCUMENTS = {"CREDITS.md": b"test Melee Unlocked doldecomp/melee Dolphin Cemu\nfixture contributors\n",
+             "LICENSE": b"fixture license\nfixture terms\n"}
+FILES = [(name, 0o100644, DOCUMENTS.get(name, b"fixture")) for name in sorted(audit.source_archive.REQUIRED)]
 ZIP = audit.source_archive.build(REV, FILES)
 
 
@@ -86,9 +88,9 @@ def materialize(root):
         target.mkdir(parents=True)
         for kind in audit.GEOMETRY:
             (target / (kind + ".bin")).write_bytes(("test " + kind).encode())
-    for name in ("LICENSE", "NOTES.md"):
-        (root / name).write_bytes(b"test only")
-    (root / "CREDITS.md").write_bytes(b"test Melee Unlocked doldecomp/melee Dolphin Cemu")
+    for name, data in DOCUMENTS.items():
+        (root / name).write_bytes(data)
+    (root / "NOTES.md").write_bytes(b"test only")
     write(root / "motion.json", report())
     write(root / "platforms.json", results())
     write(root / "reviews.json", records())
@@ -106,8 +108,8 @@ class Matrix(unittest.TestCase):
         self.assertEqual(audit.motion(report(), inventory(), REV), 48)
         self.assertEqual(audit.platforms(results(), inventory(), REV), 4)
         with patch.object(audit.source_archive, "review", return_value=archive_record()) as source:
-            audit.reviews(records(), REV)
-            source.assert_called_once_with(REV)
+            audit.reviews(records(), REV, DOCUMENTS)
+            source.assert_called_once_with(REV, documents=DOCUMENTS)
 
     def test_source_claim_must_match_all_verified_fields(self):
         with patch.object(audit.source_archive, "review", return_value=archive_record()):
@@ -117,12 +119,12 @@ class Matrix(unittest.TestCase):
                 doc = records()
                 doc["checks"]["source_audit"]["archive"][key] = value
                 with self.subTest(field=key), self.assertRaises(audit.Invalid):
-                    audit.reviews(doc, REV)
+                    audit.reviews(doc, REV, DOCUMENTS)
             for field in ("archive", "record"):
                 doc = records()
                 del doc["checks"]["source_audit"][field]
                 with self.assertRaises(audit.Invalid):
-                    audit.reviews(doc, REV)
+                    audit.reviews(doc, REV, DOCUMENTS)
 
     def test_catalog_incomplete(self):
         for key in (*audit.PILOTS, NEW, next(iter(audit.VETERANS - audit.PILOTS))):
@@ -206,7 +208,7 @@ class Matrix(unittest.TestCase):
         d["checks"]["licenses"]["failed"] = 1
         for row in (d, {**records(), "open_defects": ["x"]}, {**records(), "revision": OTHER}):
             with self.assertRaises(audit.Invalid):
-                audit.reviews(row, REV)
+                audit.reviews(row, REV, DOCUMENTS)
 
 
 class PrivateFolder(unittest.TestCase):
@@ -340,6 +342,26 @@ class PrivateFolder(unittest.TestCase):
         self.assertEqual((code, result["status"], result["identity"]), (0, "identity_only", self.identity))
         self.assertFalse(result["release_authorized"])
         self.assertEqual(self.cli()[0], 1)
+
+    def test_shortened_notices_stop_measurement_and_final_review(self):
+        for name, contents in DOCUMENTS.items():
+            path = self.root / name
+            self.replace(path, contents.splitlines()[0])
+            for flags in (("--measure",), ()):
+                code, result = self.cli(*flags)
+                self.assertEqual(code, 1)
+                self.assertIn("notices differ", result["error"])
+                self.assertNotIn("identity", result)
+            path.write_bytes(contents)
+        self.live.assert_not_called()
+
+    def test_separate_release_notices_require_new_decisions(self):
+        for name, contents in DOCUMENTS.items():
+            self.replace(self.root / name, contents.replace(b"\n", b"\r\n") + b"\r\nOther credits\r\n")
+        code, result = self.cli("--measure")
+        self.assertEqual(code, 0)
+        self.assertNotEqual(result["identity"]["evidence_sha256"], self.identity["evidence_sha256"])
+        self.assertIn("stale", self.cli()[1]["error"])
 
     def test_changed_zip_stops_measurement_and_final_review(self):
         self.replace(self.zip_path, ZIP + b"extra")

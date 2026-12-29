@@ -22,6 +22,9 @@ import test_no_game_files as audit
 
 TOP = {"README.md", "CREDITS.md", "LICENSE", "CMakeLists.txt", "Smash4Legacy.pyw",
        ".gitignore", ".gitattributes"}
+REQUIRED = TOP | {"third_party/vulkan/LICENSE.txt", "third_party/zstd/LICENSE",
+                  "tests/oracle/LICENSE-smash4pc.txt"}
+DOCUMENTS = {"CREDITS.md", "LICENSE"}
 TREES = {"game", "host", "launcher", "net", "recomp", "runtime", "sourceport",
          "tests", "third_party", "tools", "docs"}
 SUFFIXES = {".py", ".md", ".cpp", ".h", ".c", ".S", ".bat", ".sh", ".ps1"}
@@ -101,7 +104,23 @@ def build(revision, files):
     return output.getvalue()
 
 
-def verify(path, expected):
+class NoticeMismatch(ValueError):
+    """The candidate dropped or altered an archived notice."""
+
+
+def matches_notice(reference, candidate):
+    """Accept line-ending conversion and a separate, nonempty release appendix."""
+    reference = reference.replace(b"\r\n", b"\n").rstrip(b"\n")
+    candidate = candidate.replace(b"\r\n", b"\n").rstrip(b"\n")
+    if not reference.strip() or b"\0" in candidate or b"\r" in candidate:
+        return False
+    if candidate == reference:
+        return True
+    prefix = reference + b"\n\n"
+    return candidate.startswith(prefix) and bool(candidate[len(prefix):].decode("utf8").strip())
+
+
+def verify(path, expected, *, documents=None):
     # Match the complete byte stream, including metadata and any trailing data.
     if path.is_symlink() or not path.is_file() or path.stat().st_size != len(expected):
         raise ValueError("not the expected regular archive")
@@ -109,12 +128,22 @@ def verify(path, expected):
         if stream.read(len(expected) + 1) != expected:
             raise ValueError("archive differs from reviewed tree")
     with zipfile.ZipFile(io.BytesIO(expected)) as archive:
-        if archive.testzip() or not {"source/" + p for p in TOP}.issubset(archive.namelist()):
+        if archive.testzip() or not {"source/" + p for p in REQUIRED}.issubset(archive.namelist()):
             raise ValueError("incomplete archive")
+        if any(not archive.read("source/" + p).strip() for p in REQUIRED - TOP | DOCUMENTS):
+            raise ValueError("empty archived notice")
+        # Use the same bytes just verified against Git, not a second read
+        # from the working tree or from a candidate-supplied ZIP.
+        if documents is not None:
+            if documents.keys() != DOCUMENTS:
+                raise NoticeMismatch("missing candidate notice")
+            for name in DOCUMENTS:
+                if not matches_notice(archive.read("source/" + name), documents[name]):
+                    raise NoticeMismatch(name)
         return len(archive.infolist())
 
 
-def review(rev, *, create=False, quiet=True):
+def review(rev, *, create=False, quiet=True, documents=None):
     """Verify against Git independently of any claim in a candidate folder."""
     if not re.fullmatch("[0-9a-f]{40}", rev) or audit.git("rev-parse", "HEAD").decode().strip() != rev:
         raise ValueError("expected full current commit ID")
@@ -131,7 +160,7 @@ def review(rev, *, create=False, quiet=True):
         target.parent.mkdir(exist_ok=True)
         with target.open("xb") as stream:
             stream.write(data)
-    count = verify(target, data)
+    count = verify(target, data, documents=documents)
     if audit.git("rev-parse", "HEAD").decode().strip() != rev:
         raise ValueError("revision changed during verification")
     return dict(schema="s4-source-review-1", scope="source-subset", revision=rev,

@@ -124,6 +124,13 @@ decisions.json
   all 24 movement cases per fighter, duration, revision and differences.
   Do not substitute the script fixture for a real comparison.
 - Include the actual credits, license and release notes for review.
+  Keep the complete archived `CREDITS.md` and `LICENSE` text in the candidate.
+  Release-specific notices may follow either document after a blank line.
+  LF and CRLF are equivalent for comparison, as are final newlines. Every
+  byte of the candidate documents still contributes to the evidence digest.
+  The verified Git archive must include nonempty Vulkan, zstd and Smash4PC
+  notices. Review the content of all additions and the licenses of linked
+  dependencies independently.
   For `reviews.json`, record the candidate `revision`, an empty
   `open_defects` list once resolved, and a `checks` object. Each of
   `credits`, `licenses`, `source_audit`, `integration` and `presentation`
