@@ -1,7 +1,10 @@
 """Reconcile private roster, aerial, ground and special audits. Print counts only.
 
 Run python -B tools/roster_reconcile.py ROSTER MOVES GROUND SPECIALS
-with the four JSON reports under private/. Exit 1 means review is still
+with the four JSON reports under private/. Add --aerial-revision REPORT to
+compare the v304 actions to a separate aerial_revision audit. An older
+signature-only move inventory can use the same command evidence that way.
+Exit 1 means review is still
 required, 2 means invalid evidence. Use hero_specials.py --report for exact
 slot overlap. Older special-family histograms give bounds only. Native sets
 exclude assembled outfits and overlays.
@@ -18,7 +21,7 @@ import hero_roster as roster
 from hero_specials import DIRS
 
 sys.path.insert(0, str(roster.ROOT / "tests/game"))
-from roster_landings import prepare, require, review_counts
+from roster_landings import command_scope, prepare, require, review_counts
 
 
 def unique(pairs):
@@ -99,7 +102,52 @@ def families(report, size):
                 slots_with_gaps=size - complete, aggregate_only=True)
 
 
-def reconcile(source, moves, floor, specials):
+def identical(left, right):
+    """Reject numeric coercion between bool, integer and float in JSON data."""
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(right, sort_keys=True, allow_nan=False)
+
+
+def with_commands(moves, revision):
+    """Join by exact slot and direction. Preserve the original motion and lag evidence."""
+    from aerial_revision import command_coverage
+    from copy import deepcopy
+
+    moves = deepcopy(moves)
+    traced = command_scope(moves)
+    names = roster.outfits.NAMES
+    summary, actions = revision["summary"], revision["actions"]
+    require(summary["gameplay_accepted"] is False and isinstance(actions, list)
+            and all(a["actor"] in names for a in actions), "invalid aerial revision")
+    rows = {(names[a["actor"]], a["side"]): a for a in actions}
+    require(len(rows) == len(actions) == len(names)*5, "duplicate or missing revision action")
+    for fighter in moves["fighters"]:
+        for m in fighter["moves"]:
+            key = fighter["name"], m["side"]
+            require(key in rows, "missing revision action")
+            row = rows.pop(key)
+            u = row["update"]
+            require(type(u["field_2"]) is int and u["field_2"] == m["attack_field_2"]
+                    and u["signature"] == m["flag13_signature"]
+                    and row["review"] is (u["signature"] != "paired" or u["field_2"] <= 0)
+                    and u["landing"] in ("absent", "paired", "set_only", "clear_only", "reverse_only", "neither")
+                    and (u["landing"] != "absent") is m["landing_script"], "aerial revision disagreement")
+            require("commands" in u, "missing revision commands")
+            for origin, dest in (("commands", "flag13_commands"), ("incomplete", "flag13_incomplete"),
+                                 ("counted_loops", "counted_loops"), ("frame_durations", "frame_durations"),
+                                 ("landing", "landing_flag13_signature")):
+                if traced or dest in m:
+                    require((dest in m) == (origin in u) and identical(m.get(dest), u.get(origin)),
+                            "conflicting command evidence")
+                if origin in u:
+                    m[dest] = deepcopy(u[origin])
+    require(not rows and identical(command_coverage(actions), summary["command_coverage"]),
+            "aerial revision totals disagree")
+    return moves
+
+
+def reconcile(source, moves, floor, specials, *, aerial_revision=None):
+    if aerial_revision is not None:
+        moves = with_commands(moves, aerial_revision)
     names = roster.outfits.NAMES
     course = roster.course()
     ids = {row["id"]: name for name, row in course.items()}
@@ -164,6 +212,8 @@ def reconcile(source, moves, floor, specials):
     return dict(slots=len(names), dlc=dlc, modular=modular, native_sets=native,
                 native_used_in_first_ten=retained, requires_separate_outfit_evidence=len(names)*minimum-retained,
                 aerials=sum(len(r["moves"]) for r in moves["fighters"]),
+                aerial_command_scope=("cross_checked" if aerial_revision is not None else
+                                      "commands" if command_scope(moves) else "signatures_only"),
                 aerial_and_outfit_reviews=review_counts(reasons, by_move),
                 ground_probes=summary["probes"], ground_linked=summary["linked"],
                 ground_gaps=summary["probes"]-summary["linked"],
@@ -177,9 +227,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("roster", "moves", "ground", "specials"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--aerial-revision", type=Path)
     args = parser.parse_args()
     try:
-        result = reconcile(*(read(p) for p in (args.roster, args.moves, args.ground, args.specials)))
+        revision = read(args.aerial_revision) if args.aerial_revision else None
+        if args.aerial_revision:
+            require(isinstance(revision, dict), "invalid aerial revision")
+        result = reconcile(*(read(p) for p in (args.roster, args.moves, args.ground, args.specials)),
+                           aerial_revision=revision)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         print("Roster audit unavailable or inconsistent.", file=sys.stderr)
         return 2

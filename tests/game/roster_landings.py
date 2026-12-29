@@ -27,12 +27,63 @@ def duration(x):
     return x
 
 
+def command_scope(moves):
+    """Legacy reports contain word signatures only. Never accept mixed coverage."""
+    rows = [m for f in moves["fighters"] for m in f["moves"]]
+    summary = moves.get("summary", {})
+    require(isinstance(summary, dict) and all(isinstance(s, dict) for s in summary.values()), "invalid move summary")
+    traced = any("flag13_commands" in m or "flag13_incomplete" in m or "frame_durations" in m or "counted_loops" in m
+                 for m in rows) or any("linear_attacks" in s for s in summary.values())
+    require(not traced or all("flag13_commands" in m for m in rows), "missing command evidence")
+    return traced
+
+
+def command_issue(move):
+    """Only a clear after a decoded set qualifies the command pair.
+
+    A raw signature can be in an operand. An interrupted body's prefix, a
+    landing action or the end of the attack cannot supply a missing clear.
+    """
+    events = move["flag13_commands"]
+    if "counted_loops" in move:
+        loops = move["counted_loops"]
+        require(events is not None and isinstance(loops, list) and 1 <= len(loops) <= 8
+                and "frame_durations" not in move, "invalid loop evidence")
+        after = flat_words = 0
+        for item in loops:
+            require(isinstance(item, dict) and set(item) == {"word", "iterations", "backedge"}
+                    and all(type(v) is int for v in item.values()) and 1 <= item["iterations"] <= 32
+                    and after <= item["word"] <= item["backedge"]-30, "invalid loop bounds")
+            # Smallest body has one 25-word hit, a wait and a clear.
+            body = item["backedge"] - item["word"] - 2
+            flat_words += item["word"] - after + body * item["iterations"]
+            require(flat_words < 16384, "loop expansion cannot fit with script end")
+            after = item["backedge"]+2
+    if events is None:
+        return "commands_incomplete"
+    require(isinstance(events, list) and "flag13_incomplete" not in move,
+            "contradictory command report")
+    previous, seen, paired = 0, False, False
+    for event in events:
+        require(isinstance(event, dict) and event.get("command") in ("set", "clear")
+                and type(event.get("timer")) is int and max(1, previous) <= event["timer"] <= 1024,
+                "invalid flag command")
+        previous = event["timer"]
+        if event["command"] == "set":
+            seen, paired = True, False
+        elif seen:
+            paired = True
+    require(not paired or move["flag13_signature"] == "paired", "impossible decoded flag pair")
+    return None if paired else "commands_unpaired"
+
+
 def prepare(roster, moves, ids, *, reasons=None, move_reasons=None):
     """Collect per-move reasons privately by (fighter ID, aerial direction)."""
     require(roster["accepted"] is False and moves["accepted"] is False, "unexpected approval")
     by_name = {row["name"]: row for row in roster["fighters"]}
     require(len(by_name) == len(roster["fighters"]) == len(ids), "bad roster")
     checked, attrs, review = set(), set(), set()
+    traced = command_scope(moves)
     rows = []
     for fighter in moves["fighters"]:
         source = by_name.pop(fighter["name"])
@@ -75,6 +126,10 @@ def prepare(roster, moves, ids, *, reasons=None, move_reasons=None):
                 flags.add("flag_signature")
             if m["attack_timing_review"]:
                 flags.add("attack_timing")
+            if traced:
+                issue = command_issue(m)
+                if issue:
+                    flags.add(issue)
             if flags:
                 issues.update(flags)
                 if move_reasons is not None:
@@ -105,7 +160,9 @@ def review_counts(reasons, move_reasons):
     other = reasons.get("source_findings", set())
     return dict(combat_fighters=len(combat), combat_moves=len(move_reasons),
                 move_reasons={reason: sum(reason in flags for flags in move_reasons.values())
-                              for reason in ("flag_signature", "attack_timing")},
+                              for reason in ("flag_signature", "attack_timing", "commands_incomplete",
+                                             "commands_unpaired")
+                              if reason in reasons or reason in ("flag_signature", "attack_timing")},
                 outfit_fighters=len(outfits), outfit_only=len(outfits - combat - other),
                 combat_and_outfit=len(combat & outfits), source_findings=len(other),
                 unique_fighters=len(combat | outfits | other))
@@ -124,8 +181,8 @@ def main():
     for p in (args.roster, args.moves):
         require(p.resolve().is_relative_to(ROOT / "private"), "keep input audits private")
     reasons, move_reasons = {}, {}
-    rows, review = prepare(json.loads(args.roster.read_text(encoding="utf8")),
-                           json.loads(args.moves.read_text(encoding="utf8")), ids,
+    moves = json.loads(args.moves.read_text(encoding="utf8"))
+    rows, review = prepare(json.loads(args.roster.read_text(encoding="utf8")), moves, ids,
                            reasons=reasons, move_reasons=move_reasons)
     counts = review_counts(reasons, move_reasons)
     require(counts["unique_fighters"] == len(review), "review totals disagree")
@@ -147,6 +204,7 @@ def main():
     print(test.stdout.strip())
     print("Overlapping fighter counts", json.dumps({k: len(v) for k, v in reasons.items()}, sort_keys=True))
     print("Source review breakdown", json.dumps(counts, sort_keys=True))
+    print("Decoded command audit available" if command_scope(moves) else "Raw signatures only")
     print(f"Native rows {len(ids)}, veteran references {len(rows)-len(ids)}, source review {len(review)}")
 
 

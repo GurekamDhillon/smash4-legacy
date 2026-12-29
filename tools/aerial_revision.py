@@ -63,11 +63,14 @@ def actions(view, actor):
         fields = struct.unpack("6b", params[offset:offset+12:2])
         script, land = scripts[attack], scripts.get(landing)
         trace, durations = {}, []
-        events = moves.flag13_commands(script, diagnostic=trace, durations=durations)
+        loops = []
+        events = moves.flag13_path(script, diagnostic=trace, durations=durations, loops=loops)
         checks = dict(signature=moves.signature(script), field_2=fields[2], commands=events,
                       landing=moves.signature(land) if land is not None else "absent")
         if trace:
             checks["incomplete"] = trace
+        if loops:
+            checks["counted_loops"] = loops
         if durations:
             checks["frame_durations"] = durations
         result[side] = (script, land, fields, checks)
@@ -100,13 +103,13 @@ def command_coverage(rows):
             if opcode:
                 unsupported[opcode] = unsupported.get(opcode, 0) + 1
             continue
-        first = next((n for n, e in enumerate(events) if e["command"] == "set"), None)
-        if first is None:
+        last = next((n for n in reversed(range(len(events))) if events[n]["command"] == "set"), None)
+        if last is None:
             continue
-        if any(e["command"] == "clear" for e in events[first+1:]):
+        if any(e["command"] == "clear" for e in events[last+1:]):
             pairs += 1
         else:
-            sets.append(dict(actor=row["actor"], side=row["side"], timer=events[first]["timer"]))
+            sets.append(dict(actor=row["actor"], side=row["side"], timer=events[last]["timer"]))
     return dict(complete_pairs=pairs, complete_set_without_later_clear=sets,
                 incomplete=incomplete, unsupported_opcodes=unsupported)
 
@@ -127,6 +130,7 @@ def audit(base, update, ref):
     moves.verify_delete_reference(commands, labels)
     moves.verify_damage_reference(current, ref, labels)
     moves.aerial_body.verify(commands, labels, body, moves.LINEAR)
+    moves.verify_loop_reference(commands, labels)
     for side in ("n", "f", "b", "hi"):
         crc = zlib.crc32(("attackair"+side).encode("ascii"))
         row, = (r for r in labels if r["file"] == body and r["hash"] == crc)

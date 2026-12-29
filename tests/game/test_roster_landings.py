@@ -126,6 +126,68 @@ class RosterLandings(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prepare(self.roster, data, {"a": "A"})
 
+    def traced(self):
+        moves = self.moves["fighters"][0]["moves"]
+        for m in moves:
+            m["flag13_commands"] = [dict(command="set", timer=2), dict(command="clear", timer=6)]
+        return moves
+
+    def test_raw_signature_and_prefix_cannot_complete_a_body(self):
+        before, _ = self.check()
+        moves = self.traced()
+        self.assertEqual(self.check(), (before, set()))
+        moves[0].update(flag13_commands=None, flag13_incomplete=dict(prefix_events=moves[0]["flag13_commands"]))
+        moves[1].update(flag13_commands=None, attack_field_2=0, attack_timing_review=True)
+        moves[2]["flag13_commands"].reverse()
+        moves[2]["flag13_commands"][0]["timer"] = 1
+        moves[3]["flag13_commands"] = []
+        moves[4]["flag13_commands"].pop()
+        reasons, by_move = {}, {}
+        rows, actors = prepare(self.roster, self.moves, {"a": "A"}, reasons=reasons, move_reasons=by_move)
+        self.assertEqual((rows, actors), (before, {"a"}))
+        summary = review_counts(reasons, by_move)
+        self.assertEqual(summary["combat_moves"], 5)
+        self.assertEqual(summary["move_reasons"], dict(commands_incomplete=2, commands_unpaired=3,
+                                                       attack_timing=1, flag_signature=0))
+
+    def test_counted_loops_require_valid_nonoverlapping_bounds(self):
+        m = self.traced()[0]
+        item = dict(word=4, iterations=3, backedge=34)
+        m["counted_loops"] = [item, dict(item, word=36, backedge=66)]
+        self.assertFalse(self.check()[1])
+        for loops in ([], [item, item], [dict(item, word=-1)], [dict(item, iterations=True)],
+                      [dict(item, iterations=33)], [dict(item, backedge=33)], [dict(item, backedge=999999)], [dict(item, wrong=1)]):
+            m["counted_loops"] = loops
+            with self.assertRaises(ValueError):
+                self.check()
+        m.update(counted_loops=[item], flag13_commands=None)
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_reopened_flag_needs_another_clear(self):
+        self.traced()[0]["flag13_commands"].append(dict(command="set", timer=7))
+        self.assertEqual(self.check()[1], {"a"})
+
+    def test_bad_or_missing_command_report(self):
+        moves = self.traced()
+        for commands in (False, [{"command": "set", "timer": True}], [{"command": "other", "timer": 2}],
+                         [{"command": "set", "timer": 6}, {"command": "clear", "timer": 4}]):
+            moves[0]["flag13_commands"] = commands
+            with self.assertRaises(ValueError):
+                self.check()
+        moves[0].update(flag13_commands=[], flag13_incomplete={})
+        with self.assertRaises(ValueError):
+            self.check()
+        del moves[0]["flag13_commands"]
+        with self.assertRaises(ValueError):
+            self.check()
+        self.moves["summary"] = {"veterans": {"linear_attacks": 5}}
+        for m in moves:
+            m.pop("flag13_commands", None)
+            m.pop("flag13_incomplete", None)
+        with self.assertRaises(ValueError):
+            self.check()
+
     def test_refuses_wrong_id_or_source(self):
         for field, value in (("check", {"id": "b"}), ("motion_parameters_aligned", False),
                              ("melee_parameter_input_valid", False)):

@@ -92,6 +92,57 @@ class Reconciliation(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def revision(self):
+        from aerial_revision import command_coverage
+        actions = [dict(actor=actor, side=m["side"], review=False, update=dict(
+                   commands=[dict(command="set", timer=2), dict(command="clear", timer=6)],
+                   field_2=3, landing="absent", signature="paired"))
+                   for actor, f in zip(audit.roster.outfits.NAMES, self.moves["fighters"])
+                   for m in f["moves"]]
+        actions[0]["update"]["commands"] = None
+        actions.reverse()
+        return dict(actions=actions, summary=dict(gameplay_accepted=False, command_coverage=command_coverage(actions)))
+
+    def cross(self, report):
+        return audit.reconcile(self.sources, self.moves, self.floor, self.specials, aerial_revision=report)
+
+    def test_command_scope_joins_by_name_and_direction(self):
+        legacy = self.check()
+        self.assertEqual(legacy["aerial_command_scope"], "signatures_only")
+        report = self.revision()
+        self.moves["fighters"].reverse()
+        result = self.cross(report)
+        self.assertEqual(result["aerial_command_scope"], "cross_checked")
+        self.assertEqual(result["known_review_slots_min"], legacy["known_review_slots_min"] + 1)
+        self.assertEqual(result["aerial_and_outfit_reviews"]["combat_moves"], 1)
+        self.assertFalse(result["gameplay_accepted"] or result["catalog_verified"])
+        self.assertEqual(legacy, self.check())  # inputs unchanged
+        self.moves = audit.with_commands(self.moves, report)
+        self.assertEqual(self.cross(report), result)
+        self.assertEqual(self.check(), dict(result, aerial_command_scope="commands"))
+        complete = next(m for f in self.moves["fighters"] for m in f["moves"] if m["flag13_commands"])
+        complete["flag13_commands"][0]["timer"] = 2.0
+        with self.assertRaises(ValueError):
+            self.cross(report)
+        complete["flag13_commands"][0]["timer"] = 1
+        with self.assertRaises(ValueError):
+            self.cross(report)
+
+    def test_reject_revision_drift(self):
+        for change in (dict(landing="neither"), dict(field_2=9), dict(signature="set_only")):
+            report = self.revision()
+            report["actions"][0]["update"].update(change)
+            with self.assertRaises(ValueError):
+                self.cross(report)
+        report = self.revision()
+        report["actions"][0] = report["actions"][1]
+        with self.assertRaises(ValueError):
+            self.cross(report)
+        report = self.revision()
+        report["summary"]["command_coverage"]["incomplete"] += 1
+        with self.assertRaises(ValueError):
+            self.cross(report)
+
     def test_wrong_dlc_slot(self):
         row = self.sources["fighters"][0]
         row["dlc"] = not row["dlc"]

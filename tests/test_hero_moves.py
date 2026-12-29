@@ -49,6 +49,65 @@ class Fixture:
         return moves.audit_fighter(self, self.actor, refs, (3, lags), None)
 
 
+class TestCommandLoops(unittest.TestCase):
+    prefix = struct.pack(">If", moves.ABS, 3) + words(*moves.SET)
+    wait = struct.pack(">If", moves.WAIT, 2)
+    # Apparent control flow and flags inside operands must be skipped.
+    hit = words(0xB738EABD, 0, moves.GOTO, *moves.CLEAR, *([0]*20))
+    remove = words(moves.REMOVE_ALL)
+    tail = words(*moves.CLEAR, moves.END)
+    body = hit + wait + remove
+
+    def loop(self, body, count=3, delta=0):
+        return words(moves.SET_LOOP, count) + body + struct.pack(">Ii", moves.GOTO, delta-len(body)//4)
+
+    def parse(self, middle, tail=None):
+        self.diag, self.loops, self.durations = {}, [], []
+        return moves.flag13_path(self.prefix + middle + (self.tail if tail is None else tail),
+                                 loops=self.loops, diagnostic=self.diag, durations=self.durations)
+
+    def test_repetitions_and_leading_clear(self):
+        block = self.loop(self.body)
+        self.assertEqual(self.parse(block), [dict(timer=3, command="set"), dict(timer=9, command="clear")])
+        self.assertEqual(self.loops, [dict(word=4, iterations=3, backedge=34)])
+        self.assertFalse(self.diag)
+        self.assertEqual(self.parse(block + self.loop(self.remove + self.hit + self.wait, 2))[-1]["timer"], 13)
+        self.assertEqual(self.loops[-1], dict(word=36, iterations=2, backedge=66))
+        self.assertEqual(self.parse(block, words(moves.END)), [dict(timer=3, command="set")])
+        self.assertEqual(self.parse(self.body)[-1]["timer"], 5)
+        self.assertFalse(self.loops)
+
+    def test_reject_unproved_paths_without_discarding_prefix(self):
+        block = self.loop(self.body)
+        for data in (self.loop(self.body, 0), self.loop(self.body, 33), self.loop(self.body, 0xffffffff),
+                     self.loop(self.body, delta=1), self.loop(self.body, delta=-1),
+                     self.loop(self.body, delta=28), self.loop(block), block[:-8], block*9,
+                     self.loop(self.hit*22 + self.wait + self.remove, 32),
+                     self.loop(self.wait + self.remove), self.loop(self.hit + self.wait),
+                     self.loop(self.hit + self.remove), self.loop(self.body + words(*moves.SET)),
+                     self.loop(self.body + struct.pack(">If", moves.ABS, 4)),
+                     self.loop(self.body + struct.pack(">If", moves.WAIT, 1.5)),
+                     block + struct.pack(">If", moves.DURATION, 1),
+                     block + words(moves.GOTO, 0), block + words(moves.END), block + b"x"):
+            with self.subTest(length=len(data)):
+                self.assertIsNone(self.parse(data))
+                self.assertFalse(self.loops or self.durations)
+                self.assertEqual(self.diag["prefix_events"], [dict(timer=3, command="set")])
+
+    def test_independent_loop_anchor(self):
+        body = {0xBF7EF5B8: self.wait*22 + self.remove + self.loop(self.wait*40, 5) + words(moves.END)}
+        labels = ["Synchronous_Timer(2)"]*22 + ["Remove_All_Hitboxes()", "Set_Loop(Iterations=5)"]
+        labels += ["Synchronous_Timer(2)"]*40
+        labels += ["Goto(Unknown=-80)", "Script_End()"]
+        anchor = dict(file=moves.bindings.BODY+"/game.bin", hash=0xBF7EF5B8, commands=labels)
+        moves.verify_loop_reference(body, [anchor])
+        for rows in ([], [anchor]*2, [dict(anchor, commands=labels[:-1])],
+                     [dict(anchor, commands=["Wrong(2)"]+labels[1:])],
+                     [dict(anchor, commands=labels[:-2]+["Goto(Unknown=80)", labels[-1]])]):
+            with self.assertRaises(ValueError):
+                moves.verify_loop_reference(body, rows)
+
+
 class TestMoves(unittest.TestCase):
     def test_linkage_and_optional_landings(self):
         v = moves.summarize([Fixture("mario").inspect()])
