@@ -138,6 +138,9 @@ void input_probe(const Trace& t, const std::vector<Pads>& inputs) {
 
 void run(const Trace& t, const std::vector<Pads>& inputs) {
     input_probe(t, inputs);
+    const char* setting = std::getenv("S4_ROLLBACK_PROGRESS");
+    const bool progress = setting && std::string(setting) == "1";
+    constexpr size_t batch = 250;
     uint64_t compared = 0, endpoints = 0, guessed = 0, changed = 0;
     std::vector<double> samples;
     samples.reserve(t.count);
@@ -180,6 +183,20 @@ void run(const Trace& t, const std::vector<Pads>& inputs) {
         if (driver::pictures() != before + 1) fail(f, "confirm", "no-single-picture");
         compare(f, "confirm", t.at(f));
         ++compared;
+        // Report only confirmed windows. Keep all IO outside the timer and
+        // leave the final, machine-checked stdout report unchanged.
+        if (progress && (compared % batch == 0 || compared == t.count)) {
+            const size_t offset = ((samples.size() - 1) / batch) * batch;
+            const auto first = samples.begin() + offset;
+            const auto worst = std::max_element(first, samples.end());
+            const auto missed = std::count_if(first, samples.end(), [](double ms) { return ms >= 12.; });
+            std::fprintf(stderr, "PROGRESS confirmed=%llu total=%llu first=%llu last=%llu "
+                         "slowest=%llu max_ms=%.5f at_or_over_12=%zu\n",
+                         (unsigned long long)compared, (unsigned long long)t.count,
+                         (unsigned long long)(t.from + offset), (unsigned long long)f,
+                         (unsigned long long)(t.from + (worst - samples.begin())), *worst, (size_t)missed);
+            std::fflush(stderr);
+        }
     }
     if (!changed || compared != t.count || endpoints != t.count || guessed != t.count * depth ||
         samples.size() != t.count) fail(t.from, "summary", "incomplete-or-inert");

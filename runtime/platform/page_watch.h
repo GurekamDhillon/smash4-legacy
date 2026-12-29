@@ -14,12 +14,13 @@ inline void* map_watched_pages(size_t bytes) {
 }
 
 template<size_t PageSize, size_t Count, typename F>
-bool consume_writes(uint8_t* base, void* (&addresses)[Count], F touched) {
+bool consume_writes(uint8_t* base, void* (&addresses)[Count], bool reset, F touched) {
   ULONG_PTR n = Count;
   DWORD granularity = 0;
   // Reserve enough entries for every guest page, even during initial load.
-  // Read and reset as one operation. Never trust a partial query.
-  if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, PageSize * Count, addresses,
+  // Every query must be complete. Non-reset queries deliberately return a
+  // superset. When resetting, read and reset in the same operation.
+  if (GetWriteWatch(reset ? WRITE_WATCH_FLAG_RESET : 0, base, PageSize * Count, addresses,
                     &n, &granularity) || granularity != PageSize || n > Count)
     return false;
   for (ULONG_PTR i = 0; i < n; ++i) {

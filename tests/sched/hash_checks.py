@@ -22,9 +22,9 @@ MODES = {
 }
 if sys.platform == "win32":
     for mode in ("WATCH_VERIFY", "WATCH"):
-        flags = ["-DS4_WATCH_PAGE_DIGESTS"]
+        flags = ["-DS4_WATCH_PAGE_DIGESTS", "-DS4_TEST_DIGEST_COUNTS"]
         if mode == "WATCH_VERIFY":
-            flags.extend(["-DS4_VERIFY_PAGE_DIGESTS", "-DS4_TEST_DIGEST_COUNTS"])
+            flags.append("-DS4_VERIFY_PAGE_DIGESTS")
         MODES[mode] = (flags, "PASS write watch saw unmarked write")
 
 
@@ -61,7 +61,8 @@ def main():
                         ROOT / "tests/sched/hash_memory.cpp", ROOT / "runtime/state/save.cpp",
                         ROOT / "runtime/ppc/dispatch.cpp", "-o", exe], cwd=out, check=True, timeout=180)
         bench = ["--bench"] if args.bench and not mode.endswith("VERIFY") else []
-        run([exe, *bench], 0, "differential states", "PASS sparse depth-7 rollback")
+        required = ["PASS bounded seven-read"] if mode.startswith("WATCH") else []
+        run([exe, *bench], 0, "differential states", "PASS sparse depth-7 rollback", *required)
         for fault in ("--missed-write", "--missed-zero-write"):
             print(f"{mode} {fault} (intentional)", flush=True)
             run([exe, fault], 86 if mode == "VERIFY" else 0, marker)

@@ -212,6 +212,27 @@ private/transfer.exe
   hash, an intervening write and undo against the independent scan.
   Always exercise WATCH_VERIFY on the same route before timing WATCH.
 
+After a successful restore, WATCH and WATCH_VERIFY keep the Windows write
+set for at most seven calls to the memory hash. Each call still reads the
+set and recomputes every reported used page. A query that also resets the
+set ends the interval. A nested restore cannot extend it. Forgetting the
+checkpoint forces the next query to drain a pending set even if a new
+checkpoint is restored before that query. Forward simulation outside the
+interval still resets on every query.
+
+Measure these two paths separately. The checked sweep in `correction_cost`
+hashes between replay steps. Resetting on every step makes repeated writes
+to the same pages more expensive there. The timer in `rollback_trial` runs
+all seven steps before any endpoint hash. Only that uninterrupted timer
+can establish the 12 ms result across 10,000 corrections.
+
+Set `S4_ROLLBACK_PROGRESS=1` for local diagnostics. The trial writes one
+line to stderr (`rollback.log` under verify.py) per 250 confirmed windows
+and for a final shorter group. Each line identifies the slowest starting
+tick and the number of misses within that group. Logging happens after
+confirmation, outside the timer. Only the final report and a successful
+exit establish a complete trial. Keep progress logs private.
+
 `tools/build_game.py --page-digests full|verify|cached|watch|watch_verify` selects the same
 mode and resets profiling on normal builds. For an exploratory build only,
 `-DS4_PROFILE_SLICES=ON` records elapsed time between fiber switches for
