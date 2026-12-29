@@ -65,7 +65,22 @@ def main():
             for a, b in zip(*(result["games"] for result in results)):
                 for field in ("transcript", "state_digest", "output_digest"):
                     check(a[field] == b[field], "Peer mismatch on " + field)
-            print("PASS", profile, "two fake XInput peers, rematch and provider refusals")
+            # The fake reader disconnects on every 17th call. Across both
+            # games, overlap must preserve identical committed input effects.
+            parallel = trial.pair([cmd + ["--overlap-input"] for cmd in cmds], 0)
+            for before, after in zip(results, parallel, strict=True):
+                check(after["input"] == "xinput" and after["playable"] is False,
+                      "Wrong overlap fixture scope")
+                for serial, concurrent in zip(before["games"], after["games"], strict=True):
+                    check(serial["overlap_input"] is False and concurrent["overlap_input"] is True and
+                          concurrent["agreement"] and concurrent["confirmed"] == FRAMES and
+                          concurrent["early_polls"] == concurrent["revisions"] == FRAMES-1,
+                          "Incomplete overlap phase coverage")
+                    for field in ("commits", "revised_changes", "final_changes", "state_digest", "output_digest"):
+                        check(serial[field] == concurrent[field], "Overlap changed " + field)
+            for left, right in zip(*(r["games"] for r in parallel), strict=True):
+                check(left["transcript"] == right["transcript"], "Overlap peers disagree")
+            print("PASS", profile, "two fake XInput peers, capture on/off, rematch and provider refusals")
 
 
 if __name__ == "__main__":

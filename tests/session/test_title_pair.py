@@ -17,7 +17,8 @@ def reports(delay, full_ticks=False):
     for slot in range(2):
         game = dict(number=1, frames=60, commits=60, confirmed=60, acknowledged=60,
                     checksums=1, agreement=True, presented=0, early_inputs=not full_ticks,
-                    early_polls=0, revisions=0, samples=0, early=0, first_early=0,
+                    early_polls=0 if full_ticks else 59-slot, revisions=0,
+                    samples=0 if full_ticks else 1, early=0, first_early=0,
                     first_predictions=2, rescued=0, introduced=0, rewinds=1, replayed=2,
                     dropped=0, reordered=0, delay_ms=delay, delayed_queued=12 if delay else 0,
                     delayed_delivered=10 if delay else 0, delayed_peak=3+slot if delay else 0,
@@ -43,7 +44,8 @@ class TitleDelay(unittest.TestCase):
             paths = [cmd[cmd.index("--script")+1] for cmd in cmds]
             self.assertEqual(paths[0].read_text().splitlines()[1:],
                              ["0 1 pro a 0 0 0 0 0 0", "40 1 pro none 0 0 0 0 0 0"])
-            self.assertEqual(paths[1].read_text().splitlines()[1:], ["0 2 gamepad b 0 0 0 0 0 0"])
+            self.assertEqual(paths[1].read_text().splitlines()[1:],
+                             ["0 2 gamepad b 0 0 0 0 0 0", "41 2 gamepad none 0 0 0 0 0 0"])
             seen.append((delay, full, paths))
             return reports(delay, full)
         with TemporaryDirectory() as folder, patch.object(pair,"local_ports",return_value=(1,2)), \
@@ -51,7 +53,7 @@ class TitleDelay(unittest.TestCase):
             src = Path(folder)/"in.txt"
             src.write_text("s4 input script 1\n0 1 pro a 0 0 0 0 0 0\n0 2 gamepad b 0 0 0 0 0 0\n"
                            "40 1 pro x 0 0 0 0 0 0\n40 +01 pro none 0 0 0 0 0 0 # final\n"
-                           "60 2 none none 0 0 0 0 0 0\n")
+                           "41 2 gamepad none 0 0 0 0 0 0\n60 2 none none 0 0 0 0 0 0\n")
             pair.main(self.args[:6]+["--recording",str(src),"--frames","60","--delay-matrix"])
             self.assertEqual([(d,f) for d,f,_ in seen], [(d,f) for d in pair.DELAYS for f in (True,False)])
             self.assertTrue(all(not p.exists() for _,_,paths in seen for p in paths))
@@ -59,6 +61,47 @@ class TitleDelay(unittest.TestCase):
             self.assertFalse(data["gameplay_accepted"])
             self.assertEqual([row["delay_ms"] for row in data["runs"]],list(pair.DELAYS))
             self.assertIsNone(data["runs"][0]["comparison"]["full_ticks"]["depth7"]["worst_replay_ns"])
+            for row in data["runs"]:
+                arm = row["comparison"]["early_inputs"]
+                self.assertEqual((arm["early_polls"], arm["samples"], arm["early"]), (117, 2, 0))
+                self.assertIsNone(arm["depth7"]["worst_replay_ns"])
+
+    def test_require_exchange_in_each_direction_at_each_delay(self):
+        for delay in pair.DELAYS:
+            for slot in (0, 1):
+                for key in ("early_polls", "samples"):
+                    def incomplete(full, ms):
+                        data = reports(ms, full)
+                        if not full and delay == ms:
+                            data[slot]["games"][0][key] = 0
+                        return data
+                    with self.subTest(delay=delay, slot=slot, key=key), \
+                            self.assertRaisesRegex(RuntimeError, f"slot {slot} at {delay} ms"):
+                        pair.delay_matrix(incomplete)
+
+    def test_held_pads_allow_one_run_but_do_not_exercise_early_exchange(self):
+        quiet = reports(40)
+        for report in quiet:
+            report["games"][0]["samples"] = 0
+        pair.validate(quiet, 60, "headless-title", delay_ms=40)
+        with self.assertRaisesRegex(RuntimeError, "no early samples"):
+            pair.compare(reports(40, True), quiet)
+        quiet[1]["games"][0]["early"] = 1
+        with self.assertRaisesRegex(RuntimeError, "without a received sample"):
+            pair.validate(quiet, 60, "headless-title", delay_ms=40)
+
+    def test_scripted_poll_limits_and_mode(self):
+        for changes in (dict(early_polls=60), dict(early_polls=True), dict(revisions=1), dict(samples=True)):
+            data = reports(0)
+            data[0]["games"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                pair.validate(data, 60, "headless-title")
+        with self.assertRaisesRegex(RuntimeError, "incorrect early input mode"):
+            pair.compare(reports(0), reports(0))
+        data = reports(0, True)
+        data[1]["games"][0]["samples"] = 1
+        with self.assertRaisesRegex(RuntimeError, "unexpected early traffic"):
+            pair.compare(data, reports(0))
 
     def test_bad_recordings(self):
         with TemporaryDirectory() as folder:

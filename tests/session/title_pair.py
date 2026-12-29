@@ -166,6 +166,13 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
         if full_ticks:
             check(all(game[k] == 0 for k in ("early_polls", "revisions", "samples", "early", "first_early")),
                   "unexpected early traffic")
+        else:
+            # Scripts poll the next frame after a commit. Stalls can skip
+            # polls, and only device inputs can produce a revised sample.
+            check(0 < game["early_polls"] < frames and game["revisions"] == 0,
+                  f"slot {slot} at {delay_ms} ms has invalid scripted early polls")
+            check(not game["early"] or game["samples"],
+                  "early prediction without a received sample")
         games.append(game)
     for field in ("transcript", "controls_digest", "state_digest", "output_digest"):
         check(re.fullmatch("[a-f0-9]{64}", games[0][field]) and
@@ -175,16 +182,23 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
 
 def compare(baseline, early):
     # The session transcript intentionally changes between invitations.
-    # Each pair has already agreed on its own transcript in validate().
+    # Also validate pairs supplied by a matrix callback outside run().
     delay_ms = baseline[0]["games"][0]["delay_ms"]
-    for report in (*baseline, *early):
-        validate_delay(report["games"][0], delay_ms)
+    frames, status = baseline[0]["games"][0]["frames"], baseline[0]["status"]
+    validate(baseline, frames, status, True, delay_ms)
+    games = validate(early, frames, status, False, delay_ms)
+    for slot, game in enumerate(games):
+        # Unchanged controls can suppress sends. A quiet single run is
+        # valid, but cannot establish a two-way early-input comparison.
+        # A retained sample need not win the race against the final input.
+        check(game["samples"] > 0,
+              f"slot {slot} at {delay_ms} ms received no early samples for comparison")
     for field in ("frames", "controls_digest", "state_digest", "output_digest"):
         check(baseline[0]["games"][0][field] == early[0]["games"][0][field],
               "full ticks and early inputs disagree on " + field)
     def counts(reports):
         totals = {key: sum(r["games"][0][key] for r in reports)
-                  for key in ("rewinds", "replayed", "first_predictions", "first_early",
+                  for key in ("rewinds", "replayed", "early_polls", "early", "first_predictions", "first_early",
                               "rescued", "introduced", "samples", "dropped", "reordered",
                               "delayed_queued", "delayed_delivered")}
         totals["delay_ms"] = delay_ms

@@ -64,6 +64,10 @@ all eight runs, even if both peers agree on a wrong result at one delay.
 An offline reference is still needed to establish correctness. The
 two-seat `depth7` summary totals misses separately for the full call and
 the isolated replay. A null worst replay means no full-depth sample.
+For comparisons, each early-mode peer must poll and receive at least
+one provisional sample at each delay. A quiet script can still run
+alone. Check the applied prediction count separately. A received
+sample may arrive after the final input and have no effect.
 
 For one delay use `--compare --delay-ms 120`. Each peer holds incoming input-channel packets
 for at least the specified milliseconds from first poll, so both directions
@@ -306,6 +310,17 @@ stays local. A poll records host read completion, not a hardware timestamp.
 Disconnect and expiry force one neutral commit even if the controller has
 already reconnected. The scripted test guest remains the only supported
 image. This switch does not launch a real game.
+
+For a loopback experiment, add `--overlap-input` on both peers with
+`--synthetic-pads` or Windows `--xinput-port N`. On the separate title
+peer this option requires XInput. Scripts and `--full-ticks` reject it.
+The ordinary sampling path remains the default. After each final
+controller read, a worker takes the next two provisional readings at
+the existing deadlines, 10 and 4 ms before the next tick, even while
+the simulation thread is replaying. A full prediction window still
+defers delivery. The worker finishes before the next final read and
+shuts down on exit or rematch. This tests capture timing independently
+of how fast the seven simulation steps run.
 
 For automated checks use the fake target only. Both targets link the same
 launcher objects. The fake supplies a test reader and the Python harness

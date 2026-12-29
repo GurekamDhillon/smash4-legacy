@@ -1,5 +1,45 @@
 # Timed checkpoint peers
 
+## Optimized Windows build at 412d11c
+
+All four Release executables linked from one set of 1,525 generated
+objects. The build used Clang 23.1.7, x86-64-v3, return checks and
+full page digests, without slice profiling. The direct peer rejected
+the update-only installation before entering the delay matrix.
+
+The following measurements use only the short **partial-title** route.
+They establish neither live fighter control nor online performance.
+The six-window sweep used the same recorded inputs and the older
+a1cba17 reference explicitly for a cross-revision comparison. Each pad
+changed state on all 30 trials. All 480 comparison points matched.
+In the separate same-build preview probe two straight processes agreed
+on 126 rows. Of 840 predicted steps, 46 of the 120 predicted endpoints
+had different drawing commands. Correcting the input restored all 120
+endpoints and confirmed all 120 frames without a difference.
+
+| Restore and seven steps, ms | Samples | p50 | p95 | Maximum | At least 12 ms |
+|---|---:|---:|---:|---:|---:|
+| Six-window sweep, FULL | 60 | 105.001 | 211.236 | 468.781 | 60 |
+| Six-window sweep, WATCH | 60 | 107.170 | 219.741 | 462.704 | 60 |
+| Sliding preview, FULL | 120 | 92.245 | 173.997 | 352.703 | 120 |
+
+In the sweep, the seven steps alone missed the deadline 60 times.
+Their median was 103.370 ms. Restore alone had a median of 1.953 ms.
+The per-step state checks cost a further 785.854 ms at the median
+across seven steps, outside the timed replay. These figures come from
+a shared workstation under variable load. Percentiles are measured
+independently and should not be added.
+
+The WATCH comparison rebuilt only the save implementation and cost
+runner, reusing the same generated objects. All 480 comparison points
+again matched, with 30 responsive corrections for each player. The median
+for hashing seven steps fell to 32.767 ms. The median for the enclosing
+seven-step workload including checks fell from 897.194 to 154.011 ms.
+All 60 sets of seven simulation steps still missed 12 ms even excluding
+restore. This single sequential comparison supports testing WATCH further
+on Windows. It cannot establish a gameplay speedup. Keep FULL as the
+portable reference.
+
 ## Startup alignment and replay diagnostics after 821639c
 
 The isolated helper build exited before printing its first measurement.

@@ -95,17 +95,20 @@ class Trial:
             return []
         return [json.loads(p.stdout) for p in runs]
 
-    def success(self, profile, stress, synthetic=False):
+    def success(self, profile, stress, synthetic=False, overlap=False):
         cmds = self.commands(profile, stress)
         if synthetic:
             for cmd in cmds:
                 poll_instead(cmd)
+                if overlap:
+                    cmd.append("--overlap-input")
         expected = self.polled if synthetic else self.oracle
         results = self.pair(cmds, 0)
         rows = []
         for slot, receipt in enumerate(results):
             simulation_summary(receipt, profile, slot, synthetic_pads=synthetic)
             for game in receipt["games"]:
+                check(game["overlap_input"] is overlap, "Wrong controller capture mode")
                 check((game["state_digest"], game["output_digest"]) == expected,
                       "Confirmed state or presented graphics/audio differ from offline simulation")
                 check(game["revised_changes"] == ((11 if slot else 15) if synthetic else 0) and
@@ -157,6 +160,12 @@ class Trial:
         poll_instead(cmds[1])
         self.pair(cmds, 4)
         print("PASS mixed input providers rejected", flush=True)
+        cmds = self.commands()
+        for cmd in cmds:
+            poll_instead(cmd)
+        cmds[1].append("--overlap-input")
+        self.pair(cmds, 4)
+        print("PASS mixed controller capture timing rejected", flush=True)
         for polled in (False, True):
             cmds = self.commands()
             for cmd in cmds:
@@ -208,12 +217,17 @@ class Trial:
         parse(bare + ["--xinput-port"])
         parse(native + ["--xinput-port", "2"])
         parse(native + ["--synthetic-pads"])
+        parse(base + ["--overlap-input"])
+        parse(native + ["--overlap-input"], valid=sys.platform == "win32")
+        parse(native + ["--overlap-input", "--overlap-input"])
         parse(base + ["--xinput-port", "2"])
         direct = native.copy()
         direct[direct.index("--peer") + 1] = "192.0.2.1:40000"
         parse(direct)
         direct[direct.index("--loopback")] = "--direct"
         parse(direct)
+        parse(direct + ["--overlap-input"])
+        parse([*direct[:-2], "--synthetic-pads", "--overlap-input"])
         parse(native + ["--direct"])
         for port in range(1, 5):
             parse(bare + ["--xinput-port", str(port)], valid=sys.platform == "win32")
@@ -258,6 +272,8 @@ if __name__ == "__main__":
         run.success("vanilla", False)
         run.success("legacy", True, True)
         run.success("vanilla", False, True)
+        run.success("legacy", True, True, overlap=True)
+        run.success("vanilla", False, True, overlap=True)
         run.launcher()
         run.launcher(True)
         run.mismatches()
