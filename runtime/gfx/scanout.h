@@ -154,7 +154,7 @@ public:
   bool keep_going = false;
   // Broad reset for a headless diagnostic run.
   bool clear_signed_scene = false;
-  bool prevent_light_feedback = false;          // only the single-card headless preview
+  bool prevent_light_feedback = false;          // diagnostic preview only, never used by gameplay
   uint64_t scene_clears = 0;
   const std::map<std::string, uint64_t>& left_out() const { return left_out_; }
   void leave_out(const char* why) { ++left_out_[why]; }
@@ -429,28 +429,28 @@ private:
     targets.textures = &ranges;
     targets.memory = &memory_;
     targets.assume = keep_going;
+    // Test whether a prior frame's postprocessing is fed back into an
+    // uncleared scene. Never erase a clear, copy or draw from this swap.
+    if (keep_going && color[0] && (clear_signed_scene || (prevent_light_feedback && color[0]->composited)) && targets.color[0].sign &&
+        color[0]->s.format == color::RGB10A2 && color[0]->frame != swaps_) {
+      auto& c = *color[0];
+      c.wide = 0;
+      if (card && card->clear(c, 0, true)) on_the_card(c);
+      else { c.pixels.assign(c.size(), 0); changed(c); }
+      ++scene_clears;
+    }
+    // Only mark a scene after a successful signed, RGB-only fullscreen
+    // blend. Later overlays in this same frame do not undo the blend.
+    const bool light_pass = prevent_light_feedback && color[0] && targets.color[0].sign &&
+        color[0]->s.format == color::RGB10A2 && packet.draw.shape == 6 && packet.draw.count == 3 &&
+        (b.channel_masks & 15) == 7 && (b.blend[0] & 0x1fff) == 0x501 &&
+        (b.stages[1].textures[0][4] & 255) == 0x55;
+    const bool keep_light = color[0] && color[0]->frame == swaps_ && color[0]->composited;
     if (card) {
       CardDraw to{color, {}, {}, depth, &ranges, &colors_, &depths_, &memory_, keep_going};
       for (unsigned i = 0; i < 8; ++i) { to.srgb[i] = targets.color[i].srgb; to.sign[i] = targets.color[i].sign; }
-      // Test whether a prior frame's postprocessing is fed back into an
-      // uncleared scene. Never erase a clear, copy or draw from this swap.
-      if (keep_going && color[0] && (clear_signed_scene || (prevent_light_feedback && color[0]->composited)) && to.sign[0] &&
-          color[0]->s.format == color::RGB10A2 && color[0]->frame != swaps_) {
-        auto& c = *color[0];
-        c.wide = 0;
-        if (card->clear(c, 0, true)) on_the_card(c);
-        else { c.pixels.assign(c.size(), 0); changed(c); }
-        ++scene_clears;
-      }
       if (!card->draw(packet, to)) return block(card->fault());
       approximate_ += card->approximate;
-      // Only discard a scene after a successful signed, RGB-only fullscreen
-      // blend. Later overlays in this same frame do not undo the blend.
-      const bool light_pass = prevent_light_feedback && color[0] && to.sign[0] &&
-          color[0]->s.format == color::RGB10A2 && packet.draw.shape == 6 && packet.draw.count == 3 &&
-          (b.channel_masks & 15) == 7 && (b.blend[0] & 0x1fff) == 0x501 &&
-          (b.stages[1].textures[0][4] & 255) == 0x55;
-      const bool keep_light = color[0] && color[0]->frame == swaps_ && color[0]->composited;
       for (auto* c : color) if (c) on_the_card(*c);
       if (color[0]) color[0]->composited = light_pass || keep_light;
       if (depth && changes) on_the_card(*depth);
@@ -459,6 +459,7 @@ private:
     latte::Raster raster(packet);
     if (!raster.submit(targets)) return block(raster.fault);
     for (auto* c : color) if (c) { c->dirty = true; wrote(*c); }
+    if (color[0]) color[0]->composited = light_pass || keep_light;
     if (depth) { depth->dirty = true; if (changes) wrote(*depth); }
     fragments_ += raster.fragments;
     approximate_ += raster.approximate();

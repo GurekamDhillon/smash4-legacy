@@ -47,7 +47,11 @@ public:
     // S4_SCENE_CLEARS=0: see whether the scene still needs this help. It was written before colors with signs were rounded
     // to what their format holds, which made lights pile up.
     const char* help = std::getenv("S4_SCENE_CLEARS");
-    bridge_->surfaces().prevent_light_feedback = where == "card" && !clear_signed_scene && !(help && *help == '0');
+    const char* cpu = std::getenv("S4_CPU_SCENE_CLEARS");
+    const bool cpu_preview = where == "cpu" && cpu && std::string(cpu) == "1";
+    bridge_->surfaces().prevent_light_feedback = cpu_preview ||
+        (where == "card" && !clear_signed_scene && !(help && *help == '0'));
+    if (cpu_preview) std::fputs("CPU scene clear diagnostic enabled. Exclude from rendering approval.\n", stderr);
     if (where == "both") {
       other_ = std::make_unique<gfx::DrawBridge>();
       other_->keep_going();
