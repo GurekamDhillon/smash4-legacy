@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T14:33:23.931Z",
+  "updated": "2026-12-29T14:56:52.136Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -582,9 +582,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T14:12:23.883Z",
-      "note": "On the full title, delaying Windows write resets lowered median restore plus seven steps from 72.37 to 66.47 ms in the checked sweep. 96 of 120 faster. All 1,920 comparison points and 96 verification points matched. All 240 missed 12 ms. This prototype hashes between steps. The uninterrupted 10,000-window test remains open.",
-      "revision": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
+      "at": "2026-12-29T14:56:52.136Z",
+      "note": "Seven consecutive ordinary steps took 62.86 ms at the median, 75.89 ms at p95 and 108.03 ms at worst. All 10,000 overlapping forward windows exceeded 12 ms before adding a restore. The separate correction trial is running.",
+      "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "proof": "tests/rollback/PROFILING.md",
       "milestone": "partial"
     },
@@ -888,18 +888,18 @@
     },
     "repeat-match": {
       "state": "active",
-      "at": "2026-12-29T10:31:43.741Z",
-      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "at": "2026-12-29T14:56:52.136Z",
+      "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "proof": "runtime/driver/headless.cpp",
       "milestone": "partial",
-      "note": "Full US game from boot through 126 fight frames, two identical runs of 3,126 frames, 2,866 swaps, zero missing imports. All four hashes matched throughout. This covers the opening of the match. Finish and rematch repetition remain open."
+      "note": "Independent runs from boot produced identical logs over frames 3132 through 13137. Two reviews checked both screens at six points from 2:58.38 to 0:11.63. The logged interval excludes boot and the results screen."
     },
     "rewind-match": {
-      "at": "2026-12-29T10:03:02.348Z",
-      "note": "Two independent uncorrected runs matched on all 126 frames from 3000 through 3125. The CPU preview also matched those rows. Both input probes affected draws. All 120 corrections matched with 840 predicted steps and 52 changed draw endpoints. The 10,000-window test remains open.",
+      "at": "2026-12-29T14:56:52.136Z",
+      "note": "1,500 of 10,000 forced seven-step corrections matched at this checkpoint. This is a progress reading. The final output still needs review.",
       "state": "active",
       "milestone": "partial",
-      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "proof": "tests/rollback/rollback_trial.cpp"
     },
     "costume-selection": {
@@ -5572,6 +5572,38 @@
       "source": "18a7841d9f75e5a7f2db4fa3e49c5e8159c51ecc",
       "name": "Hero · Resolved 20 repeated aerial scripts",
       "note": "The full command check found 99 aerials requiring review. Reading bounded repeats resolved 20. Of 290 moves, 211 have a decoded landing flag pair, 76 stop at unknown commands and 3 lack a later clear. Across all categories, all 58 fighters still have open checks."
+    },
+    {
+      "at": "2026-12-29T14:56:52.136Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "92e784aad4405389c2fa78821de3d988ad30fb9f",
+      "name": "Hero · Checked 1,371 previously unresolved instruction boundaries",
+      "note": "The title table matches 9,421 labeled instructions. Six of 102 linked hitbox positions differ. Command effects on 76 aerials still need review."
+    },
+    {
+      "at": "2026-12-29T14:56:52.136Z",
+      "id": "repeat-match",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Two full-title recordings matched for 10,006 frames",
+      "note": "Independent runs from boot produced identical logs over frames 3132 through 13137. Two reviews checked both screens at six points from 2:58.38 to 0:11.63. The logged interval excludes boot and the results screen."
+    },
+    {
+      "at": "2026-12-29T14:56:52.136Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Started the 10,000-correction trial",
+      "note": "1,500 of 10,000 forced seven-step corrections matched at this checkpoint. This is a progress reading. The final output still needs review."
+    },
+    {
+      "at": "2026-12-29T14:56:52.136Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Measured the cost of seven forward steps",
+      "note": "Seven consecutive ordinary steps took 62.86 ms at the median, 75.89 ms at p95 and 108.03 ms at worst. All 10,000 overlapping forward windows exceeded 12 ms before adding a restore. The separate correction trial is running."
     }
   ]
 }

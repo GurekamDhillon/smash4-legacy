@@ -2,6 +2,9 @@
 
 python -B tools/aerial_revision.py --game BASE --update UPDATE --reference ZSS_FINISH
 Optionally add --report private/air-revisions.json for per-action findings.
+Add --image IMAGE to verify physical instruction widths against the linked
+original and update labels. The layout summary treats even complete physical
+paths as unresolved when the timer parser lacks command semantics.
 Compare the body script, motion table and signed fields, not clip timing or
 gameplay. An absent clear in both versions is still a review, never a pass.
 """
@@ -114,7 +117,7 @@ def command_coverage(rows):
                 incomplete=incomplete, unsupported_opcodes=unsupported)
 
 
-def audit(base, update, ref):
+def audit(base, update, ref, image=None):
     for folder, kind, version in ((base, "base", 16), (update, "update", 304)):
         need(ready._title(folder) == (ready.TITLE_IDS[kind], version), "wrong title or version")
     need(ready._matching_update(update/"code/cross_f.rpx"), "wrong update program")
@@ -136,6 +139,10 @@ def audit(base, update, ref):
         row, = (r for r in labels if r["file"] == body and r["hash"] == crc)
         moves.verify_flag_reference(commands[crc], row["commands"])
 
+    layout = None
+    if image is not None:
+        from aerial_layout import Layout
+        layout = Layout(image, ref, original, current, labels)
     rows = []
     for actor in moves.roster.outfits.NAMES:
         path = f"fighter/{actor}/script/animcmd/body/game.bin"
@@ -146,6 +153,8 @@ def audit(base, update, ref):
         new = actions(current, actor)
         for side in moves.SIDES:
             row = compare(None if dlc else old[side], new[side])
+            if layout:
+                layout.add(actor, None if dlc else old[side], new[side])
             rows.append(dict(actor=actor, side=side, **row))
     shared = [r for r in rows if "base" in r]
     need(len(rows) == 290 and len(shared) == 255, "incomplete aerial coverage")
@@ -158,6 +167,9 @@ def audit(base, update, ref):
                    review_fields_unchanged=sum(r["same_fields"] for r in review),
                    review_landing_unchanged=sum(r["same_landing"] for r in review),
                    command_coverage=command_coverage(rows), gameplay_accepted=False)
+    if layout:
+        need(layout.counts["incomplete_bodies"] == summary["command_coverage"]["incomplete"], "scope drift")
+        summary["physical_layout"] = layout.report
     return dict(summary=summary, actions=rows)
 
 
@@ -166,9 +178,10 @@ def main():
     for name in ("game", "update", "reference"):
         parser.add_argument("--"+name, required=True, type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--image", type=Path, help="Verify physical widths from the generated US v304 image")
     args = parser.parse_args()
     try:
-        result = audit(args.game, args.update, args.reference)
+        result = audit(args.game, args.update, args.reference, args.image)
         if args.report:
             private = moves.roster.ROOT/"private"
             need(private.resolve() == private and args.report.resolve().parent == private
