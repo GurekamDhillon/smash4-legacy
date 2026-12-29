@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../game/modes/stage_restore.h"
+#include "../../game/modes/replay.h"
 #include <cassert>
 #include <iomanip>
 #include <iostream>
@@ -58,9 +59,88 @@ StageCheckpoint load() {
     return c;
 }
 
+void replay_test(const std::string& action, const fs::path& dir) {
+    const bool write = action == "write";
+    Catalog source(!write);
+    StageSession s{Profile::Legacy, "fixture1", "stock", Alternates::Random, 71};
+    StageRun stage;
+    assert(stage.open(source,s) && stage.confirm("") && stage.confirm("north"));
+    const std::string match("roster\0save",11);
+    ReplayDirectory store(dir);
+    Replays menu;
+    assert(menu.open(store,s.build,true,Profile::Vanilla));
+    assert(menu.finished({}) == Kept::Nothing && menu.save_previous()==Kept::Nothing);
+    assert(menu.open(store,s.build,true));
+    auto update = [](uint64_t hash, const driver::Pads& pads) {
+        for (const auto& pad : pads.player) {
+            host::pad_wire::Bytes wire{};
+            assert(host::pad_wire::pack(pad,wire));
+            for (auto b : wire) hash = hash * 131 + b;
+        }
+        return hash;
+    };
+    if (write) {
+        assert(!fs::exists(dir));
+        ConfirmedReplay capture(stage,match), gap(stage,match);
+        assert(!gap.confirm(2,{},0) && !gap.finish(1));
+        uint64_t hash = 0;
+        for (int n = 1; n <= 300; ++n) {
+            driver::Pads pads{};
+            pads.player[0].kind = os::PadKind::GameCube;
+            pads.player[0].buttons = n % 3 ? os::PAD_A : os::PAD_B;
+            if (n != 17) pads.player[1] = {os::PadKind::Pro, os::PAD_X, n%2 ? .25f : -.5f};
+            hash = update(hash,pads);
+            assert(capture.confirm(n,pads,hash));
+        }
+        auto game = capture.finish(300);
+        assert(game && !capture.finish(300));
+        // Block the directory, then restore storage and retry the exact recording.
+        std::ofstream(dir) << "unavailable";
+        assert(menu.finished(*game)==Kept::Failed);
+        assert(fs::remove(dir));
+        assert(menu.save_previous()==Kept::Saved && menu.save_previous()==Kept::Saved);
+        assert(store.names().size()==1 && !store.write("replay-000001","collision"));
+        assert(!store.write("../escape","ignored") && !store.read("../escape"));
+        menu.autosave(false);
+        assert(menu.finished(*game)==Kept::Memory && menu.save_previous()==Kept::Saved);
+        menu.autosave(true);
+        assert(menu.finished(*game)==Kept::Saved && store.names().size()==3);
+        return;
+    }
+    menu.refresh();
+    assert(menu.list().size()==3 && menu.list().front().id=="replay-000003");
+    MenuInput press{};
+    press.plugged[1]=true;
+    press.pressed[1]=MENU_CONFIRM;
+    assert(menu.tick(press)==Event::Confirm && menu.pick());
+    const auto& game=*menu.pick();
+    Playback player;
+    const auto settings=replay_settings(stage,match);
+    assert(!player.start(game,"wrong",settings) && !player.start(game,s.build,replay_settings(stage,"changed")));
+    assert(stage.confirm("") && !player.start(game,s.build,replay_settings(stage,match)));
+    assert(player.start(game,s.build,settings));
+    uint64_t hash=0;
+    int n=0;
+    while (auto pads=player.next()) {
+        ++n;
+        assert((pads->player[1].kind==os::PadKind::None)==(n==17));
+        hash=update(hash,*pads);
+    }
+    assert(n==300 && player.same_end(hash) && !player.same_end(hash+1) && store.names().size()==3);
+    fs::resize_file(dir/"replay-000003",5);
+    assert(menu.tick(press)==Event::Preview && menu.list().front().state==Playable::Corrupt);
+    assert(fs::remove(dir/"replay-000003"));
+    assert(menu.tick(press)==Event::Preview && menu.list().front().state==Playable::Missing);
+    assert(store.read("replay-000001")==replay_file::write(game));
+}
+
 int main(int argc, char** argv) {
     assert(argc == 3);
     const std::string action = argv[1];
+    if (action == "write" || action == "read") {
+        replay_test(action,argv[2]);
+        return 0;
+    }
     const bool reverse = action == "reverse" || action == "resume";
     Catalog source(reverse);
     StageSession s{Profile::Legacy, "fixture1", "stock", Alternates::Random, uint32_t(std::stoul(argv[2]))};

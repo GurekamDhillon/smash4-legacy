@@ -16,6 +16,9 @@ struct Completed {
     uint32_t pictures = 0;
     driver::Hashes hashes{};
     uint32_t actions = 0;
+    // Both canonical pads as consumed on this exact revision of the frame.
+    // Replaced on rewind and exposed to the observer only on confirmation.
+    driver::Pads pads{};
 
     // A short equality check for the existing COMMIT field. Zero means absent.
     uint32_t check() const {
@@ -112,6 +115,10 @@ public:
     // Limit sampled input lead as well as speculative gameplay. A slow or
     // suspended peer cannot accumulate an unbounded queue of stale local pads.
     bool can_sample() const { return ready && submitted - confirmed() < horizon + 1; }
+    template<class Bridge, std::size_t Capacity>
+    bool bind_graphics(host::GraphicsRestore<Bridge, Capacity>& pair) {
+        return ready && !submitted && peer.bind_graphics(pair);
+    }
     // Bind before the first tick. Reports can be forwarded by the adapter
     // thread during a replay, without accessing the simulation or its counters.
     bool bind_device(unsigned port) {
@@ -199,8 +206,10 @@ private:
                        : !subframes.committed(game, submitted, bytes)) return ready = false;
         }
         uint32_t applied = 0;
+        driver::Pads consumed{};
         auto begin = [&](int n, const driver::Pads& pads) {
             if (!ready || !audio.begin(n)) return false;
+            consumed = pads;
             if (!controls) return true;
             auto& history = *controls;
             const auto& before = history[(n - 1) % history.size()];
@@ -212,7 +221,7 @@ private:
         };
         auto record = [&](int n) {
             if (!audio.finish()) ready = false;
-            frames[n % frames.size()] = {n, driver::pictures(), driver::hashes(), applied};
+            frames[n % frames.size()] = {n, driver::pictures(), driver::hashes(), applied, consumed};
         };
         auto publish = [&](int n) {
             const auto& frame = frames[n % frames.size()];

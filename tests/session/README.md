@@ -129,7 +129,7 @@ These are synthetic work counts. They do not establish wall-clock latency.
 
 ### Batched confirmed inputs
 
-While replaying the peer retains its first restored checkpoint. It skips
+While replaying the headless peer retains its first restored checkpoint. It skips
 the intervening saves covered by newly confirmed inputs. The earliest
 remaining speculative frame still gets a checkpoint before it runs. The
 forward step in a replay tick keeps its normal save. Each step still runs the controls,
@@ -142,7 +142,14 @@ saves instead of fourteen across the original seven frames, seven replay
 steps and one new step. A single newly confirmed input in a replay saves
 no extra work.
 
-When both inputs are final before the tick starts and there are no
+With `bind_graphics` the same test keeps fourteen paired saves. This
+preserves the predecessor of each corrected frame for redraw. It checks
+that the mock bridge receives the restored page range before replay,
+that the corrected checkpoints match the input oracle, and that a bridge
+failure prevents output and confirmation. The test uses a synthetic
+driver and no GPU. It does not validate a presented picture.
+
+In headless mode, when both inputs are final before the tick starts and there are no
 outstanding predictions, adjacent forward steps share one save. This
 bounds the dirty interval in steady play at two steps. A speculative step
 always starts with its own checkpoint. A late correction, even immediately

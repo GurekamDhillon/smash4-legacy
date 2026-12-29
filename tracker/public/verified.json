@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T02:31:55.388Z",
+  "updated": "2026-12-29T02:59:34.889Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -597,10 +597,11 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-28T07:39:39.903Z",
-      "note": "The 95-item inventory now maps 75 entries to fixtures, three to input scripts and three to the trace harness. Fourteen still have no direct check. A mapped test is not live gameplay approval.",
-      "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
-      "proof": "docs/MECHANIC-COVERAGE.md"
+      "at": "2026-12-29T02:59:34.889Z",
+      "note": "82 map to fixtures, three to scripts and three to the trace harness. Seven still lack direct checks. The newly mapped throw and multi-hit tests ran with synthetic inputs.",
+      "revision": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "proof": "docs/mechanics.tsv",
+      "milestone": "fixture"
     },
     "storage-fixture": {
       "state": "pass",
@@ -961,11 +962,11 @@
     },
     "te-replays": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
-      "proof": "tests/host/menu_bridge.cpp",
+      "at": "2026-12-29T02:59:34.889Z",
+      "revision": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "proof": "tests/modes/stage_restore.cpp",
       "milestone": "integration",
-      "note": "A simulated host saved two games, started playback, isolated live input and returned to the browser. Related tests covered a full store, retry and a 300-frame toy replay. Cross-process retail playback remains open."
+      "note": "300 frames matched across Windows processes with atomic file creation, retry, conflict and damage checks. Confirmed pads matched after network rewinds. Live gameplay playback remains open."
     },
     "menu-navigation": {
       "at": "2026-12-28T02:48:37.954Z",
@@ -2014,11 +2015,11 @@
     },
     "input-latency": {
       "state": "active",
-      "at": "2026-12-28T03:33:51.199Z",
-      "note": "Host markers now separate each seat and source from read completion to step start, step end and accepted presentation return. Synthetic tests exclude failed reads and repeated pictures. The physical input-to-display comparison remains open.",
-      "revision": "485a6f56b0745e52c4e269fefd43fb11d6e29e66",
-      "proof": "tests/driver/play_pads.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T02:59:34.889Z",
+      "note": "Two simulated ports produced four distinct first draws and matched 56 restored rows over eight seven-frame replays. Tested disconnects and rejected pictures. Hardware latency and scanout remain open.",
+      "revision": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "proof": "tests/rollback/input_path.cpp",
+      "milestone": "integration"
     },
     "attack-timing": {
       "state": "active",
@@ -4445,6 +4446,54 @@
       "source": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
       "name": "Hero · Locate the first missed deadline",
       "note": "Across 240 partial checkpoint trials, eight missed 12 ms during restore, 155 during the first step and 77 during the second. None met the seven-step deadline."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "input-latency",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Trace controller reads through the driver",
+      "note": "Two simulated ports produced four distinct first draws and matched 56 restored rows over eight seven-frame replays. Tested disconnects and rejected pictures. Hardware latency and scanout remain open."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Reconcile the 95 mechanics",
+      "note": "82 map to fixtures, three to scripts and three to the trace harness. Seven still lack direct checks. The newly mapped throw and multi-hit tests ran with synthetic inputs."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "te-replays",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Save a two-player replay and restart",
+      "note": "300 frames matched across Windows processes with atomic file creation, retry, conflict and damage checks. Confirmed pads matched after network rewinds. Live gameplay playback remains open."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "legacy-direct",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Resolve a private singles invitation",
+      "note": "The host resolved two stocks and five minutes with approved stage pairs, then rejected stock, timer, profile, stage, rules and content mismatches. Guest rules and cross-client play remain open."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "fighter-diddy-kong",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Decode landing flags at command boundaries",
+      "note": "154 of 290 scripts decoded through the end. Three had a set with no clear in that script. Six timing or flag cases still need gameplay evidence."
+    },
+    {
+      "at": "2026-12-29T02:59:34.889Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "name": "Hero · Pair graphics state with network restores",
+      "note": "The simulated session passed 8 graphics and 8 headless corrections, caught 4 failed restores and 4 transient desyncs. Actual Vulkan output and match speed remain open."
     }
   ]
 }

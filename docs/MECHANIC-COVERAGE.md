@@ -6,7 +6,7 @@ Run `python -B tools/mechanic_coverage.py` and `python -B tests/test_mechanic_co
 
 | Evidence | What was found |
 | --- | --- |
-| fixture | A C++ function and a source anchor in its body. Cases use tests/game unless marked rollback. Several checks can share one narrow assertion. |
+| fixture | A C++ function and a source anchor in its body. Cases use tests/game unless marked host or rollback. Several checks can share one narrow assertion. |
 | script | An input route in tests/game/scripts.py. Section 10 also requires 14 route templates, including separate pivot, RAR, B-reverse, wavebounce and DACUS routes. |
 | harness | A named trace-comparison regression in tests/game/test_motion.py. |
 | gap | No sufficiently direct case identified here. This includes decisions that need a person. |
@@ -14,6 +14,8 @@ Run `python -B tools/mechanic_coverage.py` and `python -B tests/test_mechanic_co
 The checker looks for source text. It cannot establish that an assertion runs or covers every behavior. Exit zero means a structurally complete inventory, even with known gaps. Keep mechanic-coverage open until an independent review resolves those gaps.
 
 ## Rules to preserve during review
+
+The current map has 82 fixture links, three scripts and three harness links. Seven checks still lack a direct test. Five require observed move behavior (timing, hitboxes, damage and angles, grab and throw, and specials). Hero must also judge pivot feel and compare stock and Legacy defense. The paired control test supplies two impacts. The throw test supplies release speeds. Neither observes an actual collision.
 
 - Default to Legacy. Vanilla must bypass the changes. Check the zero-frame default and independent 0 to 10 frame settings. Test automatic landing reduction, manual timing per player, red misses, green success and unchanged genuine autocancel landings.
 - Keep PM-style DACUS at the proposed two-frame boundary pending feel review. Test turns and special momentum in both directions, including early, held, expired and excluded inputs. Verify every approved special separately before declaring roster coverage.

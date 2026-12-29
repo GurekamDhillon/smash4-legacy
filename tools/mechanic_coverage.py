@@ -42,7 +42,7 @@ def check_case(root, kind, case, anchor):
         require(anchor in ('yield Case("'+case+'"', 'yield Case(f"'+case+'"') and
                 any(line.lstrip().startswith(anchor) for line in src.splitlines()), "missing route")
         return
-    require(re.fullmatch(r"(?:rollback/)?[a-z_]+\.[a-z_]+", case), "invalid case name")
+    require(re.fullmatch(r"(?:(?:rollback|host)/)?[a-z_]+\.[a-z_]+", case), "invalid case name")
     file, name = case.split(".")
     if kind == "harness":
         require(file == "test_motion" and anchor == "def "+name+"(" and name.startswith("test_"),
@@ -51,7 +51,7 @@ def check_case(root, kind, case, anchor):
         require(any(line.lstrip().startswith(anchor) for line in src.splitlines()), "missing harness")
         return
     require(kind == "fixture", "unknown evidence type")
-    folder = root / "tests" if file.startswith("rollback/") else tests
+    folder = root / "tests" if "/" in file else tests
     source = (folder / (file+".cpp")).read_text(encoding="utf8")
     # Mask comments and ordinary literals BEFORE extracting the function:
     # an entire /* ... */ fixture could otherwise count as a live test.

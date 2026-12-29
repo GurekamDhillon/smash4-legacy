@@ -22,7 +22,15 @@ Pads are stored as the eight bytes that already go over the network, so record t
   got to the same place.
 - **Vanilla** never touches the folder.
 
-## Host hook needed
+## Host integration
+
+[The modes adapter](../../game/modes/replay.h) supplies a disk store and confirmed input collector. The visible player still needs to call it. Choose a private, dedicated Legacy directory on a filesystem supporting hard links. The store closes each temporary file before publishing it under a new name. If storage is unavailable, retain the menu and retry with `save_previous`.
+
+1. Start a `modes::ConfirmedReplay` from the validated stage run and canonical match settings. Include content identity, both fighters, settings, save identity and initial clock. Use the same build as the menu. Keep private device names and credentials out of that payload.
+2. Only in the live Legacy match observer, call `confirm(f.number, f.pads, f.hashes.memory)` on each confirmed frame from `DriverMatch`. Stop collecting on failure. Discard a desynchronized or aborted match.
+3. After both sides agree on the end frame, pass the result of `finish(final_frame)` to `Replays::finished` if present. During playback use `replay_settings(stage, match)` with the independently reconstructed start state and require an exact match. Never feed playback into the recorder.
+
+Run `python -B tests/modes/run.py` to check two processes using synthetic inputs. Its terminal value checks the input sequence only. The session test `checkpoint_match` checks that both confirmed pads reflect the corrected timeline through rematch.
 
 | When | Call |
 |---|---|

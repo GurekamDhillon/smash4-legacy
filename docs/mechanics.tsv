@@ -61,4 +61,6 @@ landing-fixture manual-l-cancel	fixture	roster_pairs.run	manual && !hit ? full	M
 l-cancel-feedback	fixture	l_cancel.feedback_and_rollback	left.flash() == (scale ? green	Green success and red miss after restore
 asdi-floor amsah-tech	fixture	amsah.verify	f.defense.contact->action == (r.success ? tech::Action::InPlace : tech::Action::MissFloor)	Down shift and tech with host-supplied contact, real floor handling open
 slideoff	fixture	support.slideoff	f.hitstun_ticks == stun-t	Ordinary hitstun across synthetic support loss, live transitions unverified
-multihit-defense throw-launch defense-ab	gap	-	-	Escape balance, throw steering and playtest review
+multihit-defense	fixture	host/peer_controls.defense	CHECK(result[5][slot].impact->knockback == 120 && result[5][slot].impact->hitlag == 12)	Second impact and SDI reset through paired controls. Live linking hitboxes and escape balance open
+throw-launch	fixture	throw_launch.verify	CHECK(std::abs(o.launch->y + speed * std::sin(angle)) < 1.e-5)	Two supplied speeds and both seats. Actual grabs, percent dependence and first tumble open
+defense-ab	gap	-	-	Stock and Legacy playtest review
