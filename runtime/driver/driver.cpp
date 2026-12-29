@@ -53,6 +53,15 @@ void capture() {
   captures.push_back({number, drawn, heard});
   while (captures.size() > MOST_CAPTURES) captures.pop_front();
 }
+void capture_window_start() {
+  if (!started) return;
+  // Forget both halves of the history. Keep the shadow and dirty map
+  // intact so save still refreshes every changed page and thread. There
+  // is no predecessor to receive an unused copy of its old dirty pages.
+  captures.clear();
+  state::forget();
+  capture();
+}
 bool restore(uint64_t frame) {
   return restore(frame, nullptr, nullptr);
 }

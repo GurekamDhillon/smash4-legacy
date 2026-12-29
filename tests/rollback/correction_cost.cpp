@@ -119,7 +119,9 @@ void window(const driver::Script& script, unsigned repeats, bool hold) {
     const auto previous = hold ? script.at(first - 1) : driver::Pads{};
     std::array<driver::Pads,count> pads;
     std::array<Point,count> oracle;
-    driver::capture();
+    // The caller already restored any overlap. All remaining starts are
+    // later. Preserve the full capture chains inside both branches below.
+    driver::capture_window_start();
     for (size_t n = 0; n < count; ++n) {
         pads[n] = script.at(first+n);
         checked_step(pads[n]);

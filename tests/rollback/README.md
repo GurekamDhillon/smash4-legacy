@@ -1,7 +1,38 @@
 # Hero's rollback and host checks
 
-These tests use Seimy's synthetic two-player driver game. The real match, device
-latency, rendering, live online play and release decisions remain open.
+The default suite uses Seimy's synthetic two-player driver game. Full-title
+checks require private local data. Neither replaces tests on real controllers
+and independent PCs.
+
+## Independent fighter inputs on the full title
+
+Use a clean Release build and an empty, ignored directory under `private/`.
+Run `verify.py` with the complete extracted game parent, the generated image,
+the matching binary directory and `tools/native-preview/GamePad-Pro.txt`.
+Use `--from-frame 3000 --frames 120 --evidence private/seats/replay`.
+Separately run the same headless executable with that game, image and script
+from tick zero with `--frames 3126 --log private/seats/repeat1/title.txt`.
+Create the repeat1 folder first. Keep the default clock and Vanilla rules.
+
+After those baselines agree, run the following from the repository root.
+Replace the three uppercase paths with your local files and directory.
+
+```text
+python -B tests/rollback/capture_seats.py private/seats --binary HEADLESS --image IMAGE --game GAME_PARENT
+python -B tests/rollback/review_seats.py private/seats
+```
+
+The first command runs neutral, P1 right and P2 left serially. Each uses a
+fresh working directory. Rerun after interruption to resume. Completed seats
+must still pass review and match the executable, image and reference hashes.
+Keep failed attempts for inspection. Start a separate directory after changing
+the title installation or build. The second command only reads evidence.
+
+Inspect frame 3006 on both screens. Identify each fighter, direction and the
+unchanged opponent relative to the stage. Check the replay endpoint after
+seven steps. A changed hash alone cannot identify a fighter. These sampled
+CPU images cannot establish continuous rendering, hardware latency or a
+finished match. Keep recordings, pictures, logs and game data local.
 
 ## Older x64 processors
 

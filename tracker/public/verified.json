@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T10:31:43.741Z",
+  "updated": "2026-12-29T10:50:26.462Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -5210,6 +5210,22 @@
       "source": "bc33ef51469633952b404fdeac35bdb87c687630",
       "name": "Hero · Verify both controller slots in a full-title fight",
       "note": "Full US match on 75 m. Three isolated runs agreed before frame 3000. P1 right moved only Luigi, P2 left moved only Meta Knight. At frame 3006 each active tag moved about 11 or 14 GamePad pixels. The other tag stayed within one pixel. Both displays agreed. Each seven-step replay matched its original memory, threads, drawing and sound endpoint. Scripted inputs only."
+    },
+    {
+      "at": "2026-12-29T10:50:26.462Z",
+      "id": "rewind-windows",
+      "author": "Hero",
+      "source": "0182a011285356aea0183276a7983dbde2bf1218",
+      "name": "Hero · Discard obsolete undo pages between independent trial windows",
+      "note": "10,000 synthetic corrections matched after 70,000 predicted steps. Six missed the budget. Another 32 overlapping windows checked 224 corrected frames against the baseline. Live peer history is unchanged. Separate counted runs removed 737,206,272 bytes of obsolete undo copies with zero differences. No wall-time speedup established."
+    },
+    {
+      "at": "2026-12-29T10:50:26.462Z",
+      "id": "match-input",
+      "author": "Hero",
+      "source": "8cb3a5cec47fc94901e12ab3dedb2d7881b1a806",
+      "name": "Hero · Resume the next unfinished controller test",
+      "note": "The new runner rechecks the image, executable and completed captures before skipping a launch. Synthetic interruption and stale-input checks passed. The original full-title three-seat report still matches byte for byte. No extra gameplay credit."
     }
   ]
 }

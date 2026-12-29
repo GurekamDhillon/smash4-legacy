@@ -15,7 +15,7 @@ static bool window(const driver::Script& script, const Plan& plan) {
     const auto f = driver::frame();
     std::array<driver::Pads, 7> pads;
     for (size_t k = 0; k < pads.size(); ++k) pads[k] = script.at(f+k);
-    driver::capture();
+    driver::capture_window_start();
     auto advance = [](const auto& inputs) {
         for (const auto& input : inputs)
             if (driver::step(input) != driver::Step::Done) return false;

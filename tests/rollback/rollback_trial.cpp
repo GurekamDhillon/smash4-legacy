@@ -144,7 +144,7 @@ void run(const Trace& t, const std::vector<Pads>& inputs) {
     for (size_t i = 0; i < t.count; ++i) {
         const Frame f = t.from + i;
         if (driver::frame() != f) fail(f, "start", "frame");
-        if (i) driver::capture(); // The initial capture survives both probes.
+        if (i) driver::capture_window_start(); // The initial capture survives both probes.
         const uint32_t before = driver::pictures();
         for (unsigned k = 0; k < depth; ++k) {
             check_step(f + k, "predict", driver::step(predict(inputs[i + k], 1)));
