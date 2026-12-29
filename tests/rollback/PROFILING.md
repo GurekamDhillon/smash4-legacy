@@ -347,3 +347,25 @@ Use `at_or_over_12` for the threshold because printed times are rounded.
 Hash comparisons, the wrong-input run and the straight reference stay
 outside the timed interval. Repeated pairs reuse one capture and reference
 at that frame and do not count as additional independent confirmations.
+
+### Four-argument paired transfers on Windows x64
+
+Use a separate optimized build with `-DS4_LOCAL_PSQ_ZERO=ON` and all
+other local CPU experiments off. The revision ends in `-psq00` and the
+build records `local-psq-zero`. Keep the compiler, floating-point flags,
+return checks, page digest mode and generated inputs identical in both
+builds. Run `python -B tests/oracle/test_inline_psq.py -v` with Clang on
+PATH first. A skipped test provides no evidence.
+
+The experiment changes eight profiled translation units. When both
+instruction operands W and I are zero, four arguments fit in registers
+on the Windows x64 ABI. The guest can still change GQR0. The helper
+reads the current type on each call and uses the ordinary path for
+quantized transfers and accesses outside the contiguous RAM span.
+Both 32-bit stores retain their ordering and existing page tracking.
+
+Check the full route against an independent reference before comparing
+timings in A/B/B/A order. On the original local full-scan diagnostic,
+1,920 reference points agreed. The candidate reduced median restore plus
+seven steps by 11.18% across 120 pairs but its maximum increased 1.275%.
+All 240 corrections missed the budget. Keep this option off by default.

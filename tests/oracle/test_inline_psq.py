@@ -10,9 +10,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@unittest.skipUnless(shutil.which("clang++"), "put clang++ on PATH for native transfers")
 class InlinePSQ(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("clang++"), "put clang++ on PATH for native transfers")
     def test_differential(self):
+        self.check_candidate("inline_psq", ["-DS4_LOCAL_STEP_MATH", "-DS4_LOCAL_INLINE_PSQ"])
+
+    def test_four_argument_dispatch(self):
+        self.check_candidate("psq_zero", ["-DS4_LOCAL_PSQ_ZERO"], "diagnostics/psq_zero.cpp")
+
+    def check_candidate(self, name, definitions, helper=None):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)
             opts = dict(cwd=td, timeout=90, check=True, stdin=subprocess.DEVNULL,
@@ -25,10 +31,14 @@ class InlinePSQ(unittest.TestCase):
             runtime = path / "scalar.obj"
             subprocess.run([*flags, "-c", ROOT / "runtime/ppc/ppc_runtime.cpp",
                             "-o", runtime], **opts)
-            binary = path / "inline_psq.exe"
-            subprocess.run([*flags, "-DS4_LOCAL_STEP_MATH", "-DS4_LOCAL_INLINE_PSQ",
-                            Path(__file__).resolve().with_name("inline_psq.cpp"),
-                            runtime, "-o", binary], **opts)
+            objects = [runtime]
+            if helper:
+                objects.append(path / "specialized.obj")
+                subprocess.run([*flags, "-c", ROOT / "runtime/ppc" / helper,
+                                "-o", objects[-1]], **opts)
+            binary = path / (name + ".exe")
+            subprocess.run([*flags, *definitions, Path(__file__).resolve().with_name(name + ".cpp"),
+                            *objects, "-o", binary], **opts)
             subprocess.run([binary], **opts)
 
 
