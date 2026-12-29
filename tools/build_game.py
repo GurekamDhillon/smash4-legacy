@@ -2,6 +2,7 @@
 
     python tools/build_game.py --game "D:/games/Smash 4.wua"                 # all steps; carries on where it left off
     python tools/build_game.py --game "D:/games/extracted" --boot-build     # matching base and update folders
+    python tools/build_game.py --game "D:/games/Smash 4.wua" --folder private/complete --full-route-build
     python tools/build_game.py --rpx "D:/update/code/cross_f.rpx" --build-only
     python tools/build_game.py --game ... --regenerate                       # force C++ generation
     python tools/build_game.py --game ... --script input.txt --frames 3600   # with another input script
@@ -255,10 +256,17 @@ def main():
     ap.add_argument("--jobs", type=int, default=0)
     ap.add_argument("--folder", type=pathlib.Path, default=ROOT / "private")
     ap.add_argument("--build-only", action="store_true", help="stop after compiling (Task 5)")
+    ap.add_argument("--full-route-build", action="store_true",
+                    help="build headless, rollback_trial and correction_cost together for full_route.py "
+                         "in Release mode, implies --build-only")
     ap.add_argument("--fast", action="store_true", help="without the check for wrong returns")
     ap.add_argument("--other-file", action="store_true", help="for tests: accept a program that is not the target")
     ap.add_argument("--clean", action="store_true")
     args = ap.parse_args()
+    if args.full_route_build:
+        if args.boot_build or args.clean or args.script:
+            ap.error("--full-route-build cannot be combined with --boot-build, --clean or --script")
+        args.build_only = True
     step_math = args.local_step_math or args.local_single_transfer
     local_cpu = args.local_hot_units or step_math
     if args.legacy_cpu and local_cpu:
@@ -304,6 +312,8 @@ def main():
     ownership(p, made, False)
     jobs = args.jobs or max(1, min((os.cpu_count() or 2) - 1, int(memory_gb() / 1.5)))
     revision = (git("rev-parse", "HEAD") or "unknown") + ("-changed" if git("status", "--porcelain", "--untracked-files=no") else "")
+    if args.full_route_build and revision.startswith("unknown"):
+        raise Failed("full_route.py requires a known revision. Build from a Git checkout.")
     report = {"Date": datetime.date.today().isoformat(), "Revision": revision, "Platform": sys.platform, "Jobs": jobs}
     report["Scope"] = "other file" if args.other_file else "target update"
     report["Input"] = "RPX only" if args.rpx else "extracted titles" if args.game.is_dir() else "archive"
@@ -350,13 +360,21 @@ def main():
                 "-DS4_SOURCE_SLOTS=" + ("ON" if args.source_slots else "OFF"),
                 "-DS4_CHECK_RETURNS=" + ("OFF" if args.fast else "ON")], logs / "configure.txt"):
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))
-        # Only link the requested game. Each fixture program would link a
-        # second copy of every generated object in a full build.
-        if run(["cmake", "--build", game, "-j", jobs, "--target", "headless", "--", "-k", "0"], logs / "compile.txt"):
+        # Share one configured object graph. Each additional runner links a
+        # full copy of the game, so only request these for the owner check.
+        targets = ["headless"]
+        if args.full_route_build:
+            targets.extend(["rollback_trial", "correction_cost"])
+            report["Requested targets"] = ", ".join(targets)
+        if run(["cmake", "--build", game, "-j", jobs, "--target", *targets, "--", "-k", "0"], logs / "compile.txt"):
             text = (logs / "compile.txt").read_text("utf-8", "replace")
             report["Files that do not compile"] = len(re.findall(r"^FAILED: ", text, re.M))
             errors = [line for line in text.splitlines() if "error:" in line][:10]
             raise Failed("it does not all compile:\n" + "\n".join(errors or [tail(logs / "compile.txt")]))
+        if args.full_route_build:
+            for artifact in [gen / "image.bin", *(game / (name + EXE) for name in targets)]:
+                if not artifact.is_file() or not artifact.stat().st_size:
+                    raise Failed("missing or empty full-route output: " + artifact.name)
         report["Compiled"] = "all %s files, linked" % facts.get("files")
         if args.source_slots:
             report["Source slots"] = "checked and linked"

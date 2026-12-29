@@ -157,6 +157,21 @@ reference, floating-point flags, return checks and page-digest mode.
 Do not compare different revisions without explicitly checking the same
 input and all reference rows.
 
+For a load-only experiment, define `S4_LOCAL_INLINE_PSQ` alongside
+`S4_LOCAL_STEP_MATH` on a selected generated unit only. Run
+`python tests/oracle/test_inline_psq.py -v` with clang++ on PATH.
+The SSE2 path converts two finite singles from ordinary RAM together.
+Special values and mapped accesses still use the original helper.
+
+Four profiled runs on the partial installation matched 1,920 points.
+Median restore plus seven was 63.89 ms (candidate), 68.71 ms (control),
+57.05 ms (control) and 65.47 ms (candidate). The candidate used fewer
+cycles in 60 of 120 matched pairs. Median paired cycle change went from
+−9.03% to +6.09% when run order reversed. Leave this option disabled.
+Of 240 corrections, one missed budget on restore, 67 on the first
+step and 172 on the second. None reached step three within budget.
+These measurements do not establish full-match performance.
+
 Run the three fast-path tests from the root, then repeat the diagnostic
 without the step profiler in both orders on the same route.
 
@@ -182,6 +197,10 @@ private/transfer.exe
   not repair the undo map or bring never-marked pages into the digest.
   WATCH_VERIFY compares the result with FULL on every call. Verification
   fails if tracking is unavailable, and the timer rejects fallback runs.
+  The first hash of a newly marked page can now populate the WATCH cache
+  before capture. The rollback dirty bit stays set until capture. Run
+  `python tests/sched/hash_checks.py` on Windows to exercise a repeated
+  hash, an intervening write and undo against the independent scan.
   Always exercise WATCH_VERIFY on the same route before timing WATCH.
 
 `tools/build_game.py --page-digests full|verify|cached|watch|watch_verify` selects the same

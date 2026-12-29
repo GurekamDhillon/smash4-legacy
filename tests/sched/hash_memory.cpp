@@ -55,6 +55,9 @@ namespace ppc {
 alignas(64) uint8_t g_dirty[PAGE_COUNT];
 [[noreturn]] void fatal(Context&,const char*,uint32_t) { std::abort(); }
 }
+#ifdef S4_TEST_DIGEST_COUNTS
+namespace state { extern uint64_t digest_page_reads; }
+#endif
 
 namespace {
 // Scan every page in the test's address range, independent of dirty flags and cache.
@@ -164,6 +167,35 @@ void differential() {
   std::printf("PASS %d differential states, repeated hash and dirty bitmap\n",checked);
 }
 #if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
+void first_mark_before_capture() {
+  check(state::init());
+  state::keep(2);
+  state::save(0);
+  // OS tracking alone cannot enroll a never-marked page in the hash.
+  ppc::g_memory[65*page]=39;
+  check(state::hash_memory()==0);
+  ppc::g_memory[65*page]=0;
+  auto* bytes=ppc::span(64*page,page,true);
+  check(bytes!=nullptr);
+#ifdef S4_TEST_DIGEST_COUNTS
+  const auto before=state::digest_page_reads;
+#endif
+  for (uint8_t value : {0,19,0,37}) {
+    bytes[page-1]=value; // same retained pointer, no new dirty mark
+    verify();             // two consecutive hashes, only one fresh page read
+    check(ppc::g_dirty[64]==1);
+  }
+  state::save(1);
+  check(!ppc::g_dirty[64] && state::stats.pages_saved==1);
+  verify();
+#ifdef S4_TEST_DIGEST_COUNTS
+  check(state::digest_page_reads-before==4);
+#endif
+  check(state::load(0) && !bytes[page-1]);
+  verify();
+  std::puts("PASS first marked page before capture, repeated hashes and undo");
+}
+
 void dirty_capture_roundtrip() {
   check(state::init());
   state::keep(3);
@@ -427,6 +459,7 @@ int main(int argc,char** argv) {
   distinct_restore();
   restored_ranges();
 #if defined(S4_WATCH_PAGE_DIGESTS) || (!defined(S4_CACHE_PAGE_DIGESTS) && !defined(S4_VERIFY_PAGE_DIGESTS))
+  first_mark_before_capture();
   unmarked_roundtrip();
   dirty_capture_roundtrip();
 #endif

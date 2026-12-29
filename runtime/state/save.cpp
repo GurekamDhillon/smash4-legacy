@@ -243,27 +243,34 @@ bool load(uint64_t frame, RestoredRange emit, void* userdata) {
 }
 
 #if defined(S4_CACHE_PAGE_DIGESTS) || defined(S4_VERIFY_PAGE_DIGESTS) || defined(S4_WATCH_PAGE_DIGESTS)
+#ifdef S4_TEST_DIGEST_COUNTS
+uint64_t digest_page_reads;
+#endif
 static uint64_t hash_cached() {
   uint64_t h = 0;
   visit_pages<true>([&](uint32_t p) {
 #ifdef S4_WATCH_PAGE_DIGESTS
-    // WATCH invalidated written pages before this scan, even if already
-    // dirty for rollback. Leave first-use accounting to save/load.
-    const bool dirty = used[p] == Unused;
+    // An Unused page reaches this visitor only through its rollback dirty
+    // bit. Cache it immediately without clearing that bit. WATCH invalidates
+    // every later store, including those before the first capture.
+    constexpr bool cacheable = true;
 #else
-    const bool dirty = ppc::g_dirty[p] != 0;
+    const bool cacheable = ppc::g_dirty[p] == 0;
 #endif
-    if (!dirty && used[p] == Empty) return;
+    if (cacheable && used[p] == Empty) return;
     Digest value;
-    if (!dirty && used[p] == HasDigest) {
+    if (cacheable && used[p] == HasDigest) {
       value = digests[p];
     } else {
+#ifdef S4_TEST_DIGEST_COUNTS
+      ++digest_page_reads;
+#endif
       value = {{1, 2, 3, 4}};
       uint64_t any = 0;
       const uint8_t* at = ppc::g_memory + (size_t)p * PAGE;
       for (uint32_t i = 0; i < PAGE; i += 32)
         for (int k = 0; k < 4; ++k) { uint64_t x; std::memcpy(&x, at + i + k * 8, 8); any |= x; value.lane[k] = (value.lane[k] ^ x) * 0xFF51AFD7ED558CCDull; value.lane[k] ^= value.lane[k] >> 32; }
-      if (!dirty) {
+      if (cacheable) {
         used[p] = any ? HasDigest : Empty;
         if (any) digests[p] = value;
       }

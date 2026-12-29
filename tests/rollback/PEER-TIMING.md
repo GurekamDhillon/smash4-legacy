@@ -353,20 +353,42 @@ traces on the machine that owns them. The December 24 progress note
 records a v16 base with the v304 update on Seimy's machine. Confirm
 current availability locally. Never send the archive.
 
-1. Build `headless`, `rollback_trial` and `correction_cost` together from
-   the same reviewed revision in Release mode with profiling disabled.
-   Use the local image and build directory under `private/`.
-2. Confirm real two-player gameplay independently. Record the inclusive
-   reviewed range and evidence in the private review described by
-   `python tests/rollback/full_route.py --help`. The review must cover both
-   the last confirmation's six lookahead ticks and the sweep's eighth tick.
-   The normal run requires at least 10,006 reviewed frames. For an earlier
-   diagnostic only, use `--diagnostic` with a shorter reviewed range.
-3. Inspect the printed plan locally. Add `--run` only to execute a trusted
+1. From the reviewed Git checkout, use Python 3.11 or later and a local
+   complete US WUA or the parent of the extracted base and update folders.
+   This command builds `headless`, `rollback_trial` and `correction_cost`
+   together in Release mode with profiling disabled. It stops before replay.
+
+   ```text
+   python tools/build_game.py --game "<complete title>" --folder private/complete --full-route-build --jobs 2
+   ```
+
+2. Set the match timer to **at least three minutes** and record two active
+   players for at least 10,006 consecutive gameplay frames after GO at 60 Hz.
+   Keep both pads connected. Exclude pauses, menus, results and rematch
+   transitions. The two-minute preview pauses at frame 3190 and cannot
+   cover this range. The first 10,000 frames supply confirmations and the
+   remaining six supply lookahead. The sweep's eighth tick must also fall
+   inside the reviewed range. Have an independent reviewer confirm gameplay
+   and supply the inclusive range, hashes and local proof described by
+   `python tests/rollback/full_route.py --help`. A shorter independently
+   reviewed segment can be checked early with `--diagnostic`.
+3. Print the plan with a fresh output directory and inspect it locally.
+
+   ```text
+   python tests/rollback/full_route.py --game "<complete title>" --image private/complete/generated/image.bin --bin-dir private/complete/build/game --script private/inputs.txt --review private/review.json --out private/owner-01
+   ```
+
+   Add `--run` only to execute a trusted
    build. It runs two straight traces, a rewind trial and a six-window
    sweep. The analyzer uses `--straight-reference` with `--match-sweep`
    to check both fresh straight logs and the trial receipt against one
    another. It requires a full-route receipt and a matching revision.
+   Check `responsive_by_port` as well as the combined timing. Each pad has
+   30 chances to change state across six windows. A missing response is
+   reported as zero, even if the other player responded every time.
+   `both_players_responsive` means at least one changed prediction per pad.
+   It cannot establish fighter control or gameplay on its own. The two
+   miss counts distinguish slow simulation from restore plus simulation.
    Straight logs end in `complete` without a restore count. Keep the
    original restore footer requirement for independent restore checks.
    A WUA directory listing cannot prove a successful mount. A

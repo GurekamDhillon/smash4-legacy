@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T05:42:00.793Z",
+  "updated": "2026-12-29T05:59:48.310Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4859,6 +4859,30 @@
       "source": "04626782790c358ed46cc434f03c24662bd3163e",
       "name": "Hero · Locate the 12 ms failures in the partial title",
       "note": "All 1,920 register transfer reference checks agreed. All 240 corrections missed 12 ms. Three crossed at restore, 53 on step one and 184 on step two. The new timing probe passed its synthetic controls. No real match was measured."
+    },
+    {
+      "at": "2026-12-29T05:59:48.310Z",
+      "id": "rewind-windows",
+      "author": "Hero",
+      "source": "482d8b536fd1b61ec66edc6fe2a400cf1e6c6bb9",
+      "name": "Hero · Reuse watched pages before capture",
+      "note": "The Windows memory test passed five modes and ten missed-write controls. A repeated hash can reuse a newly marked page before capture. The test also checks overwrites and undo. Full scans remain the default."
+    },
+    {
+      "at": "2026-12-29T05:59:48.310Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "482d8b536fd1b61ec66edc6fe2a400cf1e6c6bb9",
+      "name": "Hero · Check both players separately",
+      "note": "The owner build can link all three runners together. Six windows now report response and missed budgets for each pad. A one-sided fixture correctly reports the inactive pad. 91 rollback and five build tests passed. Full-title proof remains open."
+    },
+    {
+      "at": "2026-12-29T05:59:48.310Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "482d8b536fd1b61ec66edc6fe2a400cf1e6c6bb9",
+      "name": "Hero · Reject a speed change that failed to repeat",
+      "note": "All 1,920 state comparisons matched across four profiled partial-title runs. All 240 corrections missed 12 ms by step two. Paired loads used fewer cycles in just 60 of 120 comparisons. Keep the experiment off. No verified real match yet."
     }
   ]
 }

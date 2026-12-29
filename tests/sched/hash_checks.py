@@ -24,7 +24,7 @@ if sys.platform == "win32":
     for mode in ("WATCH_VERIFY", "WATCH"):
         flags = ["-DS4_WATCH_PAGE_DIGESTS"]
         if mode == "WATCH_VERIFY":
-            flags.append("-DS4_VERIFY_PAGE_DIGESTS")
+            flags.extend(["-DS4_VERIFY_PAGE_DIGESTS", "-DS4_TEST_DIGEST_COUNTS"])
         MODES[mode] = (flags, "PASS write watch saw unmarked write")
 
 

@@ -95,6 +95,33 @@ class RouteTests(unittest.TestCase):
         self.assertIn("--evidence", launch.call_args.args[0])
         self.assertTrue(launch.call_args.kwargs["check"])
 
+    def windows(self, ports):
+        active = {p:dict(samples=4, distinct_starts=1, at_or_over_12=0,
+                         steps_alone_at_or_over_12=0, private=str(self.root)) for p in ports}
+        changed = 4*len(active)
+        return [dict(start=i, samples=10, changed=changed, inert=10-changed,
+                     responsive_by_port=active) for i in (21,28,31,36,44,67)]
+
+    def test_port_response_counts(self):
+        def check(rows, changed=24, misses=0):
+            return route.port_responses(dict(by_start=rows, changed=changed, inert=60-changed,
+                                             load_plus_seven_ms=dict(at_or_over_12=misses)))
+        rows = self.windows(["2"])
+        self.assertEqual(check(rows)["1"]["samples"],0)
+        self.assertEqual(check(rows)["2"]["samples"],24)
+        self.assertEqual(check(self.windows([]),0)["2"]["samples"],0)
+        for bad in [rows[1:], rows[:5]+rows[:1], self.windows(["3"]), [None]*6]:
+            with self.assertRaises(ValueError):
+                check(bad)
+        with self.assertRaises(ValueError):
+            check(rows, changed=25)
+        with self.assertRaises(ValueError):
+            check(rows, misses=37)
+        for bad in (dict(samples=6),dict(distinct_starts=True),dict(at_or_over_12=-1),
+                    dict(steps_alone_at_or_over_12=1),dict(at_or_over_12=1)):
+            with patch.dict(rows[0]["responsive_by_port"]["2"],bad), self.assertRaises(ValueError):
+                check(rows)
+
     def test_private_execution_and_bad_sweep(self):
         output = self.root / self.args.out
         self.plan()
@@ -110,6 +137,7 @@ class RouteTests(unittest.TestCase):
         summary = dict(reference_kind="straight-no-restores", partial=False, instrumented=False, revision_identified=True,
                        cross_revision=False, revision="abc", build="clang config=Release",
                        samples=60, compared_points=480, changed=48, inert=12,
+                       by_start=self.windows(["1","2"]),
                        load_plus_seven_ms=times(11,0), phase_ms={"seven":times(12,1),"full":times(15,2)})
 
         def run(argv, **options):
@@ -130,6 +158,8 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(result["trial_ms"]["max"],30)
             self.assertEqual(result["reference_kind"],"straight-no-restores")
             self.assertEqual((result["responsive_sweep"],result["inert_sweep"]),(48,12))
+            self.assertTrue(result["both_players_responsive"])
+            self.assertEqual(result["responsive_by_port"]["1"]["samples"],24)
             self.assertEqual(result["sweep_ms"]["at_or_over_12"],0)
             self.assertEqual(result["phase_ms"]["seven"]["at_or_over_12"],1)
             self.assertEqual(result["phase_ms"]["full"]["at_or_over_12"],2)
@@ -148,6 +178,14 @@ class RouteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"incomplete trial"):
                 route.execute(self.args)
             self.assertEqual(launched.call_count,16)
+            self.args.out = "private/one-responsive"
+            output = self.root / self.args.out
+            report["confirmed"] = 10000
+            with patch.dict(summary, changed=24, inert=36, by_start=self.windows(["1"])):
+                single = route.execute(self.args)
+                self.assertFalse(single["both_players_responsive"])
+                self.assertFalse(single["task7_accepted"])
+                self.assertEqual(single["responsive_by_port"]["2"]["samples"],0)
             for n, bad in enumerate((dict(changed_draws=0), dict(changed_draws=True),
                                      dict(changed_draws=10001), dict(load_plus_seven_ms=times(11,0)),
                                      dict(load_plus_seven_ms={"max":1}),
@@ -156,7 +194,7 @@ class RouteTests(unittest.TestCase):
                 output = self.root / self.args.out
                 with patch.dict(report, confirmed=10000, **bad), self.assertRaisesRegex(ValueError, "trial"):
                     route.execute(self.args)
-                self.assertEqual(launched.call_count, 17+n)
+                self.assertEqual(launched.call_count, 20+n)
 
     def test_separate_proof_cannot_alias_input(self):
         proof = self.root/"private/alias"
@@ -217,6 +255,7 @@ class RouteTests(unittest.TestCase):
                 read(parsed)
         sweep[0] = header
         self.assertEqual((result["samples"],result["compared_points"]),(60,480))
+        self.assertEqual(route.port_responses(result)["2"]["samples"],30)
         import contextlib
         import io
         import runpy
