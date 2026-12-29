@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T05:59:48.310Z",
+  "updated": "2026-12-29T06:10:25.211Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4883,6 +4883,30 @@
       "source": "482d8b536fd1b61ec66edc6fe2a400cf1e6c6bb9",
       "name": "Hero · Reject a speed change that failed to repeat",
       "note": "All 1,920 state comparisons matched across four profiled partial-title runs. All 240 corrections missed 12 ms by step two. Paired loads used fewer cycles in just 60 of 120 comparisons. Keep the experiment off. No verified real match yet."
+    },
+    {
+      "at": "2026-12-29T06:10:25.211Z",
+      "id": "rewind-output",
+      "author": "Hero",
+      "source": "cec011729fb8661527358326ef5d53a2a22961bc",
+      "name": "Hero · Fix leaked action bits across corrected frames",
+      "note": "Reproduced a stale action accumulator in the checkpoint match. Reset it on each simulated frame. The regression now passes for full corrections and redraw. All 18 native tests passed. Real output verification remains open."
+    },
+    {
+      "at": "2026-12-29T06:10:25.211Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "cec011729fb8661527358326ef5d53a2a22961bc",
+      "name": "Hero · Replay one recording across four delays",
+      "note": "All eight scripted peer runs agreed with the synthetic offline result. At 120 ms one way they replayed 229 frames using full ticks and 210 with early input in this run. This is a loopback result only."
+    },
+    {
+      "at": "2026-12-29T06:10:25.211Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "cec011729fb8661527358326ef5d53a2a22961bc",
+      "name": "Hero · Validate same-tick changes for both players",
+      "note": "The recording splitter keeps the final input for each player on a tick. 25 session tests passed, including detection of mismatches between delays, conflicting timing ranks and missing depth-seven samples. No independent PC or match approval."
     }
   ]
 }
