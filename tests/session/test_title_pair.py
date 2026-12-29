@@ -36,6 +36,11 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_refuse_silent_timing_fallback(self):
+        pair.check_tracking(b"startup complete", 1)
+        with self.assertRaisesRegex(RuntimeError, "slot 1 lost page tracking"):
+            pair.check_tracking(b"startup\nGuest write tracking unavailable, using full memory scans.\n", 1)
+
     def test_failure_only_returns_known_labels(self):
         reason = b"Peer simulation stopped. Timed out waiting for confirmed frames."
         self.assertEqual(pair.peer_failure(0, 6, b"private\n" + reason + b"\r\n"),

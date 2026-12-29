@@ -331,8 +331,14 @@ def delay_matrix(pair, *, overlap=False):
     return runs
 
 
+def check_tracking(stderr, slot):
+    check(b"Guest write tracking unavailable, using full memory scans." not in stderr,
+          f"slot {slot} lost page tracking, rerun timing with a known digest mode")
+
+
 async def ready(peer, slot):
     while line := await peer.stderr.readline():
+        check_tracking(line, slot)
         if line.rstrip(b"\r\n") == b"S4_TITLE_READY":
             return
         if b"no base game" in line:
@@ -394,6 +400,7 @@ async def run(cmds, frames, status="headless-title", startup=900):
         failures = []
         for i, (out, err) in enumerate(outputs):
             check(invite not in out + err, "unexpected private data in peer output")
+            check_tracking(err, i)
             if peers[i].returncode != 0:
                 failures.append(peer_failure(i, peers[i].returncode, err))
         check(not failures, ", ".join(failures))
