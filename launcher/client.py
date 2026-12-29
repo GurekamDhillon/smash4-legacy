@@ -71,17 +71,25 @@ def run(argv, *, data=None, timeout=180, cwd=ROOT):
     return proc.stdout.decode("utf-8", "replace")
 
 
-def check_outfit_trace(path):
-    """An ordinary startup or a truncated overlay log cannot confirm the diagnostic."""
-    failure = "The native log did not confirm a complete Legacy outfit startup diagnostic."
+def check_boot_trace(path, *, outfits=False):
+    """Check all 60 boot frames. Startup may legitimately have zero display swaps."""
+    scope = "Legacy outfit" if outfits else "common engine"
+    failure = f"The native log did not confirm a complete {scope} startup diagnostic."
     if not path.is_file() or path.stat().st_size > 65536:
         raise Unavailable(failure)
     lines = path.read_bytes().splitlines()
-    if (len(lines) != 12 + 60 + 1 or lines[:2] != [b"diagnostic Legacy outfit overlay", b"s4 frame log 1"]
-            or lines[8:10] != [b"from 0", b"frames 60"]
-            or lines[11] != b"frame pictures memory threads drawn heard" or lines[-1] != b"complete"):
+    if outfits:
+        if not lines or lines.pop(0) != b"diagnostic Legacy outfit overlay":
+            raise Unavailable(failure)
+    if (len(lines) != 11 + 60 + 1 or lines[0] != b"s4 frame log 1"
+            or any(not line.startswith(key + b" ") or not line[len(key)+1:].strip()
+                   for key, line in zip((b"revision", b"build", b"platform"), lines[1:4]))
+            or not re.fullmatch(rb"start_memory [0-9A-F]{16}", lines[4])
+            or not re.fullmatch(rb"script [0-9A-F]{16}", lines[5])
+            or lines[6:10] != [b"start_time 0", b"from 0", b"frames 60", b"system_functions_missing 0"]
+            or lines[10] != b"frame pictures memory threads drawn heard" or lines[-1] != b"complete"):
         raise Unavailable(failure)
-    for frame, row in enumerate(lines[12:-1]):
+    for frame, row in enumerate(lines[11:-1]):
         if not re.fullmatch(str(frame).encode() + rb" [0-9]+(?: [0-9A-F]{16}){4}", row):
             raise Unavailable(failure)
 
@@ -249,7 +257,7 @@ class Profile:
         folder = self.report("boot")
         (folder / "idle.txt").write_text("s4 input script 1\n0 1 gamecube none 0 0 0 0 0 0\n"
                                         "0 2 gamecube none 0 0 0 0 0 0\n", encoding="ascii")
-        command = [target.resolve(), "--image", image.resolve(), "--game", Path(game).resolve(),
+        command = [target.resolve(), "--profile", self.mode, "--image", image.resolve(), "--game", Path(game).resolve(),
                    "--frames", 60, "--script", "idle.txt", "--log", "frames.txt"]
         if outfits is not None:
             from .outfit_pack import build
@@ -260,14 +268,13 @@ class Profile:
                     summary = build(Path(outfits), pack, game=Path(game))
                 except ValueError as error:
                     raise Unavailable(f"Invalid Legacy outfit staging. {error}") from error
-                run([*command, "--profile", "legacy", "--legacy-outfits", pack,
+                run([*command, "--legacy-outfits", pack,
                      "--saves", pack.parent / "saves"], cwd=folder, timeout=240)
-                check_outfit_trace(folder / "frames.txt")
+                check_boot_trace(folder / "frames.txt", outfits=True)
             return (f"Legacy outfit diagnostic completed 60 frames. Validated {summary['fighters']} fighter(s) "
                     f"and {summary['tables']} tables. No costume selection, graphics or match verified.")
         run([*command, "--saves", child(self.directory, "saves").resolve()], cwd=folder, timeout=240)
-        if not (folder / "frames.txt").is_file():
-            raise Unavailable("No frame log was produced.")
+        check_boot_trace(folder / "frames.txt")
         return f"Common engine startup passed using the {self.mode.title()} save folder. No graphics or match verified."
 
 

@@ -101,15 +101,28 @@ class LauncherTests(unittest.TestCase):
         image.touch()
         title = self.store / "sample.wua"
         title.touch()
+        header = ["s4 frame log 1", "revision abc", "build fixture", "platform test",
+                  "start_memory 0123456789ABCDEF", "script 0123456789ABCDEF",
+                  "start_time 0", "from 0", "frames 60", "system_functions_missing 0",
+                  "frame pictures memory threads drawn heard"]
+        trace = header + [f"{f} 0" + " 0123456789ABCDEF" * 4 for f in range(60)] + ["complete"]
         for p in (self.legacy, self.stock):
             def fake(args, cwd, **kw):
+                self.assertEqual(args.count("--profile"), 1)
+                self.assertEqual(args[args.index("--profile")+1], p.mode)
                 self.assertEqual(args[args.index("--saves")+1], (p.directory/"saves").resolve())
                 self.assertTrue(cwd.is_relative_to(p.directory))
                 self.assertNotIn("--probe-update-only",args)
                 self.assertNotIn("--mod",args)
                 self.assertNotIn("--legacy-outfits", args)
-                (cwd/"frames.txt").write_text("fixture")
+                (cwd/"frames.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
             with patch.object(client, "run", fake):
+                for lines in ([], trace[:-1], trace[:-2] + [trace[-3], "complete"],
+                              ["diagnostic Legacy outfit overlay", *trace],
+                              trace[:9] + ["system_functions_missing 1"] + trace[10:]):
+                    with self.assertRaises(Unavailable):
+                        p.boot(title, self.store)
+                lines = trace
                 self.assertIn("No graphics",p.boot(title,self.store))
 
     def test_outfits_are_one_private_boot_only(self):
@@ -128,7 +141,8 @@ class LauncherTests(unittest.TestCase):
         staging(root)
         folders = []
         header = ["diagnostic Legacy outfit overlay", "s4 frame log 1", "revision abc", "build fixture",
-                  "platform test", "start_memory 0", "script 0", "start_time 0", "from 0", "frames 60",
+                  "platform test", "start_memory 0123456789ABCDEF", "script 0123456789ABCDEF",
+                  "start_time 0", "from 0", "frames 60",
                   "system_functions_missing 0", "frame pictures memory threads drawn heard"]
         trace = header + [f"{f} 1" + " 0123456789ABCDEF" * 4 for f in range(60)] + ["complete"]
 

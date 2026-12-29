@@ -1,0 +1,146 @@
+"""Audit linked aerial scripts between extracted USA base v16 and update v304.
+
+python -B tools/aerial_revision.py --game BASE --update UPDATE --reference ZSS_FINISH
+Optionally add --report private/air-revisions.json for per-action findings.
+Compare the body script, motion table and signed fields, not clip timing or
+gameplay. An absent clear in both versions is still a review, never a pass.
+"""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import json
+from pathlib import Path
+import struct
+import zlib
+
+import base_readiness as ready
+import hero_moves as moves
+from dump import Dump, index, key
+from hero_moves import need
+
+
+class Original(Dump):
+    """Read through v16's own embedded index, never the overlaid resource."""
+    def __init__(self, root):
+        need(ready._embedded_resource(root), "missing embedded resource")
+        self.base = self.patch = root / "content"
+        self.region, self.layers = "", []
+        data = (self.base / "ls").read_bytes()
+        self.base_files = {k: (at, size, part) for k, at, size, part in struct.iter_unpack("<IIIHxx", data[8:])}
+        need(len(self.base_files)*16 + 8 == len(data), "ambiguous archive directory")
+        at, size, part = self.base_files[key("resource")]
+        need(128 < size <= 8 << 20 and part in (0, 1), "invalid embedded index")
+        with (self.base / f"dt0{part}").open("rb") as stream:
+            stream.seek(at)
+            raw = stream.read(size)
+        need(len(raw) == size and struct.unpack_from("<I", raw, 28)[0] <= 32 << 20, "bad index length")
+        self.files = index(raw)
+
+    def package(self, path):
+        archive, start, end = super().package(path)
+        need(archive in (self.base/"dt00", self.base/"dt01") and start is not None
+             and end <= archive.stat().st_size, "base package not in native archives")
+        return archive, start, end
+
+
+def actions(view, actor):
+    body = f"fighter/{actor}/script/animcmd/body/"
+
+    def read(path):
+        _, stored, full, _ = view.files[path]
+        need(0 < stored <= 8 << 20 and 0 < full <= 8 << 20, "bad aerial resource size")
+        return view.read(path)
+
+    motion = read(body+"motion.mtable")
+    params = read(f"param/fighter/fighter_param_vl_{actor}.bin")
+    need(moves.roster.aligned_params(params, motion), "misaligned signed fields")
+    ids = [k for k, in struct.iter_unpack(">I", motion)]
+    scripts = moves.scripts(read(body+"game.bin"))
+    result = {}
+    for side in moves.SIDES:
+        attack, landing = [zlib.crc32((name+"air"+side).encode("ascii")) for name in ("attack", "landing")]
+        need(ids.count(attack) == ids.count(landing) == 1 and attack in scripts, "unlinked motion")
+        offset = 14+12*ids.index(attack)
+        fields = struct.unpack("6b", params[offset:offset+12:2])
+        script, land = scripts[attack], scripts.get(landing)
+        trace = {}
+        events = moves.flag13_commands(script, diagnostic=trace)
+        checks = dict(signature=moves.signature(script), field_2=fields[2], commands=events,
+                      landing=moves.signature(land) if land is not None else "absent")
+        if trace:
+            checks["incomplete"] = trace
+        result[side] = (script, land, fields, checks)
+    return result
+
+
+def compare(original, current):
+    script, land, fields, check = current
+    row = dict(update=check, review=check["signature"] != "paired" or fields[2] <= 0)
+    if original is not None:
+        old, landing, params, before = original
+        row.update(base=before, same_attack=script == old, same_landing=land == landing,
+                   same_fields=fields == params, same_diagnostic=before == check)
+    return row
+
+
+def audit(base, update, ref):
+    for folder, kind, version in ((base, "base", 16), (update, "update", 304)):
+        need(ready._title(folder) == (ready.TITLE_IDS[kind], version), "wrong title or version")
+    need(ready._matching_update(update/"code/cross_f.rpx"), "wrong update program")
+    original, current = Original(base), Dump(base, update)
+    ab = moves.bindings
+    body = ab.BODY+"/game.bin"
+    reference = ab.read(ref/"references/source-contracts-update"/body)
+    need(current.read(body.removeprefix("data/")) == reference, "different reference revision")
+    commands = moves.scripts(reference)
+    labels = ab.load_reports(ref/"reports")[ab.COMMANDS]
+    for side in ("n", "f", "b", "hi"):
+        crc = zlib.crc32(("attackair"+side).encode("ascii"))
+        row, = (r for r in labels if r["file"] == body and r["hash"] == crc)
+        moves.verify_flag_reference(commands[crc], row["commands"])
+
+    rows = []
+    for actor in moves.roster.outfits.NAMES:
+        path = f"fighter/{actor}/script/animcmd/body/game.bin"
+        need(current.package(path)[0].is_relative_to(current.patch), "not an independent update script")
+        dlc = actor in moves.roster.DLC
+        need((path not in original.files) == dlc, "unexpected base roster")
+        old = None if dlc else actions(original, actor)
+        new = actions(current, actor)
+        for side in moves.SIDES:
+            row = compare(None if dlc else old[side], new[side])
+            rows.append(dict(actor=actor, side=side, **row))
+    shared = [r for r in rows if "base" in r]
+    need(len(rows) == 290 and len(shared) == 255, "incomplete aerial coverage")
+    review = [r for r in shared if r["review"]]
+    summary = dict(shared=len(shared), update_only=len(rows)-len(shared),
+                   changed_scripts=sum(not r["same_attack"] for r in shared),
+                   reviews=sum(r["review"] for r in rows), shared_reviews=len(review),
+                   unchanged_review_diagnostics=sum(r["same_diagnostic"] for r in review),
+                   review_scripts_changed=sum(not r["same_attack"] for r in review),
+                   review_fields_unchanged=sum(r["same_fields"] for r in review),
+                   review_landing_unchanged=sum(r["same_landing"] for r in review),
+                   gameplay_accepted=False)
+    return dict(summary=summary, actions=rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("game", "update", "reference"):
+        parser.add_argument("--"+name, required=True, type=Path)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    try:
+        result = audit(args.game, args.update, args.reference)
+        if args.report:
+            private = moves.roster.ROOT/"private"
+            need(private.resolve() == private and args.report.resolve().parent == private
+                 and args.report.suffix == ".json" and ":" not in args.report.name, "private output required")
+            with args.report.open("x", encoding="utf8") as output:
+                json.dump(result, output, allow_nan=False, sort_keys=True)
+    except (ValueError, OSError, KeyError, IndexError, TypeError, AttributeError, struct.error, zlib.error):
+        raise SystemExit("Aerial revision audit incomplete. Check local inputs and report path.") from None
+    print(json.dumps(result["summary"], sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
