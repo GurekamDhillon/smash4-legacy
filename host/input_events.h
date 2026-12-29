@@ -18,9 +18,26 @@ class InputEvents {
     int frame_ = 0;
     uint64_t serial_ = 0, us_ = 0, taken_ = 0;
     Bytes latest_{}, fixed_{};
+    // A disconnect can be followed by a reconnect before the next latch,
+    // especially when the prediction window is full. Commit the release
+    // once, retaining the newest connected report for the following frame.
+    uint64_t release_serial_ = 0, release_us_ = 0;
     bool pending_ = false, open_ = false;
+    void record(uint64_t serial, uint64_t us, const Bytes& bytes) {
+        // Only a previously latched controller needs a release. A device
+        // that appeared and vanished between two neutral ticks never played.
+        if (!release_serial_ && bytes == Bytes{} && fixed_ != Bytes{} && latest_ != Bytes{}) {
+            release_serial_ = serial;
+            release_us_ = us;
+        }
+        serial_ = serial;
+        us_ = us;
+        latest_ = bytes;
+    }
     template<class Send>
     Result forward(Send send) {
+        if (release_serial_)
+            return stream_.observe({game_, frame_ + 1, release_serial_, release_us_}, Bytes{}, send);
         return stream_.observe({game_, frame_ + 1, serial_, us_}, latest_, send);
     }
 public:
@@ -31,9 +48,10 @@ public:
         if (port != port_ || !pad_wire::pack(pad, bytes)) return Result::Invalid;
         std::lock_guard lock(mutex_);
         if (serial <= serial_ || us < us_) return Result::Stale;
-        serial_ = serial;
-        us_ = us;
-        latest_ = bytes;
+        record(serial, us, bytes);
+        // Later reports are fresh, but the queued release already owns
+        // this target. Do not resubmit its serial as a stale revision.
+        if (release_serial_ && serial != release_serial_) return Result::Quiet;
         return open_ && !pending_ ? forward(send) : Result::Quiet;
     }
     template<class Send>
@@ -57,19 +75,20 @@ public:
     // An old queued callback cannot resurrect a press after a final release.
     bool latch_read(int target, os::Pad& pad, unsigned port, uint64_t serial, uint64_t us, Report* capture = nullptr) {
         std::lock_guard lock(mutex_);
+        Bytes bytes;
         if (pending_ || target != frame_ + 1 || port != port_ || serial <= serial_ ||
-            us < us_ || !pad_wire::pack(pad, latest_)) return false;
-        serial_ = serial;
-        us_ = us;
+            us < us_ || !pad_wire::pack(pad, bytes)) return false;
+        record(serial, us, bytes);
         return latch_locked(target, pad, capture);
     }
 private:
     bool latch_locked(int target, os::Pad& pad, Report* capture) {
         if (pending_ || target != frame_ + 1 || !serial_) return false;
-        if (!pad_wire::unpack(latest_, pad)) return false;
-        if (capture) *capture = {game_, target, serial_, us_};
-        taken_ = serial_;
-        fixed_ = latest_;
+        fixed_ = release_serial_ ? Bytes{} : latest_;
+        if (!pad_wire::unpack(fixed_, pad)) return false;
+        taken_ = release_serial_ ? release_serial_ : serial_;
+        if (capture) *capture = {game_, target, taken_, release_serial_ ? release_us_ : us_};
+        release_serial_ = 0;
         pending_ = true;
         return true;
     }
