@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T07:31:59.741Z",
+  "updated": "2026-12-29T08:11:48.414Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -566,10 +566,10 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T07:31:59.741Z",
-      "note": "Both memory modes matched 480 reference points each. Hashing fell from 785.85 to 32.77 ms at the median. Restore plus seven steps still missed 12 ms in all 120 sweep trials and 120 sliding trials. Sliding median 92.25 ms, maximum 352.70 ms. Partial route only.",
-      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
-      "proof": "tests/rollback/correction_cost.py",
+      "at": "2026-12-29T08:11:48.414Z",
+      "note": "All 1,920 partial-title reference checks matched. The experimental transfer path used fewer simulation cycles in 85 of 120 pairs. Median restore and replay 79.62 vs 78.81 ms, maximum 143.95 vs 174.62 ms. All 240 missed 12 ms. Kept defaults unchanged.",
+      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "proof": "tests/rollback/PEER-TIMING.md",
       "milestone": "partial"
     },
     "input-buffer": {
@@ -1008,12 +1008,12 @@
       "note": "All 864 confirmed rows matched across 12 partial-title runs. With early inputs the peers replayed 78 more frames in total. Both settings saw 8 stalls. Replay differences at 0, 40, 80 and 120 ms one way were 0, 5, 20, 33. At 40/120 and 120/40 ms with jitter, loss, duplicates and reordering they were 12 and 8. One-PC UDP relay with scripted samples. Two-PC timing and full matches remain open."
     },
     "standard-pad": {
-      "at": "2026-12-28T03:01:27.415Z",
-      "note": "All 485 synthetic menu checks passed, including 112 new checks covering both connection orders, loss of either slot and reconnects. Physical controllers still need a match.",
+      "at": "2026-12-29T08:11:48.414Z",
+      "note": "Two valid XInput reads 113 or 250 ms apart no longer cause a false release. All 54 injected input checks and 495 menu checks passed. Real disconnects and periodic timeouts still release the pad. Physical play remains open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "b9a9274b9ac4e3651c523be8d814cb32b15cd48f",
-      "proof": "tests/host/menu_bridge.cpp"
+      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "proof": "tests/host/xinput_provider.cpp"
     },
     "match-input": {
       "state": "active",
@@ -2040,9 +2040,9 @@
     },
     "grab-throw": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "Linked 459 of 464 exact grab and throw probes. Identified 165 throw application events and four additional weapon-side sources in the common Pikmin directory and five color-specific directories. Those sources are separate from body links. Live release, escapes and launch checks remain open.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "at": "2026-12-29T08:11:48.414Z",
+      "note": "Verified 169 body applications, up from 165. Four separately named directional applications were also traced across motion, animation, parameters, game, sound, effect and expression. Their entry only specifies a throw. Runtime dispatch, escapes and launch still need live evidence.",
+      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
@@ -2056,9 +2056,9 @@
     },
     "hitboxes": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "Decoded 1,030 hitbox commands across 485 ground scripts. All 1,629 field comparisons against 12 labeled Zero Suit Samus scripts agreed, including 64 active hitbox instances. World position and hurtbox contact still need in-game verification.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
+      "at": "2026-12-29T08:11:48.414Z",
+      "note": "The ground audit found 684 intervals across 491 linked scripts and 58 fighters. Previously decoded timings agree. The hitbox probe decoded 1,040 commands. All 1,629 field checks across 12 reference scripts agreed. World-space contact, 10 body gaps and 74 uncertain fields remain open.",
+      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
       "proof": "tools/hero_hitboxes.py",
       "milestone": "fixture"
     },
@@ -4971,6 +4971,70 @@
       "source": "2d27e8967e0d643f65b97a39f48abd00425b8e2c",
       "name": "Hero · Require two-way early input evidence",
       "note": "Both directions now have to receive provisional samples at every delay. All four synthetic comparisons matched offline. At 120 ms one way, the full-tick pair replayed 235 frames and the early-input pair replayed 218. No online match credit."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "generated-compile",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Relink the optimized title peer",
+      "note": "The Windows title peer linked against the shared 1,525 generated objects. Its preflight again found the update but no original base game. No match launched."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "online-120ms",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Compare full-tick and early inputs after stall fixes",
+      "note": "The paired synthetic test agreed with offline output at all four delays. At 120 ms one way the full-tick pair replayed 237 frames and the early-input pair replayed 216. These are counts from one loopback run. Independent machines remain open."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "standard-pad",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Keep held buttons through a long replay",
+      "note": "Two valid XInput reads 113 or 250 ms apart no longer cause a false release. All 54 injected input checks and 495 menu checks passed. Real disconnects and periodic timeouts still release the pad. Physical play remains open."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Refresh delayed input before resuming",
+      "note": "Opt-in XInput refreshes the pending state when the prediction window stalls. The isolated test delivered only the latest reversal and committed one neutral frame on disconnect before reconnect. No physical controller or online timing claim."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "grab-throw",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Verify four additional throw timings",
+      "note": "Verified 169 body applications, up from 165. Four separately named directional applications were also traced across motion, animation, parameters, game, sound, effect and expression. Their entry only specifies a throw. Runtime dispatch, escapes and launch still need live evidence."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Recover nine active hitbox windows",
+      "note": "The ground audit found 684 intervals across 491 linked scripts and 58 fighters. Previously decoded timings agree. The hitbox probe decoded 1,040 commands. All 1,629 field checks across 12 reference scripts agreed. World-space contact, 10 body gaps and 74 uncertain fields remain open."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Reconcile 58 fighters after the model change fix",
+      "note": "All 41 ground, hitbox and reconciliation tests passed. Independent model commands helped locate direct events in 71 of 74 uncertain records. 57 roster slots still require review."
+    },
+    {
+      "at": "2026-12-29T08:11:48.414Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "name": "Hero · Time seven steps in both run orders",
+      "note": "All 1,920 partial-title reference checks matched. The experimental transfer path used fewer simulation cycles in 85 of 120 pairs. Median restore and replay 79.62 vs 78.81 ms, maximum 143.95 vs 174.62 ms. All 240 missed 12 ms. Kept defaults unchanged."
     }
   ]
 }

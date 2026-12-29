@@ -26,6 +26,54 @@ class CompareTests(unittest.TestCase):
     def read(self, allow=True):
         return compare_sweeps.compare(self.logs, self.reference, 3000, 23, 1, allow_cross_revision=allow)
 
+    def profile(self):
+        for lines, cycles in zip(self.logs, (10, 7, 8, 12)):
+            lines[0] = lines[0].replace("sweep 1 ", "sweep 2 ") + " build clang"
+            for i in reversed(range(len(lines))):
+                if lines[i].startswith("correction diagnostic "):
+                    lines[i] = lines[i].replace(" ns", " ns steps=7 restore-cycles=1")
+                if lines[i].startswith("cost "):
+                    fields = lines[i].split()
+                    times = [1]*6 + [int(fields[7])-6]
+                    lines.insert(i+1, " ".join(["steps", *fields[1:4],
+                                                *map(str, times + [cycles]*7 + [100-cycles])]))
+
+    def counters(self):
+        return compare_sweeps.compare(self.logs, self.reference, 3000, 23, 1,
+                                      allow_cross_revision=True, step_cycles=True)
+
+    def test_cycles_are_paired_before_ranking(self):
+        self.profile()
+        with self.assertRaisesRegex(ValueError, "profiling"):
+            self.read()
+        result = self.counters()
+        self.assertTrue(result["instrumented"] and result["diagnostic_only"])
+        rows = result["responsive"]
+        self.assertEqual(rows["seven_step_cycles"]["B_wins_both"], 6)
+        self.assertEqual(rows["restore_cycles"]["A_wins_both"], 6)
+        self.assertEqual(rows["seven_step_cycles"]["B"]["p50"], 49)
+        self.assertEqual(rows["step_7_cycles"]["A"]["max"], 12)
+        self.assertEqual(rows["load_plus_seven_cycles"]["B"]["max"], 148)
+        self.assertEqual(rows["load_plus_seven_ms"]["split"], 6)
+
+    def test_missing_or_incompatible_counters(self):
+        with self.assertRaises(ValueError):
+            self.counters()
+        self.profile()
+        lines = self.logs[1]
+        lines[0] += " extra"
+        with self.assertRaisesRegex(ValueError, "identical build"):
+            self.counters()
+        lines[0] = self.logs[0][0]
+        i = next(i for i, row in enumerate(lines) if row.startswith("steps "))
+        original = lines[i].split()
+        for position in (-8, -1):
+            values = original.copy()
+            values[position] = "0"
+            lines[i] = " ".join(values)
+            with self.assertRaisesRegex(ValueError, "missing thread cycles"):
+                self.counters()
+
     def test_pair_and_pool_raw_trials(self):
         result = self.read()
         self.assertTrue(result["diagnostic_only"] and result["partial"])

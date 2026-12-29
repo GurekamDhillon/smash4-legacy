@@ -336,12 +336,15 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         auto stamp = [&] {
             return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
         };
-        auto report = [&](int target, bool revised) {
-            os::Pad pad{};
-            if (!sampler.poll(target, revised ? io::Phase::Revised : io::Phase::Early, pad)) return false;
+        auto submit_hint = [&](const os::Pad& pad) {
             const auto result = match.device_event(slot, ++serial, stamp(), pad);
             // Provisional traffic is optional. Loss cannot block a real commit.
             return result != host::subframe::Result::Invalid && result != host::subframe::Result::Stale;
+        };
+        auto report = [&](int target, bool revised) {
+            os::Pad pad{};
+            return sampler.poll(target, revised ? io::Phase::Revised : io::Phase::Early, pad) &&
+                   submit_hint(pad);
         };
         // A worker may touch only the device event path during advance().
         // Its destructor joins before report, sampler or match can go away.
@@ -362,6 +365,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (commit && (!sampler.poll(n, io::Phase::Commit, pad) ||
                            !match.latch_read(pad, slot, ++serial, stamp())))
                 return fail(6, "Local controller could not commit this frame.");
+            // The previous worker handoff has finished. If advance reopens
+            // the window, resume the latest physical state for this target.
+            if (overlap_input && xinput_port >= 0 && !commit && n > 0 && n < frames &&
+                (!sampler.refresh_stalled(n, pad) || !submit_hint(pad)))
+                return fail(6, "Could not refresh a stalled controller sample.");
             const auto deadline = start + std::chrono::microseconds((ticks + 1) * 1001000LL / 60);
             // Hand the sampler and serial to the worker only after latch.
             // The device buffers hints while the prediction window is full.

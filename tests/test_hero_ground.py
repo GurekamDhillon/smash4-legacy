@@ -109,6 +109,61 @@ CLEAR = words(ground.CLEAR)
 
 
 class TestLinear(unittest.TestCase):
+    def test_model_changes_do_not_advance_the_clock_or_create_events(self):
+        model = words(ground.MODEL, ground.APPLY, ground.CLEAR)
+        pummel = model + model + timer(ground.ABS, 3) + HIT + model + timer(ground.WAIT, 2) + CLEAR + END
+        windows, names, applications = ground.linear(pummel)
+        self.assertEqual((windows, applications), ([(3, 5)], []))
+        self.assertEqual(names.count("Model_Changer"), 3)
+        spec = words(ground.SPECIFY, *([0]*17))
+        apply = words(ground.APPLY, *([0]*5))
+        throw = model + spec + spec + timer(ground.ABS, 6) + apply + model + END
+        windows, _, applications = ground.linear(throw)
+        self.assertEqual((windows, applications), ([], [6]))
+        for bad in (model+END, throw[:-4]+model[:8], throw[:-4]+words(7)+END):
+            self.assertIsNone(ground.linear(bad))
+
+    def test_model_reference_requires_exact_terminal_operands_and_directory(self):
+        header = b"ACMD"+words(2, 1, 0, 9, 24)
+        tail = words(ground.MODEL, 17, 234) + END
+        data = header + words(81, 22) + tail
+        command = "Model_Changer(ChangerID=0x11, ChangerState=0xEA)"
+        row = dict(hash=9, commands=["Other(a)", command, "Script_End()"])
+        self.assertEqual(ground.verify_model_endings(data, [row]), 1)
+        for bad in (data+END, data[:-4], header+tail+words(9)+END,
+                    header+words(ground.APPLY, 17, 234)+END,
+                    header+words(ground.MODEL, 234, 17)+END):
+            with self.assertRaises(ValueError):
+                ground.verify_model_endings(bad, [row])
+        for bad in ([], [row, row], [dict(row, hash=10)], [dict(row, commands=["Script_End()"])],
+                    [dict(row, commands=[command, "Other()"])],
+                    [dict(row, commands=["Model_Changer(ChangerID=0x11)", "Script_End()"])],
+                    [dict(row, commands=[command.replace("EA", "EB"), "Script_End()"])]):
+            with self.assertRaises(ValueError):
+                ground.verify_model_endings(data, bad)
+
+    def test_model_reference_requires_both_matching_channels(self):
+        ab = ground.moves.bindings
+        body = ab.BODY+"/expression.bin"
+        weapon = ab.BODY.rsplit("/", 1)[0]+"/weapon/whip/game.bin"
+        data = b"ACMD"+words(2, 1, 0, 9, 24, ground.MODEL, 5, 2)+END
+        commands = ["Model_Changer(ChangerID=0x5, ChangerState=0x2)", "Script_End()"]
+        rows = [dict(file=path, hash=9, commands=commands) for path in (body, weapon)]
+        dump = Fixture()
+        dump.data.update({path.removeprefix("data/"): data for path in (body, weapon)})
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in (body, weapon):
+                path = folder/"references/source-contracts-update"/name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            ground.verify_model_channels(dump, folder, {ab.COMMANDS: rows})
+            with self.assertRaises(ValueError):
+                ground.verify_model_channels(dump, folder, {ab.COMMANDS: rows[:1]})
+            dump.data[weapon.removeprefix("data/")] = data+END
+            with self.assertRaises(ValueError):
+                ground.verify_model_channels(dump, folder, {ab.COMMANDS: rows})
+
     def test_half_open_and_refresh(self):
         script = (HIT + timer(ground.ABS, 2) + CLEAR + timer(ground.ABS, 5)
                   + HIT + timer(ground.WAIT, 2) + HIT + timer(ground.ABS, 9) + CLEAR + END)
@@ -203,6 +258,56 @@ class TestLinear(unittest.TestCase):
         self.assertFalse(ground.duplicate_jab([key], params, anim, scripts))
         self.assertEqual(ground.action("rockman", "attack11", "c00", [key]*2, params, anim, scripts),
                          "ambiguous_motion")
+
+    def test_momentum_requires_labeled_operands_and_the_next_timer(self):
+        op = next(code for code, width in ground.moves.LINEAR.items() if width == 4)
+        data = (b"ACMD"+words(2, 1, 0, 8, 24, op)+struct.pack(">ffI", -1.25, 3.5, 2)
+                + timer(ground.ABS, 6)+END)
+        commands = ["Add/Set_Momentum(Horizontal=-1.25, Vertical=3.5, Mode=2)",
+                    "Asynchronous_Timer(Frames=6)", "Script_End()"]
+        row = dict(hash=8, commands=commands)
+        self.assertEqual(ground.momentum_prefix(data, [row]), op)
+        for bad in ([], [row, row], [dict(row, commands=[commands[0]])],
+                    [dict(row, commands=[commands[0].replace("-1.25", "1.25"), *commands[1:]])],
+                    [dict(row, commands=[commands[0], "Asynchronous_Timer(Frames=5)"])]):
+            with self.assertRaises(ValueError):
+                ground.momentum_prefix(data, bad)
+        for bad in (data[:24]+words(ground.APPLY)+data[28:], data[:-12]+timer(ground.WAIT, 6)+END):
+            with self.assertRaises(ValueError):
+                ground.momentum_prefix(bad, [row])
+
+    def test_directional_throws_are_not_applied_to_the_entry(self):
+        labels = ("throwf", "throwff", "throwfb", "throwfhi", "throwflw")
+        ids = [zlib.crc32(label.encode()) for label in labels]
+        names = {f"fitdonkeybodymaine01{label}.omo".encode(): [True] for label in labels}
+        spec = words(ground.SPECIFY, *([ground.APPLY]*17))
+        apply = words(ground.APPLY, *([0]*5))
+        op = next(code for code, width in ground.moves.LINEAR.items() if width == 4)
+        trailer = words(op, ground.APPLY, ground.CLEAR, ground.moves.END)
+        scripts = {ids[0]: spec+END}
+        for i, key in enumerate(ids[1:], 1):
+            scripts[key] = spec+spec+timer(ground.ABS, i)+apply+END
+        prefix = scripts[ids[-1]][:-4]
+        scripts[ids[-1]] = prefix+trailer+END
+        cues = {c: dict.fromkeys(ids, words(7)+END) for c in ("effect", "expression", "sound")}
+        args = (ids, bytes(13+12*len(ids)), names, scripts, cues, op)
+        events = ground.directional_throws(*args)
+        self.assertEqual(events, dict(zip(labels[1:], range(1, 5))))
+        evidence = {"szerosuit": dict(intervals={}),
+                    "donkey": dict(status={"throwf": "review_field_2"}, intervals={}, directional_throws=events)}
+        summary = ground.interval_summary(evidence)
+        self.assertEqual(summary["separate_directional_applications"], 4)
+        self.assertEqual((summary["throw_applications"], summary["nonpositive_with_event"]), (0, 0))
+        self.assertIsNone(ground.linear(scripts[ids[-1]]))
+        for bad in (prefix+trailer[:-4]+END, prefix+trailer+trailer+END, trailer+prefix+END, spec+END):
+            with patch.dict(scripts, {ids[-1]: bad}), self.assertRaises(ValueError):
+                ground.directional_throws(*args)
+        with patch.dict(scripts, {ids[0]: spec+apply+END}), self.assertRaises(ValueError):
+            ground.directional_throws(*args)
+        with patch.dict(cues["sound"], {}, clear=True), self.assertRaises(ValueError):
+            ground.directional_throws(*args)
+        with self.assertRaises(ValueError):
+            ground.directional_throws(ids+[ids[2]], *args[1:])
 
     def test_article_does_not_replace_body(self):
         key = zlib.crc32(b"throwhi")

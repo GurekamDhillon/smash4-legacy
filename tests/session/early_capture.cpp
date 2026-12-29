@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // No driver, real controller, display or network. Both deadlines are already due.
 #include "../../host/early_capture.h"
+#include "../../host/controller_input.h"
 #include "../../host/input_events.h"
 #include "../../launcher/session_input.h"
 #include <cstdio>
@@ -99,6 +100,66 @@ void during_replay() {
     CHECK(events.latch(4, pad) && pad.kind == os::PadKind::Pro && pad.buttons == os::PAD_A);
 }
 
+void stalled_refresh(bool disconnect) {
+    host::ControllerInput source([] { return uint64_t(0); }, host::ControllerInput::Delivery::OnDemand);
+    CHECK(source.bind(0, os::PadKind::Pro, 100000));
+    launcher::io::Sampler sampler(source);
+    InputEvents events(1, 0);
+    std::vector<std::pair<int,Bytes>> sent;
+    auto send = [&](int frame, const Bytes& bytes) {
+        sent.emplace_back(frame, bytes);
+        return true;
+    };
+    uint64_t serial = 0;
+    os::Pad pad{};
+    auto commit = [&](bool open) {
+        CHECK(sampler.poll(sampler.commits, Phase::Commit, pad));
+        CHECK(events.latch_read(sampler.commits, pad, 0, ++serial, 0));
+        CHECK(events.committed(sampler.commits, wire(pad), open, send));
+    };
+    auto refresh = [&] {
+        CHECK(sampler.refresh_stalled(1, pad));
+        CHECK(events.arrived(0, ++serial, 0, pad, send) == Result::Quiet);
+    };
+    CHECK(source.report(0, 1, 0, {os::PadKind::Pro}));
+    commit(false);
+    CHECK(!sampler.refresh_stalled(1, pad));
+    CHECK(source.report(0, 2, 0, {os::PadKind::Pro, os::PAD_A, 1.f}));
+    auto read = [&](int frame, bool second) {
+        os::Pad value{};
+        CHECK(sampler.poll(frame, second ? Phase::Revised : Phase::Early, value));
+        return events.arrived(0, ++serial, 0, value, send) == Result::Quiet;
+    };
+    EarlyCapture worker;
+    const auto now = Clock::now();
+    CHECK(worker.start(read) && worker.arm(1, now, now) && worker.finish());
+    CHECK(!sampler.refresh_stalled(0, pad) && !sampler.refresh_stalled(2, pad));
+    refresh();
+    CHECK(pad.buttons == os::PAD_A);
+    if (disconnect) {
+        CHECK(source.disconnect(0, 3, 0));
+        refresh();
+        CHECK(pad.kind == os::PadKind::None);
+    }
+    const os::Pad reversed{os::PadKind::Pro, os::PAD_B, -.776f};
+    CHECK(source.report(0, 4, 0, reversed));
+    refresh();
+    if (disconnect) CHECK(pad.kind == os::PadKind::None);
+    else CHECK(pad.buttons == os::PAD_B && pad.left_x == -.78f);
+    CHECK(sampler.commits == 1 && sampler.early == 1 && sampler.revisions == 1);
+    CHECK(!sampler.revised_changes && !sampler.final_changes && sent.empty());
+    events.resume(send);
+    CHECK(sent.size() == 1 && sent[0].first == 2);
+    CHECK(sent[0].second == (disconnect ? Bytes{} : wire(reversed)));
+    commit(true);
+    CHECK(sampler.final_changes == 1 && !sampler.refresh_stalled(2, pad));
+    if (disconnect) {
+        CHECK(pad.kind == os::PadKind::None);
+        commit(true);
+    }
+    CHECK(pad.buttons == os::PAD_B && pad.left_x == -.78f);
+}
+
 void errors_and_shutdown() {
     const auto now = Clock::now();
     for (bool throws : {false,true}) {
@@ -134,6 +195,8 @@ void errors_and_shutdown() {
 
 int main() {
     during_replay();
+    stalled_refresh(false);
+    stalled_refresh(true);
     errors_and_shutdown();
-    std::puts("PASS early capture handoff, replay, closed gate, reconnect, cancellation and failure");
+    std::puts("PASS early capture handoff, replay, stalled reversal, reconnect, cancellation and failure");
 }

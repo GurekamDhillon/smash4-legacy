@@ -322,6 +322,13 @@ defers delivery. The worker finishes before the next final read and
 shuts down on exit or rematch. This tests capture timing independently
 of how fast the seven simulation steps run.
 
+XInput is sampled on demand. Two successful reads separated by a long
+replay do not imply a disconnected device. Explicit disconnects still
+reserve one neutral commit. Periodic sources retain their timeout.
+With overlap enabled, each stalled tick refreshes the deferred XInput
+snapshot before the prediction window can reopen. This does not add a
+commit or a third scheduled deadline. Scripted inputs are unchanged.
+
 For automated checks use the fake target only. Both targets link the same
 launcher objects. The fake supplies a test reader and the Python harness
 checks the import tables with llvm-readobj before launching paired tests.

@@ -3,13 +3,14 @@
 #include <windows.h>
 #include <Xinput.h>
 #include <cstdio>
+#include "fixture_poll.h"
 
 extern "C" DWORD WINAPI XInputGetState(DWORD port, XINPUT_STATE* state) noexcept {
-    static unsigned reads;
+    const unsigned reads = fixture::logical_poll;
+    if (!reads) return ERROR_INVALID_DATA;
     if (port != 0 && port != 3) return ERROR_BAD_ARGUMENTS;
-    if (!reads) std::fprintf(stderr, "test reader port %lu\n", port);
+    if (reads == 1) std::fprintf(stderr, "test reader port %lu\n", port);
     *state = {};
-    ++reads;
     if (reads % 17 == 0) return ERROR_DEVICE_NOT_CONNECTED;
     state->Gamepad.wButtons = reads % 2 ? XINPUT_GAMEPAD_A : XINPUT_GAMEPAD_B;
     state->Gamepad.sThumbLX = port ? -20000 : 20000;
