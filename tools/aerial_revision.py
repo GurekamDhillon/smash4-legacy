@@ -3,10 +3,10 @@
 python -B tools/aerial_revision.py --game BASE --update UPDATE --reference ZSS_FINISH
 Optionally add --report private/air-revisions.json for per-action findings.
 Add --image IMAGE to verify physical instruction widths against the linked
-original and update labels. The layout summary treats even complete physical
-paths as unresolved when the timer parser lacks command semantics.
-Compare the body script, motion table and signed fields, not clip timing or
-gameplay. An absent clear in both versions is still a review, never a pass.
+original and update labels. Unresolved paths retain their physical flag
+operands and differences from the current clip length and signed field.
+These observations cannot establish execution, elapsed frames or gameplay.
+An absent clear in both versions is still a review, never a pass.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
@@ -142,7 +142,9 @@ def audit(base, update, ref, image=None):
     layout = None
     if image is not None:
         from aerial_layout import Layout
+        from aerial_markers import MarkerAudit
         layout = Layout(image, ref, original, current, labels)
+        markers = MarkerAudit(current, layout.sizes)
     rows = []
     for actor in moves.roster.outfits.NAMES:
         path = f"fighter/{actor}/script/animcmd/body/game.bin"
@@ -152,9 +154,12 @@ def audit(base, update, ref, image=None):
         old = None if dlc else actions(original, actor)
         new = actions(current, actor)
         for side in moves.SIDES:
-            row = compare(None if dlc else old[side], new[side])
+            previous = None if dlc else old[side]
+            row = compare(previous, new[side])
             if layout:
-                layout.add(actor, None if dlc else old[side], new[side])
+                layout.add(actor, previous, new[side])
+                if row["update"]["commands"] is None:
+                    row["marker_evidence"] = markers.add(actor, side, previous, new[side])
             rows.append(dict(actor=actor, side=side, **row))
     shared = [r for r in rows if "base" in r]
     need(len(rows) == 290 and len(shared) == 255, "incomplete aerial coverage")
@@ -168,7 +173,9 @@ def audit(base, update, ref, image=None):
                    review_landing_unchanged=sum(r["same_landing"] for r in review),
                    command_coverage=command_coverage(rows), gameplay_accepted=False)
     if layout:
-        need(layout.counts["incomplete_bodies"] == summary["command_coverage"]["incomplete"], "scope drift")
+        need(markers.counts["bodies"] == layout.counts["incomplete_bodies"]
+             == summary["command_coverage"]["incomplete"], "scope drift")
+        layout.report["marker_evidence"] = markers.report
         summary["physical_layout"] = layout.report
     return dict(summary=summary, actions=rows)
 

@@ -500,3 +500,36 @@ seven-frame prediction horizon. Repeated late retries can occur within one
 display interval. The stall count alone cannot establish network latency.
 No live hardware, external connection, game content or actual latency measurement
 is involved. Do not use this test as release or real-match acceptance.
+
+## Receiver timing
+
+Run title_pair.py with the usual local title and recording arguments plus
+`--compare --overlap-input --gesture-probe`. Use a fixed delay, no stress
+injection, and a recording with both players active late in the match.
+Only a scripted loopback title session can enable the probe. The full-tick
+baseline reads the same committed controls without provisional traffic.
+
+For N frames, let S be the smaller of 80 and floor((N - 1) / 3).
+The diagnostic changes the early and revised reads on zero-based frames
+N - 3S, N - 2S and N - S. Both input providers must stay connected with
+the same device kind and X released on each target and its previous frame.
+The first read adds X and a rightward main-stick input, the second
+holds X and reverses left. The committed read is always the recording.
+A changed provisional input may cause a rewind and can reduce trust.
+The production trust limit still applies.
+
+Each peer reports receiver-local microseconds in `sample_lead`. A gesture
+requires the preceding commit, press, revision and final release to reach
+four strictly ordered receiver polls. `first_target` is one-based.
+`press_us` and `turn_us` measure how early the first complete gesture's
+two reports arrived relative to its final commit. `max_us` covers the
+latest retained revision of any target. Same-poll arrivals are recorded
+separately. No timestamps are transmitted.
+
+Check the receipt against an independent straight recording with
+title_reference.py. A valid receipt can show zero gestures. For evidence
+of two-way delivery require positive gesture counts on both peers, matching
+confirmed controls, state, swaps and audiovisual output, and a matching
+baseline. These observations alone cannot show whether a particular
+prediction used the hint, how quickly a physical display responded, or
+whether independent machines agree.

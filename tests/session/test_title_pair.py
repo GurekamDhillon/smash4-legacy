@@ -36,6 +36,82 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_gesture_probe(self):
+        import title_reference
+        baseline = reports(0, True)
+        early = reports(0)
+        for r in early:
+            g = r["games"][0]
+            g.update(gesture_probe=True, overlap_input=True, early_polls=59, revisions=59,
+                     revised_changes=3, final_changes=3, samples=62,
+                     sample_lead=dict(earlier=4, same_poll=2, clock_errors=0, max_us=10000,
+                                      gestures=2, first_target=4, press_us=9000, turn_us=4100))
+        comp = pair.compare(baseline, early, overlap=True, gesture=True)
+        receipt = dict(baseline=baseline, peers=early, comparison=comp, stress=False,
+                       overlap_input=True, gesture_probe=True, delay_ms=0)
+        self.assertEqual(2, len(list(title_reference.checked_runs(receipt, 60))))
+        with self.assertRaises(RuntimeError):
+            pair.validate(early, 60, "headless-title", overlap=True)
+        g = early[0]["games"][0]
+        for obj, key, bad in [(g, "gesture_probe", False), (g, "final_changes", 2),
+                              (g, "samples", 63), (g, "revised_changes", 4),
+                              (g["sample_lead"], "first_target", 6),
+                              (g["sample_lead"], "first_target", 42),
+                              (g["sample_lead"], "same_poll", 56), (g["sample_lead"], "gestures", 4)]:
+            with self.subTest(key=key, bad=bad):
+                before = obj[key]
+                obj[key] = bad
+                with self.assertRaises(RuntimeError):
+                    list(title_reference.checked_runs(receipt, 60))
+                obj[key] = before
+        # A valid negative result must remain reviewable.
+        g["sample_lead"].update(gestures=0, first_target=0, press_us=0, turn_us=0)
+        pair.validate(early, 60, "headless-title", overlap=True, gesture=True)
+        g.pop("sample_lead")
+        with self.assertRaises(RuntimeError):
+            pair.validate(early, 60, "headless-title", overlap=True, gesture=True)
+
+    def test_gesture_switches(self):
+        for flags in [[], ["--overlap-input", "--stress"], ["--overlap-input", "--delay-matrix"],
+                      ["--overlap-input", "--full-ticks"]]:
+            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                pair.main(["--bin-dir", ".", "--game", ".", "--image", ".", "--recording", ".",
+                           "--frames", "60", "--gesture-probe", *flags])
+        with patch.object(pair, "run", new_callable=AsyncMock, return_value=[]) as run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            pair.main(["--bin-dir", ".", "--game", ".", "--image", ".", "--left", "P1",
+                       "--right", "P2", "--frames", "60", "--gesture-probe", "--overlap-input"])
+            for cmd in run.call_args.args[0]:
+                self.assertEqual(cmd.count("--gesture-probe"), 1)
+                self.assertIn("--loopback", cmd)
+
+    def test_sample_lead_receipts(self):
+        data = reports(0)
+        lead = dict(earlier=1, same_poll=0, clock_errors=0, max_us=4000,
+                    gestures=0, first_target=0, press_us=0, turn_us=0)
+        game = data[0]["games"][0]
+        game["sample_lead"] = lead
+        with self.assertRaisesRegex(RuntimeError, "sample lead coverage"):
+            pair.validate(data, 60, "headless-title")
+        data[1]["games"][0]["sample_lead"] = dict(lead, earlier=0, same_poll=1, max_us=0)
+        pair.validate(data, 60, "headless-title")
+        for bad in [None, dict(lead, earlier=True), dict(lead, same_poll=1), dict(lead, clock_errors=1),
+                    dict(lead, max_us=0), dict(lead, max_us=2**64), dict(lead, turn_us=1)]:
+            game["sample_lead"] = bad
+            with self.assertRaisesRegex(RuntimeError, "sample lead"):
+                pair.validate(data, 60, "headless-title")
+        game["samples"] = 2
+        witness = dict(lead, gestures=1, first_target=2, press_us=10000, turn_us=4000)
+        game["sample_lead"] = witness
+        pair.validate_sample_lead(game, script=False)
+        with self.assertRaisesRegex(RuntimeError, "sample lead gesture"):
+            pair.validate(data, 60, "headless-title")
+        for patch in [dict(turn_us=0), dict(max_us=9000), dict(turn_us=4001), dict(first_target=1), dict(first_target=61),
+                      dict(press_us=4000), dict(gestures=2), dict(turn_us=-1)]:
+            game["sample_lead"] = dict(witness, **patch)
+            with self.assertRaisesRegex(RuntimeError, "sample lead"):
+                pair.validate_sample_lead(game, script=False)
+
     def test_refuse_silent_timing_fallback(self):
         pair.check_tracking(b"startup complete", 1)
         with self.assertRaisesRegex(RuntimeError, "slot 1 lost page tracking"):

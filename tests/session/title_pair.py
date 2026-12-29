@@ -245,7 +245,32 @@ def validate_timing(game):
         validate_windows(game)
 
 
-def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False):
+def validate_sample_lead(game, *, script):
+    """Validate the receiver's retained hints. Never infer scanout or application."""
+    row = game.get("sample_lead")
+    fields = {"earlier", "same_poll", "clock_errors", "max_us", "gestures",
+              "first_target", "press_us", "turn_us"}
+    check(isinstance(row, dict) and set(row) == fields and
+          all(type(n) is int and 0 <= n < 2**64 for n in row.values()), "invalid sample lead fields")
+    earlier, gestures = row["earlier"], row["gestures"]
+    total = earlier + row["same_poll"]
+    check(not row["clock_errors"] and total <= game["frames"] and
+          total + gestures <= game["samples"] and gestures <= earlier and
+          bool(row["max_us"]) == bool(earlier), "inconsistent sample lead counts")
+    if gestures:
+        # A script supplies one immutable value per target. Changing reports
+        # for the same target require a device or a dedicated test source.
+        check(not script and 2 <= row["first_target"] <= game["frames"] - gestures + 1 and
+              0 < row["turn_us"] < row["press_us"] and row["turn_us"] <= row["max_us"] and
+              (earlier > 1 or row["turn_us"] == row["max_us"]),
+              "impossible sample lead gesture")
+    else:
+        check(row["first_target"] == row["press_us"] == row["turn_us"] == 0,
+              "sample lead witness without a gesture")
+
+
+def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False, gesture=False):
+    check(type(gesture) is bool and (not gesture or (overlap and not stress)), "invalid gesture mode")
     check(type(overlap) is bool and not (full_ticks and overlap), "invalid overlap mode")
     check(type(stress) is bool and type(delay_ms) is int and delay_ms in DELAYS
           and not (stress and delay_ms), "invalid fault or delay mode")
@@ -283,8 +308,9 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
               game["first_predictions"] <= game["speculative"] and
               game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
-        check(game.get("overlap_input") is overlap and
-              game["revised_changes"] == game["final_changes"] == 0,
+        changes = 3 if gesture else 0
+        check(game.get("overlap_input") is overlap and game.get("gesture_probe", False) is gesture and
+              game["revised_changes"] == game["final_changes"] == changes,
               "unexpected live device changes in recording")
         check(stress or game["dropped"] == game["reordered"] == 0,
               "unexpected injected faults in control")
@@ -293,7 +319,7 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                   "unexpected early traffic")
         else:
             if overlap:
-                # Two identical reads per next frame, even if the send is deferred.
+                # Two reads per next frame, even if the send is deferred.
                 check(game["early_polls"] == game["revisions"] == frames - 1,
                       "missing overlapped script read")
             else:
@@ -301,14 +327,28 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                       f"slot {slot} at {delay_ms} ms has invalid scripted early polls")
             check(not game["early"] or game["samples"],
                   "early prediction without a received sample")
+        if "sample_lead" in game:
+            validate_sample_lead(game, script=not gesture)
+        if gesture:
+            lead = game.get("sample_lead")
+            check(lead is not None and lead["gestures"] <= changes, "missing or excessive gesture evidence")
+            if lead["gestures"]:
+                stride = min(80, (frames - 1) // 3)
+                targets = [frames - stride*i + 1 for i in (3, 2, 1)]
+                check(lead["first_target"] in targets[:4-lead["gestures"]], "unscheduled gesture")
         games.append(game)
+    check(("sample_lead" in games[0]) == ("sample_lead" in games[1]),
+          "inconsistent sample lead coverage across peers")
     check(("depth7_windows" in games[0]) == ("depth7_windows" in games[1]),
           "inconsistent window coverage across peers")
     for slot, game in enumerate(games):
-        # Scripted senders have one opportunity per early poll and no
-        # revisions. A retained SAMPLE is a separate input packet from
-        # the COMMIT required for the confirmed remote frame history.
-        check(game["samples"] <= games[1-slot]["early_polls"],
+        # Identical reads coalesce. Each changed revision permits one extra SAMPLE.
+        remote = games[1-slot]
+        if "sample_lead" in game:
+            lead = game["sample_lead"]
+            check(lead["earlier"] + lead["same_poll"] <= remote["early_polls"],
+                  "more sample leads than sampled targets")
+        check(game["samples"] <= remote["early_polls"] + remote["revised_changes"],
               f"slot {slot} received more samples than remote polls")
         check(not delay_ms or game["samples"] < game["delayed_delivered"],
               f"slot {slot} lacks delayed deliveries for samples and commits")
@@ -319,13 +359,13 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
     return games
 
 
-def compare(baseline, early, *, stress=False, overlap=False):
+def compare(baseline, early, *, stress=False, overlap=False, gesture=False):
     # The session transcript intentionally changes between invitations.
     # Also validate pairs supplied by a matrix callback outside run().
     delay_ms = baseline[0]["games"][0]["delay_ms"]
     frames, status = baseline[0]["games"][0]["frames"], baseline[0]["status"]
     validate(baseline, frames, status, True, delay_ms, stress=stress)
-    games = validate(early, frames, status, False, delay_ms, stress=stress, overlap=overlap)
+    games = validate(early, frames, status, False, delay_ms, stress=stress, overlap=overlap, gesture=gesture)
     check(("depth7_windows" in baseline[0]["games"][0]) == ("depth7_windows" in games[0]),
           "inconsistent window coverage across modes")
     for slot, game in enumerate(games):
@@ -439,6 +479,9 @@ async def run(cmds, frames, status="headless-title", startup=900):
     check(command_delay(cmds[1]) == delay_ms, "peers must use the same one-way delay")
     stress = "--stress" in cmds[0]
     overlap = "--overlap-input" in cmds[0]
+    gesture = "--gesture-probe" in cmds[0]
+    check(("--gesture-probe" in cmds[1]) == gesture and (not gesture or (overlap and not stress)),
+          "incompatible gesture settings")
     check(("--overlap-input" in cmds[1]) == overlap and
           not (overlap and any("--full-ticks" in cmd for cmd in cmds)), "incompatible capture modes")
     check(("--stress" in cmds[1]) == stress, "peers must use the same stress mode")
@@ -461,7 +504,7 @@ async def run(cmds, frames, status="headless-title", startup=900):
                 failures.append(peer_failure(i, peers[i].returncode, err))
         check(not failures, ", ".join(failures))
         receipts = [json.loads(out) for out, _ in outputs]
-        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms, stress=stress, overlap=overlap)
+        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms, stress=stress, overlap=overlap, gesture=gesture)
         return receipts
     finally:
         for peer in peers:
@@ -484,6 +527,8 @@ def main(argv=None):
     parser.add_argument("--stress", action="store_true")
     parser.add_argument("--overlap-input", action="store_true",
                         help="Poll provisional script inputs during simulation in the early arm only.")
+    parser.add_argument("--gesture-probe", action="store_true",
+                        help="Vary three early reads during --overlap-input. Keep recorded commits unchanged.")
     delays = parser.add_mutually_exclusive_group()
     delays.add_argument("--delay-ms", type=int, choices=DELAYS, default=0,
                         help="One-way input delay on each peer in milliseconds (default 0).")
@@ -493,6 +538,8 @@ def main(argv=None):
     modes.add_argument("--full-ticks", action="store_true", help="Disable provisional samples on both peers.")
     modes.add_argument("--compare", action="store_true", help="Check full ticks and early inputs on identical scripts.")
     args = parser.parse_args(argv)
+    if args.gesture_probe and (not args.overlap_input or args.stress or args.delay_matrix):
+        parser.error("--gesture-probe requires --overlap-input with one fixed delay and no stress")
     if args.overlap_input and args.full_ticks:
         parser.error("--overlap-input requires early inputs")
     if (args.recording and (args.left or args.right)) or (not args.recording and not (args.left and args.right)):
@@ -508,11 +555,16 @@ def main(argv=None):
         cmds = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
                         [args.game]*2, scripts, args.frames, args.stress,
                         full_ticks, delay, overlap=args.overlap_input and not full_ticks)
+        if args.gesture_probe and not full_ticks:
+            for cmd in cmds:
+                cmd.append("--gesture-probe")
         return asyncio.run(run(cmds, args.frames))
     result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress,
                   delay_ms=args.delay_ms)
     if args.overlap_input:
         result["overlap_input"] = True
+    if args.gesture_probe:
+        result["gesture_probe"] = True
     try:
         with ExitStack() as stack:
             if args.recording:
@@ -524,7 +576,8 @@ def main(argv=None):
             elif args.compare:
                 baseline = pair(True)
                 early = pair(False)
-                result.update(comparison=compare(baseline, early, stress=args.stress, overlap=args.overlap_input),
+                result.update(comparison=compare(baseline, early, stress=args.stress, overlap=args.overlap_input,
+                                                 gesture=args.gesture_probe),
                               baseline=baseline, peers=early)
             else:
                 result.update(peers=pair(args.full_ticks))

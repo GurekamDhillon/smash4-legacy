@@ -11,6 +11,7 @@ struct Simulation {
 #ifdef S4_DIRECT_TITLE
     const char* game_root = nullptr;
     bool full_ticks = false;
+    bool gesture_probe = false;
     uint16_t delay_ms = 0;
 #endif
     const char* image = nullptr;

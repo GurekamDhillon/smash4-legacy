@@ -4,6 +4,24 @@
 
 Keep changes in rendering. Verify restored texture ranges in #78, then compare CPU and Vulkan output through results and rematch. Report the first differing frame and surface ID. Hero owns restore behavior and Peace owns preview state.
 
+### Texture regression to check before merging #78
+
+Hero's review of draft c173bee found a potential stale texture in
+`runtime/gfx/vulkan_draw.cpp` around lines 1933-1950. Two marked writes
+to unrelated bytes on a shared page can raise `known.idle` to two. The
+next marked write can then leave `known.sure` true. Reuse in the same
+frame skips the rotating check. A stale key can survive that draw.
+
+Extend the unannounced write case in `tests/gfx/output.cpp`. Draw the
+256-byte red texture. Without changing frames, write outside the texture
+on its page and draw, then repeat. Change texel five to green without
+explicit invalidation and draw again. Require exactly one green texel
+immediately. Check the reverse transition on restore as well. A fresh
+mark must trigger validation of every potentially changed byte before
+reuse. Keep the fast path for unmarked textures. Compare with the uncached
+reference before remeasuring performance. This finding is from source
+review. Keep the draft separate until the test runs on the candidate.
+
 Forward this file and START.md unchanged. Your scope is graphics only. PR #12 contains a standalone Windows host prototype. Preserve that branch for Hero to review. Leave play.cpp, play_window.h, tools/play.py, window events, keyboard/XInput, saves, sound, network and rollback integration to Hero. Continue changes to GPU format handling, shader accuracy, surface lifetime and presentation accounting independently. Count successful presents only, with discarded or out-of-date submissions recorded separately. Use isolated headless checks. No player launch on an active desktop.
 
 Seimy, tu agente puede empezar por las cuatro tareas de abajo. Tú llevas Vulkan y la presentación de imágenes. Hero se encarga de la ventana, los dispositivos y los controles. Si una prueba necesita archivos que no tienes, deja constancia y sigue con la siguiente tarea.

@@ -158,6 +158,36 @@ bool InputTransport::remote_pad(int32_t frame, uint8_t out[kPadWireSize]) const 
   return true;
 }
 
+void InputTransport::measure_sample(int32_t target, const uint8_t* pad, uint64_t now_us, bool adjacent) {
+  const auto* e = samples_.best(target, target - 1);
+  if (!e) return;
+  auto& lead = stats_.sample_lead;
+  if (e->seen_us > now_us) { ++lead.clock_errors; return; }
+  if (e->seen_us == now_us) { ++lead.same_poll; return; }
+  ++lead.earlier;
+  lead.max_us = std::max(lead.max_us, now_us - e->seen_us);
+
+  // Strict witness, using one receiver clock. The prior target was
+  // committed before both ordered revisions arrived, and neither revision
+  // shared a poll with the other or with this target's commit. Never infer
+  // a press from a reconnect or a release from a controller disconnect.
+  if (!adjacent || target <= 1 || !e->ordered_pair || e->prior_us <= last_progress_us_) return;
+  const Slot& previous = remote_[index(target - 1)];
+  host::pad_wire::Values start, press, turn, end;
+  if (previous.frame != target - 1 || !host::pad_wire::decode(previous.pad, start) ||
+      !host::pad_wire::decode(e->prior, press) || !host::pad_wire::decode(e->pad, turn) ||
+      !host::pad_wire::decode(pad, end) || !start.kind || start.kind != press.kind ||
+      start.kind != turn.kind || start.kind != end.kind) return;
+  const auto held = ~start.buttons & press.buttons & turn.buttons & ~end.buttons;
+  const auto x = press.axes[0], y = turn.axes[0];
+  if (!held || !((x <= -30 && y >= 30) || (x >= 30 && y <= -30))) return;
+  if (++lead.gestures == 1) {
+    lead.first_target = target;
+    lead.press_us = now_us - e->prior_us;
+    lead.turn_us = now_us - e->seen_us;
+  }
+}
+
 bool InputTransport::on_commit(Reader& r, size_t size, uint64_t now_us, std::vector<uint8_t>& reply) {
   const int32_t wire_frame = r.i32();
   const int count = r.u8();
@@ -216,6 +246,7 @@ bool InputTransport::on_commit(Reader& r, size_t size, uint64_t now_us, std::vec
       Slot& s = remote_[index(f)];
       s.frame = f;
       std::memcpy(s.pad, pad, kPadWireSize);
+      if (!samples_.entries().empty()) measure_sample(f, s.pad, now_us, !fresh);
       samples_.confirm(f, s.pad);
       remote_latest_ = f;
       fresh = true;
@@ -355,7 +386,7 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       }
       // Buffer::add reports success even when trust is exhausted. Preserve
       // retirement of late revisions above, but only count retained hints.
-      if (samples_.ignored() || !samples_.add(frame, pad, revision)) {
+      if (samples_.ignored() || !samples_.add(frame, pad, revision, now_us)) {
         ++stats_.samples_ignored;
         return true;
       }

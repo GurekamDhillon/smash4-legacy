@@ -53,6 +53,14 @@ def run(bins, tmp):
     refused(commands(True)[0] + ["--delay-ms", "40"])
     refused(commands(False, True)[0] + ["--overlap-input"])
     refused(commands()[0] + ["--overlap-input", "--overlap-input"])
+    refused(commands()[0] + ["--gesture-probe"])
+    refused(commands(True)[0] + ["--overlap-input", "--gesture-probe"])
+    refused(commands()[0] + ["--overlap-input", "--gesture-probe", "--gesture-probe"])
+    mismatch_gesture = commands()
+    for cmd in mismatch_gesture:
+        cmd.append("--overlap-input")
+    mismatch_gesture[0].append("--gesture-probe")
+    trial.pair(mismatch_gesture, 4)
     mismatched = commands()
     mismatched[0].extend(["--delay-ms", "40"])
     trial.pair(mismatched, 4)
@@ -168,9 +176,12 @@ def run(bins, tmp):
         print(FRAMES, "1 none none 0 0 0 0 0 0", file=out)
     paths = title_pair.split_recording(recorded, FRAMES, tmp)
     expected_controls = title_reference.controls(recorded, FRAMES)
-    def pair(full, delay, overlap=False):
+    def pair(full, delay, overlap=False, gesture=False):
         cmds = title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
                                    roots, paths, FRAMES, False, full, delay, overlap=overlap)
+        if gesture:
+            for cmd in cmds:
+                cmd.append("--gesture-probe")
         peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
         check(all(p["games"][0]["controls_digest"] == expected_controls for p in peers),
               "confirmed controls differ from independent wire encoding")
@@ -186,6 +197,14 @@ def run(bins, tmp):
         counts = title_pair.compare(result["baseline"], overlapped, overlap=True)["early_inputs"]
         print("PASS worker capture", delay, "ms, polls", counts["early_polls"],
               "replayed", counts["replayed"], "gameplay_accepted=0")
+        if delay == 0:
+            changing = pair(False, delay, True, True)
+            title_pair.compare(result["baseline"], changing, overlap=True, gesture=True)
+            # Poll timing is host-dependent. A zero count is a valid negative,
+            # never proof that a changed hint beat its final commit.
+            leads = [r["games"][0]["sample_lead"]["gestures"] for r in changing]
+            print("PASS provisional changes preserved confirmed output, gestures", leads,
+                  "gameplay_accepted=0")
     early_pair = None
     for stress, full_ticks in ((False, False), (True, False), (True, True)):
         receipts = asyncio.run(title_pair.run(commands(stress, full_ticks), FRAMES, "synthetic-title-test", 60))
