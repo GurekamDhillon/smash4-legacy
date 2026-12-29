@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T12:32:00.521Z",
+  "updated": "2026-12-29T12:48:20.913Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1082,10 +1082,10 @@
     },
     "live-rollback": {
       "state": "active",
-      "at": "2026-12-29T12:32:00.521Z",
-      "note": "Same full installation and same build on loopback. Total frames replayed with early inputs off, normal polling, and worker polling were 87, 72, 14, respectively. This was one scripted run per mode. The final states, control streams and output matched offline. Live remote hit correction is still open.",
-      "proof": "launcher/direct.cpp",
-      "revision": "16ad85a1346c0e18032405fd63ec87a1db559c56",
+      "at": "2026-12-29T12:48:20.913Z",
+      "note": "One full-title loopback run per mode at 120 ms one way. Frames replayed with early input disabled, ordinary polling and worker polling were 883, 840, 817. Of 171 seven-frame corrections including state checks, 171 missed 12 ms. Samples include boot and menus. No live remote hit approval.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "disconnect-recovery": {
@@ -1778,18 +1778,18 @@
     },
     "online-120ms": {
       "state": "active",
-      "at": "2026-12-27T03:30:38.480Z",
-      "note": "Two local preview peers matched a third run through 36 confirmed ticks each at 120 ms simulated one way (8 ticks). 30 rewinds, maximum depth 7, 2 stalls. Complete two-PC match and results remain open.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-29T12:48:20.913Z",
+      "note": "Fixed a 256-packet queue overflow at 120 ms one way by spacing unchanged stalled retries. Three full-title loopback pairs now match offline through all 3,126 frames per peer. Highest queue depth 104/256. Still need a complete match between independent PCs.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "rewind-output": {
       "state": "active",
-      "at": "2026-12-27T03:30:38.480Z",
-      "note": "In six preview runs, 140 rewinds left 432 confirmed rows with identical draws and audio. Each muted device received 2400 blocks in order, with duplicate publication rejected. Visible and audible effects across stock losses still require a complete match.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-29T12:48:20.913Z",
+      "note": "At 120 ms simulated one way, six full-title peers confirmed 2,866 swaps and 16,734 blocks per audio device each after 493 total rewinds. All confirmed state and output matched offline. Muted diagnostics through the opening combat sequence only. Visible and audible stock-loss checks still open.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "shield-sdi": {
@@ -5364,6 +5364,30 @@
       "source": "16ad85a1346c0e18032405fd63ec87a1db559c56",
       "name": "Hero · Compare three capture modes on one build",
       "note": "Same full installation and same build on loopback. Total frames replayed with early inputs off, normal polling, and worker polling were 87, 72, 14, respectively. This was one scripted run per mode. The final states, control streams and output matched offline. Live remote hit correction is still open."
+    },
+    {
+      "at": "2026-12-29T12:48:20.913Z",
+      "id": "online-120ms",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Clear the full-title delayed queue failure",
+      "note": "Fixed a 256-packet queue overflow at 120 ms one way by spacing unchanged stalled retries. Three full-title loopback pairs now match offline through all 3,126 frames per peer. Highest queue depth 104/256. Still need a complete match between independent PCs."
+    },
+    {
+      "at": "2026-12-29T12:48:20.913Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Measure seven-frame replays with 120 ms added each way",
+      "note": "One full-title loopback run per mode at 120 ms one way. Frames replayed with early input disabled, ordinary polling and worker polling were 883, 840, 817. Of 171 seven-frame corrections including state checks, 171 missed 12 ms. Samples include boot and menus. No live remote hit approval."
+    },
+    {
+      "at": "2026-12-29T12:48:20.913Z",
+      "id": "rewind-output",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Match confirmed output after delayed corrections",
+      "note": "At 120 ms simulated one way, six full-title peers confirmed 2,866 swaps and 16,734 blocks per audio device each after 493 total rewinds. All confirmed state and output matched offline. Muted diagnostics through the opening combat sequence only. Visible and audible stock-loss checks still open."
     }
   ]
 }
