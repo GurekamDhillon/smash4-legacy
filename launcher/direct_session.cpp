@@ -312,6 +312,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         std::vector<int64_t> seven;
         seven.reserve(frames);
         int timed = 0, seven_forward = 0;
+        uint64_t paced_stalls = 0;
         const bool use_hints = !full_ticks;
 #else
         constexpr bool use_hints = true;
@@ -388,6 +389,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             }
             const auto previous = match.counts().replayed;
             const auto head = driver::frame();
+            const auto prior_confirmed = match.confirmed();
             std::array<Clock::time_point, 9> marks{};
             int marked = 0;
             auto mark = [&](int index) {
@@ -400,8 +402,17 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                                [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); },
                                [](int, gameplay::Controls&) -> uint32_t { return 0; },
                                [](int) { return gameplay::Controls::Hitlag{}; }, mark) ||
-                !output.progressing || !output.sink.ok())
+                !output.progressing || !output.sink.ok()) {
+                const auto state = session.counters();
+                // Fixed fields only. No addresses, packet data or filenames.
+                std::fprintf(stderr, "S4_STOP local=%d remote=%d confirmed=%d simulated=%d "
+                             "rewind=%d mismatch=%d gone=%d stream=%d audio=%d rejected=%d peak=%d\n",
+                             match.local(), int(state.remote_frame), match.confirmed(), int(driver::frame()),
+                             int(match.counts().replayed - previous), int(state.desync), int(state.peer_gone),
+                             int(output.progressing), int(output.sink.ok()),
+                             int(delay.rejected()), int(delay.peak()));
                 return fail(6, "The title peer or confirmed stream failed.");
+            }
             const auto elapsed = Clock::now() - begin;
             const auto depth = match.counts().replayed - previous;
             if (depth) ++timed;
@@ -436,6 +447,18 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 return fail(6, "Could not revise a provisional sample.");
             if (overlap_input && !capture_worker.finish())
                 return fail(6, "Overlapped controller capture failed.");
+#ifdef S4_DIRECT_TITLE
+            // Late display deadlines can all be in the past during a loading
+            // spike. An unchanged stall still sends a redundant heartbeat.
+            // Pace those retries so a delayed loopback peer cannot be flooded.
+            // Never hold a fresh commit, a rewind, or a new confirmation here.
+            if (delay_ms && !commit && !depth && driver::frame() == head &&
+                match.confirmed() == prior_confirmed && !match.synced() &&
+                Clock::now() < begin + 2ms) {
+                ++paced_stalls;
+                std::this_thread::sleep_until(begin + 2ms);
+            }
+#endif
         }
         GameResult result{};
 #ifdef S4_DIRECT_TITLE
@@ -484,6 +507,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
               << ",\"early_inputs\":" << (full_ticks ? "false" : "true")
               << ",\"delay_ms\":" << delay_ms << ",\"delayed_queued\":" << delay.queued()
+              << ",\"paced_stalls\":" << paced_stalls
               << ",\"delayed_delivered\":" << delay.delivered() << ",\"delayed_peak\":" << delay.peak()
               << ",\"controls_digest\":\"" << output.finish(output.controls) << "\""
               << ",\"first_predictions\":" << r.first_predictions << ",\"first_early\":" << r.first_early

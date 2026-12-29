@@ -47,6 +47,24 @@ class TitleDelay(unittest.TestCase):
                          "slot 0 exited with 6 (confirmed frame timeout)")
         self.assertEqual(pair.peer_failure(1, 6, reason + b" private"), "slot 1 exited with 6")
 
+    def test_only_bounded_numeric_stop_fields(self):
+        fields = (b"S4_STOP local=1151 remote=1150 confirmed=1149 simulated=1151 "
+                  b"rewind=0 mismatch=0 gone=1 stream=1 audio=1 rejected=1 peak=256")
+        self.assertIn("rejected=1 peak=256", pair.peer_failure(1, 6, fields))
+        for bad in (fields+b" private", fields.replace(b"gone=1", b"gone=2"),
+                    fields.replace(b"rewind=0", b"rewind=8"), fields+b"1234"):
+            self.assertEqual(pair.peer_failure(1, 6, bad), "slot 1 exited with 6")
+
+    def test_retry_pacing_only_on_delayed_links(self):
+        for delay, count in ((0, 1), (120, -1), (120, True), (120, 2.5)):
+            data = reports(delay)
+            data[0]["games"][0]["paced_stalls"] = count
+            with self.assertRaisesRegex(RuntimeError, "paced stall"):
+                pair.validate(data, 60, "headless-title", delay_ms=delay)
+        data = reports(120)
+        data[1]["games"][0]["paced_stalls"] = 80
+        pair.validate(data, 60, "headless-title", delay_ms=120)
+
     args = ["--bin-dir", ".", "--image", "img", "--game", "root", "--left", "p1",
             "--right", "p2", "--frames", "60"]
 
