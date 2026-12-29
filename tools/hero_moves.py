@@ -14,6 +14,7 @@ import zlib
 
 import hero_roster as roster
 import aerial_bindings as bindings
+import aerial_body
 
 SIDES = ("n", "f", "b", "hi", "lw")
 END = 0x5766F889
@@ -22,12 +23,17 @@ END = 0x5766F889
 SET = (0x661B30DA, 0x2100000D)
 CLEAR = (0x17232732, 0x2100000D)
 ABS, WAIT = 0x42ACFE7D, 0x4B7B6E51
+REVERSE = 0x63623560
+DURATION = 0x7172A764
+DELETE_HITBOX, REMOVE_ALL = 0xFF379EB6, 0x9245E1A8
+CHANGE_DAMAGE = 0xDFA4517A
+HITBOX_WIDTHS = {0xB738EABD: 25, 0x14FCC7E4: 42, 0x2988D50F: 28, 0x7075DC5A: 44}
 # Width in words, including the opcode. Only straight-line operations with
 # matching command boundaries in the independent ZSS command export.
 LINEAR = {
-    ABS: 2, WAIT: 2, SET[0]: 2, CLEAR[0]: 2, END: 1,
-    0xB738EABD: 25, 0x14FCC7E4: 42, 0x2988D50F: 28, 0x7075DC5A: 44,  # hitboxes
-    0x9245E1A8: 1,  # remove all hitboxes
+    **aerial_body.WIDTHS,
+    ABS: 2, WAIT: 2, SET[0]: 2, CLEAR[0]: 2, END: 1, REVERSE: 1, DURATION: 2,
+    **HITBOX_WIDTHS, REMOVE_ALL: 1, DELETE_HITBOX: 2, CHANGE_DAMAGE: 3,
     0x96114CFC: 3, 0xF38E805D: 3,  # model changer, basic variable set
     0x23A9AC4B: 2, 0x425848C8: 3, 0xC436BF6E: 2,  # article generation, action, removal
     0xA4DE708D: 4, 0xAC811479: 3,  # momentum, attack reference node
@@ -131,15 +137,20 @@ def probe(script):
     return signature(script) == "paired"
 
 
-def flag13_commands(script, *, diagnostic=None):
+def flag13_commands(script, *, diagnostic=None, durations=None):
     """One-based script timers at actual flag instructions, or None for an
     unsupported body. Never treat a trailing timer or Script_End as a clear.
     Record a known prefix only at an unsupported opcode. Never resume parsing
-    after that point or use the prefix to classify the complete script."""
+    after that point or use the prefix to classify the complete script.
+    Preserve frame duration operands separately. These timer coordinates
+    are script positions only. No conversion to gameplay frames is implied."""
     if diagnostic is not None:
         diagnostic.clear()
+    if durations is not None:
+        durations.clear()
     offset, timer = 0, 1
-    events = []
+    events, changes = [], []
+    declared = set()
     while offset + 4 <= len(script):
         op, = struct.unpack_from(">I", script, offset)
         size = 4 * LINEAR.get(op, 0)
@@ -147,11 +158,17 @@ def flag13_commands(script, *, diagnostic=None):
             if diagnostic is not None:
                 diagnostic.update(stop_word=offset // 4, unsupported_opcode=f"{op:08x}",
                                   prefix_events=events)
+                if changes:
+                    diagnostic["prefix_frame_durations"] = changes
             return None
         if offset + size > len(script):
             return None
         if op == END:
-            return events if offset + size == len(script) else None
+            if offset + size != len(script):
+                return None
+            if durations is not None:
+                durations.extend(changes)
+            return events
         if op in (ABS, WAIT):
             value, = struct.unpack_from(">f", script, offset+4)
             if not value.is_integer() or not 1 <= value <= 1024 or (op == WAIT and timer == 1):
@@ -160,12 +177,140 @@ def flag13_commands(script, *, diagnostic=None):
             if not timer <= target <= 1024:
                 return None
             timer = target
+        elif op == DURATION:
+            speed, = struct.unpack_from(">f", script, offset+4)
+            if not math.isfinite(speed) or speed <= 0:
+                return None
+            changes.append(dict(word=offset // 4, timer=timer, speed=speed))
+        elif op in HITBOX_WIDTHS:
+            declared.add(struct.unpack_from(">I", script, offset+4)[0])
+        elif op == REMOVE_ALL:
+            declared.clear()
+        elif op == CHANGE_DAMAGE:
+            slot, damage = struct.unpack_from(">If", script, offset+4)
+            if not math.isfinite(damage) or damage < 0:
+                return None
+            # A delete followed by a change to the same slot may involve
+            # runtime reindexing. Do not infer that from command order alone.
+            if slot not in declared:
+                if diagnostic is not None:
+                    diagnostic.update(stop_word=offset // 4, unresolved_damage_slot=slot,
+                                      declared_slots=sorted(declared), prefix_events=events)
+                    if changes:
+                        diagnostic["prefix_frame_durations"] = changes
+                return None
+        elif op == DELETE_HITBOX:
+            # Require a preceding declaration in this same linear script.
+            # This checks the operand linkage only, not contact at runtime.
+            slot, = struct.unpack_from(">I", script, offset+4)
+            if slot not in declared:
+                return None
+            declared.remove(slot)
         elif op in (SET[0], CLEAR[0]):
             variable, = struct.unpack_from(">I", script, offset+4)
             if variable == SET[1]:
                 events.append(dict(timer=timer, command="set" if op == SET[0] else "clear"))
         offset += size
     return None
+
+
+def verify_damage_reference(dump, folder, labels):
+    """Prove the damage command width against two independently labeled shots.
+
+    Bind to the mounted update. No weapon action substitutes for a body action.
+    """
+    path = bindings.BODY.rsplit("/", 1)[0] + "/weapon/paralyzer_bullet/game.bin"
+    native = path.removeprefix("data/")
+    data = bindings.read(folder/"references/source-contracts-update"/path)
+    need(dump.package(native)[0].is_relative_to(dump.patch) and dump.read(native) == data,
+         "different weapon command revision")
+    shots = scripts(data)
+    anchors = {0x18DE2129: (2, 1), 0x1E08F097: (3.5, 2.8)}
+    rows = [r for r in labels if r["file"] == path and r["hash"] in anchors]
+    hit = 0x7075DC5A
+    need(len(rows) == len(anchors) and {r["hash"] for r in rows} == anchors.keys()
+         and LINEAR.get(hit) == 44 and LINEAR.get(CHANGE_DAMAGE) == 3, "weapon command anchors")
+    for row in rows:
+        key = row["hash"]
+        before, after = anchors[key]
+        cmds = row["commands"]
+        need(len(cmds) == 4 and cmds[0].startswith(
+             f"Extended_Special_Hitbox(ID=0x0, Part=0x0, Bone=0x0, Damage={before}, ")
+             and cmds[0].endswith(")") and cmds[0].count(",") == 42
+             and cmds[1:] == ["Asynchronous_Timer(Frames=8)",
+                              f"Change_Hitbox_Damage(ID=0x0, Damage={after})", "Script_End()"],
+             "different weapon command labels")
+        script = shots.get(key, b"")
+        need(script[:20] == struct.pack(">IIIIf", hit, 0, 0, 0, before)
+             and script[44*4:] == struct.pack(">IfIIfI", ABS, 8, CHANGE_DAMAGE, 0, after, END)
+             and flag13_commands(script) == [], "different weapon command operands")
+
+
+def verify_reverse_reference(body, labels):
+    """Bind the one-word direction command to two entire named scripts."""
+    anchors = [row["hash"] for row in labels if row["file"] == bindings.BODY + "/game.bin"
+               and row["commands"] == ["Reverse_Direction()", "Script_End()"]]
+    expected = struct.pack(">II", REVERSE, END)
+    need(len(anchors) == len(set(anchors)) == 2 and LINEAR[REVERSE] == 1
+         and all(body.get(key) == expected for key in anchors), "direction command mismatch")
+
+
+def verify_duration_reference(body, labels):
+    """Bind the two-word float command alone, after reversal and across a timer."""
+    anchors = {
+        0x258F2AA5: ["Set_Frame_Duration(Speed=1.3)", "Script_End()"],
+        0x8D4CAFDD: ["Reverse_Direction()", "Set_Frame_Duration(Speed=1.2)", "Script_End()"],
+        0x171F025D: ["Reverse_Direction()", "Set_Frame_Duration(Speed=1.5)",
+                     "Asynchronous_Timer(Frames=6)", "Set_Frame_Duration(Speed=1.2)", "Script_End()"],
+    }
+    rows = [r for r in labels if r["file"] == bindings.BODY + "/game.bin" and r["hash"] in anchors]
+    need(len(rows) == len(anchors) and {r["hash"]: r["commands"] for r in rows} == anchors
+         and LINEAR.get(DURATION) == 2, "duration labels mismatch")
+    for key, commands in anchors.items():
+        expected = bytearray()
+        for command in commands:
+            if command in ("Reverse_Direction()", "Script_End()"):
+                expected.extend(struct.pack(">I", END if command == "Script_End()" else REVERSE))
+            else:
+                op = ABS if command.startswith("Asynchronous_Timer(") else DURATION
+                expected.extend(struct.pack(">If", op, float(command.split("=")[1][:-1])))
+        need(body.get(key) == expected, "duration command mismatch")
+
+
+def verify_delete_reference(body, labels):
+    """Check the single and paired deletions between known ZSS instructions."""
+    anchors = {0xF0F84867: 1, 0xD8F8BB0D: 2, 0x60DC32D7: 2}
+    rows = [r for r in labels if r["file"] == bindings.BODY + "/game.bin"
+            and any(c.startswith("Delete_Hitbox(") for c in r["commands"])]
+    need(LINEAR.get(DELETE_HITBOX) == 2 and len(rows) == len(anchors)
+         and {r["hash"] for r in rows} == anchors.keys(), "delete labels mismatch")
+    for row in rows:
+        commands, key = row["commands"], row["hash"]
+        count = anchors[key]
+        # Only these three checked exports use this argument-count convention
+        # here. Never recover an unknown binary boundary by searching its words.
+        widths = [1 if c.endswith("()") else 2+c.count(",") for c in commands]
+        raw = body.get(key, b"")
+        need(len(raw) == 4*sum(widths) and commands[-1] == "Script_End()"
+             and raw[-4:] == struct.pack(">I", END), "delete script length mismatch")
+        start = commands.index("Asynchronous_Timer(Frames=24)")
+        group = ["Asynchronous_Timer(Frames=24)"]
+        expected = struct.pack(">If", ABS, 24)
+        if count == 2:
+            group.append("Set_Frame_Duration(Speed=1)")
+            expected += struct.pack(">If", DURATION, 1)
+        for slot in range(count):
+            group.append(f"Delete_Hitbox(ID=0x{slot})")
+            expected += struct.pack(">II", DELETE_HITBOX, slot)
+        end = start + len(group)
+        op, name = ((0x14FCC7E4, "Special_Hitbox") if count == 2 else
+                    (0x7075DC5A, "Extended_Special_Hitbox"))
+        expected += struct.pack(">II", op, count)
+        offset = 4*sum(widths[:start])
+        need(commands[start:end] == group and end < len(commands)
+             and sum(c.startswith("Delete_Hitbox(") for c in commands) == count
+             and commands[end].startswith(f"{name}(ID=0x{count},") and widths[end] == HITBOX_WIDTHS[op]
+             and raw[offset:offset+len(expected)] == expected, "delete boundary mismatch")
 
 
 def verify_flag_reference(script, commands):
@@ -234,8 +379,10 @@ def audit_fighter(dump, actor, refs, row, zss):
                 need((attack, landing) == zss.indices[side], "ZSS pair disagreement")
                 for index, linked in ((attack, fields), (landing, landing_fields)):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
-            diagnostic = {}
-            commands13 = flag13_commands(script, diagnostic=diagnostic)
+            diagnostic, durations = {}, []
+            commands13 = flag13_commands(script, diagnostic=diagnostic, durations=durations)
+            if durations:
+                move["frame_durations"] = durations
             if diagnostic:
                 move["flag13_incomplete"] = diagnostic
             move.update(attack=attack, landing=landing, landing_script=extra is not None,
@@ -287,6 +434,11 @@ def audit(args):
                           game=bindings.read(args.reference / "references/source-contracts-update" /
                                              bindings.BODY / "game.bin"))
     body = scripts(zss.game)
+    verify_reverse_reference(body, reports[bindings.COMMANDS])
+    verify_duration_reference(body, reports[bindings.COMMANDS])
+    verify_delete_reference(body, reports[bindings.COMMANDS])
+    verify_damage_reference(dump, args.reference, reports[bindings.COMMANDS])
+    aerial_body.verify(body, reports[bindings.COMMANDS], bindings.BODY + "/game.bin", LINEAR)
     for side in ("n", "f", "b", "hi"):
         key = zlib.crc32(("attackair" + side).encode("ascii"))
         source, = (r for r in reports[bindings.COMMANDS]

@@ -151,6 +151,21 @@ only for full rewinds. The ordinary gameplay path has no timing hooks.
 A 12 ms tie is a miss. Missing samples produce null percentiles.
 Neither the timing nor the transcript establishes a real match or release.
 
+Scripted title receipts also preserve chronological `depth7_windows` rows. Each
+row records the frame count before advancing, a 0/1 forward-step flag,
+the enclosing call in nanoseconds, then the restore and seven step intervals
+in nanoseconds. Only numeric offsets and durations are included. The verifier
+checks the rows against all timing summaries before using them.
+
+For a verified recording, `title_reference.py --fight F` groups both peers'
+replays by the zero-based interval [head−7, head). A head at F ends before
+the first fight tick. Heads F+1 through F+6 span the boundary. A head of
+F+7 or later is entirely in the requested suffix. Choose an independently
+verified fight start and stop the recording before any results or menus.
+The boundary is supplied by the reviewer. It cannot detect the scene.
+The summaries exclude the following forward step, keep null ranks for
+empty groups and leave older receipts without a range breakdown.
+
 For a synthetic regression use the fixture configuration below, build
 `s4_title_output_test` and `headless`, then run
 `python tests/session/title_output.py --bin-dir build/session`. This target

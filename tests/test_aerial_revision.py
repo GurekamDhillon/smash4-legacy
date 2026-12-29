@@ -14,6 +14,22 @@ from test_hero_moves import Fixture, words
 
 
 class AerialRevisions(unittest.TestCase):
+    def test_duration_change_is_visible_even_with_equal_flag_timers(self):
+        def variant(speed):
+            fixture = Fixture("mario")
+            path = fixture.body+"game.bin"
+            cmd = struct.pack(">If", rev.moves.DURATION, speed)
+            fixture.data[path] = fixture.data[path].replace(words(*rev.moves.CLEAR), cmd, 1)
+            raw = rev.actions(fixture, "mario")["n"]
+            self.assertEqual(raw[-1]["frame_durations"], [dict(timer=1, word=2, speed=speed)])
+            self.assertEqual(raw[-1]["frame_durations"], fixture.inspect()["moves"][0]["frame_durations"])
+            return raw
+
+        row = rev.compare(variant(0.5), variant(2.0))
+        self.assertTrue(row["review"])
+        self.assertFalse(row["same_diagnostic"])
+        self.assertEqual(row["base"]["commands"], row["update"]["commands"])
+
     def test_unchanged_flag_evidence_does_not_mean_unchanged_script(self):
         first = Fixture("mario")
         second = Fixture("mario")

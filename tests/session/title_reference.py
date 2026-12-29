@@ -87,6 +87,16 @@ def checked_runs(receipt, frames):
                                                    stress=stress, overlap=overlap)
 
 
+def replay_ranges(games, fight):
+    """Pool observations, never ranks. Exclude any following forward step."""
+    groups = {"before": [], "crossing": [], "from_fight": []}
+    for game in games:
+        for head, advanced, call, *phases in game["depth7_windows"]:
+            key = "before" if head <= fight else "crossing" if head - 7 < fight else "from_fight"
+            groups[key].append(sum(phases))
+    return {key: title_pair.timing_distribution(values) for key, values in groups.items()}
+
+
 def review(receipt, trace, recording, revision, frames, fight):
     check(16 <= frames <= 65535 and 0 < fight < frames, "invalid reference interval")
     check(receipt["scope"] == "headless loopback" and receipt["gameplay_accepted"] is False,
@@ -107,13 +117,18 @@ def review(receipt, trace, recording, revision, frames, fight):
     if receipt.get("overlap_input"):
         result["overlap_input"] = True
     modes = []
+    located = "depth7_windows" in pairs[0][2][0]
     for delay, full, games in pairs:
         for game in games:
+            check(("depth7_windows" in game) == located, "inconsistent window coverage across delays")
             for key, value in (("controls_digest", pads), ("swaps", swaps), ("state_digest", state),
                                ("output_digest", output), ("tv_blocks", pairs[0][2][0]["tv_blocks"]),
                                ("pad_blocks", pairs[0][2][0]["pad_blocks"])):
                 check(game[key] == value, "reference mismatch on " + key)
-        modes.append(dict(delay_ms=delay, early_inputs=not full))
+        mode = dict(delay_ms=delay, early_inputs=not full)
+        if located:
+            mode.update(fight_from=fight, depth7_replay_ranges_ns=replay_ranges(games, fight))
+        modes.append(mode)
     result.update(modes[0] if len(modes) == 1 else {"runs": modes})
     return result
 

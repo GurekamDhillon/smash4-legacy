@@ -62,12 +62,14 @@ def actions(view, actor):
         offset = 14+12*ids.index(attack)
         fields = struct.unpack("6b", params[offset:offset+12:2])
         script, land = scripts[attack], scripts.get(landing)
-        trace = {}
-        events = moves.flag13_commands(script, diagnostic=trace)
+        trace, durations = {}, []
+        events = moves.flag13_commands(script, diagnostic=trace, durations=durations)
         checks = dict(signature=moves.signature(script), field_2=fields[2], commands=events,
                       landing=moves.signature(land) if land is not None else "absent")
         if trace:
             checks["incomplete"] = trace
+        if durations:
+            checks["frame_durations"] = durations
         result[side] = (script, land, fields, checks)
     return result
 
@@ -120,6 +122,11 @@ def audit(base, update, ref):
     need(current.read(body.removeprefix("data/")) == reference, "different reference revision")
     commands = moves.scripts(reference)
     labels = ab.load_reports(ref/"reports")[ab.COMMANDS]
+    moves.verify_reverse_reference(commands, labels)
+    moves.verify_duration_reference(commands, labels)
+    moves.verify_delete_reference(commands, labels)
+    moves.verify_damage_reference(current, ref, labels)
+    moves.aerial_body.verify(commands, labels, body, moves.LINEAR)
     for side in ("n", "f", "b", "hi"):
         crc = zlib.crc32(("attackair"+side).encode("ascii"))
         row, = (r for r in labels if r["file"] == body and r["hash"] == crc)

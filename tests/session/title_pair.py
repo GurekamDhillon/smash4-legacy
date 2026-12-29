@@ -141,6 +141,45 @@ def can_contain(ranks, on_time, total, ns):
     return low <= total <= high
 
 
+def timing_distribution(samples):
+    """Nearest-rank nanosecond summary, using the peer's strict deadline."""
+    times = sorted(samples)
+    n = len(times)
+    def rank(p):
+        return times[(n*p - 1)//100] if n else None
+    return dict(samples=n, sum=sum(times), misses_12ms=sum(t >= DEADLINE_NS for t in times),
+                p50=rank(50), p95=rank(95), p99=rank(99), max=rank(100))
+
+
+def validate_windows(game):
+    """Rebuild all reported timing statistics from chronological observations."""
+    windows = game["depth7_windows"]
+    frames = game.get("frames")
+    check(type(frames) is int and 16 <= frames <= 65535 and isinstance(windows, list)
+          and len(windows) == game["depth7_call_ns"]["samples"] <= frames - 6,
+          "incorrect depth-seven window count")
+    previous = 6
+    for row in windows:
+        check(isinstance(row, list) and len(row) == 11 and
+              all(type(n) is int and 0 <= n < 2**63 for n in row), "invalid depth-seven window")
+        head, advanced, call, *phases = row
+        # A stalled full horizon returns before replay. Only the final
+        # confirmation drain can correct at depth seven without advancing.
+        check(previous < head <= frames and advanced == int(head < frames)
+              and sum(phases) <= call, "invalid replay range or duration")
+        previous = head
+    calls = timing_distribution(r[2] for r in windows)
+    calls["with_forward"] = sum(r[1] for r in windows)
+    slowest = max(windows, key=lambda r: sum(r[3:]), default=None)
+    computed = [calls, timing_distribution(sum(r[3:]) for r in windows),
+                [timing_distribution(r[i] for r in windows) for i in range(3, 11)],
+                slowest[3:] if slowest else None]
+    reported = [game[k] for k in ("depth7_call_ns", "depth7_replay_ns", "depth7_phases_ns",
+                                  "depth7_worst_phases_ns")]
+    check(json.dumps(reported, sort_keys=True) == json.dumps(computed, sort_keys=True),
+          "depth-seven windows disagree with timing summaries")
+
+
 def validate_timing(game):
     """Require one restore and seven replay intervals per full correction."""
     outer = game.get("depth7_call_ns")
@@ -202,6 +241,8 @@ def validate_timing(game):
         check(sum(row["sum"] for row in phases) == inner["sum"] <= outer["sum"],
               "inconsistent replay time across measured phases")
         check(sum(worst) == inner["max"], "inconsistent worst correction")
+    if "depth7_windows" in game:
+        validate_windows(game)
 
 
 def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False):
@@ -261,6 +302,8 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
             check(not game["early"] or game["samples"],
                   "early prediction without a received sample")
         games.append(game)
+    check(("depth7_windows" in games[0]) == ("depth7_windows" in games[1]),
+          "inconsistent window coverage across peers")
     for slot, game in enumerate(games):
         # Scripted senders have one opportunity per early poll and no
         # revisions. A retained SAMPLE is a separate input packet from
@@ -283,6 +326,8 @@ def compare(baseline, early, *, stress=False, overlap=False):
     frames, status = baseline[0]["games"][0]["frames"], baseline[0]["status"]
     validate(baseline, frames, status, True, delay_ms, stress=stress)
     games = validate(early, frames, status, False, delay_ms, stress=stress, overlap=overlap)
+    check(("depth7_windows" in baseline[0]["games"][0]) == ("depth7_windows" in games[0]),
+          "inconsistent window coverage across modes")
     for slot, game in enumerate(games):
         # Unchanged controls can suppress sends. A quiet single run is
         # valid, but cannot establish a two-way early-input comparison.
@@ -329,6 +374,8 @@ def delay_matrix(pair, *, overlap=False):
         game = baseline[0]["games"][0]
         if first is None:
             first = game
+        check(("depth7_windows" in first) == ("depth7_windows" in game),
+              "inconsistent window coverage across delays")
         for field in CONFIRMED:
             check(game[field] == first[field], f"delay {delay} ms changed {field}")
         runs.append(dict(delay_ms=delay, comparison=comparison, baseline=baseline, peers=early))

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T12:48:20.913Z",
+  "updated": "2026-12-29T13:08:20.095Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -582,10 +582,10 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T12:32:00.521Z",
-      "note": "All 1,920 points matched across four instrumented runs. The paired transfer trial won 102 of 120 comparisons. Median correction time fell 11.18%, p95 fell 3.93%, worst increased 1.28%. All 240 corrections missed 12 ms. Default unchanged. Still need 10,000 playable windows.",
-      "revision": "4061b48551ed577427392dd8fc21a43b7c334ed6",
-      "proof": "tests/rollback/correction_cost.cpp",
+      "at": "2026-12-29T13:08:20.095Z",
+      "note": "The new CPU option passed 4,752 differential cases. All 960 tracked-memory reference checks agreed in the first two local sweeps. The median restore plus seven steps was 74.23 ms on the control and 71.85 ms on the candidate. All 120 missed 12 ms. The candidate had a slower maximum. Keep it off while checking the reverse order.",
+      "revision": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
+      "proof": "tests/rollback/PROFILING.md",
       "milestone": "partial"
     },
     "input-buffer": {
@@ -1762,18 +1762,18 @@
     },
     "online-40ms": {
       "state": "active",
-      "at": "2026-12-27T03:30:38.480Z",
-      "note": "Two local preview peers matched a third run through 36 confirmed ticks each at 40 ms simulated one way (3 ticks). 30 rewinds, maximum depth 3, 0 stalls. Complete two-PC match and results remain open.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-29T13:08:20.095Z",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks and worker hints replayed 491, 366 frames. Seven-step corrections including loading were 5, 0 respectively. One trial each, external match still open.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "online-80ms": {
       "state": "active",
-      "at": "2026-12-27T03:30:38.480Z",
-      "note": "Two local preview peers matched a third run through 36 confirmed ticks each at 80 ms simulated one way (5 ticks). 30 rewinds, maximum depth 5, 0 stalls. Complete two-PC match and results remain open.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-29T13:08:20.095Z",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks, serial hints and worker hints replayed 769, 754, 697 frames. Seven-step corrections including loading were 34, 33, 8 respectively. One trial each, external match still open.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "online-120ms": {
@@ -5388,6 +5388,46 @@
       "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "name": "Hero · Match confirmed output after delayed corrections",
       "note": "At 120 ms simulated one way, six full-title peers confirmed 2,866 swaps and 16,734 blocks per audio device each after 493 total rewinds. All confirmed state and output matched offline. Muted diagnostics through the opening combat sequence only. Visible and audible stock-loss checks still open."
+    },
+    {
+      "at": "2026-12-29T13:08:20.095Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "45871d4fc05b571f18d9a28406586f513b70e6f2",
+      "name": "Hero · Resolve 40 more aerial scripts",
+      "note": "All 290 aerials linked. Compared 255 shared base and update actions plus 35 update-only actions. Verified 191 flag sets with a later clear, 3 with no later clear and 96 incomplete. Two back aerials change a deleted hitbox slot. All 154 previously complete scripts agree. Gameplay timing remains open."
+    },
+    {
+      "at": "2026-12-29T13:08:20.095Z",
+      "id": "online-80ms",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Check the full title at 80 ms one way",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks, serial hints and worker hints replayed 769, 754, 697 frames. Seven-step corrections including loading were 34, 33, 8 respectively. One trial each, external match still open."
+    },
+    {
+      "at": "2026-12-29T13:08:20.095Z",
+      "id": "online-40ms",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Check the full title at 40 ms one way",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks and worker hints replayed 491, 366 frames. Seven-step corrections including loading were 5, 0 respectively. One trial each, external match still open."
+    },
+    {
+      "at": "2026-12-29T13:08:20.095Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
+      "name": "Hero · Build and test opt-in paired transfers",
+      "note": "The new CPU option passed 4,752 differential cases. All 960 tracked-memory reference checks agreed in the first two local sweeps. The median restore plus seven steps was 74.23 ms on the control and 71.85 ms on the candidate. All 120 missed 12 ms. The candidate had a slower maximum. Keep it off while checking the reverse order."
+    },
+    {
+      "at": "2026-12-29T13:08:20.095Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "902a816c5b9e746741f693cc3cc15b55f7dcb49f",
+      "name": "Hero · Separate combat corrections from menu and loading times",
+      "note": "New scripted peers record timing boundaries for each seven-step correction. Recompute summaries from individual intervals and separate windows that cross into combat. Older runs have no reliable frame labels. 58 session tests passed. Awaiting a new in-match sample."
     }
   ]
 }
