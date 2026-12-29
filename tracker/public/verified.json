@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T14:56:52.136Z",
+  "updated": "2026-12-29T15:15:54.059Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -582,8 +582,8 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T14:56:52.136Z",
-      "note": "Seven consecutive ordinary steps took 62.86 ms at the median, 75.89 ms at p95 and 108.03 ms at worst. All 10,000 overlapping forward windows exceeded 12 ms before adding a restore. The separate correction trial is running.",
+      "at": "2026-12-29T15:15:54.059Z",
+      "note": "10,000 full-title samples. Median 57.23 ms, p95 68.18 ms, p99 74.84 ms and worst 112.01 ms. 10,000 missed the strict 12 ms deadline. Simulation work remains the main cost. No network or release sign-off.",
       "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "proof": "tests/rollback/PROFILING.md",
       "milestone": "partial"
@@ -895,12 +895,53 @@
       "note": "Independent runs from boot produced identical logs over frames 3132 through 13137. Two reviews checked both screens at six points from 2:58.38 to 0:11.63. The logged interval excludes boot and the results screen."
     },
     "rewind-match": {
-      "at": "2026-12-29T14:56:52.136Z",
-      "note": "1,500 of 10,000 forced seven-step corrections matched at this checkpoint. This is a progress reading. The final output still needs review.",
-      "state": "active",
-      "milestone": "partial",
+      "at": "2026-12-29T15:15:54.059Z",
       "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
-      "proof": "tests/rollback/rollback_trial.cpp"
+      "kind": "match",
+      "environment": "target",
+      "proof": "tests/rollback/rollback_trial.cpp",
+      "state": "pass",
+      "review": "Both reviewers checked six TV and GamePad pairs from 2:58.38 through 0:11.63. Both input probes passed. Verified the complete US archive, identical 10,006-row logs and 40 native confirmation groups on Windows. Scripted input only.",
+      "metrics": {
+        "scope": "real-pc-match",
+        "players": 2,
+        "playable": true,
+        "completeBase": true,
+        "frames": 10000,
+        "restores": 10000,
+        "depth": 7,
+        "differences": 0,
+        "receipt": {
+          "all_windows_under_12_ms": false,
+          "archive_supplied": true,
+          "changed_draws": 499,
+          "confirmed": 10000,
+          "depth": 7,
+          "differences": 0,
+          "first_confirmed": 3132,
+          "headless": {
+            "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+            "build": "clang 23.1.7 config=Release -O3 -ffp-contract=off -fno-strict-aliasing -march=x86-64-v3 page-digests-watch -DS4_CHECK_RETURNS",
+            "platform": "windows x86-64"
+          },
+          "last_confirmed": 13131,
+          "load_plus_seven_ms": {
+            "at_or_over_12": 10000,
+            "max": 112.0099,
+            "p50": 57.2267,
+            "p95": 68.184,
+            "p99": 74.8403,
+            "samples": 10000
+          },
+          "predicted_steps": 70000,
+          "replayed_endpoints": 10000,
+          "scope": "external-unverified",
+          "straight_processes": 2,
+          "straight_rows_each": 10006,
+          "task7_accepted": false
+        }
+      },
+      "note": "All 10,000 forced seven-step corrections matched both independent references on a full-title two-player match. 499 predictions changed the draw hash. No differences in memory, threads, draw, audio, swaps or frame position. Timing remains open."
     },
     "costume-selection": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -5604,6 +5645,22 @@
       "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "name": "Hero · Measured the cost of seven forward steps",
       "note": "Seven consecutive ordinary steps took 62.86 ms at the median, 75.89 ms at p95 and 108.03 ms at worst. All 10,000 overlapping forward windows exceeded 12 ms before adding a restore. The separate correction trial is running."
+    },
+    {
+      "at": "2026-12-29T15:15:54.059Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · 10,000 full-title corrections matched",
+      "note": "All 10,000 forced seven-step corrections matched both independent references on a full-title two-player match. 499 predictions changed the draw hash. No differences in memory, threads, draw, audio, swaps or frame position. Timing remains open."
+    },
+    {
+      "at": "2026-12-29T15:15:54.059Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Measured restore plus seven simulation steps",
+      "note": "10,000 full-title samples. Median 57.23 ms, p95 68.18 ms, p99 74.84 ms and worst 112.01 ms. 10,000 missed the strict 12 ms deadline. Simulation work remains the main cost. No network or release sign-off."
     }
   ]
 }
