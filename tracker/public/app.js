@@ -1,4 +1,4 @@
-import {activityHours,pullActivity,workSummary,contributor} from './pulls.mjs'
+import {activityHours,activityTimeline,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
 import {startRefresh,feedState} from './refresh.mjs'
 import {teamScore,teamBreakdown,checkShare} from './team-score.mjs'
@@ -80,8 +80,7 @@ function comparison(){
 }
 function testUpdates(){
   const panel=$('#proof-ledger'), list=$('#proof-items')
-  const events=[...(latest.events||[])].reverse().filter(e=>find(e.id)&&e.name&&Number.isFinite(Date.parse(e.at)))
-    .sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,3)
+  const events=activityTimeline((latest.events||[]).filter(e=>find(e.id)&&e.name&&Number.isFinite(Date.parse(e.at)))).slice(0,3)
   panel.hidden=!events.length
   const key=JSON.stringify(events)
   if(list.dataset.snapshot===key)return
@@ -221,12 +220,12 @@ const people=['Hero88go','Seimy','Peace','T26']
 function activity(){
   const relayItems=rows.length?rows.map(r=>({at:new Date(r.at).toISOString(),hero:r.who===0,from:'relay',symbol:'online',name:people[r.who]+' · '+({activity:'Local activity',snapshot:'Machine snapshot',commit:'Local commit observed',change:'Working copy updated'})[r.type],
     note:[r.branch,...r.topics,r.changed!=null?r.changed+' changed files':'',r.outside!=null?r.outside+' outside main':'',r.ahead!=null?r.ahead+' ahead of upstream':''].filter(Boolean).join(' · ')})):relayFeed
-  const items=[
-    ...board.events.map(v=>({...v,hero:v.author==='Hero',from:'test',symbol:'badge',url:typeof v.source==='string'&&/^[a-f0-9]{40}$/.test(v.source)?git+'/commit/'+v.source:'#tests?check='+v.id})),
-    ...pulls,
-    ...commits.map(c=>({at:c.at,hero:contributor(c.author)==='Hero',from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
-    ...relayItems
-  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const items=activityTimeline(
+    board.events.map(v=>({...v,hero:v.author==='Hero',from:'test',symbol:'badge',url:typeof v.source==='string'&&/^[a-f0-9]{40}$/.test(v.source)?git+'/commit/'+v.source:'#tests?check='+v.id})),
+    pulls,
+    commits.map(c=>({at:c.at,hero:contributor(c.author)==='Hero',from:'github',symbol:'commit',url:git+'/commit/'+c.sha,name:c.title,note:[contributor(c.author),c.branch,c.sha.slice(0,7)].filter(Boolean).join(' · ')})),
+    relayItems
+  )
   const top=items[0], strip=$('#live-strip')
   if(top){
     const line=top.from==='relay'?top.note:top.name

@@ -59,6 +59,12 @@ export function publicPulls(items){
 export const openPulls=items=>publicPulls(items).filter(p=>!p.merged)
 const authors=new Map([['hero88go','Hero'],['seiiimy','Seimy'],['gurekamdhillon','Peace']])
 export const contributor=user=>authors.get(String(user).toLowerCase())||user
+// The ledger appends tests in publication order, often in one timestamped
+// batch. Only ties between tests need reversing. Stable sorting keeps all
+// other feeds in their supplied order and leaves the source arrays intact.
+export function activityTimeline(tests,...feeds){
+  return [...tests].reverse().concat(...feeds).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+}
 // File-level progress and personal activity answer different questions.
 // Each observed public event occupies one time bucket, including PR merges.
 export function activityHours(items,commits,now){

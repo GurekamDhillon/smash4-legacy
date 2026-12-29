@@ -1,5 +1,22 @@
 # Timed checkpoint peers
 
+## Heap traversal during corrected steps
+
+An instrumented partial-title sweep on 22368e2 counted 8,744,770
+calls to the OS word reader inside 12 corrections. Searching for an
+allocation and finding the sorted insertion point for freed space
+accounted for 7,751,262 calls. Reusing the original block's neighbors
+when splitting, and considering the tail directly on free, reduced
+total reads to 5,775,168. The allocation search order is unchanged.
+Both builds matched 96 reference points apiece. These counts measure
+work in the seven steps only. They do not predict elapsed time.
+
+The `heap_order` test in the session suite checks fragmented heaps with
+8 and 384 holes. It checks list order, coalescing, both split directions,
+restored memory and the number of reads at the tail. A separate local
+comparison with the prior allocator matched 150,840 operations including
+returned addresses, heap bytes and dirty pages.
+
 ## Paired load and store experiment
 
 On the short partial-title route, 252 out of 1,340 execution samples

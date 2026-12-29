@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict'
-import {activityHours,openPulls,publicPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
+import {activityHours,activityTimeline,openPulls,publicPulls,pullActivity,workSummary,relaySummary} from './public/pulls.mjs'
+{
+  const entry=(id,at='2026-02-01T00:00:00Z')=>Object.freeze({id,at})
+  const tests=Object.freeze([entry('first'),entry('old','2026-01-01T00:00:00Z'),
+    entry('second','2026-01-31T19:00:00-05:00'),entry('last')])
+  const prs=Object.freeze([entry('opened'),entry('merged')])
+  const commits=Object.freeze([entry('newer','2026-02-02T00:00:00Z'),entry('a'),entry('b')])
+  const relay=Object.freeze([entry('local')])
+  const proof=activityTimeline(tests).slice(0,3)
+  const combined=activityTimeline(tests,prs,commits,relay)
+  assert.deepEqual(proof.map(e=>e.id),['last','second','first'])
+  assert.deepEqual(combined.map(e=>e.id),['newer','last','second','first','opened','merged','a','b','local','old'])
+  assert.deepEqual(combined.filter(e=>tests.includes(e)).slice(0,3),proof)
+  assert.deepEqual(activityTimeline([],prs),prs)
+  console.log('PASS proof and activity agree on tied tests without reordering PR, commit or local feeds')
+}
 const first={pr:true,id:15,date:'2026-12-26T21:22:30Z',draft:true,ref:'fork/menus',base:'main',
   title:'Add\noptions',user:'fork-author',body:'private',files:['private'],url:'javascript:alert(1)'}
 const later={...first,date:'2026-12-26T21:23:30Z',draft:false}
