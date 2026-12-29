@@ -1,6 +1,7 @@
 """Offline special-move label inventory. Reports source links, never gameplay parity.
 
-python -B tools/hero_specials.py --game BASE --update UPDATE --reference ZSS_FINISH
+python -B tools/hero_specials.py --game BASE --update UPDATE --reference ZSS_FINISH [--report private/specials.json]
+Only the optional private report includes per-slot records. Stdout stays aggregate.
 Only D00-D03 motion names with matching direction prefixes are considered.
 A label without a body script may share logic or use an article or native code.
 Custom suffix probes are separate candidates, not evidence of stock moves.
@@ -139,9 +140,17 @@ def compare(families, ids, params, commands, ticks, command_rows):
     return counts
 
 
-def audit(game, update, reference):
+def write_private(path, summary, by_slot):
+    private = roster.ROOT / "private"
+    need(private.resolve() == private and path.resolve().parent == private
+         and path.suffix == ".json" and ":" not in path.name, "invalid report destination")
+    with path.open("x", encoding="utf8") as stream:
+        json.dump(dict(summary, schema=1, by_slot=by_slot), stream, sort_keys=True, allow_nan=False)
+
+
+def audit(game, update, reference, report=None):
     dump = roster.Dump(game, update)
-    roster.course()
+    course = roster.course()
     verified = bindings.inspect(dump.patch, reference)
     reports = bindings.load_reports(reference / "reports")
     ticks = json.loads(bindings.read(reference / "reports/source-ticks.json", 12 << 20),
@@ -154,6 +163,7 @@ def audit(game, update, reference):
 
     totals, excluded, custom = Counter(), Counter(), Counter()
     by_family = {}
+    by_slot = {}
     review = Counter()
     anchors = None
     complete = 0
@@ -176,23 +186,32 @@ def audit(game, update, reference):
         excluded.update(skipped)
         custom.update(candidates)
         linked = 0
+        lanes = {}
         for family, labels in families.items():
             totals.update(labels.values())
             state = "empty" if not labels else "linked" if "linked" in labels.values() else "unlinked"
             by_family.setdefault(family, Counter())[state] += 1
             linked += state == "linked"
+            reason = None
             if state != "linked":
-                review[unresolved(actor, labels, ids, params, commands, read)] += 1
+                reason = unresolved(actor, labels, ids, params, commands, read)
+                review[reason] += 1
+            lanes[family] = dict(labels=Counter(labels.values()), reason=reason)
+        by_slot[actor] = dict(check=course[roster.outfits.NAMES[actor]]["id"], families=lanes)
         complete += linked == 8
     need(anchors is not None, "missing reference actor")
-    return dict(fighters=len(roster.outfits.NAMES), fighters_with_links_in_all_eight=complete,
-                stock_labels=totals, stock_families=by_family, excluded=excluded,
-                unresolved_families=review,
-                custom_candidates=custom, reference=anchors, gameplay_accepted=False)
+    summary = dict(fighters=len(roster.outfits.NAMES), fighters_with_links_in_all_eight=complete,
+                   stock_labels=totals, stock_families=by_family, excluded=excluded,
+                   unresolved_families=review,
+                   custom_candidates=custom, reference=anchors, gameplay_accepted=False)
+    if report is not None:
+        write_private(report, summary, by_slot)
+    return summary
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("game", "update", "reference"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--report", type=Path)
     print(json.dumps(audit(**vars(parser.parse_args())), sort_keys=True))

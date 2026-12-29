@@ -11,9 +11,14 @@ const pr={number:55,updated_at:date,created_at:date,user:{login:'GurekamDhillon'
 const env={STATUS:{get:async()=>null}}
 let relayData={items:[],commits:[]},stale=false,repair,reads=[],previous=report
 let outage=false,missingReport=false
+let archive=null,archiveReads=0
 let checks=0,checked=null
 global.fetch=async url=>{
   const u=new URL(url)
+  if(u.hostname==='relay-duo.pages.dev'&&u.pathname==='/data.json'){
+    archiveReads++
+    return archive?Response.json(archive):new Response(null,{status:503})
+  }
   if(u.pathname.endsWith('/pulls')){
     assert.equal(u.searchParams.get('direction'),'desc')
     return Response.json([pr])
@@ -142,6 +147,7 @@ global.fetch=async url=>{
   }
   pr.updated_at=date
   console.log('PASS bounded Relay PR evidence refresh, throttle, failed, stale, older and mismatched retries')
+  assert.equal(archiveReads,0)
   outage=true
   missingReport=true
   commits.main=sha(4)
@@ -154,9 +160,37 @@ global.fetch=async url=>{
   assert.equal(changed.pulls[0].head,sha(5))
   assert.equal(changed.report.updated,date)
   assert.equal(changed.percent,live.percent)
+  assert.equal(archiveReads,1)
+  const then=new Date(Date.now()-10000).toISOString()
+  const merged={...old,id:22,created:then,date:then,mergedAt:then,merged:true,closed:true,
+    mergeId:sha(7),body:'private',areas:['tracker'],title:'Merged work'}
+  const backup={schema:3,time:Date.now(),mainHead:sha(4),progress:{course:report.course,live:100},
+    commits:[{id:sha(4)},{id:sha(7)},{id:sha(8),branch:'hero/full-build'}],
+    items:[merged,{...merged,id:pr.number},{...merged,id:23,merged:false,closed:false},
+      {...merged,id:24,base:'other'},{...merged,id:25,mergeId:sha(8)},
+      {...merged,id:26,mergeId:sha(9)},{...merged,id:27,mergedAt:null}]}
+  archive=[{},backup]
+  const saved=await refresh()
+  assert.equal(archiveReads,2)
+  assert.equal(saved.pulls.length,2)
+  assert.deepEqual(saved.pulls.find(p=>p.id===pr.number),changed.pulls[0])
+  const extra=saved.pulls.find(p=>p.id===22)
+  assert.ok(extra.merged&&!extra.files&&!extra.body&&!extra.areas&&!extra.implemented)
+  for(const k of ['feedOnline','prOnline','signals','people','percent','commits','heads','report'])
+    assert.deepEqual(saved[k],changed[k])
+  for(const delta of [{schema:2},{time:Date.now()+60000},{mainHead:sha(7)},
+      {progress:{course:'foreign'}},{items:{}},{commits:[{id:sha(7)}]}]){
+    archive=[{}, {...backup,...delta}]
+    const before=archiveReads
+    assert.deepEqual((await refresh()).pulls,changed.pulls)
+    assert.equal(archiveReads,before+1)
+  }
+  archive=[{},backup]
   commits.main=null
   const down=await refresh()
   assert.ok(!down.mainOnline&&down.branchOnline)
   assert.equal(down.heads.main,null)
+  assert.deepEqual(down.pulls,changed.pulls)
+  console.log('PASS bounded historical merge recovery, live precedence and score isolation')
   console.log('PASS full endpoint, branch updates, corrupt report fallback, PR merge during Relay outage')
 })().catch(e=>{console.error(e.message);process.exitCode=1})

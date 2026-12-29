@@ -3,10 +3,13 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import roster_reconcile as audit
+import hero_specials
 
 
 class Reconciliation(unittest.TestCase):
@@ -96,6 +99,74 @@ class Reconciliation(unittest.TestCase):
             json.loads('{"a":1,"a":2}', object_pairs_hook=audit.unique)
         with self.assertRaises(ValueError):
             audit.read(audit.roster.ROOT / "tracker/public/course.json")
+
+    def detailed(self):
+        course = audit.roster.course()
+        slots = {actor: dict(check=course[name]["id"], families={
+            family: dict(labels={"linked": 1}, reason=None) for family in self.specials["stock_families"]})
+            for actor, name in audit.roster.outfits.NAMES.items()}
+        # One overlapping Mii review plus one fighter with special gaps only.
+        for mii in (True, False):
+            actor = next(a for a in slots if a.startswith("mii") == mii)
+            slots[actor]["families"]["specialn"] = dict(labels={}, reason="no_canonical_animation")
+        self.specials["stock_families"]["specialn"] = {"linked": 56, "empty": 2}
+        self.specials.update(fighters_with_links_in_all_eight=56, unresolved_families={"no_canonical_animation": 2},
+                             schema=1, by_slot=slots, stock_labels={"linked": 462})
+        return slots
+
+    def test_exact_overlap(self):
+        self.detailed()
+        result = self.check()
+        self.assertEqual((result["known_review_slots_min"], result["known_review_slots_max"]), (4, 4))
+        self.assertFalse(result["special"]["aggregate_only"])
+        self.assertEqual(result["special"]["overlap_with_other_reviews"], 1)
+        self.assertEqual(result["special"]["special_only"], 1)
+        self.assertFalse(result["catalog_verified"] or result["gameplay_accepted"])
+
+    def test_swapped_identities(self):
+        a, b = list(self.detailed().values())[:2]
+        a["check"], b["check"] = b["check"], a["check"]
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_slot_counts(self):
+        self.detailed()
+        self.specials["stock_labels"]["linked"] += 1
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_impossible_lane(self):
+        slots = self.detailed()
+        row = next(iter(slots.values()))
+        row["families"]["specials"]["labels"]["linked"] = True
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_incomplete_report_cannot_fall_back(self):
+        self.detailed()
+        del self.specials["by_slot"]
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_wrong_slot_reason(self):
+        slots = self.detailed()
+        entry = next(s["families"]["specialn"] for s in slots.values() if not s["families"]["specialn"]["labels"])
+        entry["reason"] = "no_unique_motion"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_private_report_round_trip(self):
+        slots = self.detailed()
+        summary = {k: v for k, v in self.specials.items() if k not in ("schema", "by_slot")}
+        with tempfile.TemporaryDirectory() as temp, patch.object(audit.roster, "ROOT", Path(temp).resolve()):
+            path = audit.roster.ROOT / "private/specials.json"
+            path.parent.mkdir()
+            hero_specials.write_private(path, summary, slots)
+            self.assertEqual(audit.read(path), self.specials)
+            with self.assertRaises(FileExistsError):
+                hero_specials.write_private(path, summary, slots)
+            with self.assertRaises(ValueError):
+                hero_specials.write_private(audit.roster.ROOT / "public.json", summary, slots)
 
 
 if __name__ == "__main__":

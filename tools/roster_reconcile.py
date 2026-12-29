@@ -2,11 +2,13 @@
 
 Run python -B tools/roster_reconcile.py ROSTER MOVES GROUND SPECIALS
 with the four JSON reports under private/. Exit 1 means review is still
-required, 2 means invalid evidence. A special-family histogram cannot prove
-which slots were covered. Native sets exclude assembled outfits and overlays.
+required, 2 means invalid evidence. Use hero_specials.py --report for exact
+slot overlap. Older special-family histograms give bounds only. Native sets
+exclude assembled outfits and overlays.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -38,10 +40,50 @@ def counts(row):
     return sum(row.values())
 
 
+def slot_gaps(report, course):
+    """Rebuild the stock histograms before trusting any actor attribution."""
+    names = roster.outfits.NAMES
+    actors = report["by_slot"]
+    require(type(report["schema"]) is int and report["schema"] == 1 and
+            isinstance(actors, dict) and actors.keys() == names.keys(), "wrong slot scope")
+    labels, reasons = Counter(), Counter()
+    lanes = {lane: Counter() for lane in report["stock_families"]}
+    missing = set()
+    for actor, name in names.items():
+        row = actors[actor]
+        require(row["check"] == course[name]["id"] and row["families"].keys() == lanes.keys(),
+                "wrong slot or family identity")
+        for family, entry in row["families"].items():
+            observed, reason = entry["labels"], entry["reason"]
+            counts(observed)
+            require(all(observed.values()) and set(observed) <= {"linked", "no_motion", "duplicate_motion",
+                    "script_without_motion", "no_body_script"}, "invalid slot labels")
+            labels.update(observed)
+            if "linked" in observed:
+                require(reason is None, "linked lane marked unresolved")
+                lanes[family]["linked"] += 1
+                continue
+            allowed = {"no_unique_motion"} if observed else {"no_canonical_animation"}
+            if "duplicate_motion" in observed:
+                allowed.update(("duplicate_motion_with_script_equal_fields",
+                                "duplicate_motion_with_script_different_fields"))
+            if "no_body_script" in observed:
+                allowed = (allowed - {"no_unique_motion"}) | {"motion_without_body_script", "separate_weapon_link"}
+            require(reason in allowed, "missing or contradictory reason")
+            lanes[family]["unlinked" if observed else "empty"] += 1
+            reasons[reason] += 1
+            missing.add(row["check"])
+    counts(report["stock_labels"])
+    require(dict(labels) == report["stock_labels"] and dict(reasons) == report["unresolved_families"]
+            and all(dict(v) == report["stock_families"][k] for k, v in lanes.items())
+            and len(missing) == len(names)-report["fighters_with_links_in_all_eight"], "slot totals disagree")
+    return missing
+
+
 def families(report, size):
     lanes = {"special" + air + direction for air in ("", "air") for direction in DIRS.values()}
     rows = report["stock_families"]
-    require(report["gameplay_accepted"] is False and report["fighters"] == size
+    require(report["gameplay_accepted"] is False and type(report["fighters"]) is int and report["fighters"] == size
             and set(rows) == lanes, "bad special scope")
     for row in rows.values():
         require(counts(row) == size and set(row) <= {"linked", "empty", "unlinked"}, "bad family")
@@ -100,8 +142,14 @@ def reconcile(source, moves, floor, specials):
     require(floor["summary"]["gameplay_accepted"] is False and
             all(floor["summary"][k] == v for k, v in summary.items()), "ground totals disagree")
     sc = families(specials, len(names))
-    # The special report has no actor identities. Bounds are the only honest
-    # union with the other flags. Neither end of the interval is a pass count.
+    lower = max(len(affected), sc["slots_with_gaps"])
+    upper = min(len(names), len(affected) + sc["slots_with_gaps"])
+    if "schema" in specials or "by_slot" in specials:
+        require("schema" in specials and "by_slot" in specials, "missing slot evidence")
+        missing = slot_gaps(specials, course)
+        lower = upper = len(affected | missing)
+        sc.update(aggregate_only=False, overlap_with_other_reviews=len(affected & missing),
+                  special_only=len(missing - affected))
     return dict(slots=len(names), dlc=dlc, modular=modular, native_sets=native,
                 native_used_in_first_ten=retained, requires_separate_outfit_evidence=len(names)*minimum-retained,
                 aerials=sum(len(r["moves"]) for r in moves["fighters"]),
@@ -110,8 +158,7 @@ def reconcile(source, moves, floor, specials):
                 ground_gaps=summary["probes"]-summary["linked"],
                 ground_fields_for_review=summary["totals"]["review_field_2"],
                 ground_and_aerial_and_outfit_review_slots=len(affected),
-                special=sc, known_review_slots_min=max(len(affected), sc["slots_with_gaps"]),
-                known_review_slots_max=min(len(names), len(affected) + sc["slots_with_gaps"]),
+                special=sc, known_review_slots_min=lower, known_review_slots_max=upper,
                 catalog_verified=False, gameplay_accepted=False)
 
 

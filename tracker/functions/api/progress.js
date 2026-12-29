@@ -9,6 +9,28 @@ import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 import {read,pullsURL,repo} from '../../upstream.mjs'
 const feedURL='https://relay-duo.pages.dev/feed?p=1'
+// GitHub returns the last 50 updates. During a feed outage, restore only
+// missing historical merges from the public deployment. No archive inputs
+// are used for scoring, live status, branch history or open PRs.
+async function archivedMerges(main,prs){
+  if(!main.commits.length)return []
+  const data=await read('https://relay-duo.pages.dev/data.json',fetch,1800).catch(()=>null)
+  const history=Array.isArray(data)&&data.length===2&&data[1]
+  if(history?.schema!==3||history.progress?.course!==snapshot.course||
+     !Number.isSafeInteger(history.time)||history.time>Date.now()+5000||
+     !main.commits.some(c=>c.sha===history.mainHead)||
+     !Array.isArray(history.commits)||!Array.isArray(history.items))return []
+  const merged=new Set(history.commits.filter(c=>c&&!c.branch&&typeof c.id==='string'&&
+    /^[a-f0-9]{40}$/.test(c.id)).map(c=>c.id))
+  if(!merged.has(history.mainHead))return []
+  const known=new Set(prs.map(p=>p.id)) // include closed and reopened PRs
+  return history.items.filter(p=>p?.pr===true&&p.merged===true&&p.closed===true&&p.base==='main'&&
+    !known.has(p.id)&&merged.has(p.mergeId)&&typeof p.head==='string'&&/^[a-f0-9]{40}$/.test(p.head)&&
+    typeof p.created==='string'&&typeof p.mergedAt==='string'&&typeof p.date==='string'&&
+    Date.parse(p.created)<=Date.parse(p.mergedAt)&&Date.parse(p.mergedAt)<=Date.parse(p.date)&&
+    Date.parse(p.date)<=history.time).map(({id,user,title,created,date,mergedAt,head,ref,base})=>
+      ({id,user,title,created,date,mergedAt,head,ref,base,pr:true,merged:true,closed:true}))
+}
 // A comment can advance updated_at without moving a ref. Relay won't
 // notice until its seven-minute sync, and pullEvidence requires an exact
 // date. Retry once outside Relay's 22s throttle, only for lost file evidence.
@@ -85,7 +107,9 @@ export async function onRequestGet({env}){
     pr:true,id:p.number,date:p.updated_at,created:p.created_at,mergedAt:p.merged_at,merged:!!p.merged_at,
     title:p.title,user:p.user?.login,head:p.head?.sha,ref:p.head?.ref,base:p.base?.ref,draft:p.draft,closed:p.state==='closed'
   })):[]
-  const items=Array.isArray(relay?.data?.items)?relay.data.items:[]
+  const hasItems=Array.isArray(relay?.data?.items)
+  const items=hasItems?relay.data.items:[]
+  const history=hasItems?[]:archivedMerges(main,prs)
   const evidence=scoringItems(relay,items,prs)
   const pulls=publicPulls([...prs,...items])
   const fromRelay=(Array.isArray(relay?.data?.commits)?relay.data.commits:[]).filter(c=>/^[a-f0-9]{40}$/.test(c?.id)&&Number.isFinite(Date.parse(c.date))).map(c=>({
@@ -106,10 +130,12 @@ export async function onRequestGet({env}){
   if(!board)return Response.json({error:'No valid test report'},{status:503})
   const totals=evaluate(compact(board,report.seimyOriginalPercent),integrated,await evidence,rows,Date.now(),pulls)
   const commits=timelineCommits(integrated,pulls,items,relay?.data?.pullCommits)
-  const feedOnline=!!relay?.data&&!relay.stale
+  const feedOnline=hasItems&&!relay.stale
   const heads={main:main.head,hero:hero.head}
   const reportOnline=[hero,main].every(b=>b.newer!==false&&valid.has(b.newer?b.resultAtHead:b.result))
-  return Response.json({glory,buildStatus,pulls,relayActivity:relaySummary(rows),report,commits,...totals,
+  const archive=await history
+  return Response.json({glory,buildStatus,pulls:archive.length?publicPulls([...pulls,...archive]):pulls,
+    relayActivity:relaySummary(rows),report,commits,...totals,
     checkedAt:Date.now(),heads,reportOnline,mainOnline:!!heads.main,
     relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
