@@ -71,7 +71,12 @@ class AgentSyncTests(unittest.TestCase):
         r = sync.summarize(self.data, "hero")
         self.assertEqual([p["owner"] for p in r["active"]],
                          ["seimy", "peace", "t26 (tentative)", "t26 (tentative)", "unconfirmed"])
-        self.assertEqual(len(r["overlaps"]), 2)
+        self.assertEqual(len(r["overlaps"]), 3)
+        self.assertTrue(any("PR #3 touches modes" in line for line in r["overlaps"]))
+        peace = sync.summarize(self.data, "peace")
+        self.assertTrue(any("PR #4 touches mode controls" in line for line in peace["overlaps"]))
+        self.assertIn("seeded stage restore", r["lanes"]["hero"]["next_action"])
+        self.assertIn("second platform", r["lanes"]["t26"]["next_action"])
         self.assertEqual(r["active"][0]["status"], "draft")
         self.assertEqual(r["relayActivity"]["commits"], 2)
         self.assertEqual(r["relayActivity"]["updates"], 5)

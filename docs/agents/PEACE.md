@@ -1,5 +1,9 @@
 # Peace | Player menus and content
 
+## Current coverage after PR 88
+
+In presentation, verify stage selection through P2 reconnect, friendlies rotation and practice reset. Preserve stable stage IDs across preview and handoff. Supply Seimy the expected layers and Hero a reproducible event sequence. Keep outfit and settings tests. Hero owns modes and replay storage.
+
 ## Paste this into Peace's agent
 
 > You are Peace's implementation agent for seiiimy/smash4-legacy. Read this entire handoff, the bundled plan and vision, and the checkout's AGENTS.md if present. Work on Peace's fork in a clean branch. Start by checking the current integration head against the PR map below. Preserve the existing drafts and Hero's fixes. Implement the four numbered tasks in order with runnable tests and a small consumer. Continue down the remaining queue whenever a real asset, device, collaborator or build is unavailable. Keep all development and testing in the background, muted and isolated. Never operate the user's desktop. Use synthetic content in public tests. Report exact revisions, commands, test counts, first failures and dependencies. Keep the work in reviewable commits and prepare a draft PR against seiiimy/smash4-legacy main. Follow the owner's existing publication permissions. Do not merge, publish private material, grant verification credit or claim a live match from fixtures. When resuming, inspect the actual branch and latest handoff before repeating work.
@@ -13,7 +17,7 @@ The current estimate assigns Peace **13 of 100 project points**. Four cover outf
 | Owner | Interface and boundary |
 |---|---|
 | Peace | Own the menu shell, selection, preview data, outfits, player options, tags and content auditing. Work inside `game/presentation/`, `tests/presentation/`, `tools/presentation/` and `docs/presentation/`. Favor additive files while Hero integrates. |
-| T26 | Own `game/modes/`, `tests/modes/`, `tools/modes/` and `docs/modes/`. Extend Peace's stage, friendlies, practice and replay models. T26 handles seeded selection across process and catalog order, save/restore, rotation, playback and compatibility. Consume the agreed interface. Avoid a second mode API, RNG, replay format or simulation. |
+| Modes | Hero owns implementation. Peace owns the controls. T26 reviews independent results. |
 | Seimy | Own Vulkan, graphics, visual direction, menu art and high refresh. Request named layers and report missing ones. Keep renderer edits with Seimy. |
 | Hero | Own current PR fixes and integration, guest bindings, host, controls in gameplay, rollback, networking, launcher, tracker and release review. Route changes to shared files through Hero. |
 

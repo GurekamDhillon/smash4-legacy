@@ -27,17 +27,17 @@ PULLS = "https://api.github.com/repos/seiiimy/smash4-legacy/pulls?state=all&sort
 LIMIT = 4_000_000
 ROLES = {
     "hero": ("Gameplay, rollback, networking, host devices and release",
-             "Test both player orders through the merged menu and Legacy mount. Verify base completeness before profiling real depth-seven corrections.",
-             "Consume Seimy’s confirmed surfaces, Peace’s preview and T26’s restore evidence. Keep Vanilla isolated."),
+             "Verify the release through stalled reconnects and profile seven corrections. Own seeded stage restore, replay and compatibility in modes.",
+             "Consume Seimy’s confirmed surfaces and Peace’s presentation models. Keep Vanilla isolated."),
     "seimy": ("Vulkan renderer, swapchain, visual evidence and pacing",
-              "Compare continuous CPU and Vulkan output through the second result. Identify the first missing, stale or divergent surface.",
-              "Use Peace’s merged screen layers. Leave device routing, rollback and the launcher to Hero."),
-    "peace": ("Menus, outfits, settings and accessibility",
-              "Exercise player-two reconnects, settings persistence, missing portraits and slot fallback against the merged preview.",
-              "Keep the view IDs stable for Seimy and Hero. T26 consumes the existing stage, friendlies, practice and replay models."),
-    "t26": ("Mode adapters, deterministic restore and compatibility",
-            "Test seeded stage selection across two fresh processes in tests/modes, then friendlies, practice and replay restart.",
-            "Consume Peace’s presentation models. Publish portable tests in a [T26] PR. No game files required."),
+              "Rebase #78 and verify restores. Compare CPU and Vulkan through rematch, then measure over 120 distinct FPS on your PC at stock game speed.",
+              "Use Peace’s screen layers and Hero’s restore observer. Leave rollback and the launcher to Hero."),
+    "peace": ("Menus, outfits, settings, accessibility and mode controls",
+              "Test stage selection, friendlies rotation and practice controls through preview, including P2 reconnect and settings persistence.",
+              "Stay in presentation. Give Hero stable IDs for restore and replay. Give Seimy the expected layers."),
+    "t26": ("Independent mode validation and review",
+            "Link any unpublished work first. Otherwise compare Hero’s stage restore outputs on a second platform and report the first mismatch.",
+            "Hero covers mode implementation and Peace covers its controls. Use a [T26] draft with the tested SHA. Avoid parallel implementations."),
 }
 AUTHORS = {"hero88go": "hero", "seiiimy": "seimy", "gurekamdhillon": "peace"}
 # Only these fixed strings can appear as topic names in shared output.
@@ -48,7 +48,8 @@ TOPICS = {
     "tracker": ("hero", r"tracker|relay"),
     "graphics": ("seimy", r"vulkan|renderer|shader|gpu|gx2|swapchain|true color|pacing"),
     "menus": ("peace", r"menus?|outfits?|costumes?|portraits?|accessibility|remapping|settings|player options"),
-    "modes": ("t26", r"modes?|practice|training|friendlies|replays?|stage[s]?|cross process"),
+    "modes": ("hero", r"modes?|replays?|stage restore|cross process|deterministic restore"),
+    "mode controls": ("peace", r"practice|training|friendlies|stage select(?:ion)?|stage controls"),
 }
 TEMPLATE = ("[ROLE] Deliverable | PR and base/head SHA | owned paths | dependency or overlap | "
             "tests and counts | synthetic vs live | blockers | next action and owner")

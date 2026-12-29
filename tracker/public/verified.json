@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T01:43:09.406Z",
+  "updated": "2026-12-29T02:12:35.364Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -888,12 +888,12 @@
       "proof": "tests/host/verify_layer.py"
     },
     "te-stages": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Peace’s simulated session checks alternate stage selection and rejected entries. T26’s deterministic cross-process playback and actual stage loads are still open.",
+      "at": "2026-12-29T02:12:35.364Z",
+      "note": "Hero checked 192 draws with stable IDs from Peace across Windows restarts. Actual stage loading and independent platform checks remain open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/session.cpp"
+      "revision": "2b6a477f95fa630f55e11ede525edcd75cb279be",
+      "proof": "tests/modes/stage_restore.cpp"
     },
     "stage-collision": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -4381,6 +4381,38 @@
       "source": "13131ec3994b8771f20cd578a35dd9983ebb8f1a",
       "name": "Hero · Verify the early input cutoff on both seats",
       "note": "After six misleading hints, a discarded seventh hint was counted as received. The counter now records it as ignored. Both seats still replayed seven frames when the authoritative input arrived. All 14 native session tests passed. This was a deterministic fixture."
+    },
+    {
+      "at": "2026-12-29T02:12:35.364Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "1f3d5124a5209f9c080459db63f2421830c89bfc",
+      "name": "Hero · Preserve releases through reconnects",
+      "note": "A stalled seven-frame prediction window now keeps the neutral release. The native session suite passed 15 tests with simulated inputs."
+    },
+    {
+      "at": "2026-12-29T02:12:35.364Z",
+      "id": "te-stages",
+      "author": "Hero",
+      "source": "1f3d5124a5209f9c080459db63f2421830c89bfc",
+      "name": "Hero · Compare 192 stage draws across restarts",
+      "note": "Three seeds matched in fresh Windows processes. A changed draw was rejected. Independent platform and actual stage loading remain open."
+    },
+    {
+      "at": "2026-12-29T02:12:35.364Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "1f3d5124a5209f9c080459db63f2421830c89bfc",
+      "name": "Hero · Reject inconsistent CPU tuning",
+      "note": "Eight extra tuned units won 59 of 120 paired checkpoint comparisons. Median paired cost rose 0.395%. No 12 ms pass."
+    },
+    {
+      "at": "2026-12-29T02:12:35.364Z",
+      "id": "sixty-fps",
+      "author": "Hero",
+      "source": "1f3d5124a5209f9c080459db63f2421830c89bfc",
+      "name": "Hero · Check fractional display timing",
+      "note": "144144 slots over 60000 simulation ticks in 1001 seconds. The player uses stock timing. Extra pose rendering and more than 120 distinct FPS on Seimy’s PC remain unverified."
     }
   ]
 }

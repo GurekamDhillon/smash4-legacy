@@ -17,6 +17,7 @@
 #include "../gfx/vulkan_draw.h"
 #include "run_watch.h"
 #include "present_pacing.h"
+#include "display_clock.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -87,6 +88,9 @@ int main(int argc, char** argv) {
   play::InputTiming input(frames);
   const auto start = play::Clock::now();
   auto next = start, counted = start;
+  driver::DisplayClock cadence;
+  auto timeline = std::chrono::nanoseconds::zero();
+  auto epoch = start;
   uint64_t before = 0, attempted = 0, queued_before = 0;
   std::vector<float> took;
   took.reserve(1 << 16);
@@ -127,8 +131,12 @@ int main(int argc, char** argv) {
       window.title(text);
       counted = now; before = driver::frame();
     }
-    next += period;
-    if (free_running || now > next + 4 * period) next = now;                 // too far behind to catch up
+    timeline += cadence.advance().duration;
+    next = epoch + std::chrono::duration_cast<play::Clock::duration>(timeline);
+    if (free_running || now > next + 4 * period) {
+      epoch = now;
+      timeline = std::chrono::nanoseconds::zero();
+    }
     else play::wait_until(next);
   }
   const double seconds = std::chrono::duration<double>(play::Clock::now() - start).count();

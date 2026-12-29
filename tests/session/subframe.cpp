@@ -17,6 +17,45 @@ static Bytes wire(Values value) {
     return bytes;
 }
 
+static void stalled_reconnect() {
+    // A controller briefly seen during setup never owned a committed
+    // frame. It must not delay the first real input by a tick.
+    {
+        InputEvents input(1, 0);
+        const os::Pad held{os::PadKind::GameCube,os::PAD_A};
+        auto send = [](int, const Bytes&) { return true; };
+        os::Pad pad{};
+        Report capture{};
+        TEST(input.arrived(0, 1, 100, held, send) == Result::Quiet);
+        TEST(input.arrived(0, 2, 200, {}, send) == Result::Quiet);
+        TEST(input.arrived(0, 3, 300, held, send) == Result::Quiet);
+        TEST(input.latch(1, pad, &capture) && pad.buttons == os::PAD_A && capture.serial == 3);
+    }
+    for (bool read : {false, true}) {
+        InputEvents input(1, 0);
+        const os::Pad held{os::PadKind::GameCube,os::PAD_A};
+        const auto pressed = wire({3, os::PAD_A});
+        std::vector<std::pair<int,Bytes>> sent;
+        auto send = [&](int n, const Bytes& b) { sent.emplace_back(n,b); return true; };
+        os::Pad pad{};
+        Report capture{};
+        TEST(input.arrived(0, 1, 100, held, send) == Result::Quiet);
+        TEST(input.latch(1, pad) && input.committed(1, pressed, false, send));
+        TEST(input.arrived(0, 2, 200, {}, send) == Result::Quiet);
+        TEST(input.arrived(0, 3, 300, held, send) == Result::Quiet);
+        input.resume(send);
+        TEST(sent.size() == 1 && sent[0].first == 2 && sent[0].second == Bytes{});
+        TEST(input.arrived(0, 4, 400, held, send) == Result::Quiet);
+        pad = held;
+        TEST(read ? input.latch_read(2, pad, 0, 5, 500, &capture) : input.latch(2, pad, &capture));
+        TEST(pad.kind == os::PadKind::None && capture.serial == 2 && capture.us == 200);
+        TEST(input.committed(2, Bytes{}, true, send));
+        TEST(sent.size() == 2 && sent[1].first == 3 && sent[1].second == pressed);
+        TEST(input.latch(3, pad, &capture) && pad.buttons == os::PAD_A);
+        TEST(capture.serial == (read ? 5 : 4) && input.committed(3, pressed, true, send));
+    }
+}
+
 static void adapter_events() {
     InputEvents input(1, 2);
     const host::AdapterCalibration calibration{
@@ -185,6 +224,7 @@ static void jump_wire() {
 }
 
 int main() {
+    stalled_reconnect();
     jump_wire();
     decision_edges();
     adapter_events();
