@@ -32,7 +32,8 @@ def main():
                     "-I", ROOT / "runtime/ppc", "-I", mono, ROOT / "tests/host/menu_bridge.cpp",
                     ROOT / "net/session_types.cpp", obj, "-o", exe], cwd=OUT, env=env, check=True)
     subprocess.run([exe], cwd=OUT, env=env, check=True, timeout=30)
-    for test in ("peer_controls", "impact_rewind", "support_rewind", "ledge_rewind", "dash_rewind"):
+    for test in ("peer_controls", "impact_rewind", "support_rewind", "ledge_rewind", "dash_rewind",
+                 "ledgedash_timing"):
         peer = OUT / (test + ".exe" if os.name == "nt" else test)
         subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off",
                         "-I", ROOT / "runtime/ppc", ROOT / f"tests/host/{test}.cpp",

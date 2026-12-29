@@ -34,10 +34,12 @@ static void header(Context& c, uint32_t h, uint32_t tag, uint32_t start, uint32_
   fill(c, h, 0, 0x54);
   wr32(h, tag); wr32(h + 0x18, start); wr32(h + 0x1C, end); wr32(h + 0x30, flags);
 }
-static void unlink(uint32_t list, uint32_t b) {
+struct Neighbors { uint32_t before, after; };
+static Neighbors unlink(uint32_t list, uint32_t b) {
   const uint32_t p = rd32(b + 8), n = rd32(b + 12);
   if (p) wr32(p + 12, n); else wr32(list, n);
   if (n) wr32(n + 8, p); else wr32(list + 4, p);
+  return {p, n};
 }
 static void link(uint32_t list, uint32_t b, uint32_t after) {
   const uint32_t next = after ? rd32(after + 12) : rd32(list);
@@ -45,13 +47,28 @@ static void link(uint32_t list, uint32_t b, uint32_t after) {
   if (after) wr32(after + 12, b); else wr32(list, b);
   if (next) wr32(next + 8, b); else wr32(list + 4, b);
 }
-static void add_free(uint32_t heap, uint32_t start, uint32_t end) {   // joined with its neighbors, kept in order
-  uint32_t before = 0, b = rd32(heap + H_FREE);
-  while (b && b < start) { before = b; b = rd32(b + 12); }
+// Return the resulting block, which may include the previous free extent.
+static uint32_t insert_free(uint32_t heap, uint32_t start, uint32_t end, Neighbors neighbors) {
+  const auto [before, b] = neighbors;
   if (b && b == end) { end = b + HEAD + rd32(b + 4); unlink(heap + H_FREE, b); }
-  if (before && before + HEAD + rd32(before + 4) == start) { wr32(before + 4, end - before - HEAD); return; }
+  if (before && before + HEAD + rd32(before + 4) == start) { wr32(before + 4, end - before - HEAD); return before; }
   wr32(start, 0); wr32(start + 4, end - start - HEAD); wr32(start + 16, FREE_TAG);
   link(heap + H_FREE, start, before);
+  return start;
+}
+static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
+  const uint32_t last = rd32(heap + H_FREE + 4);
+  if (last < start) {
+    insert_free(heap, start, end, {last, 0});
+    return;
+  }
+  if (last && last == end) {
+    insert_free(heap, start, end, {rd32(last + 8), last});
+    return;
+  }
+  uint32_t before = 0, b = rd32(heap + H_FREE);
+  while (b && b < start) { before = b; b = rd32(b + 12); }
+  insert_free(heap, start, end, {before, b});
 }
 uint32_t heap_create(Context& c, uint32_t at, uint32_t size, uint32_t flags) {
   const uint32_t h = (at + 3) & ~3u, end = (at + size) & ~3u;
@@ -77,9 +94,17 @@ uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
   }
   if (!best) return 0;
   uint32_t start = best, end = best + HEAD + best_size, block = best_data - HEAD, tail = best_data + size;
-  unlink(heap + H_FREE, best);
-  if (block - start >= SMALLEST) { add_free(heap, start, block); start = block; }
-  if (end - tail >= SMALLEST) { add_free(heap, tail, end); end = tail; }
+  // Both fragments occupy the gap left by best. Nothing can be inserted
+  // between them during this allocation, so neither needs a second walk.
+  auto gap = unlink(heap + H_FREE, best);
+  if (block - start >= SMALLEST) {
+    gap.before = insert_free(heap, start, block, gap);
+    start = block;
+  }
+  if (end - tail >= SMALLEST) {
+    insert_free(heap, tail, end, gap);
+    end = tail;
+  }
   wr32(block, (from_end ? 0x80000000u : 0) | (block - start) << 8 | (ppc::ld16(c, ppc::g_memory, heap + 0x50) & 0xFF));
   wr32(block + 4, end - best_data); wr32(block + 16, USED_TAG);
   link(heap + H_USED, block, rd32(heap + H_USED + 4));
