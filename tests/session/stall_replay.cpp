@@ -30,6 +30,55 @@ Step step(const Pads&) { ++steps; ++frame_number; return Step::Done; }
 }
 
 namespace {
+// After the last local step no new picture is scheduled. Late revisions
+// can still arrive before the commit. Only that commit can release output.
+void drain(int seat, bool finished, bool changed) {
+    frame_number = steps = restores = 0;
+    s4net::DriverPeer peer(seat);
+    mu_net::InputTransport tx, rx;
+    rx.set_accept_samples(true);
+    Packet wire, reply;
+    auto deliver = [&] { CHECK(rx.on_message(wire.data(), wire.size(), 100, reply)); };
+    constexpr int end = 1 + s4net::horizon;
+    std::array<uint32_t, end + 1> seen{};
+    int published = 0, marks = 0;
+    auto tick = [&](s4net::LocalInput input) {
+        auto begin = [&](int n, const driver::Pads& pads) { seen.at(n) = pads.player[1-seat].buttons; };
+        auto done = [&](int n) {
+            CHECK(n == ++published);
+            CHECK(seen.at(n) == (changed && n > 1 ? os::PAD_A : 0u));
+        };
+        auto mark = [&](int i) { CHECK(i == marks++ % 9); };
+        CHECK(peer.tick(rx, begin, [](int){}, done, nullptr, mark, input));
+    };
+    CHECK(tx.commit(1, pad(0).data()));
+    tx.build_commit(1, wire);
+    deliver();
+    for (int n = 1; n <= end; ++n) {
+        CHECK(rx.commit(n, pad(0).data()));
+        tick(s4net::LocalInput::Open);
+    }
+    CHECK(published == 1 && frame_number == end && steps == end);
+    const auto mode = finished ? s4net::LocalInput::Finished : s4net::LocalInput::Open;
+    for (uint32_t button : {os::PAD_A, os::PAD_B, os::PAD_A}) {
+        tx.build_sample(2, pad(button).data(), wire);
+        deliver();
+        tick(mode);
+        CHECK(published == 1 && frame_number == end);
+        CHECK(seen[end] == (finished ? 0u : button));
+    }
+    CHECK(rx.stats().samples_received == 3 && restores == (finished ? 0 : 3));
+    for (int n = 2; n <= end; ++n) CHECK(tx.commit(n, pad(changed ? os::PAD_A : 0u).data()));
+    tx.build_commit(end, wire);
+    deliver();
+    tick(mode);
+    tick(mode); // duplicate drain must not redeliver or rewind
+    const int corrections = finished ? int(changed) : 3 + int(!changed);
+    CHECK(published == end && peer.confirmed() == end && frame_number == end);
+    CHECK(restores == corrections && marks == 9 * corrections);
+    CHECK(steps == end + s4net::horizon * corrections && peer.counts().replayed == steps - end);
+}
+
 void trust_cutoff(int seat) {
     frame_number = steps = restores = 0;
     s4net::DriverPeer peer(seat);
@@ -66,13 +115,14 @@ void trust_cutoff(int seat) {
     CHECK(peer.confirmed() == 8 && restores == 1 && peer.counts().replayed == s4net::horizon);
 }
 
-void run(int seat, bool contradict, s4net::LateHints policy) {
+void run(int seat, bool contradict, s4net::LateHints policy, bool finish) {
     frame_number = steps = restores = 0;
     s4net::DriverPeer peer(seat, 0, policy);
     mu_net::InputTransport tx, rx;
     rx.set_accept_samples(true);
     std::array<uint32_t,last+1> seen{};
     int confirmed = 0;
+    auto input = s4net::LocalInput::Open;
     auto tick = [&] {
         auto begin = [&](int n, const driver::Pads& pads) {
             CHECK(n == frame_number + 1 && n <= last);
@@ -82,7 +132,7 @@ void run(int seat, bool contradict, s4net::LateHints policy) {
             CHECK(n == ++confirmed);
             CHECK(seen[n] == (n == 2 && contradict ? os::PAD_A : n == 3 ? os::PAD_B : 0));
         };
-        CHECK(peer.tick(rx, begin, [](int){}, done));
+        CHECK(peer.tick(rx, begin, [](int){}, done, nullptr, nullptr, input));
     };
     auto deliver = [&](const Packet& wire) {
         Packet reply;
@@ -112,6 +162,7 @@ void run(int seat, bool contradict, s4net::LateHints policy) {
     for (uint32_t buttons : {uint32_t(os::PAD_A), 0u, uint32_t(os::PAD_B)}) {
         hint(buttons);
         tick();
+        if (finish) input = s4net::LocalInput::Finished;
         CHECK(!restores && steps == last-1 && confirmed == 1);
     }
     CHECK(peer.counts().stalls == 3 && rx.stats().samples_received == 3);
@@ -123,6 +174,15 @@ void run(int seat, bool contradict, s4net::LateHints policy) {
     CHECK(peer.counts().replayed == s4net::horizon - int(!contradict));
     CHECK(seen[3] == os::PAD_B && seen[last] == os::PAD_B);
     commit(3, os::PAD_B);
+    if (finish) {
+        // Confirm a matching prefix immediately, even in the same poll
+        // as a different hint for the next uncommitted frame.
+        Packet wire;
+        tx.build_sample(4, pad(os::PAD_A).data(), wire);
+        deliver(wire);
+        tick();
+        CHECK(confirmed == 3 && restores == 1 && seen[4] == os::PAD_B);
+    }
     for (int n = 4; n <= last; ++n) commit(n, 0);
     tick();
     CHECK(confirmed == last && restores == 2 && peer.counts().stalls == 3);
@@ -130,9 +190,11 @@ void run(int seat, bool contradict, s4net::LateHints policy) {
 }
 
 int main() {
+    for (int seat : {0,1}) for (bool finished : {false,true})
+        for (bool changed : {false,true}) drain(seat, finished, changed);
     for (int seat : {0,1}) trust_cutoff(seat);
     for (int seat : {0,1}) for (bool contradict : {false,true})
         for (auto policy : {s4net::LateHints::Immediate, s4net::LateHints::CoalesceLeftStick})
-            run(seat, contradict, policy);
+            for (bool finish : {false,true}) run(seat, contradict, policy, finish);
     std::puts("PASS stalled revisions, resume and authoritative drain on both seats and hint policies");
 }

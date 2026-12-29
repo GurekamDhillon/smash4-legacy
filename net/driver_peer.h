@@ -27,6 +27,7 @@ struct Counters {
 };
 
 enum class LateHints { Immediate, CoalesceLeftStick, CoalesceOldDrift };
+enum class LocalInput { Open, Finished };
 class DriverPeer {
 public:
     explicit DriverPeer(int slot, uint64_t start_frame = 0, LateHints policy = LateHints::Immediate)
@@ -55,7 +56,7 @@ public:
     template<class Begin, class Observe, class Confirm, class Rebuild = std::nullptr_t,
              class Mark = std::nullptr_t>
     bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm, Rebuild rebuild = nullptr,
-              Mark mark = nullptr) {
+              Mark mark = nullptr, LocalInput input = LocalInput::Open) {
         if ((local != 0 && local != 1) || origin > UINT64_MAX - mu_net::kGameFrameSpan ||
             driver::frame() != origin + head || (graphics && redraw(graphics)) ||
             link.remote_latest() < final || link.local_latest() < head ||
@@ -74,6 +75,15 @@ public:
         int first = final + 1;
         int deferred = 0;
         for (; first <= head; ++first) {
+            // In the final confirmation drain there is no next local frame
+            // to draw. Compare every new commit, but never rewind solely
+            // to replace one unpublished guess with another. If any commit
+            // differs, the ordinary replay still rebuilds the whole suffix.
+            if (input == LocalInput::Finished && head == link.local_latest() &&
+                first > link.remote_latest()) {
+                first = head + 1;
+                break;
+            }
             Bytes remote;
             if (!prediction(link, first, remote)) return false;
             const auto& previous = used[first % used.size()];

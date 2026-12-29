@@ -5,10 +5,12 @@ import io
 import json
 from pathlib import Path
 import stat
+import struct
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import base_readiness as preflight  # noqa: E402
@@ -83,6 +85,30 @@ class PreflightTests(unittest.TestCase):
         message = preflight.guidance(preflight.inspect(self.dump))
         self.assertIn("Multiple base titles", message)
         self.assertNotIn("Restore the complete", message)
+
+    def test_embedded_resource_is_base_only_and_never_overrides_invalid_loose_entry(self):
+        base = title(self.dump / "base", "base", 16)
+        loose = base / "content/resource"
+        loose.unlink()
+        table = base / "content/ls"
+        data = base / "content/dt01"
+        row = struct.pack("<IIIHxx", zlib.crc32(b"resource", 0xffffffff), 7, 129, 1)
+        header = b"of\x02\0" + struct.pack("<I", 1)
+        data.write_bytes(b"paddingRF" + bytes(127))
+        table.write_bytes(header + row)
+        self.assertEqual(preflight.inspect(self.dump)["route"], "layout_candidate")
+        loose.touch()
+        self.assertIn("content/resource", preflight.missing_entries(base, "base"))
+        loose.unlink()
+        for bad in (header + row[:-1], header + row + b"x", b"no" + header[2:] + row,
+                    header[:4] + struct.pack("<I", 2) + row * 2,
+                    header + row[:12] + bytes([2, 0, 0, 0])):
+            table.write_bytes(bad)
+            self.assertIn("content/resource", preflight.missing_entries(base, "base"))
+        table.write_bytes(header + row)
+        for bad in (b"paddingRF" + bytes(126), b"paddingXX" + bytes(127)):
+            data.write_bytes(bad)
+            self.assertIn("content/resource", preflight.missing_entries(base, "base"))
 
     def test_probe_is_never_a_complete_title(self):
         title(self.dump / "title-b", "dlc", 96)

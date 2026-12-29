@@ -357,6 +357,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (Clock::now() >= timeout) return fail(6, "Timed out waiting for confirmed frames.");
             std::this_thread::sleep_until(next);
             const int n = match.local();
+            if (n == frames) match.finish_input();
 #ifdef S4_DIRECT_TITLE
             if (stress && n == 7) test_link.set_plan(faults);
 #endif
