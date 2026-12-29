@@ -216,6 +216,38 @@ def plan(args):
                     *params,"--match-sweep","--straight-reference",stdout=out/"sweep.json")]}
 
 
+def port_responses(summary):
+    """Count only predictions that changed state, keeping both pads visible."""
+    windows = summary.get("by_start")
+    require(isinstance(windows, list) and len(windows) == 6, "missing sweep windows")
+    ports = {p: dict(samples=0, distinct_starts=0, at_or_over_12=0,
+                     steps_alone_at_or_over_12=0) for p in ("1", "2")}
+    starts = set()
+    for row in windows:
+        require(isinstance(row, dict), "invalid sweep window")
+        start, active = row.get("start"), row.get("responsive_by_port")
+        require(type(start) is int and start >= 0 and start not in starts and
+                isinstance(active, dict) and active.keys() <= ports.keys(), "invalid sweep window")
+        starts.add(start)
+        changed = 0
+        for port, values in active.items():
+            totals = ports[port]
+            require(isinstance(values, dict) and all(type(values.get(k)) is int for k in totals)
+                    and values["distinct_starts"] == 1 and 1 <= values["samples"] <= 5
+                    and 0 <= values["steps_alone_at_or_over_12"] <= values["at_or_over_12"]
+                    <= values["samples"], "invalid port response")
+            changed += values["samples"]
+            for key in totals:
+                totals[key] += values[key]
+        require(row.get("samples") == 10 and row.get("changed") == changed and
+                row.get("inert") == 10-changed, "inconsistent window responses")
+    misses = sum(p["at_or_over_12"] for p in ports.values())
+    require(sum(p["samples"] for p in ports.values()) == summary["changed"]
+            and misses <= summary["load_plus_seven_ms"]["at_or_over_12"] <= misses + summary["inert"],
+            "inconsistent sweep responses")
+    return ports
+
+
 def execute(args):
     # Never read a saved argv plan back in. Construct every command here.
     job = plan(args)
@@ -269,6 +301,7 @@ def execute(args):
         raise ValueError("invalid sweep timing") from exc
     for key in ("p50", "p95", "p99", "max", "at_or_over_12"):
         require(times[0][key] <= times[1][key] <= times[2][key], "inconsistent sweep phases")
+    ports = port_responses(summary)
     def public_times(values):
         return {key: values[key] for key in ("samples","min","p50","p95","p99","max","at_or_over_12")
                 if type(values.get(key)) in (float,int)}
@@ -276,6 +309,7 @@ def execute(args):
                 reference_kind=summary["reference_kind"], task7_accepted=False, confirmed=result["confirmed"], revision=summary["revision"],
                 changed_draws=result["changed_draws"], trial_ms=public_times(result["load_plus_seven_ms"]),
                 responsive_sweep=summary["changed"], inert_sweep=summary["inert"],
+                responsive_by_port=ports, both_players_responsive=all(p["samples"] for p in ports.values()),
                 sweep_ms=public_times(summary["load_plus_seven_ms"]),
                 phase_ms={name:public_times(phases[name]) for name in ("seven","full")})
 

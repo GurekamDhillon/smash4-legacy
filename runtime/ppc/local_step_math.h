@@ -3,7 +3,7 @@
 // only. Keep ppc.h and all shared inline definitions identical across TUs.
 #pragma once
 #include "ppc.h"
-#if defined(S4_LOCAL_PAIR_MATH) && defined(__SSE2__)
+#if (defined(S4_LOCAL_PAIR_MATH) || defined(S4_LOCAL_INLINE_PSQ)) && defined(__SSE2__)
 #include <emmintrin.h>
 #endif
 
@@ -36,6 +36,33 @@ S4_HOT double step_mac(double a, double c, double b) {
   if (S4_LIKELY(r == r && (bits(r) & 0x1FFFFFFFull) != 0x10000000ull)) return r;
   return r == r ? fix_tie(r, a, k, addend) : nan_result(a, b, c);
 }
+#if defined(S4_LOCAL_INLINE_PSQ)
+// Diagnostic builds can widen two unquantized single-precision lanes in one
+// instruction. Leave mapped memory, partial reads and special encodings on
+// the scalar route. In particular a conversion must never quiet a guest sNaN.
+S4_HOT void step_psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd,
+                          uint32_t w, uint32_t i) {
+#if defined(__SSE2__)
+  if (!w && S4_LIKELY(!(c.gqr[i] & 0x70000u) && ea <= RAM_SIZE - 8)) {
+    static_assert(sizeof(FPR) == sizeof(__m128d));
+    const uint64_t pair = ld64(c, m, ea);
+    __m128i lanes = _mm_setzero_si128();
+    std::memcpy(&lanes, &pair, sizeof pair);
+    const __m128i mask = _mm_set1_epi32(0x7f800000);
+    const __m128i special = _mm_cmpeq_epi32(_mm_and_si128(lanes, mask), mask);
+    if (S4_LIKELY(!_mm_movemask_epi8(special))) {
+      // ld64 swaps the entire word. Put the high half in the first lane.
+      const auto ordered = _mm_shuffle_epi32(lanes, _MM_SHUFFLE(3, 2, 0, 1));
+      const auto result = _mm_cvtps_pd(_mm_castsi128_ps(ordered));
+      std::memcpy(&c.f[rd], &result, sizeof result);
+      return;
+    }
+  }
+#endif
+  psq_load(c, m, ea, rd, w, i);
+}
+#endif
+
 #if defined(S4_LOCAL_PAIR_MATH)
 // Opt-in only. Both sources must be consumed before either destination
 // lane is changed. FPR has double alignment, not vector alignment.
@@ -82,6 +109,9 @@ S4_HOT void step_pair(const Context& c, FPR& dst, const FPR& a, const FPR& b) {
 }
 // Redirect only the generator's direct calls after the normal PPC header.
 #ifdef S4_LOCAL_STEP_MATH
+#ifdef S4_LOCAL_INLINE_PSQ
+#define psq_load(...) step_psq_load(__VA_ARGS__)
+#endif
 #define fs(...) step_fs(__VA_ARGS__)
 #define f25(...) step_factor(__VA_ARGS__)
 #define madds(...) step_mac<false>(__VA_ARGS__)
