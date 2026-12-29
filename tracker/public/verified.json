@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T02:12:35.364Z",
+  "updated": "2026-12-29T02:31:55.388Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -561,10 +561,10 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-28T06:46:52.733Z",
-      "note": "Partial CPU route only. Restore plus seven steps took 62.62 ms median and 97.01 ms p95 on the baseline. The alternative took 70.03 and 133.84 ms and won 41 of 120 pairs. All 1,920 points matched. All 240 missed 12 ms. A reverse-order profile used 286.66M versus 271.57M median cycles. Kept the baseline. Real gameplay still required.",
-      "revision": "20d15647608528f3f05e72cb4b9cba252deb4fdd",
-      "proof": "tests/rollback/PEER-TIMING.md",
+      "at": "2026-12-29T02:31:55.388Z",
+      "note": "Across 240 partial checkpoint trials, eight missed 12 ms during restore, 155 during the first step and 77 during the second. None met the seven-step deadline. Instrumented timing only. Real match validation remains open.",
+      "revision": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "proof": "tests/rollback/correction_cost.py",
       "milestone": "partial"
     },
     "input-buffer": {
@@ -888,11 +888,11 @@
       "proof": "tests/host/verify_layer.py"
     },
     "te-stages": {
-      "at": "2026-12-29T02:12:35.364Z",
-      "note": "Hero checked 192 draws with stable IDs from Peace across Windows restarts. Actual stage loading and independent platform checks remain open.",
+      "at": "2026-12-29T02:31:55.388Z",
+      "note": "Replay rejects replacing a random pick with an identical manual pick. Three seeds matched across Windows processes. Independent platform and real loads remain open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "2b6a477f95fa630f55e11ede525edcd75cb279be",
+      "revision": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
       "proof": "tests/modes/stage_restore.cpp"
     },
     "stage-collision": {
@@ -4413,6 +4413,38 @@
       "source": "1f3d5124a5209f9c080459db63f2421830c89bfc",
       "name": "Hero · Check fractional display timing",
       "note": "144144 slots over 60000 simulation ticks in 1001 seconds. The player uses stock timing. Extra pose rendering and more than 120 distinct FPS on Seimy’s PC remain unverified."
+    },
+    {
+      "at": "2026-12-29T02:31:55.388Z",
+      "id": "te-stages",
+      "author": "Hero",
+      "source": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "name": "Hero · Keep random stage selection in sync",
+      "note": "Replay rejects replacing a random pick with an identical manual pick. Three seeds matched across Windows processes."
+    },
+    {
+      "at": "2026-12-29T02:31:55.388Z",
+      "id": "strict-floats",
+      "author": "Hero",
+      "source": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "name": "Hero · Check paired arithmetic against the scalar path",
+      "note": "2,921,616 paired cases matched for add, subtract and multiply. Opt-in only. No speed result."
+    },
+    {
+      "at": "2026-12-29T02:31:55.388Z",
+      "id": "fighter-diddy-kong",
+      "author": "Hero",
+      "source": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "name": "Hero · Check animation bounds across 58 fighters",
+      "note": "All 18,391 body animation headers passed range checks. 580 aerial and landing links matched. Six timing or flag questions still need gameplay evidence."
+    },
+    {
+      "at": "2026-12-29T02:31:55.388Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "b56eb4f483cb3cd6c9d42f43986d1dec3414c6ed",
+      "name": "Hero · Locate the first missed deadline",
+      "note": "Across 240 partial checkpoint trials, eight missed 12 ms during restore, 155 during the first step and 77 during the second. None met the seven-step deadline."
     }
   ]
 }

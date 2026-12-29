@@ -41,12 +41,29 @@ def _add_profile(summary, step_rows):
         return dict(samples=size,p50=rank(50),p95=rank(95),p99=rank(99),max=rank(100))
     by_step = []
     for i in range(7):
-        (frame,port,trial),wall,cycles,_,_ = max(step_rows,key=lambda row: row[1][i])
+        (frame,port,trial),wall,cycles,_,_,_ = max(step_rows,key=lambda row: row[1][i])
         by_step.append(dict(step=i+1,wall_ns=distribution(row[1][i] for row in step_rows),
                             thread_cycles=distribution(row[2][i] for row in step_rows),
                             worst=dict(frame=frame+i, start=frame, port=port, trial=trial,
                                        ns=wall[i],thread_cycles=cycles[i] or None)))
     summary["step_profile"] = by_step
+    # Attribute the first crossing in each responsive trial, never by adding
+    # percentiles. Capture, verification and the following tick are separate.
+    crossings = [0] * 8
+    within = 0
+    for _, wall, _, _, restore, changed in step_rows:
+        if not changed:
+            continue
+        elapsed = 0
+        for i, ns in enumerate([restore, *wall]):
+            elapsed += ns
+            if elapsed >= LIMIT_NS:
+                crossings[i] += 1
+                break
+        else:
+            within += 1
+    summary["responsive_first_12ms_crossing"] = dict(
+        restore=crossings[0], steps=crossings[1:], within=within)
     # Sum the seven samples of each individual correction. A missing
     # counter anywhere in a trial makes its total unknown, not cheaper.
     summary["seven_step_cycles"] = distribution(sum(row[2]) for row in step_rows if all(row[2]))
@@ -55,7 +72,7 @@ def _add_profile(summary, step_rows):
         summary["restore_cycles"] = distribution(row[3] for row in step_rows)
         summary["load_plus_seven_cycles"] = distribution(
             row[3] + sum(row[2]) for row in step_rows if row[3] and all(row[2]))
-        (start,port,trial),_,_,cycles,ns = max(step_rows,key=lambda row: row[4])
+        (start,port,trial),_,_,cycles,ns,_ = max(step_rows,key=lambda row: row[4])
         summary["worst_restore"] = dict(start=start,port=port,trial=trial,ns=ns,thread_cycles=cycles or None)
 
 
@@ -132,7 +149,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
             wall, cycles = fields[:7], fields[7:]
             require(min(wall) > 0 and sum(wall) == values["steps"][-1] and max(cycles) < 2**64,
                     "inconsistent step costs")
-            step_rows.append((pending,wall,cycles,restore_cycles,values["restore"][-1]))
+            step_rows.append((pending,wall,cycles,restore_cycles,values["restore"][-1],changed))
             pending = None
         elif line.startswith("reference "):
             row = line[10:]

@@ -34,7 +34,8 @@ struct Catalog final : StageCatalog {
 void save(const StageCheckpoint& c) {
     const auto& s = c.session;
     std::cout << c.version << ' ' << int(s.profile) << ' ' << s.build << ' ' << s.rules << ' '
-              << int(s.alternates) << ' ' << s.seed << ' ' << std::quoted(c.catalog) << ' ' << c.history.size() << '\n';
+              << int(s.alternates) << ' ' << s.seed << ' ' << std::quoted(c.catalog) << ' ' << c.draws << ' '
+              << c.history.size() << '\n';
     for (const auto& d : c.history)
         std::cout << std::quoted(d.stage) << ' ' << std::quoted(d.variant) << ' ' << d.result.stage
                   << ' ' << d.result.variant << ' ' << d.result.preview << '\n';
@@ -45,8 +46,9 @@ StageCheckpoint load() {
     auto& s = c.session;
     int profile, mode;
     size_t count;
-    assert(std::cin >> c.version >> profile >> s.build >> s.rules >> mode >> s.seed >> std::quoted(c.catalog) >> count);
-    assert(profile == 0 && count == 19);
+    assert(std::cin >> c.version >> profile >> s.build >> s.rules >> mode >> s.seed >> std::quoted(c.catalog)
+                    >> c.draws >> count);
+    assert(profile == 0 && count == 19 && c.draws == 32);
     s.profile = Profile(profile);
     s.alternates = Alternates(mode);
     c.history.resize(count);
@@ -75,15 +77,44 @@ int main(int argc, char** argv) {
     assert(run.checkpoint().history.size() == 1 && run.selection().view().variant == "secret");
     assert(run.confirm("north") && run.selection().pick().variant == "legal");
     assert(run.open(source, manual, &run.checkpoint()));
+    // Replacing a random choice with its exact displayed ID preserves the
+    // preview but skips an RNG draw. Check both directions before the next pick.
+    StageRun probe, reference;
+    Catalog separate(reverse);
+    assert(probe.open(separate, manual) && reference.open(separate, manual));
+    assert(probe.confirm("") && reference.confirm(""));
+    auto changed = probe.checkpoint();
+    const auto first = changed.history.front().result;
+    changed.history.front().stage = first.stage;
+    changed.history.front().variant = first.variant;
+    if (probe.open(separate, manual, &changed)) {
+        std::cerr << "accepted a random draw replaced by its explicit result\n";
+        return 2;
+    }
+    assert(probe.selection().view() == StagePick{} && probe.selection().pick() == first);
+    for (int i = 0; i < 32; ++i) {
+        assert(probe.confirm("") && reference.confirm(""));
+        assert(probe.selection().pick() == reference.selection().pick());
+    }
+    assert(probe.open(separate, manual) && probe.confirm(first.stage));
+    changed = probe.checkpoint();
+    changed.history.front().stage.clear();
+    changed.history.front().variant.clear();
+    assert(!probe.open(separate, manual, &changed));
+    assert(probe.selection().view() == first && probe.selection().pick() == first);
     assert(run.open(source, s));
     assert(run.confirm("") && run.selection().view() == StagePick{});
     auto saved = run.checkpoint();
+    assert(saved.draws == 2);
     assert(!run.open(source, vanilla, &saved) && source.reads == 3);
     auto wrong = saved;
     wrong.session.rules += "2";
     assert(!run.open(source, s, &wrong));
     wrong = saved;
-    wrong.version++;
+    wrong.version = 1;  // old checkpoints lack draw counts
+    assert(!run.open(source, s, &wrong));
+    wrong = saved;
+    --wrong.draws;
     assert(!run.open(source, s, &wrong));
     wrong = saved;
     wrong.history.back().result.preview.clear();

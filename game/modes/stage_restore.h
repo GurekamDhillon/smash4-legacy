@@ -18,10 +18,14 @@ struct StageDecision {
 };
 
 struct StageCheckpoint {
-    unsigned version = 1;
+    static constexpr unsigned current_version = 2;
+    unsigned version = current_version;
     StageSession session{};
     std::string catalog;
     std::vector<StageDecision> history;
+    // Number of random stage and look choices through this checkpoint. A
+    // matching preview alone does not prove the RNG advanced the same amount.
+    uint64_t draws = 0;
 };
 
 // Identity includes even unselected geometry and excluded entries. Canonicalize a
@@ -65,7 +69,7 @@ public:
     bool open(presentation::StageCatalog& source, const StageSession& session,
               const StageCheckpoint* saved = nullptr) {
         if (session.profile != presentation::Profile::Legacy ||
-            (saved && (saved->version != 1 || saved->session != session))) return false;
+            (saved && (saved->version != StageCheckpoint::current_version || saved->session != session))) return false;
         struct Snapshot final : presentation::StageCatalog {
             std::vector<presentation::Stage> entries;
             std::vector<presentation::Stage> stages() override { return std::move(entries); }
@@ -79,6 +83,7 @@ public:
         if (saved) {
             for (const auto& d : saved->history)
                 if (!next.confirm(d.stage, d.variant) || next.screen.pick() != d.result) return false;
+            if (next.log.draws != saved->draws) return false;
         }
         *this = std::move(next);
         return true;
@@ -93,6 +98,8 @@ public:
         input.pressed[0] = presentation::MENU_CONFIRM;
         if (screen.tick(input) != presentation::Event::Confirm) return false;
         log.history.push_back({std::move(stage), std::move(variant), screen.pick()});
+        if (log.history.back().stage.empty()) ++log.draws;
+        if (log.session.alternates == presentation::Alternates::Random) ++log.draws;
         return true;
     }
 };

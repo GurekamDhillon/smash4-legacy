@@ -119,6 +119,22 @@ function overview(){
   testUpdates()
   const {totals:t,checks}=board
   const {current:{people,percent,assignments},retained,details}=teamBreakdown(board,signals,latest.seimyOriginalPercent)
+  const pulse=$('#team-pulse')
+  if(pulse && prsAvailable){
+    const grid=pulse.querySelector('.pulse-grid')
+    const cards=teamWork.map(({name,recent,commit},i)=>{
+      const p=recent[0]
+      const state=p?(p.merged?'Merged':p.draft?'Draft':'Open')+' #'+p.id:commit?'Commit '+commit.sha.slice(0,7):'No linked PR'
+      const events=hourly.get(name).reduce((n,v)=>n+v,0)
+      return '<a href="#crew" style="--accent:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+name+' <strong>'+people[i].points.toFixed(1)+' / '+people[i].cap+'</strong></b><span>'+escape(state)+'</span><small>'+events+' GitHub event'+(events===1?'':'s')+' · 24h</small></a>'
+    }).join('')
+    if(grid.dataset.last!==cards){
+      grid.innerHTML=cards
+      grid.dataset.last=cards
+    }
+    pulse.querySelector('div>span').textContent=lastReceipt
+    pulse.hidden=false
+  }
   const expanded=new Set($$('#crew .point-panel[open]').map(el=>el.dataset.owner))
   const focusOwner=document.activeElement?.closest('#crew .point-panel')?.dataset.owner
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
@@ -410,6 +426,7 @@ function render(report,evaluated=score(course,report,digest)) {
 }
 let lastBuild,teamWork=workSummary([]),prsAvailable=false,relayFeed=[]
 let lastCards=''
+let lastReceipt=''
 function integration(data){
   relayFeed=(data.relayActivity||[]).map(r=>({at:new Date(r.at).toISOString(),from:'relay',symbol:'online',
     name:'Relay · local development',note:r.commits+' commit observations · '+r.updates+' work updates'}))
@@ -421,6 +438,10 @@ function integration(data){
   const prs=data.pulls||[]
   const received=[...prs].filter(p=>p.created).sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0]
   const current=prs.filter(p=>!p.merged)
+  if(prs.length){
+    const observed=(data.relayActivity||[]).reduce((n,r)=>n+Number(r.commits||0)+Number(r.updates||0),0)
+    lastReceipt=(prs.length-current.length)+' merged · '+current.length+' open · '+(data.relay?observed+' Relay observations':'Relay unavailable')
+  }
   const merged=prs.filter(p=>p.merged&&p.mergedAt).sort((a,b)=>Date.parse(b.mergedAt)-Date.parse(a.mergedAt))[0]
   const card=(kind,label,p,at,desc)=>'<a class="pr-event '+kind+'" target="_blank" rel="noopener" href="'+git+(p?'/pull/'+Number(p.id):'/pulls')+'">'+
     '<small>'+icon(kind==='done'?'pass':kind==='review'?'active':'github')+label+'</small><strong>'+escape(p?'#'+p.id+' · '+contributor(p.user):desc)+'</strong>'+

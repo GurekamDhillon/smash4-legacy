@@ -59,6 +59,17 @@ def landing_rows(blob, report):
     return result
 
 
+def animation_fits(pack, start, size):
+    # The directory range has already been checked. OMO offsets are relative
+    # to this clip, never to the surrounding archive. These bounds do not
+    # establish that a pose decodes or identify the first actionable tick.
+    if size < 32 or pack[start:start+4] != b"OMO ":
+        return False
+    bones, frames, stride, nodes, inter, keys = struct.unpack_from(">HHHIII", pack, start+14)
+    return (frames > 0 and stride % 2 == 0 and 32 <= nodes and
+            nodes + 16*bones <= inter <= keys and keys + frames*stride <= size)
+
+
 def animation_names(pack):
     need(pack[:4] == b"KCAP", "motion header")
     n, = struct.unpack_from(">I", pack, 8)
@@ -71,7 +82,7 @@ def animation_names(pack):
         end = pack.find(b"\0", pos, table[n])
         need(end > pos, "motion name")
         key = pack[pos:end].lower()
-        names.setdefault(key, []).append(size >= 4 and pack[start:start+4] == b"OMO ")
+        names.setdefault(key, []).append(animation_fits(pack, start, size))
     return names
 
 

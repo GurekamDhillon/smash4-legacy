@@ -16,6 +16,9 @@ def words(*values):
     return struct.pack(f">{len(values)}I", *values)
 
 
+CLIP = b"OMO " + bytes(12) + struct.pack(">HHIII", 1, 2, 32, 32, 32) + bytes(2)
+
+
 class Fixture:
     def __init__(self):
         self.body = "fighter/fox/script/animcmd/body/"
@@ -27,7 +30,8 @@ class Fixture:
         start = 40 + len(names)
         script = words(42, ground.moves.END)
         self.data = {
-            self.pac: b"KCAP" + words(0, 2, 0, 40, 40+len(first), start, start+4, 4, 4) + names + b"OMO "*2,
+            self.pac: b"KCAP" + words(0, 2, 0, 40, 40+len(first), start, start+len(CLIP),
+                                      len(CLIP), len(CLIP)) + names + CLIP*2,
             self.body+"motion.mtable": words(*reversed(self.keys)),
             self.body+"game.bin": b"ACMD"+words(2, 2, 0, self.keys[0], 32, self.keys[1], 40)+script*2,
             self.params: b"\xff\xff"+bytes(6)+b"\x20"+words(2)+b"\x02\x01"*12,
@@ -171,7 +175,7 @@ class TestLinear(unittest.TestCase):
             if path.endswith("motion.mtable"):
                 return words(key)
             if path.endswith("main.pac"):
-                return b"KCAP"+words(0, 1, 0, 28, 29+len(name), 4)+name+b"\0OMO "
+                return b"KCAP"+words(0, 1, 0, 28, 29+len(name), len(CLIP))+name+b"\0"+CLIP
             entry = 42 if path.split("/")[-2] in missing else key
             return b"ACMD"+words(2, 1, 0, entry, 24, 1, ground.moves.END)
 

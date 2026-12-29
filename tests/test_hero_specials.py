@@ -69,7 +69,8 @@ class SpecialTests(unittest.TestCase):
         key = check.crc("specials")
         label = {"specials": "no_body_script"}
         name = b"fitrosettaticomaind01specials.omo\0"
-        blob = struct.pack(">4s6I", b"KCAP", 0, 1, 0, 28, 28+len(name), 4) + name + b"OMO "
+        clip = b"OMO " + bytes(12) + struct.pack(">HHIII", 1, 2, 32, 32, 32) + bytes(2)
+        blob = struct.pack(">4s6I", b"KCAP", 0, 1, 0, 28, 28+len(name), len(clip)) + name + clip
         weapon = "fighter/rosetta/script/animcmd/weapon/tico/"
         motion = "fighter/rosetta/motion/tico/main.pac"
         inputs = {motion: blob, weapon+"motion.mtable": struct.pack(">I", key),

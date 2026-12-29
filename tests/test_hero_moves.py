@@ -26,11 +26,12 @@ class Fixture:
         for label in labels:
             offsets.append(136 + len(names))
             names.extend(f"Fit{actor}BodyMainC05{label}.omo\0".encode())
-        assets = [136+len(names)+4*i for i in range(10)]
+        clip = b"OMO " + bytes(10) + struct.pack(">HHHIII", 1, 2, 2, 32, 48, 48) + bytes(20)
+        assets = [136+len(names)+len(clip)*i for i in range(10)]
         script = words(*moves.SET, *moves.CLEAR, moves.END)
         index = b"".join(words(key, 56+i*len(script)) for i, key in enumerate(ids[:5]))
         self.data = {
-            self.pack: b"KCAP" + words(0, 10, 0, *offsets, *assets, *([4]*10)) + names + b"OMO "*10,
+            self.pack: b"KCAP" + words(0, 10, 0, *offsets, *assets, *([len(clip)]*10)) + names + clip*10,
             self.body+"motion.mtable": words(*ids),
             self.body+"game.bin": b"ACMD"+words(2, 5, 0)+index+script*5,
             self.params: b"\xff\xff"+bytes(6)+b"\x20"+words(10)+(b"\2\1"*6)*10,
@@ -70,10 +71,27 @@ class TestMoves(unittest.TestCase):
 
     def test_corrupt_animation_and_script(self):
         f = Fixture("mario")
-        f.data[f.pack] = f.data[f.pack][:-4]+b"BAD "
+        at = f.data[f.pack].rindex(b"OMO ")
+        f.data[f.pack] = f.data[f.pack][:at] + b"BAD " + f.data[f.pack][at+4:]
         g = f.body+"game.bin"
         f.data[g] = f.data[g][:72]+words(0)+f.data[g][76:]
         self.assertEqual(moves.summarize([f.inspect()])["missing_links"], 2)
+
+    def test_animation_bounds_are_local_to_each_clip(self):
+        for offset, fmt, value in ((96, "I", 4), (96, "I", 31), (96, "I", 51),
+                                   (14, "H", 2), (16, "H", 0), (18, "H", 1),
+                                   (20, "I", 31), (24, "I", 47), (28, "I", 47), (28, "I", 53)):
+            with self.subTest(offset=offset, value=value):
+                f = Fixture("mario")
+                pack = bytearray(f.data[f.pack])
+                # The directory stores ten offsets per field. A short first
+                # asset cannot borrow bytes from the next animation.
+                at = 0 if offset == 96 else pack.index(b"OMO ")
+                struct.pack_into(">"+fmt, pack, at+offset, value)
+                f.data[f.pack] = bytes(pack)
+                row = f.inspect()
+                self.assertEqual(moves.summarize([row])["missing_links"], 1)
+                self.assertEqual(row["moves"][0]["error"], "attackairn animation")
 
     def test_missing_clear_is_review_only(self):
         f = Fixture("mario")

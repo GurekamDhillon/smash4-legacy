@@ -200,6 +200,17 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
 #live-strip time{color:#bcd6ff;font-size:12px;font-variant-numeric:tabular-nums}
 #live-strip span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 #live-strip:hover span{text-decoration:underline}
+#team-pulse{padding:14px 16px;background:#0a182d;border-bottom:1px solid #294664;color:#d9eaff}
+#team-pulse>div:first-child,.pulse-grid b{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center}
+#team-pulse>div:first-child strong{font:800 italic 17px Oxanium,sans-serif;text-transform:uppercase;color:#fff}
+#team-pulse>div:first-child span,#team-pulse small{font:500 12px/1.5 system-ui,sans-serif;color:#b9cfea}
+.pulse-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.pulse-grid a{display:grid;gap:4px;padding:9px 12px;border-left:3px solid var(--accent);background:#122844;color:#fff;text-decoration:none}
+.pulse-grid a:hover,.pulse-grid a:focus-visible{background:#203f65}
+.pulse-grid b{color:var(--accent);font:800 15px Oxanium,sans-serif}
+.pulse-grid strong{font-size:13px;font-variant-numeric:tabular-nums}
+.pulse-grid span{font-size:14px;font-weight:700}
+@media(max-width:760px){.pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#team-pulse{padding:12px}.pulse-grid a{padding:8px}}
 #crew .work-hours{display:flex;grid-column:1/-1;align-items:flex-end;height:21px;gap:3px;margin-top:6px}
 #crew .work-hours u{background:var(--ink);flex:1;transform:skew(-12deg)}
 #crew .event-count{font-size:12px;color:var(--ink);font-variant-numeric:tabular-nums}
