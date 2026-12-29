@@ -11,6 +11,7 @@ const pr={number:55,updated_at:date,created_at:date,user:{login:'GurekamDhillon'
 const env={STATUS:{get:async()=>null}}
 let relayData={items:[],commits:[]},stale=false,repair,reads=[],previous=report
 let outage=false,missingReport=false
+let checks=0,checked=null
 global.fetch=async url=>{
   const u=new URL(url)
   if(u.pathname.endsWith('/pulls')){
@@ -28,7 +29,13 @@ global.fetch=async url=>{
     if(missingReport&&u.pathname.includes(sha(2)))return Response.json({...report,events:null})
     return Response.json(previous)
   }
-  if(u.hostname==='relay-duo.pages.dev'&&!outage)return Response.json({data:relayData,stale})
+  if(u.hostname==='relay-duo.pages.dev'&&!outage){
+    if(u.searchParams.get('check')==='1'){
+      checks++
+      return checked?Response.json(checked):new Response(null,{status:503})
+    }
+    return Response.json({data:relayData,stale})
+  }
   return new Response(null,{status:503})
 }
 ;(async()=>{
@@ -98,6 +105,43 @@ global.fetch=async url=>{
   assert.equal(reads.length,2)
   commits['hero/full-build']=sha(2)
   console.log('PASS proven Relay ancestry, shared SHA, ambiguous branch, stale, invalid and divergent histories')
+  const old={pr:true,id:pr.number,user:pr.user.login,title:pr.title,head:pr.head.sha,ref:pr.head.ref,
+    base:pr.base.ref,date,files:['tests/presentation/stages.py'],implemented:['tests/presentation/stages.py']}
+  const fresh={...old,date:updated}
+  relayData={...relayData,items:[old],time:Date.now()-60000}
+  const expected=await refresh()
+  assert.equal(checks,0)
+  pr.updated_at=updated
+  const newer={...relayData,time:Date.now(),items:[fresh]}
+  checked={data:newer,stale:false}
+  const repaired=await refresh()
+  assert.equal(checks,1)
+  assert.deepEqual(repaired.signals,expected.signals)
+  assert.deepEqual(repaired.heads,expected.heads)
+  const held=relayData
+  relayData={...held,time:Date.now()}
+  const throttled=await refresh()
+  assert.equal(checks,1)
+  assert.notDeepEqual(throttled.signals,expected.signals)
+  for(const delta of [{progress:null},{time:null},{items:[{...old,files:[]}]},
+                      {items:[{...old,head:sha(9)}]},{items:[{...old,base:'other'}]}]){
+    relayData={...held,...delta}
+    await refresh()
+    assert.equal(checks,1)
+  }
+  relayData=held
+  for(const bad of [null,{data:newer,stale:true},...[{time:held.time-1},{time:held.time},
+     {items:[old]},{items:[{...fresh,head:sha(9)}]},{items:[{...fresh,base:'other'}]},
+     {workingHead:sha(9)},{progress:{...progress,checkedMain:sha(9)}}].map(delta=>({data:{...newer,...delta},stale:false}))]){
+    checked=bad
+    const before=checks
+    const rejected=await refresh()
+    assert.equal(checks,before+1)
+    assert.deepEqual(rejected.signals,throttled.signals)
+    assert.deepEqual(rejected.heads,expected.heads)
+  }
+  pr.updated_at=date
+  console.log('PASS bounded Relay PR evidence refresh, throttle, failed, stale, older and mismatched retries')
   outage=true
   missingReport=true
   commits.main=sha(4)
