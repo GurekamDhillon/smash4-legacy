@@ -660,14 +660,30 @@ the guest boundary. Text and distant fighters lose detail.
 For reproducible timing use the Release build, a warm pipeline cache
 and the same input sequence. Use `--no-scene-clears` in card_check
 to disable the provisional lighting workaround, as in gameplay.
-Compare the windows 2673?3190, 5400?6000 and 13163?13763 after 60
+Compare the windows 2673-3190, 5400-6000 and 13163-13763 after 60
 warm-up frames each. Record the count of frames above 1000/60 ms
 alongside the mean rate. Run the visual checks separately, since
 capturing screenshots can stall the CPU. An average above 60 FPS
 does not establish stable presentation or interactive play.
 
 Only this mode keeps the rolling texture checks on a global GPU texture
-flush. Explicit address ranges, CPU flushes, surface writes and restore
+flush with mask `0x0f`. Resuming after skipped frames (`0x02`) still
+forces a refresh. Explicit address ranges, CPU flushes, surface writes and restore
 notifications still invalidate affected textures. As with other rolling
 checks, a guest write without a CPU notification can be visible late.
 Use the default settings as the reference for color and texture checks.
+
+One headless run of `f359d79` on an i3-10105 and UHD 630 with
+`--fast --third-scene --no-scene-clears` gave the following results.
+FPS is the number of measured frames divided by their total time.
+
+| Frames | FPS | p95 (ms) | Above 16.67 ms |
+| --- | ---: | ---: | ---: |
+| 2673-3190 | 64.84 | 19.19 | 76/518 |
+| 5400-6000 | 60.43 | 21.75 | 234/601 |
+| 13163-13763 | 55.16 | 21.99 | 426/601 |
+
+The script reached the expected state at frame 13763. Only the three
+windows and their warm-ups were drawn. The rematch missed the frame
+budget for up to 17 consecutive frames. Interactive presentation remains
+untested.
