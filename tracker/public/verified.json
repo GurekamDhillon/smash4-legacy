@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T05:11:57.350Z",
+  "updated": "2026-12-29T05:24:51.827Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4795,6 +4795,30 @@
       "source": "0dcce08dda29129badd5e48b67d70980a87ac00b",
       "name": "Hero · Check the widened-single experiment in both orders",
       "note": "All 1,920 comparisons matched. All 240 partial-title corrections missed 12 ms. Six missed at restore, 114 on step one and 120 on step two. Median paired cycle changes reversed from +8.64% to -32.91%. Keep it off. The separate register-transfer experiment passed 2,304 synthetic comparisons."
+    },
+    {
+      "at": "2026-12-29T05:24:51.827Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "2e2dca59a2feed36963e7c639a98b0786e13830d",
+      "name": "Hero · Compare early input at four fixed delays",
+      "note": "Both peers matched the offline state and output in all eight synthetic runs. At 0, 40, 80 and 120 ms one way, the two seats replayed 114, 105, 191 and 227 frames with full ticks and 1, 90, 173 and 212 with early input. These are 60-frame diagnostic runs. Scheduling varies."
+    },
+    {
+      "at": "2026-12-29T05:24:51.827Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "2e2dca59a2feed36963e7c639a98b0786e13830d",
+      "name": "Hero · Reject inconsistent delay tests",
+      "note": "Delay is optional and limited to loopback. Mismatched settings failed setup. Both scripts confirmed at every delay. All 18 native and 20 Python session tests passed. Hardware, an actual match and two-PC testing remain open."
+    },
+    {
+      "at": "2026-12-29T05:24:51.827Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2e2dca59a2feed36963e7c639a98b0786e13830d",
+      "name": "Hero · Reject slower register transfers",
+      "note": "All 1,920 state checks matched. All 240 partial boot corrections missed 12 ms. The budget ran out during restore 3 times, on the first step 53 times and on the second 184 times. Paired median cycles rose 1.68% and 12.03% in opposite run orders. Keep the experiment off."
     }
   ]
 }
