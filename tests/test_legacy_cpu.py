@@ -2,6 +2,7 @@
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import json
+import os
 from pathlib import Path
 import platform
 import shlex
@@ -34,7 +35,12 @@ class LegacyCPU(unittest.TestCase):
                            "-DS4_GENERATED=" + tmp, "-DS4_REVISION=" + revision,
                            "-DS4_LEGACY_CPU=" + enabled, "-DS4_LOCAL_HOT_UNITS=OFF",
                            "-DCMAKE_CXX_FLAGS=", "-DCMAKE_C_FLAGS=", *options]
-                run = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                # Exercise a Windows build shell with no host CPU hint. Clang
+                # still identifies the target even when the OS field is blank.
+                env = os.environ.copy()
+                env.pop("PROCESSOR_ARCHITECTURE", None)
+                run = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     env=env)
                 if reject:
                     self.assertNotEqual(run.returncode, 0, run.stdout)
                     self.assertIn(reject, run.stdout)
@@ -43,6 +49,13 @@ class LegacyCPU(unittest.TestCase):
                 return json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
 
             before = configure("OFF")
+            targets = {"unit.cpp", "driver.cpp", "headless.cpp", "play.cpp",
+                       "peer_trial.cpp", "correction_cost.cpp"}
+            for row in before:
+                if Path(row["file"]).name in targets:
+                    argv = shlex.split(row["command"])
+                    self.assertEqual([x for x in argv if x.startswith("-march=")], ["-march=x86-64-v3"])
+                    self.assertIn("-ffp-contract=off", argv)
             baseline = configure("ON")
             self.assertEqual([r["file"] for r in before], [r["file"] for r in baseline])
             for row in baseline:

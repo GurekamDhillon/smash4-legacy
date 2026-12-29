@@ -54,6 +54,7 @@ static_assert(AUX_TV_STEP * AUX * 2 <= AUX_PAD - AUX_TV && AUX_PAD_STEP * AUX * 
 static_assert(SAMPLES * TV_CHANNELS * BUSES * 4 <= MIX_PAD - MIX_TV && SAMPLES * PAD_CHANNELS * BUSES * 2 * 4 <= AUX_TV - MIX_PAD);
 
 template <typename T> static T* at(uint32_t ea, uint32_t n = 1) { return reinterpret_cast<T*>(ppc::span(ea, n * (uint32_t)sizeof(T), true)); }
+template <typename T> static const T* read_at(uint32_t ea, uint32_t n) { return reinterpret_cast<const T*>(ppc::span(ea, n * (uint32_t)sizeof(T), false)); }
 static Voice& set_of(uint32_t i) { return *at<Voice>(SET + i * (uint32_t)sizeof(Voice)); }
 static Voice& play_of(uint32_t i) { return *at<Voice>(PLAY + i * (uint32_t)sizeof(Voice)); }
 static uint32_t index_of(Context& c, uint32_t v) { const uint32_t i = (v - VISIBLE) / V_SIZE; if (v < VISIBLE || i >= VOICES || VISIBLE + i * V_SIZE != v) stop(c, "a voice that does not exist"); return i; }
@@ -350,10 +351,16 @@ static void mix_voices() {
   float *tv = at<float>(MIX_TV, SAMPLES * TV_CHANNELS * BUSES), *pad = at<float>(MIX_PAD, SAMPLES * PAD_CHANNELS * BUSES * 2);
   std::memset(tv, 0, SAMPLES * TV_CHANNELS * BUSES * 4); std::memset(pad, 0, SAMPLES * PAD_CHANNELS * BUSES * 2 * 4);
   uint8_t order[VOICES]; int n = 0;
+  // Writable spans dirty rollback pages. Idle slots only need a write on release.
+  const Voice* playing = read_at<Voice>(PLAY, VOICES);
+  const Voice* settings = read_at<Voice>(SET, VOICES);
   for (uint32_t i = 0; i < VOICES; ++i) {
     const uint32_t v = VISIBLE + i * V_SIZE;
-    if (rd32(v + V_PRIORITY)) { pass_on(v, i); if (play_of(i).state == 1) order[n++] = (uint8_t)i; }
-    else { play_of(i).state = 0; set_of(i).state = 0; }
+    if (rd32(v + V_PRIORITY)) { pass_on(v, i); if (playing[i].state == 1) order[n++] = (uint8_t)i; }
+    else {
+      if (playing[i].state) play_of(i).state = 0;
+      if (settings[i].state) set_of(i).state = 0;
+    }
   }
   std::sort(order, order + n, [](uint8_t a, uint8_t b) {                       // most important first, then the oldest
     const uint32_t p = rd32(VISIBLE + a * V_SIZE + V_PRIORITY), q = rd32(VISIBLE + b * V_SIZE + V_PRIORITY);
@@ -393,7 +400,7 @@ static void to_aux(uint32_t device, uint32_t which, const float* mix, uint32_t c
 static void from_aux(uint32_t device, uint32_t which, float* mix, uint32_t channels) {
   for (uint32_t bus = 0; bus < AUX; ++bus) {
     if (!rd32(aux_call(device, which, bus))) continue;
-    const uint32_t* s = at<uint32_t>(aux_buffer(device, which, bus, 1 - rd32(AUX_NOW)), channels * SAMPLES);
+    const uint32_t* s = read_at<uint32_t>(aux_buffer(device, which, bus, 1 - rd32(AUX_NOW)), channels * SAMPLES);
     const float v = (float)rd32(AUX_RETURN + (device ? 0 : bus) * 4) / 32768.0f;
     for (uint32_t i = 0; i < channels * SAMPLES; ++i) mix[i] += (float)(int32_t)__builtin_bswap32(s[i]) * 256.0f * (device ? 1.0f : v);
   }

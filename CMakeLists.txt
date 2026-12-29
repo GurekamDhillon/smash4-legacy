@@ -33,15 +33,18 @@ set(rt "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
 
 # Every player must get the same floats: never fast-math, never fused by the compiler.
 set(exact -O3 -ffp-contract=off -fno-strict-aliasing)
+# Isolated Windows shells can omit PROCESSOR_ARCHITECTURE. Use Clang's
+# target first for both CPU profiles so standard builds keep their v3 flag.
+set(cpu_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+if(NOT cpu_arch)
+  set(cpu_arch "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+set(s4_x64 OFF)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND cpu_arch MATCHES "^(x86_64|X86_64|AMD64|amd64|x64|X64)$")
+  set(s4_x64 ON)
+endif()
 if(S4_LEGACY_CPU)
-  # Some isolated Windows shells omit PROCESSOR_ARCHITECTURE. Prefer the
-  # actual Clang target when it is available, including for a native x64 host.
-  set(cpu_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
-  if(NOT cpu_arch)
-    set(cpu_arch "${CMAKE_SYSTEM_PROCESSOR}")
-  endif()
-  if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
-     NOT cpu_arch MATCHES "^(x86_64|X86_64|AMD64|amd64|x64|X64)$")
+  if(CMAKE_CROSSCOMPILING OR NOT s4_x64)
     message(FATAL_ERROR "S4_LEGACY_CPU requires a native x86-64 target")
   endif()
   if(S4_LOCAL_HOT_UNITS OR S4_LOCAL_STEP_MATH OR S4_LOCAL_SINGLE_TRANSFER)
@@ -61,7 +64,7 @@ if(S4_LEGACY_CPU)
   # Include the archive reader and other support targets outside the game loop.
   add_compile_options(-march=x86-64 -fno-fast-math -ffp-contract=off)
   list(APPEND exact -march=x86-64)
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+elseif(s4_x64)
   list(APPEND exact -march=x86-64-v3)
 endif()
 
@@ -158,9 +161,7 @@ if(S4_GENERATED)
     message(FATAL_ERROR "S4_LOCAL_STEP_MATH requires S4_LOCAL_HOT_UNITS")
   endif()
   if(S4_LOCAL_HOT_UNITS)
-    if(S4_BOOT_BUILD OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
-       NOT (CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64" OR
-            CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$"))
+    if(S4_BOOT_BUILD OR CMAKE_CROSSCOMPILING OR NOT s4_x64)
       message(FATAL_ERROR "Local CPU comparison requires a native x86-64 optimized build")
     endif()
     # Specific to the current private generator layout. Keep all FP rules
