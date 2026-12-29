@@ -482,10 +482,10 @@ class RuntimeAdapter {
             (!e.cancel || (*e.cancel != Cancel::DashAttackUpSmash &&
                            allow(c.switches, *e.cancel, e.state_age))))
             c.buttons[i].take(e.eligible_press, out.press);
-        // Walk/wait physics runs only after action interrupts have lost.
+        // Ordinary ground physics runs only after action interrupts have lost.
         if (e.ground_motion && !busy && !jump && !e.dash.dash_attack &&
             out.turn == Turn::None && !out.press.buttons)
-            out.ground_motion = ground::step(cfg.stats,*e.ground_motion,e.speed,main.x);
+            out.ground_motion = ground::step(cfg.stats,*e.ground_motion,e.speed,main.x,e.facing);
         // A combined fall callback must apply both axes or neither. Leave
         // older vertical-only callbacks unchanged.
         if (e.drift_limit && out.fall) {

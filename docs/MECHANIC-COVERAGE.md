@@ -15,7 +15,7 @@ The checker looks for source text. It cannot establish that an assertion runs or
 
 ## Rules to preserve during review
 
-The current map has 82 fixture links, three scripts, eight harness links and two gaps. Hero must judge pivot feel and compare stock and Legacy defense. All eight harness links still require independent gameplay evidence.
+The current map has 84 fixture links, one script, eight harness links and two gaps. Hero must judge pivot feel and compare stock and Legacy defense. All eight harness links still require independent gameplay evidence.
 
 Run `python -B tests/game/test_move_routes.py` to exercise the four move comparisons. The tests use 17 synthetic matching pairs and 83 single-field changes. They check whether a recorder mismatch would be detected in timing, damage and launch vectors, grab and throw events, and special move events. All four still need independently recorded gameplay. The throw fixture supplies release speeds and the paired control test supplies impacts. Neither observes an actual collision.
 

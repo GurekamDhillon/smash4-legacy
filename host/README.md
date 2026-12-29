@@ -87,3 +87,19 @@ A later event can update the next target without rewriting that receipt. The
 provider clock must match the comparison clock before computing any age.
 
 Headless regressions use tests/driver/play_pads.cpp and tests/session/subframe.cpp.
+
+## Movement under late input
+
+Run `python -B tests/host/run.py --dependencies PATH` with the parent directory
+of monocypher. The dash, ledge, support and impact programs compare corrected
+ticks with timely inputs through the peer transport. Pass a locally prepared
+parameter table to the built dash_rewind executable for the fighter sweep.
+
+Legacy callers supply the current ground action, forward tilt age and eligible
+transition checks. Apply the entry impulse once and restore the action and
+timers with fighter state. The reference functions are ftCo_Dash, ftCo_Run,
+ftCo_RunBrake and ftCommon_CalcGroundAccel_DashRun from the NTSC 1.02 decomp.
+The two-seat ledge helper must be checkpointed with the fighters. Call it in
+collision traversal order using the current edge connectivity. A release is
+visible to a later claimant in that tick. The tests supply those contacts and
+animation windows. Live collision callbacks and input timing need separate runs.

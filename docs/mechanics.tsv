@@ -4,7 +4,8 @@ parameter-table rule-fixture run-momentum	fixture	rule_fixture.verify	jump.vx ==
 action-buffer-fixture input-buffer	fixture	rollback/training_contract.buffers	accepted == (age <= w)	Legacy 0-10 frames per player, default 0, no added delay intended
 gesture-fixture	fixture	gesture_fixture.switches	mask < 32	All 32 masks and Vanilla bypass
 walk-traction	fixture	ground_motion.exercise	motion->walk_x0	Walk acceleration and friction
-initial-dash run-stop	script	dash-run-stop	yield Case("dash-run-stop"	Dash to run and stop input route
+initial-dash	fixture	host/dash_rewind.rewind	CHECK(active[2].effect.transition == Action::Dash	Forward dash impulse on the first accepted tick in each direction
+run-stop	fixture	host/dash_rewind.rewind	CHECK(active[6].effect.transition == Action::RunBrake	Corrected run and brake inputs with scripted action gates
 dash-dance perfect-pivot	fixture	techniques.turns	Turn::PivotSlide	Immediate reversal versus neutral return
 extended-dash-dance	fixture	dash_dance.scenario	Turn::ReverseDash	Repeated reversals through staggered eligibility windows supplied by the test
 foxtrot	fixture	runtime_adapter.dash_links	Turn::Foxtrot	Fresh forward flick
@@ -54,7 +55,7 @@ tech-in-place	fixture	defense_replay.test	Action::InPlace	Neutral contact on bot
 tech-roll	fixture	defense_replay.test	Action::RollBack	Relative direction and lockout. No live movement comparison
 missed-tech	fixture	defense_replay.test	Action::MissFloor	Missing and locked-out input fall back to missed floor. Bounce and getups open
 wall-tech	fixture	defense_replay.test	Action::WallJump	Wall entry and jump decisions. Real wall contacts open
-ledge-hog	fixture	ledge.occupancy	!catch_facing(occupied,{},0)	Connected active holder blocks entry. No simultaneous claim test
+ledge-hog	fixture	host/ledge_rewind.trial	CHECK(!want[2].first && want[2].second==side)	First claimant owns a connected edge until release. Collision order supplied
 ledge-options	fixture	ledge.options	w.remaining == duration	Ledge wait duration and option decisions. No live invulnerability proof
 ledge-dash ledgedash-timing	fixture	support.ledgedash	corrected.ground_speed == straight.ground_speed	Drop, jump and corrected dodge over a static lip with supplied timing, real actionable protection open
 auto-l-cancel	fixture	l_cancel.lag_and_edges	!automatic.manual()	Automatic by default, exclude genuine autocancel landings
