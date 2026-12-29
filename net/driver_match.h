@@ -225,6 +225,9 @@ private:
         driver::Pads consumed{};
         auto begin = [&](int n, const driver::Pads& pads) {
             if (!ready || !audio.begin(n)) return false;
+            // One advance can simulate several frames. Start each action
+            // accumulator from zero, just as the redraw path does.
+            applied = 0;
             consumed = pads;
             if (!controls) return true;
             auto& history = *controls;

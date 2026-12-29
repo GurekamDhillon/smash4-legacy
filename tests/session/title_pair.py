@@ -2,14 +2,67 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import asyncio
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import re
 import secrets
+from tempfile import TemporaryDirectory
 
 from direct_session import EXT, FLAGS, check, local_ports
 
 DELAYS = (0, 40, 80, 120)
+
+
+def split_recording(path, frames, folder):
+    """Materialize the final pad state per seat per tick, as Script::at does."""
+    check(path.is_file() and path.stat().st_size <= 16*1024**2, "invalid recording size")
+    header = "s4 input script 1"
+    buttons = set("a b x y l r zl zr plus minus home up down left right sl sr".split())
+    rows = [{}, {}]
+    previous = -1
+    started = False
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            body = line.partition("#")[0]
+            check(body.isascii(), "non-ASCII input record")
+            fields = body.split()
+            if not fields:
+                continue
+            if not started:
+                check(fields == header.split(), "invalid recording header")
+                started = True
+                continue
+            check(len(fields) == 10 and re.fullmatch(r"[+]?[0-9]+", fields[0])
+                  and re.fullmatch(r"[+]?0*[12]", fields[1]), "invalid frame or player")
+            tick, slot = int(fields[0]), int(fields[1])-1
+            check(previous <= tick < 2**63, "out-of-order or invalid frame")
+            previous = tick
+            kind, held = fields[2:4]
+            check(kind in ("none", "gamepad", "pro", "gamecube") and
+                  (held == "none" or all(b in buttons for b in held.removesuffix("+").split("+"))),
+                  "invalid controller or buttons")
+            check(all(re.fullmatch(r"[+-]?[0-9]+", v) and (-100 if i < 4 else 0) <= int(v) <= 100
+                      for i, v in enumerate(fields[4:])), "invalid pad axis")
+            if tick < frames:
+                rows[slot][tick] = fields[2:]
+    check(all(0 in seat for seat in rows), "both pads required on frame zero")
+    kinds = [None, None]
+    for tick in sorted(rows[0].keys() | rows[1].keys()):
+        for i, seat in enumerate(rows):
+            if tick in seat:
+                kinds[i] = seat[tick][0]
+        check("none" not in kinds and kinds.count("gamepad") < 2, "unaddressable or disconnected pad")
+    paths = []
+    for player, seat in enumerate(rows, 1):
+        path = folder / f"slot{player}.txt"
+        with path.open("x", encoding="ascii", newline="\n") as out:
+            print(header, file=out)
+            for tick, fields in seat.items():
+                print(tick, player, *fields, file=out)
+        check(path.stat().st_size <= 4*1024**2, "peer script too large")
+        paths.append(path)
+    return paths
 
 
 def commands(binary, image, roots, scripts, frames, stress, full_ticks=False, delay_ms=0):
@@ -56,8 +109,14 @@ def validate_timing(game):
           game["rewinds"] == game["timed_rewinds"] and
           outer["with_forward"] <= count <= game["rewinds"] and
           game["depth"] <= 7 and bool(count) == (game["depth"] == 7) and
-          game["rewinds"] + count*6 <= game["replayed"] <= game["rewinds"]*game["depth"],
+          bool(game["rewinds"]) == bool(game["depth"]),
           "inconsistent rewind counts")
+    # Exactly count full-depth corrections. Each other correction is shorter
+    # and at least one must attain the stated maximum when count is zero.
+    rest = game["rewinds"] - count
+    minimum = 7*count + rest + (game["depth"]-1 if rest and not count else 0)
+    maximum = 7*count + rest*min(game["depth"], 6)
+    check(minimum <= game["replayed"] <= maximum, "inconsistent replay depth")
     ranks = ("p50", "p95", "p99", "max")
     for row in (outer, inner, *phases):
         check(isinstance(row, dict) and type(row.get("samples")) is int and row["samples"] == count
@@ -69,8 +128,10 @@ def validate_timing(game):
             continue
         check(all(type(v) is int and v >= 0 for v in values) and values == sorted(values),
               "invalid timing distribution")
+        ranks_seen = {}
         for percent, value in zip((50, 95, 99, 100), values):
             rank = (count*percent + 99)//100
+            check(ranks_seen.setdefault(rank, value) == value, "conflicting timing ranks")
             check((value >= 12_000_000) == (rank > count-row["misses_12ms"]),
                   "inconsistent deadline count")
     for key in ("misses_12ms", *ranks):
@@ -96,7 +157,11 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
         check(game["early_inputs"] is (not full_ticks), "incorrect early input mode")
         validate_delay(game, delay_ms)
         validate_timing(game)
-        check(0 <= game["rescued"] + game["introduced"] <= game["first_early"] <=
+        check(all(type(game.get(k)) is int and game[k] >= 0 for k in
+                  ("rescued", "introduced", "first_early", "first_predictions", "early", "early_polls",
+                   "revisions", "samples", "dropped", "reordered")) and
+              game["first_early"] <= game["early"] and
+              game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
         if full_ticks:
             check(all(game[k] == 0 for k in ("early_polls", "revisions", "samples", "early", "first_early")),
@@ -124,8 +189,35 @@ def compare(baseline, early):
                               "delayed_queued", "delayed_delivered")}
         totals["delay_ms"] = delay_ms
         totals["delayed_peak"] = max(r["games"][0]["delayed_peak"] for r in reports)
+        # Both seats contribute individual corrections. Never average ranks.
+        calls = [r["games"][0]["depth7_call_ns"] for r in reports]
+        replays = [r["games"][0]["depth7_replay_ns"] for r in reports]
+        totals["depth7"] = dict(samples=sum(r["samples"] for r in replays),
+                                with_forward=sum(r["with_forward"] for r in calls),
+                                replay_misses=sum(r["misses_12ms"] for r in replays),
+                                call_misses=sum(r["misses_12ms"] for r in calls),
+                                worst_replay_ns=max((r["max"] for r in replays if r["samples"]),
+                                                    default=None))
         return totals
     return {"full_ticks": counts(baseline), "early_inputs": counts(early)}
+
+
+def delay_matrix(pair):
+    """Run both input modes at each delay against a common confirmed result."""
+    runs = []
+    first = None
+    for delay in DELAYS:
+        baseline = pair(True, delay)
+        early = pair(False, delay)
+        comparison = compare(baseline, early)
+        check(comparison["full_ticks"]["delay_ms"] == delay, "wrong matrix delay")
+        game = baseline[0]["games"][0]
+        if first is None:
+            first = game
+        for field in ("frames", "controls_digest", "state_digest", "output_digest"):
+            check(game[field] == first[field], f"delay {delay} ms changed {field}")
+        runs.append(dict(delay_ms=delay, comparison=comparison, baseline=baseline, peers=early))
+    return runs
 
 
 async def ready(peer, slot):
@@ -184,34 +276,52 @@ async def run(cmds, frames, status="headless-title", startup=900):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("bin-dir", "image", "game", "left", "right"):
+    for flag in ("bin-dir", "image", "game"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--left", type=Path)
+    parser.add_argument("--right", type=Path)
+    parser.add_argument("--recording", type=Path, help="One combined script in place of --left and --right.")
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--stress", action="store_true")
-    parser.add_argument("--delay-ms", type=int, choices=DELAYS, default=0,
+    delays = parser.add_mutually_exclusive_group()
+    delays.add_argument("--delay-ms", type=int, choices=DELAYS, default=0,
                         help="One-way input delay on each peer in milliseconds (default 0).")
+    delays.add_argument("--delay-matrix", action="store_true",
+                        help="Compare both modes at all four delays and require agreement across runs.")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--full-ticks", action="store_true", help="Disable provisional samples on both peers.")
     modes.add_argument("--compare", action="store_true", help="Check full ticks and early inputs on identical scripts.")
     args = parser.parse_args(argv)
+    if (args.recording and (args.left or args.right)) or (not args.recording and not (args.left and args.right)):
+        parser.error("supply --recording alone or both --left and --right")
     if not 16 <= args.frames <= 65535:
         parser.error("expected 16 to 65535 frames")
     if args.stress and args.delay_ms:
         parser.error("--stress cannot be combined with nonzero --delay-ms")
-    def pair(full_ticks):
+    if args.delay_matrix and (args.stress or args.full_ticks):
+        parser.error("--delay-matrix requires both modes without random stress")
+    scripts = [args.left, args.right]
+    def pair(full_ticks, delay=args.delay_ms):
         cmds = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
-                        [args.game]*2, [args.left, args.right], args.frames, args.stress,
-                        full_ticks, args.delay_ms)
+                        [args.game]*2, scripts, args.frames, args.stress,
+                        full_ticks, delay)
         return asyncio.run(run(cmds, args.frames))
     result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress,
                   delay_ms=args.delay_ms)
     try:
-        if args.compare:
-            baseline = pair(True)
-            early = pair(False)
-            result.update(comparison=compare(baseline, early), baseline=baseline, peers=early)
-        else:
-            result.update(peers=pair(args.full_ticks))
+        with ExitStack() as stack:
+            if args.recording:
+                folder = Path(stack.enter_context(TemporaryDirectory(prefix="s4-pads-")))
+                scripts = split_recording(args.recording, args.frames, folder)
+            if args.delay_matrix:
+                del result["delay_ms"]
+                result["runs"] = delay_matrix(pair)
+            elif args.compare:
+                baseline = pair(True)
+                early = pair(False)
+                result.update(comparison=compare(baseline, early), baseline=baseline, peers=early)
+            else:
+                result.update(peers=pair(args.full_ticks))
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as exc:
         parser.exit(1, f"Title pair stopped ({type(exc).__name__}). " +
                     (str(exc) if isinstance(exc, RuntimeError) else "Check both local inputs.") + "\n")

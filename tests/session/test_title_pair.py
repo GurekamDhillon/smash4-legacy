@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import io
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -33,6 +35,58 @@ class TitleDelay(unittest.TestCase):
     args = ["--bin-dir", ".", "--image", "img", "--game", "root", "--left", "p1",
             "--right", "p2", "--frames", "60"]
 
+    def test_one_recording_all_delays(self):
+        seen = []
+        def run(cmds, frames):
+            delay = pair.command_delay(cmds[0])
+            full = "--full-ticks" in cmds[0]
+            paths = [cmd[cmd.index("--script")+1] for cmd in cmds]
+            self.assertEqual(paths[0].read_text().splitlines()[1:],
+                             ["0 1 pro a 0 0 0 0 0 0", "40 1 pro none 0 0 0 0 0 0"])
+            self.assertEqual(paths[1].read_text().splitlines()[1:], ["0 2 gamepad b 0 0 0 0 0 0"])
+            seen.append((delay, full, paths))
+            return reports(delay, full)
+        with TemporaryDirectory() as folder, patch.object(pair,"local_ports",return_value=(1,2)), \
+                patch.object(pair,"run",side_effect=run), contextlib.redirect_stdout(io.StringIO()) as out:
+            src = Path(folder)/"in.txt"
+            src.write_text("s4 input script 1\n0 1 pro a 0 0 0 0 0 0\n0 2 gamepad b 0 0 0 0 0 0\n"
+                           "40 1 pro x 0 0 0 0 0 0\n40 +01 pro none 0 0 0 0 0 0 # final\n"
+                           "60 2 none none 0 0 0 0 0 0\n")
+            pair.main(self.args[:6]+["--recording",str(src),"--frames","60","--delay-matrix"])
+            self.assertEqual([(d,f) for d,f,_ in seen], [(d,f) for d in pair.DELAYS for f in (True,False)])
+            self.assertTrue(all(not p.exists() for _,_,paths in seen for p in paths))
+            data = json.loads(out.getvalue())
+            self.assertFalse(data["gameplay_accepted"])
+            self.assertEqual([row["delay_ms"] for row in data["runs"]],list(pair.DELAYS))
+            self.assertIsNone(data["runs"][0]["comparison"]["full_ticks"]["depth7"]["worst_replay_ns"])
+
+    def test_bad_recordings(self):
+        with TemporaryDirectory() as folder:
+            src = Path(folder)/"in.txt"
+            for bad in ("1 2 pro b", "0 2 gamepad b", "0 2 none none", "0 3 pro b",
+                        "0 2 pro bogus", "0 2 pro b 101", "0 2 pro b 0 0 0 0 0 0\n2 1 none none"):
+                src.write_text("s4 input script 1\n0 1 gamepad a 0 0 0 0 0 0\n"+bad+" 0 0 0 0 0 0\n")
+                with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                    pair.split_recording(src,60,Path(folder))
+
+    def test_agreement_inside_arms_can_hide_a_delay_regression(self):
+        def diverge(full, delay):
+            data = reports(delay, full)
+            if delay == 80:
+                for report in data:
+                    report["games"][0]["state_digest"] = "1"*64
+            return data
+        with self.assertRaisesRegex(RuntimeError, "80 ms changed state_digest"):
+            pair.delay_matrix(diverge)
+
+    def test_impossible_prediction_and_replay_counts(self):
+        for changes in (dict(rescued=-1,introduced=1),dict(first_early=True),
+                        dict(depth=4),dict(depth=0,rewinds=0),dict(depth=1,replayed=2)):
+            data = reports(0)
+            data[0]["games"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                pair.validate(data,60,"headless-title")
+
     def test_seven_excludes_the_forward_step_and_counts_a_tie_as_a_miss(self):
         def single(ns):
             return dict(samples=1, misses_12ms=int(ns >= 12_000_000), p50=ns, p95=ns, p99=ns, max=ns)
@@ -42,6 +96,8 @@ class TitleDelay(unittest.TestCase):
                     depth7_phases_ns=[single(1_500_000) for _ in range(8)])
         pair.validate_timing(game)
         for change in (dict(depth7_replay_ns=single(12_000_001)), dict(timed_rewinds=0),
+                       dict(rewinds=2,timed_rewinds=2,replayed=14),
+                       dict(depth7_call_ns=dict(game["depth7_call_ns"],p50=14_000_000)),
                        dict(depth7_replay_ns=dict(single(12_000_000), misses_12ms=0)),
                        dict(depth7_phases_ns=game["depth7_phases_ns"][:-1]),
                        dict(depth7_call_ns=dict(single(11_999_999), with_forward=1))):
@@ -75,7 +131,9 @@ class TitleDelay(unittest.TestCase):
 
     def test_reject_bad_flags_before_opening_sockets(self):
         with patch.object(pair, "local_ports") as ports, contextlib.redirect_stderr(io.StringIO()):
-            for extra in (["--delay-ms", "90"], ["--stress", "--delay-ms", "40"]):
+            for extra in (["--delay-ms", "90"], ["--stress", "--delay-ms", "40"],
+                          ["--recording","also"], ["--delay-matrix","--delay-ms","0"],
+                          ["--delay-matrix","--stress"], ["--delay-matrix","--full-ticks"]):
                 with self.assertRaises(SystemExit):
                     pair.main(self.args + extra)
             ports.assert_not_called()
