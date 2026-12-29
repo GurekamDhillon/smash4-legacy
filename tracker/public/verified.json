@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T13:28:49.469Z",
+  "updated": "2026-12-29T13:50:49.602Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1082,10 +1082,10 @@
     },
     "live-rollback": {
       "state": "active",
-      "at": "2026-12-29T13:28:49.469Z",
-      "note": "Full ticks, serial and worker had 37, 43, 22 seven-frame corrections during 360 active ticks. Median restore plus replay including checks was 122.58, 114.57, 114.72 ms respectively. All 102 crossed 12 ms by the first replay step. Two local scripted peers at 120 ms one way. No hit or remote match approval.",
-      "proof": "tests/session/compare_combat.py",
-      "revision": "6c19d68ce462a9a5bc7001acac4e282546f90414",
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "Both worker-mode peers matched all 3,360 ticks at 120 ms each way on one PC. All 17 seven-step combat corrections missed 12 ms including checks. Median 92.97 ms, maximum 113.60 ms. 12 windows began after the 13% reading, median 90.31 ms. No independent PC or through-hit timing claim.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "902a816c5b9e746741f693cc3cc15b55f7dcb49f",
       "milestone": "partial"
     },
     "disconnect-recovery": {
@@ -1754,10 +1754,10 @@
     },
     "online-0ms": {
       "state": "active",
-      "at": "2026-12-29T12:32:00.521Z",
-      "note": "Full installation on one PC with two muted UDP peers. Each confirmed 3,126 frames, 2,866 swaps and 16,734 audio blocks per device in all three input modes. All matched the independent replay through the opening 126 combat ticks. Full match results and two PCs remain open.",
-      "proof": "tests/session/title_reference.py",
-      "revision": "16ad85a1346c0e18032405fd63ec87a1db559c56",
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "All 24 peers confirmed 3,126 ticks each against the independent reference across 0, 40, 80 and 120 ms one way. Total replayed frames for full ticks, serial and worker were 2240, 2175, 1907. At zero added delay the counts were 97, 74 and 27. Single run per case. Both computers still need live testing.",
+      "proof": "launcher/direct_session.cpp",
+      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
     },
     "online-40ms": {
@@ -2065,17 +2065,17 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-29T10:03:02.348Z",
-      "note": "606 of 1,034 linked ground actions have a decoded hit or throw event. Validated the reference-node command against independent event timing. The extracted base and older local archive gave identical reports. Two unknown commands remain. Live timing validation is open.",
-      "revision": "978811faccba041e0cb9c5e735991fd698447767",
-      "proof": "tools/hero_ground.py",
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "633 of 1,034 linked ground actions now have a decoded attack or throw event. The 10 unresolved body links and 74 zero fields remain open. Across versions, 43 identical scripts had a zero field change to positive. Actual action timing requires gameplay evidence.",
+      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "proof": "tools/ground_revision.py",
       "milestone": "fixture"
     },
     "grab-throw": {
       "state": "active",
-      "at": "2026-12-29T08:11:48.414Z",
-      "note": "Verified 169 body applications, up from 165. Four separately named directional applications were also traced across motion, animation, parameters, game, sound, effect and expression. Their entry only specifies a throw. Runtime dispatch, escapes and launch still need live evidence.",
-      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "174 throw applications decoded. Four weapon-only links and four separately named variants remain distinct. The source review cannot establish escapes, dispatch or launch.",
+      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
@@ -2089,19 +2089,19 @@
     },
     "hitboxes": {
       "state": "active",
-      "at": "2026-12-29T10:03:02.348Z",
-      "note": "701 active intervals across 508 linked body scripts, 173 throw applications, no event beyond the animation clip. All 62 ground, aerial, hitbox and roster reconciliation tests passed. These are source checks. Live contact verification remains open.",
-      "revision": "978811faccba041e0cb9c5e735991fd698447767",
-      "proof": "tools/hero_ground.py",
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "735 active intervals across 535 linked body scripts. No decoded event extended past its clip. Checked 1,181 hitbox commands, preserving 287 special angle operands. Collision location and contact geometry remain open.",
+      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "proof": "tools/hero_hitboxes.py",
       "milestone": "fixture"
     },
     "damage-angles": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "Checked source damage and angle fields against labeled move scripts. Preserved 265 non-degree angle operands and six zero-damage cases. Special angle resolution, target damage and launch still require actual hits.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
-      "proof": "tools/hero_hitboxes.py",
-      "milestone": "fixture"
+      "at": "2026-12-29T13:50:49.602Z",
+      "note": "Scripted full-title test on a flat stage. Identical movement, only A and B changed. At tick 3160 both displays showed 0% and 13% versus 0% and 0% without attacks. At 3359 the attacking run showed 1% and 21%. All 3,360 rows repeated exactly. CPU preview retained silhouettes and excessive brightness. Launch angles, individual moves and knockback remain open.",
+      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "proof": "tests/session/attack_control.py",
+      "milestone": "partial"
     },
     "walk-traction": {
       "state": "active",
@@ -5476,6 +5476,62 @@
       "source": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
       "name": "Hero · Compare paired transfers with tracked memory",
       "note": "All 1,920 reference points plus 96 independent verification points matched on the full title. Candidate won 84 of 120 comparisons for restore plus seven steps. Median change -4.636%, p95 15.764%, maximum 36.626%. 240/240 missed 12 ms. Diagnostic only. Default unchanged."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "damage-angles",
+      "author": "Hero",
+      "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "name": "Hero · Measure damage with and without attacks",
+      "note": "Scripted full-title test on a flat stage. Identical movement, only A and B changed. At tick 3160 both displays showed 0% and 13% versus 0% and 0% without attacks. At 3359 the attacking run showed 1% and 21%. All 3,360 rows repeated exactly. CPU preview retained silhouettes and excessive brightness. Launch angles, individual moves and knockback remain open."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "902a816c5b9e746741f693cc3cc15b55f7dcb49f",
+      "name": "Hero · Confirm the exchange with damage under local delay",
+      "note": "Both worker-mode peers matched all 3,360 ticks at 120 ms each way on one PC. All 17 seven-step combat corrections missed 12 ms including checks. Median 92.97 ms, maximum 113.60 ms. 12 windows began after the 13% reading, median 90.31 ms. No independent PC or through-hit timing claim."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "online-0ms",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Finish all 12 local full-title delay tests",
+      "note": "All 24 peers confirmed 3,126 ticks each against the independent reference across 0, 40, 80 and 120 ms one way. Total replayed frames for full ticks, serial and worker were 2240, 2175, 1907. At zero added delay the counts were 97, 74 and 27. Single run per case. Both computers still need live testing."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "name": "Hero · Replay 16 input routes after one boot",
+      "note": "Tested 16 combinations of two players’ movement and attack inputs over 161 ticks. All 32 restores and 2,576 repeated rows matched. One boot, 8,152 steps, 96.58 seconds. The attack and movement-only pair reproduced the independent differences in 155 draw ticks and 131 sound ticks. Shared boot results do not count toward the 10,000 correction gate."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "name": "Hero · Decode 27 additional ground actions",
+      "note": "633 of 1,034 linked ground actions now have a decoded attack or throw event. The 10 unresolved body links and 74 zero fields remain open. Across versions, 43 identical scripts had a zero field change to positive. Actual action timing requires gameplay evidence."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "name": "Hero · Expand the ground hitbox coverage for 58 fighters",
+      "note": "735 active intervals across 535 linked body scripts. No decoded event extended past its clip. Checked 1,181 hitbox commands, preserving 287 special angle operands. Collision location and contact geometry remain open."
+    },
+    {
+      "at": "2026-12-29T13:50:49.602Z",
+      "id": "grab-throw",
+      "author": "Hero",
+      "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "name": "Hero · Trace the additional throw event",
+      "note": "174 throw applications decoded. Four weapon-only links and four separately named variants remain distinct. The source review cannot establish escapes, dispatch or launch."
     }
   ]
 }
