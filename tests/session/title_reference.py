@@ -1,4 +1,4 @@
-"""Check one title loopback receipt against an independent uninterrupted trace.
+"""Check single, paired or four-delay title runs against one uninterrupted trace.
 
 This is an offline diagnostic. The trace revision is checked, but a receipt
 alone does not attest the peer binary, live input, rendering or remote play.
@@ -48,14 +48,46 @@ def controls(recording, frames):
     return h.hexdigest()
 
 
+def checked_runs(receipt, frames):
+    """Yield every pair in its recorded mode, checking both comparison arms."""
+    stress = receipt["stress"]
+    check(type(stress) is bool, "invalid stress flag")
+    matrix = "runs" in receipt
+    if matrix:
+        check(not stress and not {"baseline", "peers", "comparison", "delay_ms"}.intersection(receipt),
+              "mixed or stressed delay matrix")
+        runs = receipt["runs"]
+        check(isinstance(runs, list) and len(runs) == len(title_pair.DELAYS), "incomplete delay matrix")
+    else:
+        runs = [receipt]
+    for i, run in enumerate(runs):
+        delay = run["delay_ms"]
+        check(type(delay) is int and delay in title_pair.DELAYS, "invalid delay")
+        if matrix:
+            check(set(run) == {"baseline", "peers", "comparison", "delay_ms"}
+                  and delay == title_pair.DELAYS[i], "unexpected delay matrix row")
+        early = run["peers"]
+        if matrix or "baseline" in run or "comparison" in run:
+            check("baseline" in run and "comparison" in run, "incomplete comparison")
+            baseline = run["baseline"]
+            for pair, full in ((baseline, True), (early, False)):
+                games = title_pair.validate(pair, frames, "headless-title", full, delay, stress=stress)
+                yield delay, full, games
+            # Recompute from each raw pair. JSON comparison also rejects e.g.
+            # true in place of a count of one, unlike Python dict equality.
+            calculated = title_pair.compare(baseline, early, stress=stress)
+            check(json.dumps(run["comparison"], sort_keys=True) == json.dumps(calculated, sort_keys=True),
+                  "comparison summary disagrees with receipts")
+        else:
+            full = early[0]["games"][0]["early_inputs"] is False
+            yield delay, full, title_pair.validate(early, frames, "headless-title", full, delay, stress=stress)
+
+
 def review(receipt, trace, recording, revision, frames, fight):
     check(16 <= frames <= 65535 and 0 < fight < frames, "invalid reference interval")
     check(receipt["scope"] == "headless loopback" and receipt["gameplay_accepted"] is False,
-          "expected a single headless loopback result")
-    delay = receipt["delay_ms"]
-    check(type(delay) is int and delay in title_pair.DELAYS, "invalid delay")
-    baseline = receipt["peers"][0]["games"][0]["early_inputs"] is False
-    games = title_pair.validate(receipt["peers"], frames, "headless-title", baseline, delay)
+          "expected a headless loopback result")
+    pairs = list(checked_runs(receipt, frames))
     meta, rows = verify.read_trace(trace, 0, frames, 0, boot_until=fight-1)
     check(re.fullmatch("[0-9a-f]{40}", revision) and meta["revision"] == revision and
           meta["system_functions_missing"] == "0", "wrong reference build or unresolved services")
@@ -63,13 +95,21 @@ def review(receipt, trace, recording, revision, frames, fight):
     records = [s for line in recording.read_text(encoding="utf8").splitlines()
                if (s := line.partition("#")[0].strip())]
     check(review_seats.script_id(records) == meta["script"], "reference recording differs")
+    check(all(0 <= int(row[1]) < 2**32 for row in rows), "invalid reference swap counter")
     state, output = offline_digest(rows)
-    for game in games:
-        for key, value in (("controls_digest", pads), ("swaps", int(rows[-1][1])),
-                           ("state_digest", state), ("output_digest", output)):
-            check(game[key] == value, "reference mismatch on " + key)
-    return dict(frames=frames, peers=2, delay_ms=delay, early_inputs=not baseline,
-                reference_revision=revision, swaps=games[0]["swaps"], gameplay_accepted=False)
+    swaps = int(rows[-1][1])
+    result = dict(frames=frames, peers=2, stress=receipt["stress"], reference_revision=revision,
+                  swaps=swaps, gameplay_accepted=False)
+    modes = []
+    for delay, full, games in pairs:
+        for game in games:
+            for key, value in (("controls_digest", pads), ("swaps", swaps), ("state_digest", state),
+                               ("output_digest", output), ("tv_blocks", pairs[0][2][0]["tv_blocks"]),
+                               ("pad_blocks", pairs[0][2][0]["pad_blocks"])):
+                check(game[key] == value, "reference mismatch on " + key)
+        modes.append(dict(delay_ms=delay, early_inputs=not full))
+    result.update(modes[0] if len(modes) == 1 else {"runs": modes})
+    return result
 
 
 if __name__ == "__main__":

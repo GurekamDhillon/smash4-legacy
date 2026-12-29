@@ -36,7 +36,7 @@ python tests/session/title_pair.py --bin-dir build/title --game TITLE --image IM
 Omit `--stress` for a control. Keep the output local. This test never
 connects to a remote machine and never counts as two-PC evidence.
 
-For a single run with `--recording`, save the JSON printed by
+For a single run, `--compare` or `--delay-matrix` with `--recording`, save the JSON printed by
 `title_pair.py` to a private file. Run the independent headless driver
 from frame zero with the same complete title, recording and frame count.
 Use the first reviewed combat tick for `--fight`. One swap per tick is
@@ -47,7 +47,9 @@ python tests/session/title_reference.py private/pair.json private/trace.txt priv
 ```
 
 The comparison checks the recording ID, both confirmed controller streams,
-state and output digests, and swap totals. Verify peer binary provenance
+state and output digests, and swap totals. It checks both peers in each
+mode and at every requested delay, recomputes the comparison summaries,
+and rejects injected faults in control runs. Verify peer binary provenance
 separately. Retain the individual receipts for timing and delay analysis.
 The base resource table may be inside either stock dt archive. Both archives
 and their index still participate in the full mount fingerprint.

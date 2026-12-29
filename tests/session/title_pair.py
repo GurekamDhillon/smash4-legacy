@@ -198,11 +198,17 @@ def validate_timing(game):
         check(sum(worst) == inner["max"], "inconsistent worst correction")
 
 
-def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
-    check(len(receipts) == 2 and type(frames) is int and 16 <= frames <= 65535,
+def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False):
+    check(type(stress) is bool and type(delay_ms) is int and delay_ms in DELAYS
+          and not (stress and delay_ms), "invalid fault or delay mode")
+    check(isinstance(receipts, (list, tuple)) and len(receipts) == 2
+          and type(frames) is int and 16 <= frames <= 65535,
           "need two receipts for a valid title frame range")
     games = []
     for slot, report in enumerate(receipts):
+        check(isinstance(report, dict) and isinstance(report.get("games"), list)
+              and len(report["games"]) == 1 and isinstance(report["games"][0], dict),
+              f"invalid game receipt at slot {slot}")
         check(type(report.get("slot")) is int and report["slot"] == slot and report["status"] == status and
               report["profile"] == "vanilla" and report["input"] == "script"
               and report["playable"] is False, "incorrect peer or diagnostic mode")
@@ -223,10 +229,17 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
         validate_timing(game)
         check(all(type(game.get(k)) is int and game[k] >= 0 for k in
                   ("rescued", "introduced", "first_early", "first_predictions", "early", "early_polls",
-                   "revisions", "samples", "dropped", "reordered")) and
-              game["first_early"] <= game["early"] and
+                   "revisions", "samples", "dropped", "reordered", "speculative",
+                   "revised_changes", "final_changes")) and
+              game["first_early"] <= game["early"] <= game["speculative"] <= frames + game["replayed"] and
+              game["first_predictions"] <= game["speculative"] and
               game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
+        check(game.get("overlap_input") is False and
+              game["revised_changes"] == game["final_changes"] == 0,
+              "unexpected live device changes in recording")
+        check(stress or game["dropped"] == game["reordered"] == 0,
+              "unexpected injected faults in control")
         if full_ticks:
             check(all(game[k] == 0 for k in ("early_polls", "revisions", "samples", "early", "first_early")),
                   "unexpected early traffic")
@@ -253,13 +266,13 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
     return games
 
 
-def compare(baseline, early):
+def compare(baseline, early, *, stress=False):
     # The session transcript intentionally changes between invitations.
     # Also validate pairs supplied by a matrix callback outside run().
     delay_ms = baseline[0]["games"][0]["delay_ms"]
     frames, status = baseline[0]["games"][0]["frames"], baseline[0]["status"]
-    validate(baseline, frames, status, True, delay_ms)
-    games = validate(early, frames, status, False, delay_ms)
+    validate(baseline, frames, status, True, delay_ms, stress=stress)
+    games = validate(early, frames, status, False, delay_ms, stress=stress)
     for slot, game in enumerate(games):
         # Unchanged controls can suppress sends. A quiet single run is
         # valid, but cannot establish a two-way early-input comparison.
@@ -332,12 +345,32 @@ def command_delay(cmd):
     return value
 
 
+def peer_failure(slot, code, stderr):
+    # Only return fixed labels, never echo a path, invitation or unknown log line.
+    labels = {
+        b"Timed out waiting for confirmed frames.": "confirmed frame timeout",
+        b"The title or profile differs from this build.": "title or profile mismatch",
+        b"The title peer or confirmed stream failed.": "confirmed stream failure",
+        b"Input exchange, state comparison or driver step failed.": "exchange or simulation failure",
+        b"Missing or out-of-order rewind timing.": "rewind timing failure",
+        b"Input delay simulation failed or did not run.": "delay simulation failure",
+    }
+    message = f"slot {slot} exited with {code}"
+    for line in stderr.splitlines():
+        prefix = b"Peer simulation stopped. "
+        if line.startswith(prefix) and line[len(prefix):] in labels:
+            return message + " (" + labels[line[len(prefix):]] + ")"
+    return message
+
+
 async def run(cmds, frames, status="headless-title", startup=900):
     peers = []
     pipe = asyncio.subprocess.PIPE
     check(len(cmds) == 2, "need exactly two commands")
     delay_ms = command_delay(cmds[0])
     check(command_delay(cmds[1]) == delay_ms, "peers must use the same one-way delay")
+    stress = "--stress" in cmds[0]
+    check(("--stress" in cmds[1]) == stress, "peers must use the same stress mode")
     try:
         for cmd in cmds:
             check("--loopback" in cmd and "--direct" not in cmd, "loopback only")
@@ -349,12 +382,14 @@ async def run(cmds, frames, status="headless-title", startup=900):
         invite = secrets.token_hex(32).encode("ascii")
         outputs = await asyncio.wait_for(asyncio.gather(*(
             p.communicate(invite + b"\n") for p in peers)), 90 + frames / 10)
-        receipts = []
+        failures = []
         for i, (out, err) in enumerate(outputs):
             check(invite not in out + err, "unexpected private data in peer output")
-            check(peers[i].returncode == 0, f"slot {i} exited with {peers[i].returncode}")
-            receipts.append(json.loads(out))
-        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms)
+            if peers[i].returncode != 0:
+                failures.append(peer_failure(i, peers[i].returncode, err))
+        check(not failures, ", ".join(failures))
+        receipts = [json.loads(out) for out, _ in outputs]
+        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms, stress=stress)
         return receipts
     finally:
         for peer in peers:
@@ -411,7 +446,8 @@ def main(argv=None):
             elif args.compare:
                 baseline = pair(True)
                 early = pair(False)
-                result.update(comparison=compare(baseline, early), baseline=baseline, peers=early)
+                result.update(comparison=compare(baseline, early, stress=args.stress),
+                              baseline=baseline, peers=early)
             else:
                 result.update(peers=pair(args.full_ticks))
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as exc:
