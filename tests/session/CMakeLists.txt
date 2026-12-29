@@ -92,6 +92,9 @@ add_test(NAME landing_feedback COMMAND landing_feedback)
 add_executable(graphics_restore graphics_restore.cpp)
 target_include_directories(graphics_restore PRIVATE "${root}/runtime/ppc")
 add_test(NAME graphics_restore COMMAND graphics_restore)
+add_executable(attached_follow ../gfx/attached_follow.cpp "${root}/runtime/gfx/surface.cpp")
+target_include_directories(attached_follow PRIVATE "${root}/runtime/ppc")
+add_test(NAME attached_follow COMMAND attached_follow)
 set(fiber "${CMAKE_CURRENT_BINARY_DIR}/session_fiber.obj")
 add_custom_command(OUTPUT "${fiber}"
     COMMAND "${CMAKE_CXX_COMPILER}" -c "${root}/runtime/sched/fiber_switch.S" -o "${fiber}"

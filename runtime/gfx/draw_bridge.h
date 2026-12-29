@@ -19,13 +19,22 @@ public:
   // Attach after driver::start, on the single thread running the guest.
   // Forward a CALL once. Its expanded contents belong to this observer only.
   bool attach() {
-    if (current_) return false;
+    if (current_ || sink == receive) return false;
     current_ = this;
     previous_ = sink;
     sink = receive;
     return true;
   }
+  bool attached() const { return current_ == this && sink == receive; }
+  // Keep the driver's original packet digest in the chain during replay.
+  // A displaced sink cannot be switched into replay mode.
+  bool hidden_replay(bool on) {
+    const bool active = attached();
+    hidden_ = on && active;
+    return active;
+  }
   void detach() {
+    hidden_ = false;
     if (current_ != this) return;
     if (sink == receive) sink = previous_;
     current_ = nullptr;
@@ -57,10 +66,17 @@ public:
     return ok;
   }
   bool follow(const uint32_t* words, size_t count) {
-    following_ = true;
-    const bool ok = submit(words, count);
-    following_ = false;
-    return ok;
+    struct Scope {
+      bool& value;
+      bool saved;
+      explicit Scope(bool& flag) : value(flag), saved(flag) { value = true; }
+      ~Scope() { value = saved; }
+    } scope(following_);
+    if (twin_) {
+      Scope twin_scope(twin_->following_);
+      return submit(words, count);
+    }
+    return submit(words, count);
   }
   // Another bridge gets every command right after this one, with display lists taken apart, and `then` is told.
   void follow_with(DrawBridge* twin, void (*then)(void*, uint32_t op), void* data) { twin_ = twin; then_ = then; then_data_ = data; }
@@ -88,7 +104,7 @@ private:
   decltype(sink) previous_ = nullptr;
   Observer report_;
   void* data_;
-  bool inspect_only_, following_ = false, learning_ = false;
+  bool inspect_only_, following_ = false, learning_ = false, hidden_ = false;
   DrawBridge* twin_ = nullptr;
   void (*then_)(void*, uint32_t) = nullptr;
   void* then_data_ = nullptr;
@@ -107,8 +123,10 @@ private:
 
   static void receive(const uint32_t* w, size_t n) {
     auto* self = current_;
+    if (!self) return;
     if (self->previous_) self->previous_(w, n);
-    self->submit(w, n);
+    if (self->hidden_) self->follow(w, n);
+    else self->submit(w, n);
   }
   bool reject(const char* reason) {
     if (scan_.keep_going) { scan_.leave_out(reason); return true; }

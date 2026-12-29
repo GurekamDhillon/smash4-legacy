@@ -166,6 +166,33 @@ class TestMoves(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ZSS flag timer mismatch"):
             moves.verify_flag_reference(script, commands)
 
+    def test_unknown_instruction_stops_before_apparent_clear(self):
+        info = {}
+        script = struct.pack(">If", moves.ABS, 3) + words(*moves.SET, 0x1234, *moves.CLEAR, moves.END)
+        self.assertIsNone(moves.flag13_commands(script, diagnostic=info))
+        self.assertEqual(info, dict(stop_word=4, unsupported_opcode="00001234",
+                                    prefix_events=[dict(timer=3, command="set")]))
+        self.assertIsNone(moves.flag13_commands(words(0x1234, *moves.SET, moves.END), diagnostic=info))
+        self.assertEqual(info["stop_word"], 0)
+        self.assertEqual(info["prefix_events"], [])
+        self.assertIsNone(moves.flag13_commands(words(*moves.SET, moves.ABS), diagnostic=info))
+        self.assertEqual(info, {})
+
+    def test_partial_prefix_does_not_fill_zero_timing_or_count_as_linear(self):
+        f = Fixture("mario")
+        game = f.body+"game.bin"
+        f.data[game] = f.data[game].replace(words(*moves.CLEAR), words(0x1234, 0), 1)
+        f.data[f.params] = f.data[f.params][:18] + bytes(1) + f.data[f.params][19:]
+        row = f.inspect()
+        action = row["moves"][0]
+        self.assertIsNone(action["flag13_commands"])
+        self.assertEqual(action["flag13_incomplete"]["prefix_events"], [dict(timer=1, command="set")])
+        self.assertEqual(action["attack_field_2"], 0)
+        self.assertTrue(action["attack_timing_review"])
+        counts = moves.summarize([row])
+        self.assertEqual((counts["linear_attacks"], counts["partial_flag_traces"], counts["actions_for_review"]),
+                         (4, 1, 1))
+
     def test_bad_group_disqualifies_all(self):
         f = Fixture("mario")
         f.data[f.params] = f.data[f.params][:-1]

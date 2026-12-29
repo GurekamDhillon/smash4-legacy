@@ -23,7 +23,7 @@ struct Counters {
     // available at first use, or unplugged if no remote frame had arrived yet.
     int first_predictions = 0, first_early = 0, prediction_matches = 0, repeat_matches = 0;
     int rescued = 0, introduced = 0, both_missed = 0;
-    int captures = 0;
+    int captures = 0, followed = 0, redrawn = 0;
 };
 
 enum class LateHints { Immediate, CoalesceLeftStick, CoalesceOldDrift };
@@ -34,24 +34,28 @@ public:
     int confirmed() const { return final; }
     const Counters& counts() const { return stats; }
 
-    // Bind once before simulation. The host owns this pair for the entire
-    // match and must check needs_redraw() before presenting a replay.
+    // Bind once before simulation. The host owns this pair for the entire match.
     template<class Bridge, std::size_t Capacity>
     bool bind_graphics(host::GraphicsRestore<Bridge, Capacity>& pair) {
-        if (head || graphics || driver::frame() != origin || pair.needs_redraw()) return false;
+        if (head || graphics || (local != 0 && local != 1) ||
+            origin > UINT64_MAX - mu_net::kGameFrameSpan || driver::frame() != origin || !pair.claim()) return false;
         using Owner = host::GraphicsRestore<Bridge, Capacity>;
         graphics = &pair;
         save_graphics = [](void* p, uint64_t n) { return static_cast<Owner*>(p)->capture(n); };
         restore_graphics = [](void* p, uint64_t n) { return static_cast<Owner*>(p)->restore(n); };
+        draw_step = [](void* p, const driver::Pads& pads, bool hidden) {
+            return static_cast<Owner*>(p)->step(pads, hidden);
+        };
+        redraw = [](void* p) { return static_cast<Owner*>(p)->needs_redraw(); };
         return true;
     }
 
     // Wire frame n starts at driver frame origin+n-1. A sample may correct a prediction,
     // but cannot release a single frame to the confirmed-output consumer.
-    template<class Begin, class Observe, class Confirm>
-    bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm) {
+    template<class Begin, class Observe, class Confirm, class Rebuild = std::nullptr_t>
+    bool tick(mu_net::InputTransport& link, Begin begin, Observe observe, Confirm confirm, Rebuild rebuild = nullptr) {
         if ((local != 0 && local != 1) || origin > UINT64_MAX - mu_net::kGameFrameSpan ||
-            driver::frame() != origin + head ||
+            driver::frame() != origin + head || (graphics && redraw(graphics)) ||
             link.remote_latest() < final || link.local_latest() < head ||
             link.local_latest() - final > mu_net::kMaxCommitHistory ||
             link.stats().conflicts || link.stats().gaps) return false;
@@ -121,8 +125,9 @@ public:
             // replay prefix no intermediate state can be requested again.
             // All frames still run begin/step/observe and confirm in order.
             // The renderer can need the preceding moment to rebuild a
-            // carried picture. Keep adjacent moments even across commits.
-            const bool save = graphics ? (!depth || n != first)
+            // carried picture. Keep the last commit's start, the first
+            // revisable frame's start, and every speculative checkpoint.
+            const bool save = graphics ? (!depth || (n != first && n >= through))
                                        : (!skip && (!depth || (n != first && (n > through || n > head))));
             if (save) {
                 if (graphics) {
@@ -135,8 +140,35 @@ public:
             if constexpr (std::is_same_v<decltype(begin(n, pads)), bool>) {
                 if (!begin(n, pads)) return false;
             } else begin(n, pads);
-            if (driver::step(pads) != driver::Step::Done || driver::frame() != origin + n) return false;
+            if (graphics) {
+                if (!draw_step(graphics, pads, n < target)) return false;
+                stats.followed += n < target;
+            } else if (driver::step(pads) != driver::Step::Done) return false;
+            if (driver::frame() != origin + n) return false;
             observe(n);
+        }
+        if (graphics && redraw(graphics)) {
+            // Reconstruct a carried surface once, including its predecessor
+            // when available. This pass must never touch the commit cursor,
+            // input history or player-facing audio/feedback queues.
+            if constexpr (std::is_same_v<Rebuild, std::nullptr_t>) {
+                return false;
+            } else {
+                const int start = std::max(1, first - 1);
+                // A pause can sample the missing surface one tick later.
+                if (first > target || !restore_graphics(graphics, origin + (start - 1))) return false;
+                for (int n = start; n <= target; ++n) {
+                    if (n != start && n >= through) {
+                        if (!save_graphics(graphics, origin + (n - 1))) return false;
+                        ++stats.captures;
+                    }
+                    if (!rebuild(n, [&](const driver::Pads& pads) {
+                        return draw_step(graphics, pads, false) && driver::frame() == origin + n;
+                    })) return false;
+                    ++stats.redrawn;
+                }
+                if (redraw(graphics)) return false;
+            }
         }
         const int old_head = head;
         head = target;
@@ -213,6 +245,8 @@ private:
     void* graphics = nullptr;
     bool (*save_graphics)(void*, uint64_t) = nullptr;
     bool (*restore_graphics)(void*, uint64_t) = nullptr;
+    bool (*draw_step)(void*, const driver::Pads&, bool) = nullptr;
+    bool (*redraw)(void*) = nullptr;
     struct FirstUse { Bytes guess{}, repeat{}; bool early = false; };
     std::array<FirstUse, horizon + 1> initial{};
     std::array<Bytes, horizon + 1> used{};

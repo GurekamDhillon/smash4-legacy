@@ -83,6 +83,17 @@ void replay_test(const std::string& action, const fs::path& dir) {
         assert(!fs::exists(dir));
         ConfirmedReplay capture(stage,match), gap(stage,match);
         assert(!gap.confirm(2,{},0) && !gap.finish(1));
+        assert(replay_settings(stage,std::string(replay_file::most_text+1,'x')).empty());
+        for (int seat : {0,1}) {
+            for (float axis : {.123f, 1.5f}) {
+                ConfirmedReplay invalid(stage,match);
+                driver::Pads pads{};
+                pads.player[seat] = {os::PadKind::Pro, os::PAD_A, axis};
+                assert(invalid.confirm(1,{},0));
+                assert(!invalid.confirm(2,pads,0) && !invalid.confirm(2,{},0));
+                assert(!invalid.finish(1));
+            }
+        }
         uint64_t hash = 0;
         for (int n = 1; n <= 300; ++n) {
             driver::Pads pads{};
@@ -98,7 +109,15 @@ void replay_test(const std::string& action, const fs::path& dir) {
         std::ofstream(dir) << "unavailable";
         assert(menu.finished(*game)==Kept::Failed);
         assert(fs::remove(dir));
+        // Occupied temporary slots must not consume the pending recording.
+        assert(fs::create_directory(dir));
+        std::ofstream(dir/".writing-0") << "other file";
+        for (int i=1; i<64; ++i) assert(fs::create_directory(dir/(".writing-"+std::to_string(i))));
+        assert(menu.save_previous()==Kept::Failed && store.names().empty());
+        assert(fs::remove(dir/".writing-63"));
         assert(menu.save_previous()==Kept::Saved && menu.save_previous()==Kept::Saved);
+        assert(fs::file_size(dir/".writing-0")==10 && !fs::exists(dir/".writing-63"));
+        assert(store.read("replay-000001")==replay_file::write(*game));
         assert(store.names().size()==1 && !store.write("replay-000001","collision"));
         assert(!store.write("../escape","ignored") && !store.read("../escape"));
         menu.autosave(false);
@@ -117,6 +136,18 @@ void replay_test(const std::string& action, const fs::path& dir) {
     Playback player;
     const auto settings=replay_settings(stage,match);
     assert(!player.start(game,"wrong",settings) && !player.start(game,s.build,replay_settings(stage,"changed")));
+    // Keep the seed, successful picks and IDs identical, but change the
+    // catalog underneath them. Old settings lacking that identity fail closed.
+    Catalog modified(false);
+    modified.list.front().alternates.back().geometry.camera.front().bits++;
+    StageRun altered;
+    assert(altered.open(modified,s) && altered.confirm("") && altered.confirm("north"));
+    assert(altered.selection().pick()==stage.selection().pick());
+    const auto other=replay_settings(altered,match);
+    assert(!other.empty() && !player.start(game,s.build,other) && player.done());
+    auto old=game;
+    old.settings.at(std::string("s4-stage-replay-").size())='1';
+    assert(!player.start(old,s.build,settings));
     assert(stage.confirm("") && !player.start(game,s.build,replay_settings(stage,match)));
     assert(player.start(game,s.build,settings));
     uint64_t hash=0;

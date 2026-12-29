@@ -142,12 +142,15 @@ saves instead of fourteen across the original seven frames, seven replay
 steps and one new step. A single newly confirmed input in a replay saves
 no extra work.
 
-With `bind_graphics` the same test keeps fourteen paired saves. This
-preserves the predecessor of each corrected frame for redraw. It checks
-that the mock bridge receives the restored page range before replay,
-that the corrected checkpoints match the input oracle, and that a bridge
-failure prevents output and confirmation. The test uses a synthetic
-driver and no GPU. It does not validate a presented picture.
+With `bind_graphics` the same test takes eight paired saves. It keeps
+the predecessor needed for redraw and follows seven hidden command
+streams. A second correction rebuilds frames eight through sixteen,
+including a previously published frame. The observer and mixer each
+receive sixteen frames total. Restore errors, hidden and visible drawing
+errors, persistent stale surfaces and a divergent rebuild stop release.
+`attached_follow` checks the real bridge's chained packet digest, hidden
+display list state and exception recovery. Both tests use synthetic
+inputs without a GPU. A presented picture still requires a player test.
 
 In headless mode, when both inputs are final before the tick starts and there are no
 outstanding predictions, adjacent forward steps share one save. This

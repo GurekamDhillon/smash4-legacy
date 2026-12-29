@@ -28,10 +28,12 @@ class ConfirmedAudio {
     Frame* writing = nullptr;
     int released = 0;
     bool failed = false;
+    bool discarding = false;
 
     static void collect(sound::Device d, const int16_t* data) {
         auto& s = *owner;
         if (s.previous) s.previous(d, data);  // keep the driver's per-frame hash
+        if (s.discarding) return;
         Frame* f = s.writing;
         if (!f || f->count == f->blocks.size()) {
             s.failed = true;
@@ -60,10 +62,24 @@ public:
         sound::sink = collect;
         return true;
     }
+    // A renderer rebuild may step an already released frame again. Keep the
+    // driver's hash callback installed, without touching a pending ring slot.
+    bool discard_step(auto step) {
+        if (owner != this || sound::sink != collect || failed || writing || discarding) return false;
+        struct Scope {
+            ConfirmedAudio& audio;
+            ~Scope() {
+                audio.discarding = false;
+                if (sound::sink != collect) audio.failed = true;
+            }
+        } scope{*this};
+        discarding = true;
+        return step() && !failed && sound::sink == collect;
+    }
     // Frame numbers start at one. A replay replaces all provisional samples
     // for that frame, even when the corrected frame is silent.
     bool begin(int n) {
-        if (owner != this || sound::sink != collect || failed || writing ||
+        if (owner != this || sound::sink != collect || failed || writing || discarding ||
             n <= released || n - released > int(capacity)) return false;
         writing = &frames[n % capacity];
         writing->number = n;
@@ -77,7 +93,7 @@ public:
     }
     template<class Consume>
     bool publish(int n, Consume consume) {
-        if (failed || writing || n <= 0 || n != released + 1) return false;
+        if (failed || writing || discarding || n <= 0 || n != released + 1) return false;
         Frame& f = frames[n % capacity];
         if (f.number != n) return false;
         released = n;
