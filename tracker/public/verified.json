@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-28T23:59:43.955Z",
+  "updated": "2026-12-29T00:10:23.958Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4253,6 +4253,38 @@
       "source": "864f1acda3d27044ba3abad4a2b13ba59e188737",
       "name": "Hero · Reject nonportable release evidence",
       "note": "Release checks now reject locally tuned, instrumented or boot builds and incompatible baseline CPU flags. 41 offline release tests passed. Physical hardware verification remains open."
+    },
+    {
+      "at": "2026-12-29T00:10:23.958Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "958a92747bd5208940d963d8e6e4ebd0215c60c6",
+      "name": "Hero · Skip seven redundant saves in the restore diagnostic",
+      "note": "Adjacent and spaced restores, partial tails and drawing windows matched the straight trace under FULL and WATCH_VERIFY. All seven simulation steps remain. Live peer saves are unchanged."
+    },
+    {
+      "at": "2026-12-29T00:10:23.958Z",
+      "id": "audio-output",
+      "author": "Hero",
+      "source": "958a92747bd5208940d963d8e6e4ebd0215c60c6",
+      "name": "Hero · Avoid dirtying idle voice pages",
+      "note": "The isolated mixer marked 20 voice pages before and zero after while idle. Releasing a stale slot still marked both necessary pages. 4,666 guest checks and 1,000 synthetic rewinds passed. Hardware output is pending."
+    },
+    {
+      "at": "2026-12-29T00:10:23.958Z",
+      "id": "legacy-cpu",
+      "author": "Hero",
+      "source": "958a92747bd5208940d963d8e6e4ebd0215c60c6",
+      "name": "Hero · Restore standard x64 tuning with a missing Windows processor name",
+      "note": "Clang retained x86-64-v3 for standard and x86-64 for baseline. Four synthetic 10,006-frame traces matched on one modern PC. Older hardware is still untested."
+    },
+    {
+      "at": "2026-12-29T00:10:23.958Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "958a92747bd5208940d963d8e6e4ebd0215c60c6",
+      "name": "Hero · Check both CPU profiles over 20,000 synthetic corrections",
+      "note": "10,000 per build at depth seven with zero differences. Worst synthetic restore plus seven was 2.1495 ms on v3 and 3.2575 ms on baseline. This small test does not qualify for the real-match budget."
     }
   ]
 }

@@ -77,6 +77,7 @@ int main(int argc, char** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 #endif
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
+  constexpr uint64_t replay_depth = 7;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   driver::DrawWindows windows;
   os::Options options;
@@ -115,7 +116,7 @@ int main(int argc, char** argv) {
     else if (k == "--frames") ok = number(v, frames);
     else if (k == "--from") ok = number(v, from);
     else if (k == "--time") ok = number(v, time);
-    else if (k == "--check-restore") ok = number(v, every) && every >= 7 && every <= 1000000;
+    else if (k == "--check-restore") ok = number(v, every) && every >= replay_depth && every <= 1000000;
     else ok = false;
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
@@ -216,8 +217,13 @@ int main(int argc, char** argv) {
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0 || options.probe_update_only || (sample_only && drawing)) std::fflush(log);
     if (checking) {
-      if (!driver::restore(driver::frame() - 7)) { std::fputs("a capture is missing\n", stderr); return 1; }
-      for (int i = 0; i < 7; ++i) { driver::capture(); if (driver::step(script.at(driver::frame())) != driver::Step::Done) break; }
+      if (!driver::restore(driver::frame() - replay_depth)) { std::fputs("a capture is missing\n", stderr); return 1; }
+      // At endpoint F the next restore starts at F + every - replay_depth,
+      // at or beyond F. The forward loop captures that boundary, so no
+      // intermediate replay checkpoint can be used by this diagnostic.
+      for (uint64_t i = 0; i < replay_depth; ++i) {
+        if (driver::step(script.at(driver::frame())) != driver::Step::Done) break;
+      }
       ++restores;
       if (driver::frame() != f + 1 || !(driver::hashes() == last)) { if (++different <= 3) std::fprintf(stderr, "frame %llu differs after going back 7\n", (unsigned long long)f); }
     }

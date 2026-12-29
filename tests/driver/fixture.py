@@ -28,6 +28,37 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True, cwd=ROOT)
 
 
+def check_restore_intervals(program):
+    """Compare every emitted row, including frames after the last restore."""
+    program = pathlib.Path(program).resolve()
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        path = pathlib.Path(directory)
+        (path / "pads.txt").write_text(SCRIPT, "ascii")
+        frames, start = 133, 61
+        def trace(name, *options, code=0):
+            result = subprocess.run([program, "--image", OUT / "gen/image.bin", "--script", "pads.txt",
+                                     "--frames", str(frames), "--from", str(start), "--log", name, *options],
+                                    cwd=directory, stderr=subprocess.PIPE, text=True)
+            if result.returncode != code:
+                sys.exit(f"BAD: {options} ended with {result.returncode}: {result.stderr[-500:]}")
+            if not code:
+                return (path / name).read_bytes().splitlines()
+
+        plain = trace("plain.txt")
+        if plain[-1:] != [b"complete"] or len(plain) != 11 + frames - start + 1:
+            sys.exit("BAD: missing straight trace rows")
+        # 7 reuses the previous endpoint immediately. 8 and 13 cross the
+        # log boundary and leave a tail. Also check a single and zero restores.
+        for interval in (7, 8, 13, frames, 1000000):
+            draw = ("--draw", "cpu", "--draw-from-to", "57-68", "--warm-up", "3") if interval == 8 else ()
+            actual = trace(f"every-{interval}.txt", "--check-restore", str(interval), *draw)
+            footer = f"restores {frames // interval} different 0".encode("ascii")
+            if actual != [*plain[:-1], footer, b"complete"]:
+                sys.exit(f"BAD: restore interval {interval} changed the trace or count")
+        trace("invalid.txt", "--check-restore", "6", code=2)
+    print("PASS: adjacent, spaced, partial-tail and disabled-by-range restore checks")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     guest, imports, elf, rpx = HERE / "guest.c", OUT / "imports.S", OUT / "guest.elf", OUT / "guest.rpx"
@@ -51,6 +82,7 @@ def main():
     run("cmake", "--build", OUT / "out")
     (OUT / "input.txt").write_text(SCRIPT, "ascii")
     program = OUT / "out" / ("headless.exe" if sys.platform == "win32" else "headless")
+    check_restore_intervals(program)
     logs = [OUT / "run1.txt", OUT / "run2.txt"]
     for log in logs:
         run(program, "--image", OUT / "gen/image.bin", "--script", OUT / "input.txt", "--frames", "600", "--log", log, "--check-restore", "7")

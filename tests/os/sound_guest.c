@@ -56,6 +56,20 @@ static void clock_part(void) {
   OSSleepTicks(MS(30)); AXGetVoiceOffsets(v, &o); CHECK(o.at == 96 * 11 && AXGetVoiceCurrentOffsetEx(v, wave) == 96 * 11 && AXGetVoiceCurrentOffsetEx(v, wave + 100) == 96 * 11 - 100);
   OSSleepTicks(MS(63)); CHECK(AXIsVoiceRunning(v)); OSSleepTicks(MS(9)); CHECK(!AXIsVoiceRunning(v) && v[1] == 0); AXFreeVoice(v); AXFreeVoice(v);
 }
+static void idle_part(void) {
+  u32 *v = voice(0xA, wave, 4799, 1, 0), *w;
+  play(v); frame_start(); frame_start();
+  CHECK(AXIsVoiceRunning(v) && near(last_tv[0][1], wave[96], 1));
+  AXFreeVoice(v); frame_start(); frame_start();
+  CHECK(!last_tv[0][1]);
+  /* Hold the reused slot before its first mix. Stale playback would leak here. */
+  w = voice(0xA, wave, 4799, 1, 0); CHECK(w == v);
+  CHECK(AXVoiceBegin(w) == 1); AXSetVoiceState(w, 1); frame_start(); frame_start();
+  CHECK(!last_tv[0][1]);
+  CHECK(AXVoiceEnd(w) == 0); frame_start(); frame_start();
+  CHECK(AXIsVoiceRunning(w) && near(last_tv[0][1], wave[96], 1));
+  AXFreeVoice(w); frame_start(); frame_start(); CHECK(!last_tv[0][1]);
+}
 static void mix_part(void) {
   u32 i, ok, *v; const s16 *w = wave + 96 * 2; u16 ve[2]; struct Offsets o; s16 half;
   v = voice(0xA, wave, 4799, 0, 0); only(1, 0, 0x4000); AXSetVoiceDeviceMix(v, 0, 0, mix); play(v); frame_start(); OSSleepTicks(MS(6));     /* the third frame: samples 192 to 287 */
@@ -122,7 +136,7 @@ static void table_part(void) {
 static u32 *music, *effects[8]; static u32 mixed, turns; int canvas[30000];
 int entry(int argc, char **argv) {
   static u16 loop[3]; u32 i, next = 0; s16 control[7] = {-100, -960, -960, 64, 127, 0, 0}; u16 ve[2] = {0x8000, 0};
-  clock_part(); mix_part(); adpcm_part(); effect_part(); hold_part(); table_part();
+  clock_part(); idle_part(); mix_part(); adpcm_part(); effect_part(); hold_part(); table_part();
   AXQuit(); CHECK(!AXIsInit()); i = frames; OSSleepTicks(MS(9)); CHECK(i == frames); AXInit(); AXRegisterFrameCallback(on_frame); AXRegisterDeviceFinalMixCallback(0, on_final_tv); AXRegisterAuxCallback(0, 0, 0, on_aux, &aux_sum); frame_start(); CHECK(frames > i);
   OSReport("%d checks, %d bad\n", checks, bad);
   music = voice(0, packed, 511, 1, 2); AXSetVoiceState(music, 1); (void)loop;
