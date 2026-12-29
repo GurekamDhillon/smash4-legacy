@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T01:15:29.228Z",
+  "updated": "2026-12-29T01:28:07.333Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4365,6 +4365,14 @@
       "source": "3a3f3a84622601dcc17b4d2754c75e52271ca5e1",
       "name": "Hero · Check long rewinds across clean gaps",
       "note": "All five memory modes restored the expected page ranges across seven deltas and unsaved changes. Ten missed-write controls passed. Page batching gave mixed results in isolation and remains experimental."
+    },
+    {
+      "at": "2026-12-29T01:28:07.333Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "861809d1dbcf36ff5a3a22bf75d6428840c0a5c2",
+      "name": "Hero · Expand scheduler coverage across seven replay steps",
+      "note": "Detailed profiles now retain up to 512 entries per window. The compiled synthetic sweep matched 480 reference points with no calls omitted across 42 step groups. All 88 rollback tests passed. This measures coverage only."
     }
   ]
 }

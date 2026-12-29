@@ -342,7 +342,8 @@ to fit. This projection excludes capture, verification and display.
 
 When checking a scheduler profile, the analyzer now rejects duplicate or
 out-of-order buckets and requires all calls and time to be accounted for.
-Only a full list of 40 buckets can omit a tail. No omitted bucket may
+Only a full list of 40 buckets (512 for detailed logs marked
+`cap=512`) can omit a tail. No omitted bucket may
 exceed the last printed duration. Times can tie, including at zero.
 
 ### Full-title owner check
@@ -411,7 +412,8 @@ so compare speed with separate uninstrumented runs.
 
 Each `slices` total and `bucket` row appends seven count and elapsed-ns
 pairs. In `by_start[].slice_steps`, rank identifies a bucket in that
-window's top 40 across all seven steps. It can change between windows.
+window's top 512 across all seven steps (40 in earlier logs).
+It can change between windows.
 Check the omitted time as well as the visible breakdown. A bucket ends
 at a scheduler yield and may include preemption. It does not identify a
 single expensive function. Keep raw return addresses private.

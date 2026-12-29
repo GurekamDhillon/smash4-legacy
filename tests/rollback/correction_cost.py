@@ -2,7 +2,7 @@
 
 A driver compiled with S4_PROFILE_SLICES accepts --step-profile --slice-steps.
 The additional columns on slices and bucket rows are seven (calls, ns) pairs.
-Only the 40 largest buckets across the whole window are printed. A step's
+The window prints up to 40 buckets, or 512 with the cap=512 marker. A step's
 bucket rank follows that list, not the ranking within the individual step.
 Per-start slice_steps summaries omit raw addresses. Timings cover fiber
 execution through yield and may include host preemption, not self time.
@@ -89,7 +89,7 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     if partial:
         lines = lines[1:]
     require(len(lines) >= 2 and lines[-1] == "complete diagnostic only", "incomplete diagnostic")
-    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7(?: restore-cycles=1)?)?( slice-steps=7)?( prediction=held)?",
+    match = re.fullmatch(r"correction diagnostic revision=([\w.-]+) mode=(FULL|VERIFY|CACHED|WATCH|WATCH_VERIFY) slices=([01]) ns( steps=7(?: restore-cycles=1)?)?( slice-steps=7(?: cap=512)?)?( prediction=held)?",
                          lines[0])
     require(match, "unknown diagnostic header")
     revision, mode, slices, profile, by_step, held = match.groups()
@@ -173,14 +173,15 @@ def _analyze(lines, reference, first, windows, stride, repeats, *, allow_cross_r
     require(samples == expected and refs == frames, "missing or unordered correction measurements")
     require((slices == "1") == bool(totals), "missing slice counters")
     if totals:
-        # summary() prints every distinct key up to 40, sorted by elapsed time.
+        cap = 512 if by_step == " slice-steps=7 cap=512" else 40
+        # summary() prints every distinct key up to the cap in elapsed order.
         # Only at that cap may unreported calls remain. Each omitted bucket
         # contains at least one call and cannot exceed the last printed time.
         missing = totals[0] - sum(n for n, _ in buckets)
         remainder = totals[1] - sum(t for _, t in buckets)
         require(totals[0] == sum(values["switches"]) and 0 < totals[1] <= sum(values["steps"])
-                and max(totals) < 2**64 and 0 < len(buckets) <= 40 and missing >= 0
-                and (missing == 0 or len(buckets) == 40)
+                and max(totals) < 2**64 and 0 < len(buckets) <= cap and missing >= 0
+                and (missing == 0 or len(buckets) == cap)
                 and 0 <= remainder <= missing * buckets[-1][1], "inconsistent slice counters")
     # A deliberately wrong stick can leave the game unchanged (menus, hitlag).
     # Preserve those timings but distinguish an inert replay from a correction.

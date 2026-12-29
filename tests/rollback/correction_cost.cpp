@@ -75,7 +75,8 @@ void summary() {
     }
     std::printf("slices %llu %llu", (unsigned long long)total.calls, (unsigned long long)total.ns);
     finish_row(total);
-    for (size_t i = 0; i < std::min<size_t>(40, sorted.size()); ++i) {
+    // Print the wider breakdown only after the timed window has ended.
+    for (size_t i = 0; i < std::min<size_t>(slice_steps ? 512 : 40, sorted.size()); ++i) {
         const auto& [k,b] = sorted[i];
         std::printf("bucket %u %08X %08X %llu %llu", k[0], k[1], k[2],
                     (unsigned long long)b.calls, (unsigned long long)b.ns);
@@ -270,7 +271,7 @@ int main(int argc, char** argv) {
 #endif
                     profile ? " steps=7 restore-cycles=1" : "",
 #ifdef S4_PROFILE_SLICES
-                    slice_steps ? " slice-steps=7" : "",
+                    slice_steps ? " slice-steps=7 cap=512" : "",
 #else
                     "",
 #endif

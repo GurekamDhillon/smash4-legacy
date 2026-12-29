@@ -369,6 +369,19 @@ class SweepTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"mixed sweep"):
             self.read()
 
+    def test_wide_slice_window_requires_all_rows_until_cap(self):
+        self.add_slices()
+        for block in self.blocks:
+            block[1] = block[1].replace("steps=7", "steps=7 slice-steps=7 cap=512")
+            for i in (10,12):
+                block[i] = block[i].removesuffix(" 7") + " 257"
+            block[-3:-1] = ["slices 514 514" + " 0 0"*6 + " 514 514"] + [
+                f"bucket {i} 00000000 00000000 1 1" + " 0 0"*6 + " 1 1" for i in range(512)]
+        self.assertEqual(self.read()["by_start"][0]["slice_steps"][6]["omitted_calls"], 2)
+        del self.blocks[0][15+40:-1]  # Only the first 40 buckets remain.
+        with self.assertRaisesRegex(ValueError, "inconsistent slice counters"):
+            self.read()
+
     def add_slices(self):
         for block in self.blocks:
             block[1] = block[1].replace("slices=0 ns", "slices=1 ns steps=7")

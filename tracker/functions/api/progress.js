@@ -8,6 +8,40 @@ import {snapshots} from './team.js'
 import course from '../../public/course.json'
 import snapshot from '../../public/verified.json'
 import {read,pullsURL,repo} from '../../upstream.mjs'
+const feedURL='https://relay-duo.pages.dev/feed?p=1'
+// A comment can advance updated_at without moving a ref. Relay won't
+// notice until its seven-minute sync, and pullEvidence requires an exact
+// date. Retry once outside Relay's 22s throttle, only for lost file evidence.
+async function scoringItems(relay,items,prs){
+  const old=relay?.data
+  if(relay?.stale!==false||!Number.isSafeInteger(old?.time)||Date.now()-old.time<22000||
+     !old.mainHead||!old.workingHead||old.progress?.course!==snapshot.course||
+     old.progress.checkedMain!==old.mainHead||old.progress.checkedHead!==old.workingHead)return items
+  const live=new Map(publicPulls(prs).map(p=>[p.id,p]))
+  const behind=items.filter(r=>{
+    const p=live.get(r?.id)
+    return p?.head&&r.pr===true&&(!r.closed||r.merged)&&r.head===p.head&&r.base===p.base&&
+      Array.isArray(r.files)&&r.files.length&&Date.parse(r.date)<Date.parse(p.date)
+  })
+  if(!behind.length)return items
+  const refresh=await read(feedURL+'&check=1').catch(()=>null)
+  const next=refresh?.data
+  if(refresh?.stale!==false||!Number.isSafeInteger(next?.time)||next.time<=old.time||
+     !Array.isArray(next.items)||next.mainHead!==old.mainHead||next.workingHead!==old.workingHead||
+     next.progress?.course!==snapshot.course||next.progress.checkedMain!==next.mainHead||
+     next.progress.checkedHead!==next.workingHead)return items
+  // Keep the original timeline, branch proofs and unrelated PRs intact.
+  // Only an exact match for the GitHub revision can supply new evidence.
+  const replacements=new Map()
+  for(const r of behind){
+    const p=live.get(r.id)
+    const match=next.items.find(n=>n?.pr===true&&n.id===p.id&&n.head===p.head&&n.base===p.base&&
+      Date.parse(n.date)===Date.parse(p.date)&&!!n.merged===p.merged&&(!n.closed||n.merged)&&
+      Array.isArray(n.files)&&n.files.length)
+    if(match)replacements.set(r,match)
+  }
+  return items.map(r=>replacements.get(r)||r)
+}
 // Relay lists all main ancestors and marks only Hero commits absent from
 // main. A previously merged Hero head has ambiguous ancestry. Never infer
 // its successor from arrival order, commit dates or PR title.
@@ -37,7 +71,7 @@ async function branch(name,feed,load){
   return {commits,head:newer||head||null,result:await original,newer,resultAtHead:result}
 }
 export async function onRequestGet({env}){
-  const feed=read('https://relay-duo.pages.dev/feed?p=1').catch(()=>null)
+  const feed=read(feedURL).catch(()=>null)
   const reports=new Map()
   function load(ref){
     if(!reports.has(ref))reports.set(ref,read('https://raw.githubusercontent.com/'+repo+'/'+ref+'/tracker/public/verified.json').catch(()=>null))
@@ -52,6 +86,7 @@ export async function onRequestGet({env}){
     title:p.title,user:p.user?.login,head:p.head?.sha,ref:p.head?.ref,base:p.base?.ref,draft:p.draft,closed:p.state==='closed'
   })):[]
   const items=Array.isArray(relay?.data?.items)?relay.data.items:[]
+  const evidence=scoringItems(relay,items,prs)
   const pulls=publicPulls([...prs,...items])
   const fromRelay=(Array.isArray(relay?.data?.commits)?relay.data.commits:[]).filter(c=>/^[a-f0-9]{40}$/.test(c?.id)&&Number.isFinite(Date.parse(c.date))).map(c=>({
     sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
@@ -69,7 +104,7 @@ export async function onRequestGet({env}){
     }catch{}
   }
   if(!board)return Response.json({error:'No valid test report'},{status:503})
-  const totals=evaluate(compact(board,report.seimyOriginalPercent),integrated,items,rows,Date.now(),pulls)
+  const totals=evaluate(compact(board,report.seimyOriginalPercent),integrated,await evidence,rows,Date.now(),pulls)
   const commits=timelineCommits(integrated,pulls,items,relay?.data?.pullCommits)
   const feedOnline=!!relay?.data&&!relay.stale
   const heads={main:main.head,hero:hero.head}
