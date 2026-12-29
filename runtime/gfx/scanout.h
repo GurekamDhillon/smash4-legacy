@@ -139,6 +139,8 @@ public:
   virtual std::vector<uint8_t> compiled() { return {}; }
   virtual bool use_compiled(const uint8_t* bytes, size_t count) { (void)bytes; (void)count; return false; }
   virtual void touched(uint32_t, uint32_t) {}    // these bytes may have changed: look at textures there again
+  // CPU invalidations and explicit ranges always go through touched().
+  virtual bool reuse_on_global_texture_flush() const { return false; }
   virtual void next_frame() {}
   virtual std::string report() const { return {}; }
 
@@ -202,7 +204,15 @@ public:
       case INVALIDATE:
         if (count != 4) return reject();
         if (w[0] & 0x42) memory_.guest.touched(w[1], w[2], !(w[0] & 0x40));
-        if (card && (w[0] & 0x42)) { card->touched(w[1], w[2]); ++card->phases.changes; }
+        if (card && (w[0] & 0x42)) {
+          // Only the full GX2 graphics-cache flush. Mask 2 is also used by
+          // Pictures::before after skipped frames and must refresh everything.
+          const bool gpu_flush = w[0] == 0x0f && !w[1] && w[2] == UINT32_MAX;
+          if (!gpu_flush || !card->reuse_on_global_texture_flush()) {
+            card->touched(w[1], w[2]);
+            ++card->phases.changes;
+          }
+        }
         // Without the processor's bit 6 the game only empties caches of the chip. That changes nothing: it is done
         // between drawing a picture and using it as a texture. Flushing all of memory names no surface.
         if (!(w[0] & 0x40) || !w[1] || w[2] >= 0x40000000) return true;

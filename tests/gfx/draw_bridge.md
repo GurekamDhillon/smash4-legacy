@@ -647,3 +647,27 @@ to get the original rendering settings.
 The [pass scaling in Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC/blob/main/runtime/src/gpu/vulkan/draw.cpp#L1162-L1197)
 informed this experiment. Here the scale is used to reduce pixel work
 on integrated graphics.
+
+### Third-resolution experiment on integrated graphics
+
+`--third-scene` selects a 640 x 360 visible scene and wide blending in
+either launcher. It is mutually exclusive with `--half-scene`. The
+1920 x 1088 backing image uses a 640 x 363 active area, rounding the
+eight padded rows up. Color and depth clears are restricted to this
+area. The RGBA8 export expands texels to 3 x 3 blocks and clips at
+the guest boundary. Text and distant fighters lose detail.
+
+For reproducible timing use the Release build, a warm pipeline cache
+and the same input sequence. Use `--no-scene-clears` in card_check
+to disable the provisional lighting workaround, as in gameplay.
+Compare the windows 2673?3190, 5400?6000 and 13163?13763 after 60
+warm-up frames each. Record the count of frames above 1000/60 ms
+alongside the mean rate. Run the visual checks separately, since
+capturing screenshots can stall the CPU. An average above 60 FPS
+does not establish stable presentation or interactive play.
+
+Only this mode keeps the rolling texture checks on a global GPU texture
+flush. Explicit address ranges, CPU flushes, surface writes and restore
+notifications still invalidate affected textures. As with other rolling
+checks, a guest write without a CPU notification can be visible late.
+Use the default settings as the reference for color and texture checks.

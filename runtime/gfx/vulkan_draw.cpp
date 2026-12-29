@@ -81,13 +81,17 @@ public:
     const char* value = std::getenv("S4_WIDE_BLEND");
     return value && std::strcmp(value, "1") == 0;
   }();
-  // The 1080p scene has eight padding rows. Keep console allocations and
-  // addresses intact, with a 960 x 544 active region for these passes only.
-  const bool half_ = wide_blend_ && [] {
-    const char* value = std::getenv("S4_HALF_SCENE");
-    return value && std::strcmp(value, "1") == 0;
-  }();
-  bool reduced(uint32_t w, uint32_t h) const { return half_ && w == 1920 && h == 1088; }
+  // Keep guest addresses and pitch intact. Only 1080p passes with the
+  // eight padding rows use a smaller active region.
+  const uint32_t divisor_ = wide_blend_ ? [] {
+    const auto enabled = [](const char* name) {
+      const char* value = std::getenv(name);
+      return value && std::strcmp(value, "1") == 0;
+    };
+    return enabled("S4_THIRD_SCENE") ? 3u : enabled("S4_HALF_SCENE") ? 2u : 1u;
+  }() : 1u;
+  uint32_t scaled(uint32_t pixels) const { return (pixels + divisor_ - 1) / divisor_; }
+  bool reduced(uint32_t w, uint32_t h) const { return divisor_ > 1 && w == 1920 && h == 1088; }
   PipelineFile window_cache;
   ~VulkanDraw() override {
     if (for_window && device_ && !pipelines_.empty()) window_cache.save(*this);
@@ -97,7 +101,7 @@ public:
                    key[0], key[1], key[2], total.count, total.ms);
     if (profile_tiles_) {
       static constexpr const char* names[] = {"TO", "TO_DEPTH_STENCIL", "TO_DEPTH_STENCIL_FROM_FLOAT", "TO_FLOAT_STENCIL",
-          "TO_FROM_SNORM", "TO_FROM_HALF", "TO_EXPANDED", "FROM", "FROM_DEPTH_FLOAT", "FROM_DEPTH_STENCIL_AS_FLOAT", "FROM_STENCIL",
+          "TO_FROM_SNORM", "TO_FROM_HALF", "TO_THIRD", "TO_EXPANDED", "FROM", "FROM_DEPTH_FLOAT", "FROM_DEPTH_STENCIL_AS_FLOAT", "FROM_STENCIL",
           "FROM_FIRST_FLOAT", "FROM_SECOND_STENCIL", "FROM_TO_SNORM", "FROM_TO_HALF", "ROUND_SNORM", "ROUND_IMAGE"};
       static_assert(std::size(names) == retile::KINDS);
       for (unsigned i = 0; i < retile::KINDS; ++i) if (tile_counts_[i])
@@ -390,7 +394,8 @@ public:
         count = i + 1;
       }
       VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
-      r.renderArea.extent = {width, height}; r.layerCount = 1; r.colorAttachmentCount = count; r.pColorAttachments = at;
+      r.renderArea.extent = reduced(width, height) ? VkExtent2D{scaled(width), scaled(height)} : VkExtent2D{width, height};
+      r.layerCount = 1; r.colorAttachmentCount = count; r.pColorAttachments = at;
       if (depth) {
         z.imageView = depth->view; z.imageLayout = VK_IMAGE_LAYOUT_GENERAL; z.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; z.storeOp = looks ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE;
         r.pDepthAttachment = &z;
@@ -418,7 +423,7 @@ public:
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     if (!dynamic(packet, width, height)) return true;                 // nothing inside the scissor
     if (by_pixel_) {
-      const float side = float(view_side) * (reduced(width, height) ? .5f : 1.f);
+      const float side = float(view_side) * (reduced(width, height) ? 1.f / divisor_ : 1.f);
       const VkViewport all{0, 0, side, side, 0, 1};
       vkCmdSetViewport(command_, 0, 1, &all);
     }
@@ -429,11 +434,11 @@ public:
       vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), by_pixel_ ? 1 : d.instances, 0, 0, 0);
     }
     for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
-      c->half = reduced(width, height);
+      c->reduced_scene = reduced(width, height);
       c->drawn = true; c->version = ++versions_;
       if (c->stand_in && to.color[i]->s.format == color::RGB10A2 && (b.color_control >> (8 + i) & 1) && (b.channel_masks >> (4 * i) & 8)) c->rough = true;
     }
-    if (depth && !looks) { depth->half = reduced(width, height); depth->drawn = true; if ((b.depth_control & 6) == 6 || (b.depth_control & 1)) depth->version = ++versions_; }
+    if (depth && !looks) { depth->reduced_scene = reduced(width, height); depth->drawn = true; if ((b.depth_control & 6) == 6 || (b.depth_control & 1)) depth->version = ++versions_; }
     ++draws_;
     return true;
   }
@@ -630,6 +635,22 @@ public:
   bool can_sample(const DepthSurface& d) const override {
     return usable(depth_format(d.pixels.kind), VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
   }
+  void clear_scene(const auto& i, VkImageAspectFlags aspects, VkClearValue value) {
+    VkRenderingAttachmentInfo target{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    target.imageView = i.view;
+    target.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    target.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    target.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    target.clearValue = value;
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    info.renderArea.extent = {scaled(i.width), scaled(i.height)};
+    info.layerCount = 1;
+    if (aspects & VK_IMAGE_ASPECT_COLOR_BIT) { info.colorAttachmentCount = 1; info.pColorAttachments = &target; }
+    if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) info.pDepthAttachment = &target;
+    if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) info.pStencilAttachment = &target;
+    vkCmdBeginRendering(command_, &info);
+    vkCmdEndRendering(command_);
+  }
   bool clear(ColorSurface& c, uint64_t bits, bool sign) override {
     Image* i = target(c, sign, true);
     if (!i) return false;
@@ -639,7 +660,12 @@ public:
     const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     end_drawing();
     barrier();
-    vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    if (divisor_ == 3 && reduced(i->width, i->height)) {
+      VkClearValue clear{};
+      clear.color = value;
+      clear_scene(*i, all.aspectMask, clear);
+      i->reduced_scene = true;
+    } else vkCmdClearColorImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
     i->drawn = true; i->rough = false; i->version = ++versions_;
     return true;
   }
@@ -654,7 +680,12 @@ public:
     if (!all.aspectMask) return true;
     end_drawing();
     barrier();
-    vkCmdClearDepthStencilImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
+    if (divisor_ == 3 && reduced(i->width, i->height)) {
+      VkClearValue clear{};
+      clear.depthStencil = value;
+      clear_scene(*i, all.aspectMask, clear);
+      i->reduced_scene = true;
+    } else vkCmdClearDepthStencilImage(command_, i->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &all);
     i->drawn = true; i->version = ++versions_;
     return true;
   }
@@ -680,8 +711,8 @@ public:
     uint64_t id = 0;
     // Window presentation and thumbnail generation already scale their input.
     // Keep a compact screen and expand only on explicit full-size readback.
-    const bool compact = from->half && width == 1920 && height == 1080 && from->format == VK_FORMAT_R8G8B8A8_UNORM;
-    if (compact) { width /= 2; height /= 2; }
+    const bool compact = from->reduced_scene && width == 1920 && height == 1080 && from->format == VK_FORMAT_R8G8B8A8_UNORM;
+    if (compact) { width = scaled(width); height = scaled(height); }
     for (auto& [k, s] : screens_) if (!s.taken && s.image.width == width && s.image.height == height && s.image.format == from->format) id = k;
     if (!id) {
       id = next_id_++;
@@ -690,8 +721,8 @@ public:
     }
     auto& s = screens_[id];
     s.taken = true;
-    s.image.half = compact;
-    if (from->half && !compact) expand_screen(*from, s.image);
+    s.image.reduced_scene = compact;
+    if (from->reduced_scene && !compact) expand_screen(*from, s.image);
     else between(*from, VK_IMAGE_ASPECT_COLOR_BIT, s.image, width, height);
     return id;
   }
@@ -699,7 +730,7 @@ public:
     const auto it = screens_.find(id);
     if (it == screens_.end()) return fail("a picture is no longer on the graphics card");
     Image* source = &it->second.image;
-    if (source->half) {
+    if (source->reduced_scene) {
       if (!expanded_.image && !make_image(expanded_, 1920, 1080, 1, source->format,
           VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
       expand_screen(*source, expanded_);
@@ -715,10 +746,10 @@ public:
     const auto it = screens_.find(id);
     Image* to = it == screens_.end() ? nullptr : target(c, false, true);
     if (!to || to->stand_in) return false;
-    const auto factor = it->second.image.half ? 2u : 1u;
+    const auto factor = it->second.image.reduced_scene ? divisor_ : 1u;
     if (to->format != it->second.image.format || to->width != factor * it->second.image.width || to->height != factor * it->second.image.height) return false;
     between(it->second.image, VK_IMAGE_ASPECT_COLOR_BIT, *to, it->second.image.width, it->second.image.height);
-    to->half = it->second.image.half;
+    to->reduced_scene = it->second.image.reduced_scene;
     to->drawn = true; to->version = ++versions_;
     return true;
   }
@@ -883,6 +914,9 @@ public:
   }
   uint64_t texture_bytes() const override { return texture_bytes_; }
   void drop_screen(uint64_t id) override { if (const auto it = screens_.find(id); it != screens_.end()) it->second.taken = false; }
+  // Keep the existing rolling texture checks for GPU-wide cache flushes.
+  // A CPU flush, surface write, stream write or restore invalidates as usual.
+  bool reuse_on_global_texture_flush() const override { return divisor_ == 3; }
   void touched(uint32_t at, uint32_t bytes) override {
     const uint32_t last = uint32_t((std::min<uint64_t>(uint64_t(at) + std::max(bytes, 1u), 1ull << 32) - 1) >> 20);
     for (uint32_t part = at >> 20; part <= last; ++part) for (Known* k : known_at_[part]) for (unsigned i = 0; i < k->count && k->sure; ++i)
@@ -980,7 +1014,7 @@ private:
     uint32_t width = 0, height = 0, levels = 1, layers = 1, depth = 1;   // depth: slices of a texture in three dimensions
     latte::Sampler::Kind kind = latte::Sampler::FLAT;
     bool drawn = false;                          // drawn to since the last barrier
-    bool half = false;                           // most recent draw used half the logical dimensions
+    bool reduced_scene = false;                  // smaller active region in a guest-sized target
     bool rough = false;                          // a stand-in whose alpha was blended to something its two bits cannot hold
     bool stand_in = false;                       // numbers with a sign in a wider format, because the card cannot draw the real one
     uint64_t serial = 0;                         // the draw that used it last
@@ -1514,7 +1548,7 @@ private:
     barrier();
     VkImageBlit b{};
     b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    b.srcOffsets[1] = {int32_t((to.width + 1) / 2), int32_t((to.height + 1) / 2), 1};
+    b.srcOffsets[1] = {int32_t(scaled(to.width)), int32_t(scaled(to.height)), 1};
     b.dstOffsets[1] = {int32_t(to.width), int32_t(to.height), 1};
     vkCmdBlitImage(command_, from.image, VK_IMAGE_LAYOUT_GENERAL, to.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
     stale_ = true; ++count_.copies;
@@ -1604,12 +1638,12 @@ private:
     return &areas_.back();
   }
   // All of a picture into the rows. at: in bytes
-  void out_of(const Image& i, VkImageAspectFlags aspect, uint32_t at, bool half = false) {
+  void out_of(const Image& i, VkImageAspectFlags aspect, uint32_t at, bool compact = false) {
     end_drawing();
     barrier();
     VkBufferImageCopy c{};
     c.bufferOffset = at; c.imageSubresource = {aspect, 0, 0, 1}; c.imageExtent = {i.width, i.height, 1};
-    if (half) { c.imageExtent.width /= 2; c.imageExtent.height /= 2; }
+    if (compact) { c.imageExtent.width = scaled(i.width); c.imageExtent.height = scaled(i.height); }
     vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, rows_.buffer, 1, &c);
   }
   // From the rows to tiles or back. place: where the tiles begin, in bytes. other: where the rows of stencil begin
@@ -1662,8 +1696,8 @@ private:
     }
     const auto& o = it->second.order;
     const bool small = storage && reduced(o.width, height);
-    const auto width = small ? o.width / 2 : o.width;
-    if (small) height /= 2;
+    const auto width = small ? scaled(o.width) : o.width;
+    if (small) height = scaled(height);
     const retile::Push push{0, place_at / 4, it->second.table, it->second.pattern, width, height, o.across, o.wide, o.tall, other / 4};
     end_drawing();
     barrier();
@@ -1710,12 +1744,13 @@ private:
   bool lay_out(const Parked& p, const Image& i) {
     Area* a = area(p.at, p.bytes);
     if (!a || !rows(p.rows)) return false;
-    // Replicate each RGBA8 texel into four guest pixels during the tile
+    // Expand RGBA8 texels into guest pixels during the tile
     // conversion rather than reading untouched parts of the backing image.
-    const bool expand = i.half && i.format == VK_FORMAT_R8G8B8A8_UNORM && p.kind == retile::TO;
+    const bool expand = i.reduced_scene && i.format == VK_FORMAT_R8G8B8A8_UNORM && p.kind == retile::TO;
     out_of(i, i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, expand);
     if (p.marks) out_of(i, VK_IMAGE_ASPECT_STENCIL_BIT, p.marks);
-    if (!arrange(expand ? retile::TO_EXPANDED : p.kind, p.slice, p.slice.rows, a->buffer, p.at - a->start, p.marks)) return false;
+    const auto kind = divisor_ == 3 ? retile::TO_THIRD : retile::TO_EXPANDED;
+    if (!arrange(expand ? kind : p.kind, p.slice, p.slice.rows, a->buffer, p.at - a->start, p.marks)) return false;
     ++count_.laid;
     return true;
   }
@@ -1819,7 +1854,7 @@ private:
     for (auto it = spare_.begin(); it != spare_.end(); ++it) if (it->width == width && it->height == height && it->format == format && it->aspects == aspects) {
       i = std::move(*it);
       spare_.erase(it);
-      i.version = ++versions_; i.serial = 0; i.half = i.drawn = i.rough = false;
+      i.version = ++versions_; i.serial = 0; i.reduced_scene = i.drawn = i.rough = false;
       if (fills_) blot(i);
       return true;
     }
@@ -1954,7 +1989,7 @@ private:
       auto& d = (*to.depths)[top.id - to.surfaces->size() - 1];
       Image* from = target(d);
       if (!from) return false;
-      if (!from->half && from->width == top.width && from->height == top.height) { image = from; drawn = from; }
+      if (!from->reduced_scene && from->width == top.width && from->height == top.height) { image = from; drawn = from; }
       else if (!crop(shape_of(d), from->format, from->aspects, top.width, top.height, [&]() -> Image* { return target(d); }, 0, image)) return false;
     } else if (s.count_ == 1 && top.id) {
       auto& c = (*to.surfaces)[top.id - 1];
@@ -1966,7 +2001,7 @@ private:
       if (compared) {
         if (wider) return fail("depth comparison with this format");
         if (!crop(shape_of(c), format, VK_IMAGE_ASPECT_DEPTH_BIT, top.width, top.height, again, color::bytes(c.s.format), image)) return false;
-      } else if (!from->half && c.s.pitch == top.width && c.s.rows == top.height) { image = from; drawn = from; }
+      } else if (!from->reduced_scene && c.s.pitch == top.width && c.s.rows == top.height) { image = from; drawn = from; }
       else if (!crop(shape_of(c), from->format, VK_IMAGE_ASPECT_COLOR_BIT, top.width, top.height, again, 0, image)) return false;
     } else {
       // The first of several mipmaps may be a surface. expose() in scanout.h has put it in memory with the others.
@@ -1999,10 +2034,10 @@ private:
   // The visible part of a surface as a picture of its own, made again only when the surface changed. through: bytes of a
   // pixel when the copy has another kind of format.
   template <typename F> bool crop(uint64_t id, VkFormat format, VkImageAspectFlags aspects, uint32_t width, uint32_t height, F surface, unsigned through_bytes, Image*& image) {
-    if (half_) {
+    if (divisor_ > 1) {
       auto* source = surface();
       if (!source) return false;
-      if (source->half) { width = (width + 1) / 2; height = (height + 1) / 2; }
+      if (source->reduced_scene) { width = scaled(width); height = scaled(height); }
     }
     const uint64_t size[] = {id, width, height, uint64_t(format)};
     image = &textures_[mix(1, size, sizeof size)];
@@ -2744,13 +2779,13 @@ private:
     if (b.clip >> 19 & 1) { v.minDepth = z; v.maxDepth = z + sz; } else { v.minDepth = z - sz; v.maxDepth = z + sz; }
     v.minDepth = std::clamp(v.minDepth, 0.f, 1.f); v.maxDepth = std::clamp(v.maxDepth, 0.f, 1.f);
     if (!(sx > 0) || sy == 0 || !(b.scissor[0] >> 31)) return false;
-    const bool half = reduced(width, height);
-    if (half) { v.x *= .5f; v.y *= .5f; v.width *= .5f; v.height *= .5f; }
+    const bool compact = reduced(width, height);
+    if (compact) { v.x /= divisor_; v.y /= divisor_; v.width /= divisor_; v.height /= divisor_; }
     vkCmdSetViewport(command_, 0, 1, &v);
     const uint32_t left = std::min(width, b.scissor[0] & 32767), top = std::min(height, b.scissor[0] >> 16 & 32767), right = std::min(width, b.scissor[1] & 32767), bottom = std::min(height, b.scissor[1] >> 16 & 32767);
     if (right <= left || bottom <= top) return false;
     VkRect2D s{{(int32_t)left, (int32_t)top}, {right - left, bottom - top}};
-    if (half) s = {{int32_t(left / 2), int32_t(top / 2)}, {(right + 1) / 2 - left / 2, (bottom + 1) / 2 - top / 2}};
+    if (compact) s = {{int32_t(left / divisor_), int32_t(top / divisor_)}, {scaled(right) - left / divisor_, scaled(bottom) - top / divisor_}};
     vkCmdSetScissor(command_, 0, 1, &s);
     float fixed[4];
     for (int i = 0; i < 4; ++i) fixed[i] = real(b.blend_color[i]);

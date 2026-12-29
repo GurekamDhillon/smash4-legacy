@@ -519,9 +519,15 @@ def in_order(*lists):
 
 def pipeline_environment(args, private):
     env = dict(os.environ)
-    if getattr(args, "half_scene", False):
+    if getattr(args, "third_scene", False):
+        env.pop("S4_HALF_SCENE", None)
+        env["S4_THIRD_SCENE"] = "1"
+        env["S4_WIDE_BLEND"] = "1"
+    elif getattr(args, "half_scene", False):
+        env.pop("S4_THIRD_SCENE", None)
         env["S4_HALF_SCENE"] = "1"
-    if getattr(args, "wide_blend", False) or getattr(args, "half_scene", False):
+        env["S4_WIDE_BLEND"] = "1"
+    elif getattr(args, "wide_blend", False):
         env["S4_WIDE_BLEND"] = "1"
     if args.cold_pipelines:
         env.pop("S4_PIPELINES", None)
@@ -560,7 +566,9 @@ def arguments(argv=None):
     parser.add_argument("--black", type=span, action="append", default=[], metavar="A-B", help="frames in which the screen is known to be black")
     parser.add_argument("--fast", action="store_true", help="compile the game's code with optimization first, in private/fast. The first time takes long")
     parser.add_argument("--cold-pipelines", action="store_true", help="do not load or update the local Vulkan pipeline cache")
-    parser.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
+    scale = parser.add_mutually_exclusive_group()
+    scale.add_argument("--third-scene", action="store_true", help="experimental Vulkan 640x360 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
+    scale.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: keep signed RGB10A2 at higher precision between blends, which can change colors")
     parser.add_argument("--profile-restore", action="store_true",
                         help="time frame phases with a capture every frame and one seven-frame replay at the end. Uses the build's existing digest mode")
@@ -617,6 +625,8 @@ def arguments(argv=None):
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
     args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
+    if args.third_scene and args.where == "cpu":
+        parser.error("--third-scene requires Vulkan")
     if args.half_scene and args.where == "cpu":
         parser.error("--half-scene requires Vulkan")
     if args.wide_blend and args.where == "cpu":
@@ -689,7 +699,9 @@ def main():
             drawn.update(f - n for f in samples for n in range(3) if f >= n)
         print(f"Drawing every frame of {', '.join(f'{a}-{b}' for a, b in args.windows)}, after a warm-up of {args.warm_up} frames each that is neither judged nor timed: {len(drawn)} frames in all.")
     environment = pipeline_environment(args, private)
-    if environment.get("S4_HALF_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":
+    if environment.get("S4_THIRD_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":
+        print("Experimental 640x360 scene. Output dimensions stay unchanged.")
+    elif environment.get("S4_HALF_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":
         print("Experimental half-resolution 1080p scene. Output dimensions stay unchanged.")
     if environment.get("S4_WIDE_BLEND") == "1":
         print("Experimental wide blending. Intermediate signed colors can differ from strict output.")

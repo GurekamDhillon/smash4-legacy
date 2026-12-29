@@ -38,6 +38,18 @@ class PhaseTests(unittest.TestCase):
             self.assertEqual(env["S4_WIDE_BLEND"], "1")
             self.assertNotIn("S4_HALF_SCENE", card_check.os.environ)
 
+    def test_scene_options_override_inherited_scale(self):
+        args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, third_scene=True)
+        with mock.patch.dict(card_check.os.environ, {"S4_HALF_SCENE": "1"}, clear=True):
+            env = card_check.pipeline_environment(args, Path("private"))
+            self.assertEqual(env["S4_THIRD_SCENE"], "1")
+            self.assertEqual(env["S4_WIDE_BLEND"], "1")
+            self.assertNotIn("S4_HALF_SCENE", env)
+            self.assertNotIn("S4_THIRD_SCENE", card_check.os.environ)
+        args.third_scene, args.half_scene = False, True
+        with mock.patch.dict(card_check.os.environ, {"S4_THIRD_SCENE": "1"}, clear=True):
+            self.assertNotIn("S4_THIRD_SCENE", card_check.pipeline_environment(args, Path("private")))
+
     def test_pipeline_cache_is_private_and_optional(self):
         args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, where="card")
         def cache():
