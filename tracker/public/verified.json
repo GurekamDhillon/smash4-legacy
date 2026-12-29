@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T09:47:26.123Z",
+  "updated": "2026-12-29T10:03:02.348Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -571,10 +571,10 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T08:32:41.044Z",
-      "note": "OS word reads across 12 partial corrections fell from 8,744,770 to 5,775,168. Both builds matched 96 reference points each. Returned addresses, bytes and dirty pages agreed over 150,840 allocator operations. Read counts alone do not establish timing. The last profiled series missed all 240 deadlines.",
-      "revision": "56890a58426aa1a2fb6de5f504c6574f95ef804c",
-      "proof": "tests/rollback/PEER-TIMING.md",
+      "at": "2026-12-29T10:03:02.348Z",
+      "note": "Full US title, busy PC. All 120 forced corrections missed 12 ms. Median 67.87 ms, p95 123.66, maximum 321.66. Two separate straight runs measured 70.80 and 70.86 ms median for seven simulation steps alone. No release timing approval.",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "proof": "tests/rollback/verify.py",
       "milestone": "partial"
     },
     "input-buffer": {
@@ -877,12 +877,12 @@
       "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
     },
     "rewind-match": {
-      "at": "2026-12-29T07:31:59.741Z",
-      "note": "Two straight runs agreed on 126 rows. All 120 corrections matched after 840 predicted steps. There were 46 changed drawing endpoints. This was a short partial-title diagnostic.",
+      "at": "2026-12-29T10:03:02.348Z",
+      "note": "Two independent uncorrected runs matched on all 126 frames from 3000 through 3125. The CPU preview also matched those rows. Both input probes affected draws. All 120 corrections matched with 840 predicted steps and 52 changed draw endpoints. The 10,000-window test remains open.",
       "state": "active",
       "milestone": "partial",
       "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
-      "proof": "tests/rollback/verify.py"
+      "proof": "tests/rollback/rollback_trial.cpp"
     },
     "costume-selection": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -2037,9 +2037,9 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-29T09:07:11.067Z",
-      "note": "589 actions have a decoded hit or throw event and none exceeded its clip length. 71 of 74 zero fields have an event. One action is setup only and two have unsupported commands. Ten missing links, first actionable timing and live confirmation remain open.",
-      "revision": "ce919104ab81076dacab83c36198b1c032eda875",
+      "at": "2026-12-29T10:03:02.348Z",
+      "note": "606 of 1,034 linked ground actions have a decoded hit or throw event. Validated the reference-node command against independent event timing. The extracted base and older local archive gave identical reports. Two unknown commands remain. Live timing validation is open.",
+      "revision": "978811faccba041e0cb9c5e735991fd698447767",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
@@ -2061,10 +2061,10 @@
     },
     "hitboxes": {
       "state": "active",
-      "at": "2026-12-29T08:11:48.414Z",
-      "note": "The ground audit found 684 intervals across 491 linked scripts and 58 fighters. Previously decoded timings agree. The hitbox probe decoded 1,040 commands. All 1,629 field checks across 12 reference scripts agreed. World-space contact, 10 body gaps and 74 uncertain fields remain open.",
-      "revision": "ff51a41cb2cfc0dfec4e842e96333c66a26f5648",
-      "proof": "tools/hero_hitboxes.py",
+      "at": "2026-12-29T10:03:02.348Z",
+      "note": "701 active intervals across 508 linked body scripts, 173 throw applications, no event beyond the animation clip. All 62 ground, aerial, hitbox and roster reconciliation tests passed. These are source checks. Live contact verification remains open.",
+      "revision": "978811faccba041e0cb9c5e735991fd698447767",
+      "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
     "damage-angles": {
@@ -5128,6 +5128,46 @@
       "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
       "name": "Hero · Boot the replacement base and verify the main menu",
       "note": "Full extracted US base on Release 412d11c. Two 120-frame boots matched byte for byte. CPU samples show the menu at 1510 and Luigi vs Meta Knight at 2990 and 3100 with the clock moving. All 104 scheduled seven-frame restores in 3,126 frames matched. Sampled graphics omit some draws. Interactive play through results and a second game remains blocked."
+    },
+    {
+      "at": "2026-12-29T10:03:02.348Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "978811faccba041e0cb9c5e735991fd698447767",
+      "name": "Hero · Decode 17 more ground actions including Roy down tilt",
+      "note": "606 of 1,034 linked ground actions have a decoded hit or throw event. Validated the reference-node command against independent event timing. The extracted base and older local archive gave identical reports. Two unknown commands remain. Live timing validation is open."
+    },
+    {
+      "at": "2026-12-29T10:03:02.348Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "978811faccba041e0cb9c5e735991fd698447767",
+      "name": "Hero · Compare event intervals against the new installation",
+      "note": "701 active intervals across 508 linked body scripts, 173 throw applications, no event beyond the animation clip. All 62 ground, aerial, hitbox and roster reconciliation tests passed. These are source checks. Live contact verification remains open."
+    },
+    {
+      "at": "2026-12-29T10:03:02.348Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "978811faccba041e0cb9c5e735991fd698447767",
+      "name": "Hero · Check both sides of each peer report",
+      "note": "Reject mismatched confirmed video and audio counts, impossible sample counts and missing commit traffic. All 19 receipt tests passed. Live independent peers remain unverified."
+    },
+    {
+      "at": "2026-12-29T10:03:02.348Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Correct seven frames in the full US game",
+      "note": "Two independent uncorrected runs matched on all 126 frames from 3000 through 3125. The CPU preview also matched those rows. Both input probes affected draws. All 120 corrections matched with 840 predicted steps and 52 changed draw endpoints. The 10,000-window test remains open."
+    },
+    {
+      "at": "2026-12-29T10:03:02.348Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Measure corrections in the full-game fight",
+      "note": "Full US title, busy PC. All 120 forced corrections missed 12 ms. Median 67.87 ms, p95 123.66, maximum 321.66. Two separate straight runs measured 70.80 and 70.86 ms median for seven simulation steps alone. No release timing approval."
     }
   ]
 }
