@@ -285,7 +285,7 @@ def traces(root, report, doc, revision, evidence):
     return total
 
 
-def reviews(report, revision):
+def reviews(report, revision, documents):
     exact(report, ("revision", "checks", "open_defects"), "reviews.json")
     need(report["revision"] == revision and report["open_defects"] == [],
          "reviews.json", "stale review or unresolved defects")
@@ -303,7 +303,9 @@ def reviews(report, revision):
          count(claim.get("files")) and count(claim.get("bytes")),
          "source_audit", "incomplete or stale source archive receipt")
     try:
-        verified = source_archive.review(revision)
+        verified = source_archive.review(revision, documents=documents)
+    except source_archive.NoticeMismatch as exc:
+        raise Invalid(str(exc), "candidate notices differ from source archive") from None
     except (OSError, ValueError, subprocess.SubprocessError):
         raise Invalid("source_audit", "source archive or history verification failed") from None
     need(claim == verified, "source_audit", "source archive receipt differs from verified ZIP")
@@ -330,7 +332,7 @@ def inspect(root, catalog_path, revision):
     matrix = strict(read("platforms.json"), "platforms.json")
     tested = platforms(matrix, doc, revision)
     frames = traces(root, matrix, doc, revision, evidence)
-    reviews(strict(read("reviews.json"), "reviews.json"), revision)
+    report = strict(read("reviews.json"), "reviews.json")
     comparison = strict(read("shootout.json"), "shootout.json")
     try:
         result = shootout.grade(comparison, revision)
@@ -344,12 +346,17 @@ def inspect(root, catalog_path, revision):
         shootout.match_partner(comparison["controls"], interop)
     except ValueError as exc:
         raise Invalid("crossplay.json", str(exc)) from None
+    documents = {}
     for name in ("CREDITS.md", "LICENSE", "NOTES.md"):
-        body = read(name).decode("utf-8")
+        raw = read(name)
+        body = raw.decode("utf-8")
         need(text(body), name, "empty release document")
+        if name in source_archive.DOCUMENTS:
+            documents[name] = raw
         if name == "CREDITS.md":
             need(all(n in body for n in ("Melee Unlocked", "doldecomp/melee", "Dolphin", "Cemu")),
                  name, "missing project credits")
+    reviews(report, revision, documents)
     tree, counts = content(root, doc)
     counts.update(pilots=len(PILOTS), veterans=len(VETERANS), newcomers=len(doc["fighters"]) - len(VETERANS),
                   moves=total, legal_stages=len(doc["stages"]), tested_platforms=tested,
