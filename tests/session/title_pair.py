@@ -10,16 +10,17 @@ import secrets
 from direct_session import EXT, FLAGS, check, local_ports
 
 
-def commands(binary, image, roots, scripts, frames, stress):
+def commands(binary, image, roots, scripts, frames, stress, full_ticks=False):
     ports = local_ports()
     return [[binary, "--session", "--profile", "vanilla", "--games", "1",
              "--frames", str(frames), "--slot", str(i), "--loopback",
              "--port", str(ports[i]), "--peer", f"127.0.0.1:{ports[1-i]}",
              "--image", image, "--game", roots[i], "--script", scripts[i]]
-            + (["--stress"] if stress else []) for i in range(2)]
+            + (["--stress"] if stress else []) + (["--full-ticks"] if full_ticks else [])
+            for i in range(2)]
 
 
-def validate(receipts, frames, status):
+def validate(receipts, frames, status, full_ticks=False):
     check(len(receipts) == 2, "need two receipts")
     games = []
     for slot, report in enumerate(receipts):
@@ -31,11 +32,30 @@ def validate(receipts, frames, status):
               game["acknowledged"] == game["confirmed"] == frames and
               game["checksums"] > 0 and game["agreement"] is True and
               game["presented"] == 0, "unconfirmed or incomplete peer")
+        check(game["early_inputs"] is (not full_ticks), "incorrect early input mode")
+        check(0 <= game["rescued"] + game["introduced"] <= game["first_early"] <=
+              game["first_predictions"] <= frames, "invalid prediction counters")
+        if full_ticks:
+            check(all(game[k] == 0 for k in ("early_polls", "revisions", "samples", "early", "first_early")),
+                  "unexpected early traffic")
         games.append(game)
-    for field in ("transcript", "state_digest", "output_digest"):
+    for field in ("transcript", "controls_digest", "state_digest", "output_digest"):
         check(re.fullmatch("[a-f0-9]{64}", games[0][field]) and
               games[0][field] == games[1][field], "peer disagreement on " + field)
     return games
+
+
+def compare(baseline, early):
+    # The session transcript intentionally changes between invitations.
+    # Each pair has already agreed on its own transcript in validate().
+    for field in ("frames", "controls_digest", "state_digest", "output_digest"):
+        check(baseline[0]["games"][0][field] == early[0]["games"][0][field],
+              "full ticks and early inputs disagree on " + field)
+    def counts(reports):
+        return {key: sum(r["games"][0][key] for r in reports)
+                for key in ("rewinds", "replayed", "first_predictions", "first_early",
+                            "rescued", "introduced", "samples", "dropped", "reordered")}
+    return {"full_ticks": counts(baseline), "early_inputs": counts(early)}
 
 
 async def ready(peer, slot):
@@ -66,7 +86,7 @@ async def run(cmds, frames, status="headless-title", startup=900):
             check(invite not in out + err, "unexpected private data in peer output")
             check(peers[i].returncode == 0, f"slot {i} exited with {peers[i].returncode}")
             receipts.append(json.loads(out))
-        validate(receipts, frames, status)
+        validate(receipts, frames, status, "--full-ticks" in cmds[0])
         return receipts
     finally:
         for peer in peers:
@@ -84,15 +104,25 @@ if __name__ == "__main__":
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--stress", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--full-ticks", action="store_true", help="Disable provisional samples on both peers.")
+    modes.add_argument("--compare", action="store_true", help="Check full ticks and early inputs on identical scripts.")
     args = parser.parse_args()
-    if not 16 <= args.frames <= 10000:
-        parser.error("expected 16 to 10000 frames")
-    pair = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
-                    [args.game]*2, [args.left, args.right], args.frames, args.stress)
+    if not 16 <= args.frames <= 65535:
+        parser.error("expected 16 to 65535 frames")
+    def pair(full_ticks):
+        cmds = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
+                        [args.game]*2, [args.left, args.right], args.frames, args.stress, full_ticks)
+        return asyncio.run(run(cmds, args.frames))
+    result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress)
     try:
-        reports = asyncio.run(run(pair, args.frames))
+        if args.compare:
+            baseline = pair(True)
+            early = pair(False)
+            result.update(comparison=compare(baseline, early), baseline=baseline, peers=early)
+        else:
+            result.update(peers=pair(args.full_ticks))
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as exc:
         parser.exit(1, f"Title pair stopped ({type(exc).__name__}). " +
                     (str(exc) if isinstance(exc, RuntimeError) else "Check both local inputs.") + "\n")
-    print(json.dumps(dict(scope="headless loopback", gameplay_accepted=False,
-                          stress=args.stress, peers=reports)))
+    print(json.dumps(result))

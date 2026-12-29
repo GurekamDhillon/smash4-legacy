@@ -35,8 +35,11 @@ def _start_worker(rpx_path, folder):
 
 
 def _write_file(job):
-    number, first, last, widened_single = job
-    e = Emitter(program, widened_single=widened_single)
+    # Private comparison scripts also pass the original four-field jobs.
+    if len(job) == 4:
+        job = (*job, False)
+    number, first, last, widened_single, multi_transfer = job
+    e = Emitter(program, widened_single=widened_single, multi_transfer=multi_transfer)
     body, bad, own = [], [], set()
     for i in range(first, last):
         text, b = e.function(i)
@@ -60,6 +63,8 @@ def main():
     ap.add_argument("--words-per-file", type=int, default=7000)
     ap.add_argument("--widened-single", action="store_true",
                     help="experimental: omit redundant 25-bit rounding on proven single factors")
+    ap.add_argument("--multi-transfer", action="store_true",
+                    help="experimental: batch main RAM bounds and page marks for lmw and stmw")
     args = ap.parse_args()
     t0 = time.time()
     folder = pathlib.Path(args.out)
@@ -81,7 +86,7 @@ def main():
     for i in range(count):
         size += (p.end[i] - p.start[i]) // 4
         if size >= args.words_per_file or i == count - 1:
-            jobs.append((len(jobs), first, i + 1, args.widened_single))
+            jobs.append((len(jobs), first, i + 1, args.widened_single, args.multi_transfer))
             first, size = i + 1, 0
     # Every worker holds its own copy of the game, so the default stays small.
     n = min(args.jobs or min(4, os.cpu_count() or 1), len(jobs))
@@ -146,6 +151,7 @@ void register_functions();
 
     report = {
         "widened_single": args.widened_single,
+        "multi_transfer": args.multi_transfer,
         "sha1": rpx.sha1, "functions": count, "instructions": words,
         "functions_from_symbols": count - sum(p.guessed), "functions_from_analysis": sum(p.guessed),
         "entries_inside_functions": sum(map(len, p.entries.values())),

@@ -29,3 +29,13 @@ selection. Branches, entry labels, calls and partial FPR writes clear the proof.
 Run `python -B tests/oracle/test_widened_single.py -v` with clang++ on PATH
 for synthetic code generation and bit checks. Compare the full oracle and
 replay traces before changing the default.
+
+`--multi-transfer` is a separate, opt-in experiment for `lmw` and `stmw`.
+For a complete main RAM range it checks the address once per instruction
+and marks just the affected pages on a store. Other addresses retain the
+word-by-word path, including partial writes before a fault. The generator
+records `multi_transfer` in `report.json`. Use a separate private build and
+compare against the same inputs with this flag off. Run
+`python -B tests/oracle/test_multi_transfer.py -v` with clang++ on PATH
+for the synthetic differential checks. Full replay agreement and matched
+timings are still required to judge the experiment.

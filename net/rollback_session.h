@@ -156,6 +156,7 @@ class RollbackSession {
   // dropped. Safe from any thread (the sampler's).
   bool send_early_pad(int32_t target, const uint8_t pad[kPadWireSize]);
   bool peer_takes_early_pads() const;
+  bool peer_info_received() const;
   // The Source Port host only, after on_inputs: appends the peer's early inputs to that reply (the
   // native game reads past the fixed 297 bytes when they are there). Unchanged while early inputs
   // are off. on_inputs itself always answers exactly kInputsReplySize bytes.

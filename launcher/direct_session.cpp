@@ -96,6 +96,7 @@ struct Confirmations {
     std::vector<uint8_t> record;
 #ifdef S4_DIRECT_TITLE
     title::Confirmed sink;
+    crypto_blake2b_ctx controls;
 #else
     io::MutedPresenter sink;
 #endif
@@ -103,10 +104,17 @@ struct Confirmations {
     Confirmations() {
         crypto_blake2b_init(&hash, 32);
         crypto_blake2b_init(&delivery, 32);
+#ifdef S4_DIRECT_TITLE
+        crypto_blake2b_init(&controls, 32);
+#endif
     }
 #ifdef S4_DIRECT_TITLE
     void append(const s4net::Completed& frame) {
-        if (!progressing || !sink.accept(frame)) {
+        // Test corrected input only. A predicted remote pad can be empty
+        // while waiting for the other peer. VPAD exposes a single GamePad.
+        const auto a = frame.pads.player[0].kind, b = frame.pads.player[1].kind;
+        if (!progressing || a == os::PadKind::None || b == os::PadKind::None ||
+            (a == os::PadKind::GamePad && b == os::PadKind::GamePad) || !sink.accept(frame)) {
 #else
     void append(DrawCapture& capture, const s4net::Completed& frame) {
         if (!progressing || !capture.output.publish(frame.number, frame.pictures, sink) ||
@@ -129,6 +137,19 @@ struct Confirmations {
         w.u64(sink.drawn);
         w.u64(sink.heard);
         crypto_blake2b_update(&delivery, record.data(), record.size());
+#ifdef S4_DIRECT_TITLE
+        // The negotiated transcript includes the per-session identity.
+        // Separately bind the two fixed-size confirmed pads in seat order
+        // for offline comparisons across fresh, independent sessions.
+        for (const auto& player : frame.pads.player) {
+            host::pad_wire::Bytes bytes{};
+            if (!host::pad_wire::pack(player, bytes)) {
+                progressing = false;
+                return;
+            }
+            crypto_blake2b_update(&controls, bytes.data(), bytes.size());
+        }
+#endif
     }
     static std::string finish(crypto_blake2b_ctx& context) {
         Bytes32 digest;
@@ -182,6 +203,7 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
 #ifdef S4_DIRECT_TITLE
     if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
     d.rules_profile ^= 0x07000000u; // distinct title session domain
+    d.rules_profile |= uint32_t(full_ticks) << 20;
 #else
     if (!image_digest(image, d.content_hash)) return false;
 #endif
@@ -206,6 +228,9 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
         const auto& change = input.changes[i];
         const auto end = i + 1 == input.changes.size() ? frames : input.changes[i+1].frame;
         if (change.player != slot || change.frame >= end || end > frames) return false;
+#ifdef S4_DIRECT_TITLE
+        if (change.pad.kind == os::PadKind::None) return false;
+#endif
         local.resize(size_t(end), change.pad);
     }
     return prepare_title();
@@ -271,6 +296,9 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         std::vector<int64_t> seven;
         seven.reserve(frames);
         int timed = 0, seven_forward = 0;
+        const bool use_hints = !full_ticks;
+#else
+        constexpr bool use_hints = true;
 #endif
         const auto dropped = test_link.dropped, reordered = test_link.reordered;
         const mu_net::FaultPlan faults{1, 150, 0, 450, 3, false};
@@ -348,7 +376,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             next = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
             std::this_thread::sleep_until(next - 10ms);
             session.tick();
-            const bool predict = match.local() < frames && match.can_sample();
+            const bool predict = use_hints && match.local() < frames && match.can_sample();
             if (predict && !report(io::Phase::Early, pad))
                 return fail(6, "Could not send the next provisional sample.");
             std::this_thread::sleep_until(next - 4ms);
@@ -374,6 +402,10 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             return fail(7, "Peers did not agree on the complete input transcript.");
         const auto c = session.counters();
         const auto& r = match.counts();
+#ifdef S4_DIRECT_TITLE
+        if (full_ticks && (sampler.early || sampler.revisions || r.early || c.transport.samples_received))
+            return fail(7, "Unexpected provisional sample in full-tick mode.");
+#endif
         if (!c.checksums_compared || c.checksum_mismatches || c.messages_malformed ||
             c.packets_rejected || c.transport.conflicts || c.transport.gaps)
             return fail(7, "Incomplete checksums or inconsistent input history.");
@@ -385,6 +417,10 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"final_changes\":" << sampler.final_changes
 #ifdef S4_DIRECT_TITLE
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
+              << ",\"early_inputs\":" << (full_ticks ? "false" : "true")
+              << ",\"controls_digest\":\"" << output.finish(output.controls) << "\""
+              << ",\"first_predictions\":" << r.first_predictions << ",\"first_early\":" << r.first_early
+              << ",\"rescued\":" << r.rescued << ",\"introduced\":" << r.introduced
               << ",\"timed_rewinds\":" << timed << ",\"depth7_call_ns\":{\"samples\":" << seven.size()
               << ",\"with_forward\":" << seven_forward << ",\"misses_12ms\":"
               << (seven.end() - std::lower_bound(seven.begin(), seven.end(), 12000000LL))

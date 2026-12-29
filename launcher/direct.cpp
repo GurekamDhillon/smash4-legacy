@@ -72,6 +72,9 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_SESSION
         if (key == "--session" && !session) { session = true; continue; }
         if (key == "--stress" && !sim.stress) { sim.stress = true; continue; }
+#ifdef S4_DIRECT_TITLE
+        if (key == "--full-ticks" && !sim.full_ticks) { sim.full_ticks = true; continue; }
+#endif
         if (key == "--synthetic-pads" && !sim.synthetic_pads) { sim.synthetic_pads = true; continue; }
 #endif
         if (key == "--loopback" || key == "--direct") {
@@ -98,7 +101,10 @@ bool parse_args(int argc, char** argv, Options& opts) {
         }
 #endif
         if (key == "--frames" && !sim.frames) {
-            if (!number(value, sim.frames) || sim.frames < 16 || sim.frames > 10000) return false;
+            if (!number(value, sim.frames) || sim.frames < 16) return false;
+#ifndef S4_DIRECT_TITLE
+            if (sim.frames > 10000) return false;
+#endif
             continue;
         }
         if (key == "--games" && !sim.games) {
@@ -160,13 +166,14 @@ uint64_t micros() {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
 }
 
-bool acknowledge(RollbackSession& session, PeerConnector& link) {
+bool acknowledge(RollbackSession& session, PeerConnector& link, bool use_early) {
     const auto deadline = Clock::now() + 10s;
     while (Clock::now() < deadline) {
         session.tick();
         // INFO follows a verified descriptor on the ordered channel. Require
         // both its receipt and acknowledgement of our own reliable messages.
-        if (session.state() == SessionState::Ready && session.peer_takes_early_pads()) {
+        if (session.state() == SessionState::Ready &&
+            (use_early ? session.peer_takes_early_pads() : session.peer_info_received())) {
             link.flush();
             if (!link.reliable_pending()) return true;
         }
@@ -223,6 +230,9 @@ int run(Options& opts) {
     RollbackSession session;
     SessionOptions config;
     config.pump_thread = false;
+#ifdef S4_DIRECT_TITLE
+    config.early_inputs = !opts.simulation.full_ticks;
+#endif
 #ifdef S4_DIRECT_SESSION
     config.max_games = opts.simulation.games;
     config.time_sync = false;
@@ -252,7 +262,7 @@ int run(Options& opts) {
         return 3;
     }
 
-    if (!acknowledge(session, link)) {
+    if (!acknowledge(session, link, config.early_inputs)) {
 #ifdef S4_DIRECT_SESSION
         // A paused process can receive the peer's BYE while draining setup
         // ACKs after both descriptors matched. Report a local fixture refusal
@@ -283,7 +293,7 @@ int main(int argc, char** argv) {
 #ifdef S4_DIRECT_TITLE
         std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE --script LOCAL "
                    "--frames 16..10000 --games 1 --profile vanilla --slot 0|1 --port N "
-                   "--peer IPv4:port --loopback|--direct [--stress]\n"
+                   "--peer IPv4:port --loopback|--direct [--stress] [--full-ticks]\n"
                    "Muted headless title diagnostic. Stress and Windows XInput require loopback.\n", stderr);
 #elif defined(S4_DIRECT_SESSION)
         std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
