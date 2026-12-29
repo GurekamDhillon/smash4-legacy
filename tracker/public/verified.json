@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T01:00:46.029Z",
+  "updated": "2026-12-29T01:15:29.228Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4349,6 +4349,22 @@
       "id": "vulkan-output",
       "name": "Hero · Recheck integration with Seimy’s rendering update",
       "note": "Combined revision passed 139 driver tests and 2,400 headless graphics output checks. The two-client matrix also passed on this revision. Vulkan presentation and signed target parity in a real match remain open."
+    },
+    {
+      "at": "2026-12-29T01:15:29.228Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "3a3f3a84622601dcc17b4d2754c75e52271ca5e1",
+      "name": "Hero · Measure restore CPU work separately",
+      "note": "The compiled diagnostic captured 60 complete restore and seven-step cycle readings. Both profiled and ordinary synthetic runs matched all 480 reference points each. Real-match timing remains open."
+    },
+    {
+      "at": "2026-12-29T01:15:29.228Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "3a3f3a84622601dcc17b4d2754c75e52271ca5e1",
+      "name": "Hero · Check long rewinds across clean gaps",
+      "note": "All five memory modes restored the expected page ranges across seven deltas and unsaved changes. Ten missed-write controls passed. Page batching gave mixed results in isolation and remains experimental."
     }
   ]
 }
