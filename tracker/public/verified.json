@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T08:32:41.044Z",
+  "updated": "2026-12-29T09:07:11.067Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1049,10 +1049,10 @@
     },
     "live-rollback": {
       "state": "active",
-      "at": "2026-12-27T03:30:38.480Z",
-      "note": "With early reports disabled, the two preview peers used zero samples, rewound 21 times and matched all 72 confirmed rows at 80 ms simulated one way. A full match and observed hit correction on independent machines remain open.",
-      "proof": "tests/rollback/checkpoint_pair.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
+      "at": "2026-12-29T09:07:11.067Z",
+      "note": "The peer records the eight actual phases behind its slowest replay. Reject impossible timing totals and 12 ms ties reported as passes. Four simulated delays matched offline state and output. Full and early replay counts were 15/1, 105/91, 186/174 and 224/216. Independent PCs and a full match remain open.",
+      "proof": "tests/session/title_pair.py",
+      "revision": "ce919104ab81076dacab83c36198b1c032eda875",
       "milestone": "partial"
     },
     "disconnect-recovery": {
@@ -1712,10 +1712,10 @@
       "milestone": "integration"
     },
     "roster-catalog": {
-      "at": "2026-12-29T04:41:05.439Z",
-      "revision": "519e341adaf4444655052419c11e535da763ff2a",
-      "proof": "tools/special_review.py",
-      "note": "Across 28 flagged fighters, four duplicate families have matching fields and one conflicts. 32 missing body scripts have other cues. Both independent weapon links have sound and one has effects. No motion index selected or gameplay approval.",
+      "at": "2026-12-29T09:07:11.067Z",
+      "revision": "ce919104ab81076dacab83c36198b1c032eda875",
+      "proof": "tools/roster_reconcile.py",
+      "note": "All earlier action and outfit counts matched. The audit now rejects borrowed directional throw events and mismatched clip reports. 53 of 54 pummels with a zero field have event evidence. 57 roster slots still need review.",
       "state": "active",
       "milestone": "integration"
     },
@@ -2032,9 +2032,9 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-29T08:32:41.044Z",
-      "note": "Linked 1,034 of 1,044 exact probes across 58 fighters. Found 684 hitbox intervals in 491 scripts. Ten links and 74 signed fields still require review. Live recovery and action timing are unverified.",
-      "revision": "56890a58426aa1a2fb6de5f504c6574f95ef804c",
+      "at": "2026-12-29T09:07:11.067Z",
+      "note": "589 actions have a decoded hit or throw event and none exceeded its clip length. 71 of 74 zero fields have an event. One action is setup only and two have unsupported commands. Ten missing links, first actionable timing and live confirmation remain open.",
+      "revision": "ce919104ab81076dacab83c36198b1c032eda875",
       "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
@@ -5059,6 +5059,30 @@
       "source": "56890a58426aa1a2fb6de5f504c6574f95ef804c",
       "name": "Hero · Correct two-player ledgedashes through the first actionable tick",
       "note": "The simulated host matched every confirmed frame across 24 trials, 48 seven-frame corrections and 2,448 seat samples. Covered staggered drops, both directions, landing lag, dash, regrab and protection expiry. The clock is scripted. Independent fighter timing and live matches remain open."
+    },
+    {
+      "at": "2026-12-29T09:07:11.067Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "ce919104ab81076dacab83c36198b1c032eda875",
+      "name": "Hero · Compare event endpoints with 1,034 animation lengths",
+      "note": "589 actions have a decoded hit or throw event and none exceeded its clip length. 71 of 74 zero fields have an event. One action is setup only and two have unsupported commands. Ten missing links, first actionable timing and live confirmation remain open."
+    },
+    {
+      "at": "2026-12-29T09:07:11.067Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "ce919104ab81076dacab83c36198b1c032eda875",
+      "name": "Hero · Reconcile all 58 slots against signed motion fields",
+      "note": "All earlier action and outfit counts matched. The audit now rejects borrowed directional throw events and mismatched clip reports. 53 of 54 pummels with a zero field have event evidence. 57 roster slots still need review."
+    },
+    {
+      "at": "2026-12-29T09:07:11.067Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "ce919104ab81076dacab83c36198b1c032eda875",
+      "name": "Hero · Trace the slowest full correction on each peer",
+      "note": "The peer records the eight actual phases behind its slowest replay. Reject impossible timing totals and 12 ms ties reported as passes. Four simulated delays matched offline state and output. Full and early replay counts were 15/1, 105/91, 186/174 and 224/216. Independent PCs and a full match remain open."
     }
   ]
 }
