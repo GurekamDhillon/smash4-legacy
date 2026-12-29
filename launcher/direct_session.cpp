@@ -204,6 +204,9 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
     d.rules_profile ^= 0x07000000u; // distinct title session domain
     d.rules_profile |= uint32_t(full_ticks) << 20;
+    // Title sessions always play one game. Bits 17-18 bind both peers
+    // to the same fixed one-way delay without changing zero-delay setup.
+    d.rules_profile |= uint32_t(delay_ms / 40) << 17;
 #else
     if (!image_digest(image, d.content_hash)) return false;
 #endif
@@ -249,7 +252,11 @@ int Simulation::check_input(const SessionDescriptor& agreed) const {
     return 0;
 }
 
-int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link, int slot,
+int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link,
+#ifdef S4_DIRECT_TITLE
+                    const InputDelay& delay,
+#endif
+                    int slot,
                     GameplayProfile profile) const {
     std::ostringstream reply;
 #if defined(S4_TITLE_OUTPUT_TEST)
@@ -405,6 +412,8 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #ifdef S4_DIRECT_TITLE
         if (full_ticks && (sampler.early || sampler.revisions || r.early || c.transport.samples_received))
             return fail(7, "Unexpected provisional sample in full-tick mode.");
+        if (delay_ms && (delay.rejected() || !delay.delivered()))
+            return fail(7, "Input delay simulation failed or did not run.");
 #endif
         if (!c.checksums_compared || c.checksum_mismatches || c.messages_malformed ||
             c.packets_rejected || c.transport.conflicts || c.transport.gaps)
@@ -418,6 +427,8 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #ifdef S4_DIRECT_TITLE
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
               << ",\"early_inputs\":" << (full_ticks ? "false" : "true")
+              << ",\"delay_ms\":" << delay_ms << ",\"delayed_queued\":" << delay.queued()
+              << ",\"delayed_delivered\":" << delay.delivered() << ",\"delayed_peak\":" << delay.peak()
               << ",\"controls_digest\":\"" << output.finish(output.controls) << "\""
               << ",\"first_predictions\":" << r.first_predictions << ",\"first_early\":" << r.first_early
               << ",\"rescued\":" << r.rescued << ",\"introduced\":" << r.introduced

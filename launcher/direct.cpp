@@ -62,6 +62,9 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_SESSION
     bool session = false;
     auto& sim = opts.simulation;
+#ifdef S4_DIRECT_TITLE
+    bool delay_set = false;
+#endif
 #else
     if (argc != 10) return false;
 #endif
@@ -90,6 +93,11 @@ bool parse_args(int argc, char** argv, Options& opts) {
         if (key == "--image" && !sim.image) { sim.image = argv[i]; continue; }
 #ifdef S4_DIRECT_TITLE
         if (key == "--game" && !sim.game_root) { sim.game_root = argv[i]; continue; }
+        if (key == "--delay-ms" && !delay_set) {
+            if (!number(value, sim.delay_ms) || sim.delay_ms > 120 || sim.delay_ms % 40) return false;
+            delay_set = true;
+            continue;
+        }
 #endif
         if (key == "--script" && !sim.script) { sim.script = argv[i]; continue; }
 #ifdef _WIN32
@@ -129,6 +137,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_TITLE_OUTPUT_TEST
     if (!opts.loopback || native) return false;
 #endif
+    if (delay_set && (!opts.loopback || (sim.delay_ms && sim.stress))) return false;
     if (!sim.game_root || opts.profile != GameplayProfile::Vanilla || sim.synthetic_pads ||
         sim.games != 1) return false;
 #endif
@@ -223,7 +232,13 @@ int run(Options& opts) {
     PeerConnector link;
 #ifdef S4_DIRECT_SESSION
     FaultLink test_link(link, {uint32_t(opts.slot + 1)});
+#ifdef S4_DIRECT_TITLE
+    InputDelay delay(link, uint64_t(opts.simulation.delay_ms) * 1000);
+    Link& transport = opts.simulation.delay_ms ? static_cast<Link&>(delay) :
+                      opts.simulation.stress ? static_cast<Link&>(test_link) : link;
+#else
     Link& transport = opts.simulation.stress ? static_cast<Link&>(test_link) : link;
+#endif
 #else
     Link& transport = link;
 #endif
@@ -275,7 +290,11 @@ int run(Options& opts) {
         return 4;
     }
 #ifdef S4_DIRECT_SESSION
-    const int result = opts.simulation.run(session, link, test_link, opts.slot, opts.profile);
+    const int result = opts.simulation.run(session, link, test_link,
+#ifdef S4_DIRECT_TITLE
+                                           delay,
+#endif
+                                           opts.slot, opts.profile);
     if (session.state() == SessionState::Ready) finish_setup(session);
     return result;
 #else
@@ -293,8 +312,8 @@ int main(int argc, char** argv) {
 #ifdef S4_DIRECT_TITLE
         std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE --script LOCAL "
                    "--frames 16..10000 --games 1 --profile vanilla --slot 0|1 --port N "
-                   "--peer IPv4:port --loopback|--direct [--stress] [--full-ticks]\n"
-                   "Muted headless title diagnostic. Stress and Windows XInput require loopback.\n", stderr);
+                   "--peer IPv4:port --loopback|--direct [--stress | --delay-ms 0|40|80|120] [--full-ticks]\n"
+                   "Muted headless title diagnostic. Stress, delay and Windows XInput require loopback.\n", stderr);
 #elif defined(S4_DIRECT_SESSION)
         std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
 #ifdef _WIN32
