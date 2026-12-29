@@ -207,6 +207,10 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
 #ifdef S4_DIRECT_TITLE
     if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
     d.rules_profile ^= 0x07000000u; // distinct title session domain
+    if (gesture_probe) {
+        if (!overlap_input || full_ticks || stress || xinput_port >= 0 || !script) return false;
+        d.rules_profile ^= 0x01000000u; // dedicated scripted provisional-input domain
+    }
     d.rules_profile |= uint32_t(full_ticks) << 20;
     // Title sessions always play one game. Bits 17-18 bind both peers
     // to the same fixed one-way delay without changing zero-delay setup.
@@ -240,6 +244,9 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
 #endif
         local.resize(size_t(end), change.pad);
     }
+#ifdef S4_DIRECT_TITLE
+    if (gesture_probe && !io::GestureInput(local).valid()) return false;
+#endif
     return prepare_title();
 }
 
@@ -292,6 +299,10 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         io::ScriptInput script_input(local);
         io::SyntheticInput synthetic(slot);
         io::InputProvider* provider = &script_input;
+#ifdef S4_DIRECT_TITLE
+        io::GestureInput gesture_input(local);
+        if (gesture_probe) provider = &gesture_input;
+#endif
         if (synthetic_pads) provider = &synthetic;
 #ifdef _WIN32
         // No reads until the peers agree, validate the fixture and start the
@@ -511,6 +522,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"revisions\":" << sampler.revisions << ",\"revised_changes\":" << sampler.revised_changes
               << ",\"final_changes\":" << sampler.final_changes
 #ifdef S4_DIRECT_TITLE
+              << ",\"gesture_probe\":" << (gesture_probe ? "true" : "false")
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
               << ",\"early_inputs\":" << (full_ticks ? "false" : "true")
               << ",\"delay_ms\":" << delay_ms << ",\"delayed_queued\":" << delay.queued()
@@ -544,6 +556,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             }
             reply << ']';
         }
+        const auto& lead = c.transport.sample_lead;
+        reply << ",\"sample_lead\":{\"earlier\":" << lead.earlier
+              << ",\"same_poll\":" << lead.same_poll << ",\"clock_errors\":" << lead.clock_errors
+              << ",\"max_us\":" << lead.max_us << ",\"gestures\":" << lead.gestures
+              << ",\"first_target\":" << lead.first_target << ",\"press_us\":" << lead.press_us
+              << ",\"turn_us\":" << lead.turn_us << "}";
         reply << ",\"depth7_call_ns\":";
         distribution(seven, true);
         reply << ",\"depth7_replay_ns\":";

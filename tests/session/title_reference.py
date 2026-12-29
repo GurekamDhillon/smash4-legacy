@@ -32,13 +32,23 @@ def packed(fields):
     return value.to_bytes(8, "little")
 
 
-def controls(recording, frames):
+def controls(recording, frames, *, gesture=False):
     with TemporaryDirectory() as folder:
         seats = title_pair.split_recording(recording, frames, Path(folder))
         changes = []
         for seat in seats:
             rows = map(str.split, seat.read_text().splitlines()[1:])
-            changes.append({int(row[0]): packed(row[2:]) for row in rows})
+            final = {int(row[0]): row[2:] for row in rows}
+            if gesture:
+                stride = min(80, (frames - 1) // 3)
+                for i in (3, 2, 1):
+                    target = frames - stride*i
+                    before = final[max(t for t in final if t < target)]
+                    current = final.get(target, before)
+                    check(before[0] == current[0] and
+                          all("x" not in pad[1].split("+") for pad in (before, current)),
+                          "gesture needs X released on one connected device")
+            changes.append({t: packed(fields) for t, fields in final.items()})
     h = hashlib.blake2b(digest_size=32)
     last = [b"", b""]
     for tick in range(frames):
@@ -55,6 +65,9 @@ def checked_runs(receipt, frames):
     check(type(overlap) is bool, "invalid capture mode")
     check(type(stress) is bool, "invalid stress flag")
     matrix = "runs" in receipt
+    gesture = receipt.get("gesture_probe", False)
+    check(type(gesture) is bool and (not gesture or (overlap and not stress and not matrix)),
+          "invalid gesture mode")
     if matrix:
         check(not stress and not {"baseline", "peers", "comparison", "delay_ms"}.intersection(receipt),
               "mixed or stressed delay matrix")
@@ -74,17 +87,17 @@ def checked_runs(receipt, frames):
             baseline = run["baseline"]
             for pair, full in ((baseline, True), (early, False)):
                 games = title_pair.validate(pair, frames, "headless-title", full, delay,
-                                            stress=stress, overlap=overlap and not full)
+                                            stress=stress, overlap=overlap and not full, gesture=gesture and not full)
                 yield delay, full, games
             # Recompute from each raw pair. JSON comparison also rejects e.g.
             # true in place of a count of one, unlike Python dict equality.
-            calculated = title_pair.compare(baseline, early, stress=stress, overlap=overlap)
+            calculated = title_pair.compare(baseline, early, stress=stress, overlap=overlap, gesture=gesture)
             check(json.dumps(run["comparison"], sort_keys=True) == json.dumps(calculated, sort_keys=True),
                   "comparison summary disagrees with receipts")
         else:
             full = early[0]["games"][0]["early_inputs"] is False
             yield delay, full, title_pair.validate(early, frames, "headless-title", full, delay,
-                                                   stress=stress, overlap=overlap)
+                                                   stress=stress, overlap=overlap, gesture=gesture)
 
 
 def replay_ranges(games, fight):
@@ -105,7 +118,7 @@ def review(receipt, trace, recording, revision, frames, fight):
     meta, rows = verify.read_trace(trace, 0, frames, 0, boot_until=fight-1)
     check(re.fullmatch("[0-9a-f]{40}", revision) and meta["revision"] == revision and
           meta["system_functions_missing"] == "0", "wrong reference build or unresolved services")
-    pads = controls(recording, frames)
+    pads = controls(recording, frames, gesture=receipt.get("gesture_probe", False))
     records = [s for line in recording.read_text(encoding="utf8").splitlines()
                if (s := line.partition("#")[0].strip())]
     check(review_seats.script_id(records) == meta["script"], "reference recording differs")
@@ -116,6 +129,8 @@ def review(receipt, trace, recording, revision, frames, fight):
                   swaps=swaps, gameplay_accepted=False)
     if receipt.get("overlap_input"):
         result["overlap_input"] = True
+    if receipt.get("gesture_probe"):
+        result["gesture_probe"] = True
     modes = []
     located = "depth7_windows" in pairs[0][2][0]
     for delay, full, games in pairs:

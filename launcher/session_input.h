@@ -24,6 +24,37 @@ public:
     }
 };
 
+// Loopback diagnostic only. Change exactly three pairs of provisional
+// samples at the tail of a recording. Always commit the original sample.
+class GestureInput final : public InputProvider {
+    std::span<const os::Pad> script;
+    bool target(size_t frame) const {
+        const auto stride = script.size() > 240 ? size_t(80) : (script.size() - 1) / 3;
+        const auto left = script.size() - frame;
+        return left == stride || left == stride * 2 || left == stride * 3;
+    }
+public:
+    explicit GestureInput(std::span<const os::Pad> frames) : script(frames) {}
+    bool valid() const {
+        if (script.size() < 16) return false;
+        for (size_t i = 1; i < script.size(); ++i) {
+            if (!target(i)) continue;
+            if (script[i].kind == os::PadKind::None || script[i].kind != script[i-1].kind ||
+                ((script[i-1].buttons | script[i].buttons) & os::PAD_X)) return false;
+        }
+        return true;
+    }
+    bool sample(int frame, Phase phase, os::Pad& result) override {
+        if (frame < 0 || size_t(frame) >= script.size()) return false;
+        result = script[frame];
+        if (phase != Phase::Commit && target(frame)) {
+            result.buttons |= os::PAD_X;
+            result.left_x = phase == Phase::Early ? .90f : -.90f;
+        }
+        return true;
+    }
+};
+
 // A deterministic source for testing a controller that changes between polls.
 // The final positions match simulated_script in client.py. Earlier samples
 // can still see the previous position, including after an initial revision.

@@ -90,7 +90,18 @@ constexpr int kTimeSyncSamples = 30;
 constexpr int kPadRing = 256;                 // frames of pads kept each way
 constexpr int kMaxRemoteLead = 200;           // frames past our finalized frame a peer may commit
 
+// Local poll times only. No controller contents or timestamps are added
+// to the wire. A retained sample is counted once, at the first real COMMIT
+// for that same target, and only if still available for prediction.
+struct SampleLead {
+  uint64_t earlier = 0, same_poll = 0, clock_errors = 0;
+  uint64_t max_us = 0, gestures = 0;
+  int32_t first_target = 0;
+  uint64_t press_us = 0, turn_us = 0;  // leads relative to that COMMIT
+};
+
 struct TransportStats {
+  SampleLead sample_lead;
   uint64_t commits_sent = 0, commits_received = 0;
   uint64_t acks_sent = 0, acks_received = 0;
   uint64_t malformed = 0;          // wrong length, impossible frame numbers, unknown type
@@ -167,6 +178,7 @@ class InputTransport {
   static int index(int32_t frame) { return (int)((uint32_t)frame % kPadRing); }
   bool on_commit(Reader& r, size_t size, uint64_t now_us, std::vector<uint8_t>& reply);
 
+  void measure_sample(int32_t target, const uint8_t* pad, uint64_t now_us, bool adjacent);
   Slot local_[kPadRing], remote_[kPadRing];
   int32_t frame_us_ = 16683;
   int32_t base_ = 0;

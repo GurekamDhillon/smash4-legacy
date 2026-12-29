@@ -17,6 +17,11 @@ struct Entry {
   int32_t target = 0;
   uint8_t pad[kPadBytes] = {};
   uint32_t revision = 0;
+  // Receiver-local only. Retire these with the prediction itself on
+  // eviction, target retreat, disable, confirmation or trust cutoff.
+  uint64_t seen_us = 0, prior_us = 0;
+  uint8_t prior[kPadBytes] = {};
+  bool ordered_pair = false;
 };
 
 constexpr uint32_t kTrustPoints = 15, kTrustDrainFrames = 200, kTrustButtonCost = 3, kTrustAnalogCost = 1;
@@ -48,7 +53,7 @@ class Buffer {
   // no longer predict the button held. What it said later about an earlier frame also replaces what it
   // had said before about frames after it (a skipped frame moves the target back). Returns false when
   // the pad was already out of date.
-  bool add(int32_t target, const uint8_t pad[kPadBytes], uint32_t revision = 0) {
+  bool add(int32_t target, const uint8_t pad[kPadBytes], uint32_t revision = 0, uint64_t now_us = 0) {
     if (ignored_) return true;
     if (revision) {
       if (spent_ && !newer(revision, spent_)) return false;   // older than a pad for a frame already confirmed
@@ -58,7 +63,14 @@ class Buffer {
         return e.revision && e.target > target && newer(revision, e.revision); }), entries_.end());
     }
     for (Entry& e : entries_) {
-      if (e.target == target) { std::memcpy(e.pad, pad, kPadBytes); e.revision = revision; return true; }
+      if (e.target != target) continue;
+      e.ordered_pair = e.revision && revision && now_us > e.seen_us;
+      e.prior_us = e.seen_us;
+      std::memcpy(e.prior, e.pad, kPadBytes);
+      e.seen_us = now_us;
+      std::memcpy(e.pad, pad, kPadBytes);
+      e.revision = revision;
+      return true;
     }
     if ((int)entries_.size() >= kMaxEntries) {
       if (target < entries_.front().target) return false;
@@ -68,6 +80,7 @@ class Buffer {
     while (at > 0 && entries_[at - 1].target > target) --at;
     Entry e;
     e.target = target;
+    e.seen_us = now_us;
     e.revision = revision;
     std::memcpy(e.pad, pad, kPadBytes);
     entries_.insert(entries_.begin() + (std::ptrdiff_t)at, e);

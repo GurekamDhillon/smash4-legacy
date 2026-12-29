@@ -12,6 +12,13 @@ from test_title_pair import reports
 
 
 class TitleReference(unittest.TestCase):
+    def test_gesture_recording_requires_released_button_and_stable_kind(self):
+        self.assertEqual(ref.controls(self.recording, 60), ref.controls(self.recording, 60, gesture=True))
+        for row in ("21 2 pro a+x", "22 1 gamepad x", "41 2 gamecube none"):
+            self.recording.write_text("\n".join(self.script + [row + " 0 0 0 0 0 0"]))
+            with self.subTest(row=row), self.assertRaisesRegex(RuntimeError, "gesture needs"):
+                ref.controls(self.recording, 60, gesture=True)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -30,7 +30,7 @@ ROLES = {
              "Verify the release through stalled reconnects and profile seven corrections. Own seeded stage restore, replay and compatibility in modes.",
              "Consume Seimy’s confirmed surfaces and Peace’s presentation models. Keep Vanilla isolated."),
     "seimy": ("Vulkan renderer, swapchain, visual evidence and pacing",
-              "Rebase #78 and verify restores. Compare CPU and Vulkan through rematch, then measure over 120 distinct FPS on your PC at stock game speed.",
+              "Rebase #78. Test the shared-page texture change in docs/agents/SEIMY.md and verify restores. Compare CPU and Vulkan through rematch, then measure over 120 distinct FPS on your PC at stock game speed.",
               "Use Peace’s screen layers and Hero’s restore observer. Leave rollback and the launcher to Hero."),
     "peace": ("Menus, outfits, settings, accessibility and mode controls",
               "Test stage selection, friendlies rotation and practice controls through preview, including P2 reconnect and settings persistence.",
