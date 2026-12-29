@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T13:08:20.095Z",
+  "updated": "2026-12-29T13:28:49.469Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -582,8 +582,8 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T13:08:20.095Z",
-      "note": "The new CPU option passed 4,752 differential cases. All 960 tracked-memory reference checks agreed in the first two local sweeps. The median restore plus seven steps was 74.23 ms on the control and 71.85 ms on the candidate. All 120 missed 12 ms. The candidate had a slower maximum. Keep it off while checking the reverse order.",
+      "at": "2026-12-29T13:28:49.469Z",
+      "note": "All 1,920 reference points plus 96 independent verification points matched on the full title. Candidate won 84 of 120 comparisons for restore plus seven steps. Median change -4.636%, p95 15.764%, maximum 36.626%. 240/240 missed 12 ms. Diagnostic only. Default unchanged.",
       "revision": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
       "proof": "tests/rollback/PROFILING.md",
       "milestone": "partial"
@@ -1082,10 +1082,10 @@
     },
     "live-rollback": {
       "state": "active",
-      "at": "2026-12-29T12:48:20.913Z",
-      "note": "One full-title loopback run per mode at 120 ms one way. Frames replayed with early input disabled, ordinary polling and worker polling were 883, 840, 817. Of 171 seven-frame corrections including state checks, 171 missed 12 ms. Samples include boot and menus. No live remote hit approval.",
-      "proof": "launcher/direct_session.cpp",
-      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "at": "2026-12-29T13:28:49.469Z",
+      "note": "Full ticks, serial and worker had 37, 43, 22 seven-frame corrections during 360 active ticks. Median restore plus replay including checks was 122.58, 114.57, 114.72 ms respectively. All 102 crossed 12 ms by the first replay step. Two local scripted peers at 120 ms one way. No hit or remote match approval.",
+      "proof": "tests/session/compare_combat.py",
+      "revision": "6c19d68ce462a9a5bc7001acac4e282546f90414",
       "milestone": "partial"
     },
     "disconnect-recovery": {
@@ -1762,8 +1762,8 @@
     },
     "online-40ms": {
       "state": "active",
-      "at": "2026-12-29T13:08:20.095Z",
-      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks and worker hints replayed 491, 366 frames. Seven-step corrections including loading were 5, 0 respectively. One trial each, external match still open.",
+      "at": "2026-12-29T13:28:49.469Z",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks, serial hints and worker hints replayed 491, 507, 366 frames. Seven-step corrections including loading were 5, 12, 0 respectively. One trial each, external match still open.",
       "proof": "launcher/direct_session.cpp",
       "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
       "milestone": "partial"
@@ -1778,10 +1778,10 @@
     },
     "online-120ms": {
       "state": "active",
-      "at": "2026-12-29T12:48:20.913Z",
-      "note": "Fixed a 256-packet queue overflow at 120 ms one way by spacing unchanged stalled retries. Three full-title loopback pairs now match offline through all 3,126 frames per peer. Highest queue depth 104/256. Still need a complete match between independent PCs.",
-      "proof": "launcher/direct_session.cpp",
-      "revision": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "at": "2026-12-29T13:28:49.469Z",
+      "note": "Each of six peers confirmed all 3,360 frames against the independent run. Full ticks, serial and worker replayed 1735, 1576, 1524 frames over the full recording. Worker hints corrected 98 initial predictions and made 5 worse. One trial per mode, one PC. Independent PC match still open.",
+      "proof": "tests/session/compare_combat.py",
+      "revision": "6c19d68ce462a9a5bc7001acac4e282546f90414",
       "milestone": "partial"
     },
     "rewind-output": {
@@ -5428,6 +5428,54 @@
       "source": "902a816c5b9e746741f693cc3cc15b55f7dcb49f",
       "name": "Hero · Separate combat corrections from menu and loading times",
       "note": "New scripted peers record timing boundaries for each seven-step correction. Recompute summaries from individual intervals and separate windows that cross into combat. Older runs have no reliable frame labels. 58 session tests passed. Awaiting a new in-match sample."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "6c19d68ce462a9a5bc7001acac4e282546f90414",
+      "name": "Hero · Measure only corrections during combat",
+      "note": "Full ticks, serial and worker had 37, 43, 22 seven-frame corrections during 360 active ticks. Median restore plus replay including checks was 122.58, 114.57, 114.72 ms respectively. All 102 crossed 12 ms by the first replay step. Two local scripted peers at 120 ms one way. No hit or remote match approval."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "online-120ms",
+      "author": "Hero",
+      "source": "6c19d68ce462a9a5bc7001acac4e282546f90414",
+      "name": "Hero · Compare three input modes on one combat recording",
+      "note": "Each of six peers confirmed all 3,360 frames against the independent run. Full ticks, serial and worker replayed 1735, 1576, 1524 frames over the full recording. Worker hints corrected 98 initial predictions and made 5 worse. One trial per mode, one PC. Independent PC match still open."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "6c19d68ce462a9a5bc7001acac4e282546f90414",
+      "name": "Hero · Match 360 more active ticks against an uninterrupted run",
+      "note": "Two 3,360-frame traces agreed. Six offscreen samples show the clock advancing and both fighters acting. Both remained at zero damage in the captures. CPU preview skipped effects and had overbright flashes. No hit, stock loss, visible performance or hardware approval."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "online-40ms",
+      "author": "Hero",
+      "source": "e327e0bf895b6073d9246d9f783eaaf9e92081d5",
+      "name": "Hero · Check three modes on the full title at 40 ms one way",
+      "note": "Two muted peers on one PC matched an independent run for 3,126 confirmed frames per peer in each mode. Full ticks, serial hints and worker hints replayed 491, 507, 366 frames. Seven-step corrections including loading were 5, 12, 0 respectively. One trial each, external match still open."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "distribution-privacy",
+      "author": "Hero",
+      "source": "c95581ec8fe38ff41ca96c720b5a5e990c7656ef",
+      "name": "Hero · Require complete notices from the reviewed source",
+      "note": "Checked 640 source files at 5a15079 twice and matched all five notices. Candidate checks now require the archived credits and license plus all three dependency notices. 54 release tests passed. Final candidate and independent approvals remain open."
+    },
+    {
+      "at": "2026-12-29T13:28:49.469Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
+      "name": "Hero · Compare paired transfers with tracked memory",
+      "note": "All 1,920 reference points plus 96 independent verification points matched on the full title. Candidate won 84 of 120 comparisons for restore plus seven steps. Median change -4.636%, p95 15.764%, maximum 36.626%. 240/240 missed 12 ms. Diagnostic only. Default unchanged."
     }
   ]
 }
