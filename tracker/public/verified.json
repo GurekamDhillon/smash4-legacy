@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T02:59:34.889Z",
+  "updated": "2026-12-29T03:24:28.717Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -659,19 +659,19 @@
     },
     "fighter-select": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
-      "proof": "tests/presentation/preview.cpp",
-      "milestone": "fixture",
-      "note": "PR #26 companion tests covered independent player panels, reconnects, team layers, slot ordering and missing portraits. In-game fighter selection and visual comparison still need verification."
+      "at": "2026-12-29T03:24:28.717Z",
+      "revision": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "proof": "tests/host/menu_bridge.cpp",
+      "milestone": "integration",
+      "note": "Peace's menu and Hero's host checked simulated fighter and outfit selection, reconnect and launch IDs. Cemu portraits, slot order, cursors and physical controls remain open."
     },
     "stage-select": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
-      "proof": "tests/presentation/screens.cpp",
-      "milestone": "fixture",
-      "note": "PR #26 companion tests exercised the 45-entry grid, focus, hidden stages and preview changes. Stage loading and visual comparisons remain open."
+      "at": "2026-12-29T03:24:28.717Z",
+      "revision": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "proof": "tests/host/menu_bridge.cpp",
+      "milestone": "integration",
+      "note": "The host resolved the preview into stage 301, alternate 7 and seed 27. Simulated navigation rejected invalid variants and returned to fighter selection. A Cemu screen comparison remains open."
     },
     "driver-traces": {
       "state": "pass",
@@ -4494,6 +4494,46 @@
       "source": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
       "name": "Hero · Pair graphics state with network restores",
       "note": "The simulated session passed 8 graphics and 8 headless corrections, caught 4 failed restores and 4 transient desyncs. Actual Vulkan output and match speed remain open."
+    },
+    {
+      "at": "2026-12-29T03:24:28.717Z",
+      "id": "fighter-select",
+      "author": "Hero",
+      "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "name": "Hero · Verify controller selections across the menu and host",
+      "note": "Peace's menu and Hero's host checked simulated fighter and outfit selection, reconnect and launch IDs. Cemu portraits, slot order, cursors and physical controls remain open."
+    },
+    {
+      "at": "2026-12-29T03:24:28.717Z",
+      "id": "stage-select",
+      "author": "Hero",
+      "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "name": "Hero · Carry stage variants into a session",
+      "note": "The host resolved the preview into stage 301, alternate 7 and seed 27. Simulated navigation rejected invalid variants and returned to fighter selection. A Cemu screen comparison remains open."
+    },
+    {
+      "at": "2026-12-29T03:24:28.717Z",
+      "id": "te-replays",
+      "author": "Hero",
+      "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "name": "Hero · Check the catalog before replaying",
+      "note": "Replay settings v2 reject changed catalogs and incompatible v1 settings. The two-seat test retained a recording after exhausting temporary slots and saved it on retry."
+    },
+    {
+      "at": "2026-12-29T03:24:28.717Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "name": "Hero · Skip hidden draws and verify recovery",
+      "note": "Simulated seven-frame correction plus one new frame used eight paired saves, down from fourteen. A forced redraw rebuilt nine frames without duplicating audio or feedback. Confirmed output stopped on render failure or a divergent reconstruction."
+    },
+    {
+      "at": "2026-12-29T03:24:28.717Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
+      "name": "Hero · Measure seven simulation steps",
+      "note": "One instrumented partial checkpoint run matched 480 reference points. Restore and seven steps missed 12 ms on 60 of 60 corrections. Median 58.01 ms, maximum 101.10 ms. This is a diagnostic on an incomplete title."
     }
   ]
 }

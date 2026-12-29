@@ -126,15 +126,24 @@ def probe(script):
     return signature(script) == "paired"
 
 
-def flag13_commands(script):
+def flag13_commands(script, *, diagnostic=None):
     """One-based script timers at actual flag instructions, or None for an
-    unsupported body. Never treat a trailing timer or Script_End as a clear."""
+    unsupported body. Never treat a trailing timer or Script_End as a clear.
+    Record a known prefix only at an unsupported opcode. Never resume parsing
+    after that point or use the prefix to classify the complete script."""
+    if diagnostic is not None:
+        diagnostic.clear()
     offset, timer = 0, 1
     events = []
     while offset + 4 <= len(script):
         op, = struct.unpack_from(">I", script, offset)
         size = 4 * LINEAR.get(op, 0)
-        if not size or offset + size > len(script):
+        if not size:
+            if diagnostic is not None:
+                diagnostic.update(stop_word=offset // 4, unsupported_opcode=f"{op:08x}",
+                                  prefix_events=events)
+            return None
+        if offset + size > len(script):
             return None
         if op == END:
             return events if offset + size == len(script) else None
@@ -220,9 +229,13 @@ def audit_fighter(dump, actor, refs, row, zss):
                 need((attack, landing) == zss.indices[side], "ZSS pair disagreement")
                 for index, linked in ((attack, fields), (landing, landing_fields)):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
+            diagnostic = {}
+            commands13 = flag13_commands(script, diagnostic=diagnostic)
+            if diagnostic:
+                move["flag13_incomplete"] = diagnostic
             move.update(attack=attack, landing=landing, landing_script=extra is not None,
                         landing_flag13_signature=landing_flag,
-                        flag13_commands=flag13_commands(script),
+                        flag13_commands=commands13,
                         flag13_set_then_clear_signature=flag == "paired", flag13_signature=flag,
                         native_landing_lag=native[n],
                         attack_field_2=fields[2], attack_timing_review=fields[2] <= 0)
@@ -241,6 +254,7 @@ def summarize(rows):
     review = [m for m in good if m["attack_timing_review"] or not m["flag13_set_then_clear_signature"]]
     return dict(fighters=len(rows), linked=len(good), missing_links=5*len(rows)-len(good),
                 linear_attacks=sum(m.get("flag13_commands") is not None for m in good),
+                partial_flag_traces=sum(bool(m.get("flag13_incomplete", {}).get("prefix_events")) for m in good),
                 actions_for_review=len(review),
                 review_landing_absent=sum(m["landing_flag13_signature"] == "absent" for m in review),
                 review_landing_no_markers=sum(m["landing_flag13_signature"] == "neither" for m in review),

@@ -44,12 +44,13 @@ class DriverMatch {
     struct ControlFrame {
         int number = -1;
         gameplay::Controls state{};
+        std::optional<gameplay::Effects> effects;
     };
     // A correction can replay seven frames and add one new frame. Retain
-    // their predecessor as well, including edges already consumed in it.
+    // two more control states for a redraw starting at their predecessor.
     // Vanilla hands the canonical pads straight to the stock guest. No Legacy
     // edge tracking, automatic landing reduction or gameplay callbacks run.
-    std::optional<std::array<ControlFrame, horizon + 2>> controls;
+    std::optional<std::array<ControlFrame, horizon + 3>> controls;
     uint32_t last_check = 0;
     std::array<uint32_t, horizon + 1> confirmed_checks{};
     int submitted = 0, advertised = 0;
@@ -170,7 +171,10 @@ public:
     // A display tick can cover several different fighter states.
     template<class Observe, class Play, class Actions, class Hitlag>
     bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag) {
-        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state, uint32_t& digest) {
+        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
+                           uint32_t& digest, ControlFrame& saved, bool rebuilding) {
+            if (rebuilding && saved.effects) return false;
+            saved.effects.reset();
             state.push(pads, hitlag(n));
             digest = actions(n, state);
             return true;
@@ -184,8 +188,18 @@ public:
     bool advance_with_events(const os::Pad* pad, Observe observe, Play play,
                              host::LandingFeedback<DriverMatch>& feedback, Read read, Apply apply) {
         if (!controls || !feedback.belongs_to(*this)) return false;
-        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state, uint32_t& digest) {
-            return feedback.prepare(n, pads, state, read, apply, digest);
+        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
+                           uint32_t& digest, ControlFrame& saved, bool rebuilding) {
+            // Reapply the original guest writes without reading fresh events,
+            // advancing the adapter or replacing an already published tint.
+            if (rebuilding) return saved.effects &&
+                apply(n, std::as_const(saved.state), std::as_const(*saved.effects), digest);
+            auto remember = [&](int frame, const gameplay::Controls& pushed,
+                                const gameplay::Effects& effects, uint32_t& result) {
+                saved.effects = effects;
+                return apply(frame, pushed, effects, result);
+            };
+            return feedback.prepare(n, pads, state, read, remember, digest);
         };
         return advance_prepared(pad, observe, play, prepare);
     }
@@ -217,7 +231,7 @@ private:
             auto& current = history[n % history.size()];
             current.number = n;
             current.state = before.state;
-            return prepare(n, pads, current.state, applied);
+            return prepare(n, pads, current.state, applied, current, false);
         };
         auto record = [&](int n) {
             if (!audio.finish()) ready = false;
@@ -230,7 +244,25 @@ private:
             confirmed_checks[n - advertised - 1] = last_check = frame.check();
             observe(frame);
         };
-        if (!peer.tick(inputs, begin, record, publish)) ready = false;
+        auto rebuild = [&](int n, auto step) {
+            const auto& original = frames[n % frames.size()];
+            if (!ready || original.number != n) return false;
+            return audio.discard_step([&] {
+                if (controls) {
+                    auto& history = *controls;
+                    const auto& before = history[(n - 1) % history.size()];
+                    auto& current = history[n % history.size()];
+                    if (before.number != n - 1 || current.number != n) return false;
+                    auto state = before.state;
+                    uint32_t digest = 0;
+                    if (!prepare(n, original.pads, state, digest, current, true) ||
+                        digest != original.actions) return false;
+                }
+                return step(original.pads) && driver::pictures() == original.pictures &&
+                       driver::hashes() == original.hashes;
+            });
+        };
+        if (!peer.tick(inputs, begin, record, publish, rebuild)) ready = false;
         if (device && can_sample()) device->resume(sender());
         return ready;
     }

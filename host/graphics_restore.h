@@ -10,9 +10,8 @@
 #include <utility>
 
 namespace host {
-// Bridge is gfx::DrawBridge or a test double. The adapter pairs checkpoint
-// state only. The caller still chains the driver's digest sink, chooses
-// follow vs submit, and presents only after checking needs_redraw().
+// Bridge is gfx::DrawBridge or a test double. The host attaches the bridge
+// after driver startup and keeps it attached for the entire match.
 template<class Bridge, std::size_t Capacity = 256>
 class GraphicsRestore {
     static_assert(Capacity > 0);
@@ -27,8 +26,13 @@ class GraphicsRestore {
     std::array<Range, Capacity> ranges;
     std::size_t count = 0;
     uint64_t carried = 0;
-    bool failed = false, full = false, watching = false;
-    bool bridge_failed() const { return bridge.stream_error() || bridge.render_error(); }
+    bool failed = false, full = false, watching = false, claimed = false;
+    bool bridge_failed() const {
+        if constexpr (requires { bridge.attached(); }) {
+            if (claimed && !bridge.attached()) return true;
+        }
+        return bridge.stream_error() || bridge.render_error();
+    }
 
     static void collect(void* user, uint32_t at, uint32_t bytes) noexcept {
         auto& self = *static_cast<GraphicsRestore*>(user);
@@ -50,6 +54,26 @@ public:
     explicit GraphicsRestore(Bridge& b) : bridge(b) {}
     GraphicsRestore(const GraphicsRestore&) = delete;
     GraphicsRestore& operator=(const GraphicsRestore&) = delete;
+
+    bool claim() {
+        if (claimed || !history.empty() || !bridge.attached() || needs_redraw()) return false;
+        claimed = true;
+        return true;
+    }
+
+    // Only the hidden frames of a correction may omit drawing. Even the
+    // final submit can fail, so validate the sink before publishing anything.
+    bool step(const driver::Pads& pads, bool hidden) {
+        if (!claimed || failed || bridge_failed() || !bridge.hidden_replay(hidden)) return stop();
+        try {
+            const auto result = driver::step(pads);
+            if (!bridge.hidden_replay(false) || result != driver::Step::Done || bridge_failed()) return stop();
+            return true;
+        } catch (...) {
+            bridge.hidden_replay(false);
+            return stop();
+        }
+    }
 
     // Use absolute driver frames (wire n starts at origin + n - 1).
     bool capture(uint64_t frame) {

@@ -37,16 +37,35 @@ struct State {
     driver::Hashes hashes() const { return {score,tick,score+tick,score*3u}; }
 };
 State guest;
-std::array<State,end> saved;
+std::array<State,2*end> saved;
 int restores, steps, captures;
 bool paired;
+enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached };
+struct Bridge;
+Bridge* renderer;
 struct Bridge {
     struct Scan {
         struct Range { uint32_t at, bytes; };
-        uint64_t carried() const { return 0; }
+        uint64_t stale = 0;
+        uint64_t carried() const { return stale; }
     } screen;
     using Moment = State;
-    bool fail = false, broken = false;
+    Fault fault{};
+    bool hidden = false, broken = false, attached_now = true;
+    bool attached() const { return attached_now; }
+    bool hidden_replay(bool on) { hidden = on; return attached(); }
+    int followed = 0, drawn = 0;
+    void render() {
+        if (hidden) ++followed;
+        else ++drawn;
+        if ((fault == Fault::Hidden && steps == 9) || (fault == Fault::Submit && steps == 15))
+            broken = true;
+        if (guest.tick == origin + 16 && (rollbacks == 2 || fault == Fault::Persistent))
+            ++screen.stale;
+        if (guest.tick == origin + 9 && rollbacks == 1 && fault == Fault::Late) ++screen.stale;
+        if (fault == Fault::Divergence && rollbacks == 3 && guest.tick == origin + 8)
+            ++guest.score;
+    }
     int moments = 0, rollbacks = 0;
     const Scan& scan() const { return screen; }
     const char* stream_error() const { return broken ? "test" : nullptr; }
@@ -55,10 +74,10 @@ struct Bridge {
     void back_to(const Moment&) { CHECK(false); }
     void back_to(const Moment& m, const Scan::Range* ranges, size_t count) {
         CHECK(count == 1 && ranges[0].at == ppc::MEM1_BASE && ranges[0].bytes == 4096);
-        CHECK(m.tick == origin && m.tick == guest.tick && m.score == guest.score);
-        CHECK(steps == 7 && restores == 1);
+        CHECK(m.tick == guest.tick && m.score == guest.score);
+        CHECK(restores == rollbacks+1);
         ++rollbacks;
-        broken = fail;
+        broken = fault == Fault::Restore;
     }
 };
 os::Pad sample(int slot,int n) {
@@ -80,13 +99,17 @@ uint32_t pictures() { return uint32_t(frame()/2); }
 void capture() {
     // Seven original checkpoints plus the forward step. No intermediate
     // recaptures when all seven inputs have just become authoritative.
-    CHECK(frame() == origin + unsigned(captures - (paired && restores ? 6 : 0)));
+    CHECK(frame() < origin + saved.size());
     saved.at(size_t(frame()-origin)) = guest;
     ++captures;
 }
 bool restore(uint64_t n) {
-    CHECK(n == origin && frame() == origin+7 && saved[0].tick == n);
-    guest = saved[0];
+    CHECK((restores==0 && n==origin && frame()==origin+7) ||
+          (restores==1 && n==origin+7 && frame()==origin+9) ||
+          (restores==1 && n==origin+8 && frame()==origin+15) ||
+          (restores==2 && n==origin+7 && frame()==origin+16));
+    guest = saved.at(n-origin);
+    CHECK(guest.tick == n);
     ++restores;
     return true;
 }
@@ -99,6 +122,7 @@ Step step(const Pads& pads) {
     ++steps;
     ++guest.tick;
     guest.score += value(pads.player[0],pads.player[1]);
+    if (paired) renderer->render();
     int16_t block[sound::PAIRS*2]{int16_t(guest.score)};
     sound::sink(sound::TV,block);
     return Step::Done;
@@ -106,7 +130,8 @@ Step step(const Pads& pads) {
 }
 
 namespace {
-void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=false,bool fail=false) {
+void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=false,Fault fault=Fault::None,
+         bool events=false) {
     paired = graphics;
     Wire wires[2];
     RollbackSession sessions[2];
@@ -141,7 +166,8 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         const Match::TrialCheckpoint pin{digest(remote.descriptor()),game,origin,
                                           uint32_t(origin/2),State{}.hashes()};
         Bridge bridge;
-        bridge.fail = fail;
+        bridge.fault = fault;
+        renderer = &bridge;
         host::GraphicsRestore pair(bridge);
         auto m = std::make_unique<Match>(local,seat);
         CHECK(!m->bind_graphics(pair));
@@ -166,12 +192,31 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         }
         guest = {};
         CHECK(m->start_trial(pin) && !m->start_trial(pin));
-        if (paired) CHECK(m->bind_graphics(pair) && !m->bind_graphics(pair));
-        int shown=0, audio=0, callbacks=0;
+        if (paired) {
+            bridge.attached_now = false;
+            CHECK(!m->bind_graphics(pair));
+            bridge.attached_now = true;
+            CHECK(m->bind_graphics(pair) && !m->bind_graphics(pair));
+            s4net::DriverPeer other(seat, origin);
+            CHECK(!other.bind_graphics(pair));
+        }
+        int shown=0, audio=0, callbacks=0, reads=0;
+        gameplay::RuntimeAdapter actor;
+        host::LandingFeedback feedback(actor,*m);
+        if (events) {
+            gameplay::MatchSetup cfg{};
+            cfg.rules.air_dodge_speed=3;
+            for (int slot : {0,1}) {
+                cfg.players[slot].flick=.7f;
+                cfg.players[slot].stats.landingairn_lag=20.f;
+            }
+            CHECK(actor.start(local.descriptor(),cfg));
+        }
         const bool legacy = profile==GameplayProfile::Legacy;
         // Direct input oracle: both slots score on odd ticks, neither on even.
         auto oracle = [](int n) { return State{origin+unsigned(n),100u+3u*((unsigned(n)+1)/2)}; };
         auto observe = [&](const s4net::Completed& f) {
+            if (events) CHECK(feedback.take(f.number) && !feedback.take(f.number));
             CHECK(f.number == ++shown && f.hashes == oracle(shown).hashes());
             for (int slot : {0,1}) {
                 host::pad_wire::Bytes got{}, want{};
@@ -188,9 +233,28 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             ++callbacks;
             return value(c.buttons[0].live(),c.buttons[1].live());
         };
+        auto advance = [&](const os::Pad* pad) {
+            if (!events) return m->advance(pad,observe,play,actions);
+            auto read = [&](int n, const driver::Pads&) {
+                ++reads;
+                gameplay::Events input{};
+                for (auto& e : input) {
+                    e.present=true;
+                    if (n==8) e.landing=gameplay::Aerial::Neutral;
+                }
+                return input;
+            };
+            auto apply = [&](int n, const gameplay::Controls& c, const gameplay::Effects& effects, uint32_t& digest) {
+                ++callbacks;
+                CHECK(effects[0].landing_lag.has_value()==(n==8));
+                digest=value(c.buttons[0].live(),c.buttons[1].live());
+                return true;
+            };
+            return m->advance_with_events(pad,observe,play,feedback,read,apply);
+        };
         for (int n=1;n<end;++n) {
             const auto pad=sample(seat,n);
-            CHECK(m->advance(&pad,observe,play,actions));
+            CHECK(advance(&pad));
             CHECK(!shown && !audio && !m->confirmed());
         }
         CHECK(guest.score != oracle(7).score);
@@ -218,18 +282,20 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
         const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
-        if (fail) {
-            CHECK(!m->advance(&pad,observe,play,actions));
+        if (fault==Fault::Restore || fault==Fault::Hidden || fault==Fault::Submit) {
+            CHECK(!advance(&pad));
             CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
-            CHECK(pair.needs_redraw() && bridge.rollbacks == 1 && captures == 7 && steps == 7);
+            CHECK(pair.needs_redraw() && bridge.rollbacks == 1 && !bridge.hidden);
+            CHECK(steps == (fault==Fault::Restore ? 7 : fault==Fault::Hidden ? 9 : 15));
             return;
         }
-        CHECK(m->advance(&pad,observe,play,actions));
+        CHECK(advance(&pad));
         CHECK(m->confirmed()==end && shown==end && audio==end && callbacks==(legacy?15:0));
-        CHECK(steps==15 && captures==(paired?14:8) && restores==1 && driver::frame()==origin+end);
-        CHECK(bridge.moments==(paired?14:0) && bridge.rollbacks==int(paired) && !pair.needs_redraw());
+        CHECK(steps==15 && captures==8 && restores==1 && driver::frame()==origin+end);
+        CHECK(bridge.moments==(paired?8:0) && bridge.rollbacks==int(paired) && !pair.needs_redraw());
         if (paired) {
-            for (int n=0;n<end;++n) CHECK(saved[n].hashes()==oracle(n).hashes());
+            CHECK(saved[7].hashes()==oracle(7).hashes() && bridge.drawn==8);
+            CHECK(bridge.followed==7 && !bridge.hidden && m->counts().followed==7);
         }
         CHECK(m->counts().captures == captures);
         CHECK(m->counts().largest==7 && m->counts().replayed==7);
@@ -237,16 +303,54 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         const s4net::Completed expected{end,uint32_t(final.tick/2),final.hashes(),0};
         CHECK(remote.driver_exchange(end,nullptr,end,expected.check(),transport));
         if (mismatch) {
-            CHECK(!m->advance(nullptr,observe,play,actions));
+            CHECK(!advance(nullptr));
             CHECK(local.counters().desync && local.counters().checksum_mismatches==1);
             CHECK(steps==15 && shown==end && audio==end);
             return;
         }
-        CHECK(m->advance(nullptr,observe,play,actions) && m->synced());
+        CHECK(advance(nullptr) && m->synced());
         CHECK(local.counters().checksums_compared == before + 2);
         CHECK(remote.driver_exchange(end,nullptr,end,expected.check(),transport));
         CHECK(transport.remote_checksum_frame()==end && transport.remote_checksum()==expected.check());
         CHECK(steps==15 && shown==end && audio==end && !remote.counters().desync);
+        if (fault==Fault::Detached) {
+            bridge.attached_now=false;
+            CHECK(!advance(nullptr) && !m->can_sample() && steps==15 && shown==8 && audio==8);
+            return;
+        }
+        if (fault==Fault::Late) {
+            auto next=sample(seat,9);
+            CHECK(advance(&next) && m->counts().redrawn==2 && steps==18);
+            CHECK(!pair.needs_redraw() && shown==8 && audio==8 && m->confirmed()==8);
+            return;
+        }
+        if (fault!=Fault::None) {
+            // The next seven-frame correction needs frame eight, whose
+            // audio and observer have already been released. Fill both rings.
+            for (int n=9;n<16;++n) {
+                auto next=sample(seat,n);
+                CHECK(advance(&next));
+                CHECK(shown==8 && audio==8);
+            }
+            for (int n=9;n<=16;++n) {
+                host::pad_wire::Bytes bytes{};
+                CHECK(host::pad_wire::pack(sample(1-seat,n),bytes));
+                CHECK(remote.driver_exchange(n,bytes.data(),end,expected.check(),transport));
+            }
+            auto last=sample(seat,16);
+            const bool ok=advance(&last);
+            CHECK(restores==3 && !bridge.hidden && bridge.followed==14);
+            if (fault==Fault::Carry) {
+                CHECK(ok && shown==16 && audio==16 && m->confirmed()==16);
+                CHECK(steps==39 && m->counts().redrawn==9 && !pair.needs_redraw());
+                if (events) CHECK(reads==30 && callbacks==39);
+                CHECK(guest.hashes()==oracle(16).hashes() && saved[15].hashes()==oracle(15).hashes());
+            } else {
+                CHECK(!ok && !m->can_sample() && shown==8 && audio==8 && m->confirmed()==8);
+                CHECK(steps==(fault==Fault::Persistent ? 39 : 31));
+            }
+            return;
+        }
         m.reset();
         CHECK(!sound::sink);
         if (game==2) break;
@@ -264,7 +368,10 @@ int main() {
         run(seat,p,true);
         run(seat,p);
         run(seat,p,false,true);
-        run(seat,p,false,true,true);
+        for (auto fault : {Fault::Restore,Fault::Hidden,Fault::Submit,Fault::Carry,
+                           Fault::Persistent,Fault::Divergence,Fault::Late,Fault::Detached})
+            run(seat,p,false,true,fault);
+        if (p==GameplayProfile::Legacy) run(seat,p,false,true,Fault::Carry,true);
     }
-    std::puts("PASS synthetic checkpoint 3000, both seats and profiles, 8 headless and 8 graphics corrections including rematches, 4 intermediate desyncs and 4 broken bridge restores detected");
+    std::puts("PASS synthetic checkpoint 3000, both seats and profiles, rematches, hidden draws, carried predecessor, desync and failure quarantine");
 }

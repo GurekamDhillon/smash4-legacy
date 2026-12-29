@@ -27,7 +27,10 @@ public:
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
             const auto name = it->path().filename().u8string();
             std::string id(name.begin(), name.end());
-            if (valid(id) && fs::is_regular_file(it->symlink_status(ec))) files.push_back(id);
+            // A file can disappear while the folder is being listed. Its
+            // metadata error must not terminate enumeration of later games.
+            std::error_code metadata;
+            if (valid(id) && fs::is_regular_file(it->symlink_status(metadata))) files.push_back(id);
         }
         return files;
     }
@@ -51,7 +54,9 @@ public:
         for (int i = 0; i < 64; ++i) {
             const auto slot = dir / (".writing-" + std::to_string(i));
             if (!fs::create_directory(slot, ec)) {
-                if (ec) return false;
+                // A stale slot may be a file rather than a directory. Never
+                // touch its contents or let it block all other writers.
+                if (ec && ec != std::errc::file_exists) return false;
                 continue;
             }
             const auto tmp = slot / "data";
@@ -76,15 +81,22 @@ inline std::string replay_settings(const StageRun& stage, const std::string& mat
     const auto& s = cp.session;
     if (s.profile != presentation::Profile::Legacy || s.build.empty() || s.rules.empty() ||
         cp.history.empty() || match.empty()) return {};
-    std::string bytes = "s4-stage-replay-1";
+    constexpr size_t limit = presentation::replay_file::most_text;
+    if (match.size() > limit || s.build.size() > limit || s.rules.size() > limit) return {};
+    std::string bytes = "s4-stage-replay-2";
     auto number = [&](uint64_t n) { presentation::replay_file::number(bytes, n, 8); };
     auto text = [&](const auto& str) { number(str.size()); bytes += str; };
     number(cp.version); number(uint64_t(s.profile)); text(s.build); text(s.rules);
+    // Equal stage IDs can hide changed geometry or eligibility. The
+    // canonical catalog is order independent and can exceed the settings
+    // limit, so include a change detector alongside the host content ID.
+    number(cp.catalog.size());
+    number(presentation::replay_file::sum(cp.catalog, cp.catalog.size()));
     number(s.seed); number(uint64_t(s.alternates)); text(match);
     number(cp.draws); number(cp.history.size());
     for (const auto& d : cp.history) {
         text(d.stage); text(d.variant); text(d.result.stage); text(d.result.variant);
-        if (bytes.size() > presentation::replay_file::most_text) return {};
+        if (bytes.size() > limit) return {};
     }
     return bytes;
 }
@@ -96,13 +108,24 @@ class ConfirmedReplay {
     bool ready = false;
 public:
     ConfirmedReplay(const StageRun& stage, const std::string& match) {
-        recording.build = stage.checkpoint().session.build;
         recording.settings = replay_settings(stage, match);
         ready = !recording.settings.empty();
+        if (ready) recording.build = stage.checkpoint().session.build;
     }
     bool confirm(int n, const driver::Pads& pads, uint64_t end) {
         if (!ready || recording.pads.size() == presentation::replay_file::most_frames ||
             n != int(recording.pads.size()) + 1) return ready = false;
+        // The observer must receive the same quantized inputs that the
+        // driver stepped. Reject a lossy capture before it can be saved.
+        for (const auto& p : pads.player) {
+            host::pad_wire::Bytes bytes;
+            os::Pad replayed;
+            if (!host::pad_wire::pack(p, bytes) || !host::pad_wire::unpack(bytes, replayed) ||
+                p.left_x != replayed.left_x || p.left_y != replayed.left_y ||
+                p.right_x != replayed.right_x || p.right_y != replayed.right_y ||
+                p.left_trigger != replayed.left_trigger || p.right_trigger != replayed.right_trigger)
+                return ready = false;
+        }
         recording.pads.push_back(pads);
         recording.end = end;
         return true;

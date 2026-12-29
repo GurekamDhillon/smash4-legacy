@@ -15,10 +15,14 @@ the attached draw bridge. Call `match.bind_graphics(pair)` once after
 `start()` and before the first input. Keep the bridge and pair alive until
 the match is destroyed. The peer owns captures and restores during play.
 Do not issue a second capture or restore from the display callback.
+The bridge follows hidden correction commands and draws the last frame.
+If that picture needs earlier pixels, DriverMatch rebuilds once with full
+drawing, starting one frame earlier when possible. Rebuilds reuse the
+recorded inputs. Keep action and effect callbacks deterministic and
+restrict writes to the restored guest. Publish feedback in the observer.
 Check `advance()` and `pair.needs_redraw()` before presenting. On a failed
-advance stop the match. On a carried surface withhold presentation until
-the renderer has rebuilt it. Binding the pair does not provide a redraw
-pass or select the display sink. See `runtime/gfx/HOST.md`.
+advance stop the match. The host still selects the display sink.
+See `runtime/gfx/HOST.md`.
 
 The sender treats a change in fast-fall eligibility at -0.67 on the wire,
 horizontal shield displacement at ±0.70, and damage-stick deflection after

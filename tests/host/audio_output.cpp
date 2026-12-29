@@ -21,6 +21,61 @@ constexpr int frames = 3600;
 constexpr int elapsed_pairs(int n) { return n * 8008 / 10; } // 48 kHz at 60000/1001 Hz
 constexpr int16_t value(int n) { return int16_t((n % 60001) - 30000); }
 
+int digest_calls;
+void digest(sound::Device d, const int16_t* samples) {
+    CHECK(d == (digest_calls % 2 ? sound::GAMEPAD : sound::TV));
+    CHECK(samples[0] == digest_calls);
+    ++digest_calls;
+}
+
+void rebuild() {
+    sound::sink = digest;
+    {
+        host::ConfirmedAudio audio;
+        int16_t samples[2 * sound::PAIRS]{};
+        auto emit = [&] {
+            samples[0] = int16_t(digest_calls);
+            sound::sink(digest_calls % 2 ? sound::GAMEPAD : sound::TV, samples);
+        };
+        int calls = 0;
+        auto unexpected = [&] { ++calls; return true; };
+        CHECK(!audio.discard_step(unexpected));
+        CHECK(audio.install());
+        auto installed = sound::sink;
+        CHECK(audio.begin(1));
+        CHECK(!audio.discard_step(unexpected));
+        emit();
+        CHECK(audio.finish() && audio.begin(2));
+        emit();
+        CHECK(audio.finish());
+        int sent = 0;
+        auto consume = [&](sound::Device d, const int16_t* block) {
+            CHECK(d == (sent ? sound::GAMEPAD : sound::TV) && block[0] == sent);
+            ++sent;
+        };
+        CHECK(audio.publish(1, consume));
+        CHECK(audio.discard_step([&] {
+            CHECK(!audio.discard_step(unexpected));
+            CHECK(!audio.begin(2) && !audio.publish(2, consume));
+            for (int i = 0; i < 20; ++i) emit(); // exceed normal frame capacity
+            return true;
+        }));
+        CHECK(!audio.discard_step([&] { emit(); return false; }));
+        try {
+            audio.discard_step([&]() -> bool { emit(); throw 42; });
+            CHECK(false);
+        } catch (int value) { CHECK(value == 42); }
+        CHECK(calls == 0 && digest_calls == 24 && sound::sink == installed);
+        CHECK(sent == 1 && !audio.begin(1) && audio.publish(2, consume) && sent == 2);
+        CHECK(audio.begin(3) && audio.finish() && audio.publish(3, consume) && sent == 2);
+        CHECK(!audio.discard_step([] { sound::sink = nullptr; return true; }));
+        sound::sink = installed;
+        CHECK(!audio.begin(4) && !audio.discard_step(unexpected) && !calls);
+    }
+    CHECK(sound::sink == digest);
+    sound::sink = nullptr;
+}
+
 struct Endpoint {
     int16_t buffer[2 * 480]{};
     UINT32 wanted = 0;
@@ -46,6 +101,7 @@ struct Endpoint {
 }
 
 int main() {
+    rebuild();
     host::PcmPipe<> queue;
     host::ConfirmedAudio confirmed;
     Endpoint endpoint;
