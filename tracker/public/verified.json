@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T13:50:49.602Z",
+  "updated": "2026-12-29T14:12:23.883Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -582,8 +582,8 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T13:28:49.469Z",
-      "note": "All 1,920 reference points plus 96 independent verification points matched on the full title. Candidate won 84 of 120 comparisons for restore plus seven steps. Median change -4.636%, p95 15.764%, maximum 36.626%. 240/240 missed 12 ms. Diagnostic only. Default unchanged.",
+      "at": "2026-12-29T14:12:23.883Z",
+      "note": "On the full title, delaying Windows write resets lowered median restore plus seven steps from 72.37 to 66.47 ms in the checked sweep. 96 of 120 faster. All 1,920 comparison points and 96 verification points matched. All 240 missed 12 ms. This prototype hashes between steps. The uninterrupted 10,000-window test remains open.",
       "revision": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
       "proof": "tests/rollback/PROFILING.md",
       "milestone": "partial"
@@ -5532,6 +5532,38 @@
       "source": "fa8300cd216d790d624c68c1029b324edaf6be76",
       "name": "Hero · Trace the additional throw event",
       "note": "174 throw applications decoded. Four weapon-only links and four separately named variants remain distinct. The source review cannot establish escapes, dispatch or launch."
+    },
+    {
+      "at": "2026-12-29T14:12:23.883Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "bb2a668e1d5b02568fe34448312d11dcc25fb7f4",
+      "name": "Hero · Lower replay cost with per-step checks",
+      "note": "On the full title, delaying Windows write resets lowered median restore plus seven steps from 72.37 to 66.47 ms in the checked sweep. 96 of 120 faster. All 1,920 comparison points and 96 verification points matched. All 240 missed 12 ms. This prototype hashes between steps. The uninterrupted 10,000-window test remains open."
+    },
+    {
+      "at": "2026-12-29T14:12:23.883Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "f556ee7013a7852c7e37f9ecff53d7868f22fcf0",
+      "name": "Hero · Bound write tracking across short rewinds",
+      "note": "Fixed a case where a new restore could extend a pending write set. All five hash modes and ten missed-write controls passed, including a regression with twelve short rewind cycles. The default full scan stays unchanged."
+    },
+    {
+      "at": "2026-12-29T14:12:23.883Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "f556ee7013a7852c7e37f9ecff53d7868f22fcf0",
+      "name": "Hero · Find slow frames during long trials",
+      "note": "Opt-in progress records the slowest start and misses for every 250 confirmed corrections. A fault at the final endpoint stopped a 251-window fixture at 250 reported. No incomplete group received credit."
+    },
+    {
+      "at": "2026-12-29T14:12:23.883Z",
+      "id": "repeat-match",
+      "author": "Hero",
+      "source": "f556ee7013a7852c7e37f9ecff53d7868f22fcf0",
+      "name": "Hero · Extend the match timer",
+      "note": "The same two selected fighters remained on both screens when the scripted timer moved from two minutes to three. This verifies the menu setting only. Full duration and correction checks remain open."
     }
   ]
 }
