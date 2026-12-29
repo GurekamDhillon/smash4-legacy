@@ -341,8 +341,15 @@ already reconnected. The scripted test guest remains the only supported
 image. This switch does not launch a real game.
 
 For a loopback experiment, add `--overlap-input` on both peers with
-`--synthetic-pads` or Windows `--xinput-port N`. On the separate title
-peer this option requires XInput. Scripts and `--full-ticks` reject it.
+`--synthetic-pads` or Windows `--xinput-port N`. The separate title
+peer also accepts this option with a recording. With `title_pair.py
+--overlap-input --compare` or `--overlap-input --delay-matrix` only
+the early arm enables worker reads. A single `--full-ticks` run rejects it.
+The script returns the same pad on both reads and the final commit.
+Expect exactly two provisional reads per frame after the first, zero
+input changes between phases, and the same offline state and output.
+Count the samples actually used for prediction separately. Receipt of
+a sample alone cannot establish a timing benefit or device latency.
 The ordinary sampling path remains the default. After each final
 controller read, a worker takes the next two provisional readings at
 the existing deadlines, 10 and 4 ms before the next tick, even while

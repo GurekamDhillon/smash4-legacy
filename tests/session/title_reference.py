@@ -51,6 +51,8 @@ def controls(recording, frames):
 def checked_runs(receipt, frames):
     """Yield every pair in its recorded mode, checking both comparison arms."""
     stress = receipt["stress"]
+    overlap = receipt.get("overlap_input", False)
+    check(type(overlap) is bool, "invalid capture mode")
     check(type(stress) is bool, "invalid stress flag")
     matrix = "runs" in receipt
     if matrix:
@@ -71,16 +73,18 @@ def checked_runs(receipt, frames):
             check("baseline" in run and "comparison" in run, "incomplete comparison")
             baseline = run["baseline"]
             for pair, full in ((baseline, True), (early, False)):
-                games = title_pair.validate(pair, frames, "headless-title", full, delay, stress=stress)
+                games = title_pair.validate(pair, frames, "headless-title", full, delay,
+                                            stress=stress, overlap=overlap and not full)
                 yield delay, full, games
             # Recompute from each raw pair. JSON comparison also rejects e.g.
             # true in place of a count of one, unlike Python dict equality.
-            calculated = title_pair.compare(baseline, early, stress=stress)
+            calculated = title_pair.compare(baseline, early, stress=stress, overlap=overlap)
             check(json.dumps(run["comparison"], sort_keys=True) == json.dumps(calculated, sort_keys=True),
                   "comparison summary disagrees with receipts")
         else:
             full = early[0]["games"][0]["early_inputs"] is False
-            yield delay, full, title_pair.validate(early, frames, "headless-title", full, delay, stress=stress)
+            yield delay, full, title_pair.validate(early, frames, "headless-title", full, delay,
+                                                   stress=stress, overlap=overlap)
 
 
 def review(receipt, trace, recording, revision, frames, fight):
@@ -100,6 +104,8 @@ def review(receipt, trace, recording, revision, frames, fight):
     swaps = int(rows[-1][1])
     result = dict(frames=frames, peers=2, stress=receipt["stress"], reference_revision=revision,
                   swaps=swaps, gameplay_accepted=False)
+    if receipt.get("overlap_input"):
+        result["overlap_input"] = True
     modes = []
     for delay, full, games in pairs:
         for game in games:

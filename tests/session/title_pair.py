@@ -70,7 +70,8 @@ def split_recording(path, frames, folder):
     return paths
 
 
-def commands(binary, image, roots, scripts, frames, stress, full_ticks=False, delay_ms=0):
+def commands(binary, image, roots, scripts, frames, stress, full_ticks=False, delay_ms=0, *, overlap=False):
+    check(not (full_ticks and overlap), "overlap needs provisional input")
     check(type(delay_ms) is int and delay_ms in DELAYS, "unsupported one-way delay")
     check(not (stress and delay_ms), "fixed delay and stress are separate tests")
     ports = local_ports()
@@ -79,6 +80,7 @@ def commands(binary, image, roots, scripts, frames, stress, full_ticks=False, de
              "--port", str(ports[i]), "--peer", f"127.0.0.1:{ports[1-i]}",
              "--image", image, "--game", roots[i], "--script", scripts[i]]
             + (["--stress"] if stress else []) + (["--full-ticks"] if full_ticks else [])
+            + (["--overlap-input"] if overlap else [])
             + (["--delay-ms", str(delay_ms)] if delay_ms else [])
             for i in range(2)]
 
@@ -198,7 +200,8 @@ def validate_timing(game):
         check(sum(worst) == inner["max"], "inconsistent worst correction")
 
 
-def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False):
+def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False):
+    check(type(overlap) is bool and not (full_ticks and overlap), "invalid overlap mode")
     check(type(stress) is bool and type(delay_ms) is int and delay_ms in DELAYS
           and not (stress and delay_ms), "invalid fault or delay mode")
     check(isinstance(receipts, (list, tuple)) and len(receipts) == 2
@@ -235,7 +238,7 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
               game["first_predictions"] <= game["speculative"] and
               game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
-        check(game.get("overlap_input") is False and
+        check(game.get("overlap_input") is overlap and
               game["revised_changes"] == game["final_changes"] == 0,
               "unexpected live device changes in recording")
         check(stress or game["dropped"] == game["reordered"] == 0,
@@ -244,10 +247,13 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
             check(all(game[k] == 0 for k in ("early_polls", "revisions", "samples", "early", "first_early")),
                   "unexpected early traffic")
         else:
-            # Scripts poll the next frame after a commit. Stalls can skip
-            # polls, and only device inputs can produce a revised sample.
-            check(0 < game["early_polls"] < frames and game["revisions"] == 0,
-                  f"slot {slot} at {delay_ms} ms has invalid scripted early polls")
+            if overlap:
+                # Two identical reads per next frame, even if the send is deferred.
+                check(game["early_polls"] == game["revisions"] == frames - 1,
+                      "missing overlapped script read")
+            else:
+                check(0 < game["early_polls"] < frames and game["revisions"] == 0,
+                      f"slot {slot} at {delay_ms} ms has invalid scripted early polls")
             check(not game["early"] or game["samples"],
                   "early prediction without a received sample")
         games.append(game)
@@ -266,13 +272,13 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
     return games
 
 
-def compare(baseline, early, *, stress=False):
+def compare(baseline, early, *, stress=False, overlap=False):
     # The session transcript intentionally changes between invitations.
     # Also validate pairs supplied by a matrix callback outside run().
     delay_ms = baseline[0]["games"][0]["delay_ms"]
     frames, status = baseline[0]["games"][0]["frames"], baseline[0]["status"]
     validate(baseline, frames, status, True, delay_ms, stress=stress)
-    games = validate(early, frames, status, False, delay_ms, stress=stress)
+    games = validate(early, frames, status, False, delay_ms, stress=stress, overlap=overlap)
     for slot, game in enumerate(games):
         # Unchanged controls can suppress sends. A quiet single run is
         # valid, but cannot establish a two-way early-input comparison.
@@ -307,14 +313,14 @@ def compare(baseline, early, *, stress=False):
     return {"full_ticks": counts(baseline), "early_inputs": counts(early)}
 
 
-def delay_matrix(pair):
+def delay_matrix(pair, *, overlap=False):
     """Run both input modes at each delay against a common confirmed result."""
     runs = []
     first = None
     for delay in DELAYS:
         baseline = pair(True, delay)
         early = pair(False, delay)
-        comparison = compare(baseline, early)
+        comparison = compare(baseline, early, overlap=overlap)
         check(comparison["full_ticks"]["delay_ms"] == delay, "wrong matrix delay")
         game = baseline[0]["games"][0]
         if first is None:
@@ -325,8 +331,14 @@ def delay_matrix(pair):
     return runs
 
 
+def check_tracking(stderr, slot):
+    check(b"Guest write tracking unavailable, using full memory scans." not in stderr,
+          f"slot {slot} lost page tracking, rerun timing with a known digest mode")
+
+
 async def ready(peer, slot):
     while line := await peer.stderr.readline():
+        check_tracking(line, slot)
         if line.rstrip(b"\r\n") == b"S4_TITLE_READY":
             return
         if b"no base game" in line:
@@ -370,6 +382,9 @@ async def run(cmds, frames, status="headless-title", startup=900):
     delay_ms = command_delay(cmds[0])
     check(command_delay(cmds[1]) == delay_ms, "peers must use the same one-way delay")
     stress = "--stress" in cmds[0]
+    overlap = "--overlap-input" in cmds[0]
+    check(("--overlap-input" in cmds[1]) == overlap and
+          not (overlap and any("--full-ticks" in cmd for cmd in cmds)), "incompatible capture modes")
     check(("--stress" in cmds[1]) == stress, "peers must use the same stress mode")
     try:
         for cmd in cmds:
@@ -385,11 +400,12 @@ async def run(cmds, frames, status="headless-title", startup=900):
         failures = []
         for i, (out, err) in enumerate(outputs):
             check(invite not in out + err, "unexpected private data in peer output")
+            check_tracking(err, i)
             if peers[i].returncode != 0:
                 failures.append(peer_failure(i, peers[i].returncode, err))
         check(not failures, ", ".join(failures))
         receipts = [json.loads(out) for out, _ in outputs]
-        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms, stress=stress)
+        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms, stress=stress, overlap=overlap)
         return receipts
     finally:
         for peer in peers:
@@ -410,6 +426,8 @@ def main(argv=None):
     parser.add_argument("--recording", type=Path, help="One combined script in place of --left and --right.")
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--stress", action="store_true")
+    parser.add_argument("--overlap-input", action="store_true",
+                        help="Poll provisional script inputs during simulation in the early arm only.")
     delays = parser.add_mutually_exclusive_group()
     delays.add_argument("--delay-ms", type=int, choices=DELAYS, default=0,
                         help="One-way input delay on each peer in milliseconds (default 0).")
@@ -419,6 +437,8 @@ def main(argv=None):
     modes.add_argument("--full-ticks", action="store_true", help="Disable provisional samples on both peers.")
     modes.add_argument("--compare", action="store_true", help="Check full ticks and early inputs on identical scripts.")
     args = parser.parse_args(argv)
+    if args.overlap_input and args.full_ticks:
+        parser.error("--overlap-input requires early inputs")
     if (args.recording and (args.left or args.right)) or (not args.recording and not (args.left and args.right)):
         parser.error("supply --recording alone or both --left and --right")
     if not 16 <= args.frames <= 65535:
@@ -431,10 +451,12 @@ def main(argv=None):
     def pair(full_ticks, delay=args.delay_ms):
         cmds = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
                         [args.game]*2, scripts, args.frames, args.stress,
-                        full_ticks, delay)
+                        full_ticks, delay, overlap=args.overlap_input and not full_ticks)
         return asyncio.run(run(cmds, args.frames))
     result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress,
                   delay_ms=args.delay_ms)
+    if args.overlap_input:
+        result["overlap_input"] = True
     try:
         with ExitStack() as stack:
             if args.recording:
@@ -442,11 +464,11 @@ def main(argv=None):
                 scripts = split_recording(args.recording, args.frames, folder)
             if args.delay_matrix:
                 del result["delay_ms"]
-                result["runs"] = delay_matrix(pair)
+                result["runs"] = delay_matrix(pair, overlap=args.overlap_input)
             elif args.compare:
                 baseline = pair(True)
                 early = pair(False)
-                result.update(comparison=compare(baseline, early, stress=args.stress),
+                result.update(comparison=compare(baseline, early, stress=args.stress, overlap=args.overlap_input),
                               baseline=baseline, peers=early)
             else:
                 result.update(peers=pair(args.full_ticks))
