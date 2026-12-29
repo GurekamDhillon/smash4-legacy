@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T09:14:56.495Z",
+  "updated": "2026-12-29T09:47:26.123Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -463,9 +463,14 @@
       "note": "20 tests exercised the release checker, including invalid content and incomplete approval data. Release itself is still locked."
     },
     "base-content": {
-      "state": "active",
-      "at": "2026-12-29T09:14:56.495Z",
-      "note": "Checked the original modding project location. Found the US v304 update, v96 DLC and all four loose data archives. Original base title 0005000010144F00 and its startup media remain missing. The launcher and full-route check now explain the exact gap. 56 related tests passed."
+      "state": "pass",
+      "at": "2026-12-29T09:47:26.123Z",
+      "kind": "source",
+      "revision": "b8aed06293cf2b233acd340134e8aceb4826271c",
+      "proof": "tools/local_checks.py",
+      "environment": "local",
+      "review": "Reviewed separate local manifests, byte totals and version checks",
+      "note": "Verified extracted USA v16 and v304. Read all 765 base files and 948 update files through EOF, including code, content and metadata. The embedded resource table is valid. The full tree and file identities matched after the read. All 127 v96 add-on files across 123 packs and metadata were also readable."
     },
     "dlc-content": {
       "state": "pass",
@@ -560,8 +565,8 @@
       "note": "The compiled USA v304 guest initialized memory and executed 300 startup frames on Windows, with 75 swap requests and zero mismatches over four restores. This diagnostic used four local base archives. The display was blank and no match was reached."
     },
     "first-match": {
-      "at": "2026-12-27T00:18:26.856Z",
-      "note": "All ten CPU preview images were visible, including the two paused samples. Luigi and Meta Knight appeared with both damage counters and a running clock. The standard display path, full base files and a controllable match through results remain open.",
+      "at": "2026-12-29T09:47:26.123Z",
+      "note": "Full extracted US base on Release 412d11c. Two 120-frame boots matched byte for byte. CPU samples show the menu at 1510 and Luigi vs Meta Knight at 2990 and 3100 with the clock moving. All 104 scheduled seven-frame restores in 3,126 frames matched. Sampled graphics omit some draws. Interactive play through results and a second game remains blocked.",
       "state": "blocked"
     },
     "rollback-budget": {
@@ -2248,11 +2253,11 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "The synthetic comparator covers six pilot slots, 25 cases and 1,500 paired frames each. It rejects missing captures, changed controls and a source revision written as a different mix of upper and lower case. Each of 26 script inputs repeated for 120 ticks in the test driver. No real movement captures yet.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/test_motion.py",
-      "milestone": "fixture"
+      "at": "2026-12-29T09:47:26.123Z",
+      "note": "Two scripted seats replayed 1,620 trials using 58 native landing rows and 23 veteran profiles. All 3,240 seven-frame corrections matched across 84,240 confirmed frames. This checks recovery from wrong inputs in an integrated simulation. Live title and reference movement comparisons remain open.",
+      "revision": "b8aed06293cf2b233acd340134e8aceb4826271c",
+      "proof": "tests/game/roster_trace.cpp",
+      "milestone": "integration"
     },
     "floor-contact": {
       "state": "active",
@@ -5091,6 +5096,38 @@
       "source": "f260a7cb8b6347a5e5b86b25afeaaf4d5cd5851f",
       "name": "Hero · Identify missing installation files before launch",
       "note": "Checked the original modding project location. Found the US v304 update, v96 DLC and all four loose data archives. Original base title 0005000010144F00 and its startup media remain missing. The launcher and full-route check now explain the exact gap. 56 related tests passed."
+    },
+    {
+      "at": "2026-12-29T09:47:26.123Z",
+      "id": "base-content",
+      "author": "Hero",
+      "source": "b8aed06293cf2b233acd340134e8aceb4826271c",
+      "name": "Hero · US installation verified",
+      "note": "Verified extracted USA v16 and v304. Read all 765 base files and 948 update files through EOF, including code, content and metadata. The embedded resource table is valid. The full tree and file identities matched after the read. All 127 v96 add-on files across 123 packs and metadata were also readable."
+    },
+    {
+      "at": "2026-12-29T09:47:26.123Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "b8aed06293cf2b233acd340134e8aceb4826271c",
+      "name": "Hero · Replay late movement inputs across the roster",
+      "note": "Two scripted seats replayed 1,620 trials using 58 native landing rows and 23 veteran profiles. All 3,240 seven-frame corrections matched across 84,240 confirmed frames. This checks recovery from wrong inputs in an integrated simulation. Live title and reference movement comparisons remain open."
+    },
+    {
+      "at": "2026-12-29T09:47:26.123Z",
+      "id": "rematch-fixture",
+      "author": "Hero",
+      "source": "b8aed06293cf2b233acd340134e8aceb4826271c",
+      "name": "Hero · Avoid unnecessary rewinds after the last local input",
+      "note": "While draining final confirmations, wait for committed inputs before replacing an unpublished prediction. A conflicting confirmed input still triggers replay. All 20 session tests passed and both profiles reproduced the offline results across rematches in simulation."
+    },
+    {
+      "at": "2026-12-29T09:47:26.123Z",
+      "id": "first-match",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Boot the replacement base and verify the main menu",
+      "note": "Full extracted US base on Release 412d11c. Two 120-frame boots matched byte for byte. CPU samples show the menu at 1510 and Luigi vs Meta Knight at 2990 and 3100 with the clock moving. All 104 scheduled seven-frame restores in 3,126 frames matched. Sampled graphics omit some draws. Interactive play through results and a second game remains blocked."
     }
   ]
 }
