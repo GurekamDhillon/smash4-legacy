@@ -362,6 +362,15 @@ current availability locally. Never send the archive.
    python tools/build_game.py --game "<complete title>" --folder private/complete --full-route-build --jobs 2
    ```
 
+   If you also plan to run scripted peers, add `--peer-deps "<local dependencies>"`
+   on the **first** build. The dependency directory must contain the ENet
+   and Monocypher sources described in the [session guide](../session/README.md).
+   All four executables then share one compilation of the game. Switching
+   between the three- and four-runner configurations uses different build
+   directories. With peers, change the replay command below to
+   `--bin-dir private/complete/build/peers/driver`. The title peer itself
+   is one level up, in `private/complete/build/peers`.
+
 2. Set the match timer to **at least three minutes** and record two active
    players for at least 10,006 consecutive gameplay frames after GO at 60 Hz.
    Keep both pads connected. Exclude pauses, menus, results and rematch

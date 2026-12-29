@@ -22,6 +22,11 @@ class OwnerBuild(unittest.TestCase):
         self.title = root / "fixture title.wua"
         self.title.write_bytes(b"fixture")
         self.out = root / "fixture build"
+        self.deps = root / "fixture dependencies"
+        for name in ("enet/include/enet/enet.h", "monocypher/monocypher.c", "monocypher/monocypher-ed25519.c"):
+            file = self.deps / name
+            file.parent.mkdir(exist_ok=True, parents=True)
+            file.write_bytes(b"fixture")
         self.commands = []
         self.omit = None
         self.pending = Mock()
@@ -34,11 +39,15 @@ class OwnerBuild(unittest.TestCase):
         if argv[0] != "cmake":
             self.assertEqual(Path(argv[0]).name, "wua_get" + build.EXE)
             (Path(kwargs["cwd"]) / argv[-1]).write_bytes(b"test update")
-        elif argv[1] == "--build" and argv[2] == self.out / "build/game":
+        elif argv[1] == "--build" and argv[2].name in ("game","peers"):
             argv[2].mkdir(parents=True, exist_ok=True)
             for name in argv[argv.index("--target") + 1:argv.index("--")]:
                 if name != self.omit:
-                    (argv[2] / (name + build.EXE)).write_bytes(b"runner")
+                    folder = argv[2]
+                    if folder.name == "peers" and name != "s4_direct_title":
+                        folder = folder / "driver"
+                        folder.mkdir(exist_ok=True)
+                    (folder / (name + build.EXE)).write_bytes(b"runner")
         return 0
 
     def generate(self, rpx, gen, log, jobs, report, force):
@@ -77,6 +86,33 @@ class OwnerBuild(unittest.TestCase):
     def test_ordinary_build_still_links_only_headless(self):
         self.assertEqual(self.invoke("--build-only"), 0)
         self.assertEqual(self.commands[-1][-5:], ["--target", "headless", "--", "-k", "0"])
+
+    def test_shared_title_build(self):
+        self.assertEqual(self.invoke("--full-route-build", "--peer-deps", str(self.deps)), 0)
+        config, link = self.commands[-2:]
+        self.assertEqual(config[2], build.ROOT / "tests/session")
+        self.assertIn("-DS4_TITLE_RPX=" + (self.out/"dumps/cross_f.rpx").as_posix(), config)
+        self.assertIn("-DS4_DEPENDENCIES=" + self.deps.as_posix(), config)
+        self.assertEqual(link[2], self.out/"build/peers")
+        self.assertEqual(link[link.index("--target")+1:link.index("--")],
+                         ["headless","rollback_trial","correction_cost","s4_direct_title"])
+        self.assertEqual(len(self.commands),5)
+        self.pending.publish.assert_called_once()
+
+    def test_missing_peer_does_not_publish(self):
+        self.omit = "s4_direct_title"
+        with self.assertRaisesRegex(build.Failed, "s4_direct_title"):
+            self.invoke("--full-route-build", "--peer-deps", str(self.deps))
+        self.pending.publish.assert_not_called()
+
+    def test_invalid_peer_configuration_stops_early(self):
+        for extra in ([], ["--full-route-build","--other-file"], ["--full-route-build","--local-hot-units"]):
+            with self.assertRaises(SystemExit):
+                self.invoke("--peer-deps", str(self.deps), *extra)
+        with self.assertRaisesRegex(build.Failed, "missing local"):
+            self.invoke("--full-route-build", "--peer-deps", str(self.deps/"absent"))
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.commands,[])
 
     def test_incompatible_flags_stop_before_managed_outputs(self):
         for flags in (["--boot-build"], ["--clean"], ["--script", str(self.title)]):

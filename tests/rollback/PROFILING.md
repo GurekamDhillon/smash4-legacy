@@ -172,6 +172,15 @@ Of 240 corrections, one missed budget on restore, 67 on the first
 step and 172 on the second. None reached step three within budget.
 These measurements do not establish full-match performance.
 
+A separate partial run counted host thread cycles between scheduler
+switches. Across six starts, both seats and seven steps, 96 state
+comparisons passed. Timed slices covered 98.57% of step cycles. The
+largest group by ending location accounted for 10.42% and the top five
+for 27.98%. A location identifies the end of a slice and can represent
+many operations. Even eliminating the entire largest group would leave
+almost 90% of the measured cycles. Prioritize work common to many groups
+and verify any improvement again with instrumentation off.
+
 Run the three fast-path tests from the root, then repeat the diagnostic
 without the step profiler in both orders on the same route.
 
