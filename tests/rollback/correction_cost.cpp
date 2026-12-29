@@ -150,9 +150,15 @@ void window(const driver::Script& script, unsigned repeats, bool hold) {
         std::array<Point,count> actual;
         Cost t;
         std::array<uint64_t,depth> elapsed{}, cycles{};
+        uint64_t restore_cycles = 0;
+        if constexpr (Profile) restore_cycles = thread_cycles();
         const auto begin = Clock::now();
         load(first);
         const auto loaded = Clock::now();
+        if constexpr (Profile) {
+            const auto end_cycles = thread_cycles();
+            restore_cycles = restore_cycles && end_cycles > restore_cycles ? end_cycles - restore_cycles : 0;
+        }
         t.loaded = state::stats.pages_loaded;
         t.restore = duration(begin, loaded);
         const auto switches = sched::state().switches;
@@ -206,6 +212,7 @@ void window(const driver::Script& script, unsigned repeats, bool hold) {
             std::printf("steps %llu %d %u", (unsigned long long)first, port+1, trial);
             for (auto v : elapsed) std::printf(" %llu", (unsigned long long)v);
             for (auto v : cycles) std::printf(" %llu", (unsigned long long)v);
+            std::printf(" %llu", (unsigned long long)restore_cycles);
             std::putchar('\n');
         }
         std::fflush(stdout);
@@ -261,7 +268,7 @@ int main(int argc, char** argv) {
 #else
                 0,
 #endif
-                    profile ? " steps=7" : "",
+                    profile ? " steps=7 restore-cycles=1" : "",
 #ifdef S4_PROFILE_SLICES
                     slice_steps ? " slice-steps=7" : "",
 #else
