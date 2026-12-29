@@ -20,7 +20,8 @@ class MechanicCoverage(unittest.TestCase):
     def test_scope(self):
         report = coverage.audit()
         self.assertEqual(report["mapped"], 95)
-        self.assertEqual(report["counts"], {"fixture": 82, "script": 3, "harness": 3, "gap": 7})
+        self.assertEqual(report["counts"], {"fixture": 82, "script": 3, "harness": 8, "gap": 2})
+        self.assertEqual(report["gaps"], ["defense-ab", "pivot-feel"])
         for item in ("air-drift", "launch-decay", "rage-off", "fresh-bonus-off", "shffl", "extended-dash-dance",
                      "training-colors", "double-jump", "shield-health", "power-shield", "platform-drop",
                      "shield-drop", "tech-in-place", "tech-roll", "missed-tech", "wall-tech",
@@ -66,6 +67,11 @@ class MechanicCoverage(unittest.TestCase):
 
     def test_bad_links(self):
         text = coverage.MAPPING.read_text(encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "wrong hitbox harness"):
+            self.audit_text(text.replace("test_geometry_windows_and_contacts", "test_incomplete_sweeps"))
+        with self.assertRaisesRegex(ValueError, "wrong move harness"):
+            self.audit_text(text.replace("test_fixed_hit_damage_and_trajectory",
+                                         "test_grab_pummel_and_four_releases"))
         for before, after in (("rage-off", "typo"), ("rage-off", "rage-off rage-off"),
                               ("air-drift", ""), ("Cancel::Taunt", "Cancel::Teeter"),
                               ("techniques.turns", "techniques.slides"),
@@ -74,6 +80,13 @@ class MechanicCoverage(unittest.TestCase):
                               ("techniques.slides", "../techniques.slides")):
             with self.subTest(before=before), self.assertRaises(ValueError):
                 self.audit_text(text.replace(before, after, 1))
+
+    def test_move_harness_needs_a_real_method_and_comparison(self):
+        name = "test_multihit_intervals_and_first_actionable"
+        for src in ('"""def '+name+'(self): pass"""',
+                    "class MoveRoutes:\n    def "+name+"(self):\n        pass"):
+            with patch.object(Path, "read_text", return_value=src), self.assertRaises(ValueError):
+                coverage.check_case(coverage.ROOT, "harness", "test_move_routes."+name, "def "+name+"(")
 
 
 if __name__ == "__main__":

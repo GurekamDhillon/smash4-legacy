@@ -32,7 +32,11 @@ movement-interactions	fixture	gesture_fixture.mixed	finish[i].reversed && !finis
 wavedash-matrix	fixture	gesture_fixture.correction	DodgeLanding::Wavedash	Corrected dodge input, follow-ups open
 training-fixture training-slots training-tech	fixture	rollback/training_contract.slots	check(driver::hashes() == branch && sequence == tr.state.sequence,	Local slot restore and CPU choice replay
 training-colors	fixture	training_feedback.transitions	sample(corrected, early, -1, extra) == oracle	Scripted recovery and hitstun colors after correction on both seats. Actual rendered overlays unverified
-attack-timing hitboxes damage-angles grab-throw special-moves	gap	-	-	Source scripts alone cannot establish contact or actor transitions
+attack-timing	harness	test_move_routes.test_multihit_intervals_and_first_actionable	def test_multihit_intervals_and_first_actionable(	Synthetic ground and air phase changes, multi-hit gap and first actionable tick. No observed move timing
+hitboxes	harness	test_hitboxes.test_geometry_windows_and_contacts	def test_geometry_windows_and_contacts(	Synthetic world-space capsule, active window and recorded contact comparisons. No guest collision evidence
+damage-angles	harness	test_move_routes.test_fixed_hit_damage_and_trajectory	def test_fixed_hit_damage_and_trajectory(	Synthetic damage and launch vector comparisons at three starting percentages. No contact or knockback formula
+grab-throw	harness	test_move_routes.test_grab_pummel_and_four_releases	def test_grab_pummel_and_four_releases(	Synthetic standing grab, pummel and four throw labels. No victim, release physics or escape logic
+special-moves	harness	test_move_routes.test_ground_and_air_charge_release_and_interrupt	def test_ground_and_air_charge_release_and_interrupt(	Synthetic ground and air charge, release versus interruption and despawn labels. No projectile simulation
 fixed-hit	script	launch-{damage}	yield Case(f"launch-{damage}"	Three fixed damage levels
 launch-decay	fixture	launch_decay.main	same(direct.velocity(), replay.velocity())	Cardinal airborne vectors, freeze, stop and replay
 hitlag crouch-cancel	fixture	crouch.impact	victim_hitlag(pose	Melee pre-hit crouch eligibility and victim freeze
