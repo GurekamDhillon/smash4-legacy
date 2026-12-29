@@ -69,9 +69,11 @@ HITS = {0xB738EABD: ("Hitbox", 25), 0x14FCC7E4: ("Special_Hitbox", 42),
         0x2988D50F: ("Extended_Hitbox", 28), 0x7075DC5A: ("Extended_Special_Hitbox", 44)}
 SPECIFY, APPLY, REVERSE = 0xDF057B20, 0xD8DF1DCC, 0x63623560
 MODEL = 0x96114CFC  # existing model changer in hero_moves.LINEAR
+NODE = 0xAC811479  # Attack reference node. Do not infer contact geometry from its two operands.
 OPS = {**HITS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Applier", 6),
        REVERSE: ("Reverse_Direction", 1), ABS: ("Asynchronous_Timer", 2), WAIT: ("Synchronous_Timer", 2),
        MODEL: ("Model_Changer", moves.LINEAR[MODEL]),
+       NODE: ("ATK_REFERENCE_NODE", moves.LINEAR[NODE]),
        moves.SET[0]: ("Bit_Variable_Set", 2), CLEAR: ("Remove_All_Hitboxes", 1),
        moves.END: ("Script_End", 1)}
 ANCHORS = ("Attack11", "AttackDash", "AttackLw3", "AttackLw4", "CatchAttack",
@@ -207,6 +209,57 @@ def verify_model_channels(dump, folder, reports):
         verify_model_endings(data, [r for r in reports[ab.COMMANDS] if r["file"] == path])
 
 
+def verify_node(data, labels, motion):
+    """Bind the node width to the complete ZSS down-air export and its first active tick."""
+    # These extra commands delimit this particular reference only. They do
+    # not become supported operations in the ground event decoder.
+    known = {op: OPS[op] for op in (*HITS, NODE, ABS, CLEAR, moves.SET[0], moves.END)}
+    known.update({moves.CLEAR[0]: ("Bit_Variable_Clear", 2),
+             0x26E9C6BE: ("Add/Set_Momentum2", 5), 0x6D8D18B7: ("Disallow_Certain_Movements", 2),
+             0x3D155C42: ("Enable_Certain_Movements", 2)})
+    key = zlib.crc32(b"attackairlw")
+    moves.need(motion["name"] == "AttackAirLw" and motion["owner"] == "body"
+               and motion["hash_decimal"] == key and set(motion["variants"]) == {"default"},
+               "wrong reference node motion")
+    pos, timer, node = 0, 1, None
+    for i, label in enumerate(labels):
+        moves.need(pos+4 <= len(data), "short attack node reference")
+        op, = struct.unpack_from(">I", data, pos)
+        moves.need(op in known, "unsupported attack node reference")
+        name, width = known[op]
+        words = 1 if label.endswith("()") else 2 + label.count(",")
+        moves.need(pos+4*width <= len(data) and label.startswith(name+"(") and label.endswith(")") and words == width
+                   and (op == moves.END) == (i == len(labels)-1), "wrong reference node boundary")
+        if op == ABS:
+            tick, = struct.unpack_from(">f", data, pos+4)
+            moves.need(tick.is_integer() and timer <= tick <= 1024
+                       and label == f"Asynchronous_Timer(Frames={int(tick)})", "different node timer")
+            timer = int(tick)
+        if op == NODE:
+            moves.need(pos+16 <= len(data), "short attack node or missing following command")
+            a, b, after = struct.unpack_from(">III", data, pos+4)
+            moves.need(node is None and after in HITS
+                       and label == f"ATK_REFERENCE_NODE(Unknown=0x{a:X}, Unknown=0x{b:X})",
+                       "different attack node operands")
+            node = i, timer
+        pos += 4*width
+    moves.need(node and pos == len(data), "missing or truncated reference node")
+    index, tick = node
+    variant = motion["variants"]["default"]
+    ticks = variant["ticks"]
+    moves.need(not variant["conditions"] and not variant["anomalies"]
+               and variant["uses_frame_speed_change"] is False
+               and variant["hitbox_timing_same_in_other_clock_modes"] == {"exact": True, "f32acc": True}
+               and len(ticks) >= tick and all(t["t"] == i for i, t in enumerate(ticks, 1))
+               and ticks[tick-1]["hitboxes"]
+               and not any(t["hitboxes"] for t in ticks[:tick-1]), "different first active tick")
+    events = [e for e in ticks[tick-1]["events"] if e["script"] == "game"]
+    for n in (index, index+1):
+        matched = [e for e in events if e["src"]["index"] == n]
+        moves.need(len(matched) == 1 and matched[0]["t"] == tick and matched[0]["raw"] == labels[n]
+                   and int(matched[0]["src"]["hash"], 16) == key, "different node or hitbox event")
+
+
 def verify_reference(dump, folder, binary, game, params, ids, commands, status):
     ab = moves.bindings
     digest = ab.inspect(dump.patch, folder).table_digest
@@ -216,6 +269,10 @@ def verify_reference(dump, folder, binary, game, params, ids, commands, status):
     reports = ab.load_reports(folder/"reports")
     verify_model_channels(dump, folder, reports)
     ticks = json.loads(ab.read(folder/"reports/source-ticks.json", 12 << 20), object_pairs_hook=ab.unique)
+    key = zlib.crc32(b"attackairlw")
+    rows = [r for r in reports[ab.COMMANDS] if r["file"] == ab.BODY+"/game.bin" and r["hash"] == key]
+    moves.need(len(rows) == 1, "missing or duplicate attack node reference")
+    verify_node(commands[key], rows[0]["commands"], ticks["motions"]["AttackAirLw"])
     for label in ANCHORS:
         name = label.lower()
         moves.need(status[name] in ("positive_field_2", "review_field_2"), "unlinked anchor")

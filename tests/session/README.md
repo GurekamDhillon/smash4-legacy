@@ -61,6 +61,12 @@ outside the prefix. Temporary solo scripts are removed on exit.
 The matrix also accepts `--left` and `--right` instead of `--recording`.
 It checks that the confirmed controls, state and output agree across
 all eight runs, even if both peers agree on a wrong result at one delay.
+Confirmed swap and audio counts must also agree. Guest ticks may have
+zero or multiple swaps. The muted sink accepts at most eight TV/GamePad
+audio pairs per tick. These are guest outputs, and the headless client
+still presents zero pictures. Each seat's received samples must fit the
+other seat's scripted polls. With fixed delay the inbound queue must
+also account for a commit packet in addition to the retained samples.
 An offline reference is still needed to establish correctness. The
 two-seat `depth7` summary totals misses separately for the full call and
 the isolated replay. A null worst replay means no full-depth sample.

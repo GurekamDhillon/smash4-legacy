@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import compare_cpu
 import correction_cost
+import repeat_title
 import verify
 
 
@@ -85,6 +86,35 @@ complete
     def read(self, text):
         self.trace.write_text(text, encoding="ascii")
         return verify.read_trace(self.trace, 5, 7, 0)
+
+    def test_full_boot_comparison(self):
+        rev = "f" * 40
+        head = self.good.split("5 101 ")[0].replace("revision test", "revision "+rev).replace("frames 7", "frames 12")
+        def row(i):
+            return f"{i} {max(0,i-4)} " + " ".join([f"{i:016X}"] * 4) + "\n"
+        full = head.replace("from 5", "from 0") + "".join(map(row, range(12))) + "complete\n"
+        short = head + "".join(map(row, range(5,12))) + "complete\n"
+        a, b, ref = (self.trace.with_name(n) for n in ("a", "b", "ref"))
+        for p, data in ((a, full), (b, full), (ref, short)):
+            p.write_text(data)
+        def run():
+            return repeat_title.compare(a, b, ref, rev, 5, 12)
+        self.assertEqual(run()["fight_frames"], 7)
+        with self.assertRaisesRegex(verify.Failed, "expected one"):
+            verify.read_trace(a, 0, 12, 0)
+        with self.assertRaisesRegex(verify.Failed, "separate"):
+            repeat_title.compare(a, a, ref, rev, 5, 12)
+        for pair, error in (("3 0 ", "decreased at frame 4"), ("5 1 ", "one display swap")):
+            b.write_text(full.replace(pair, pair[:2]+"2 ", 1))
+            with self.assertRaisesRegex(verify.Failed, error):
+                run()
+        b.write_text(full.replace(row(3), row(3).replace("0003", "0004")))
+        with self.assertRaisesRegex(verify.Failed, "disagreement at frame 3"):
+            run()
+        b.write_text(full)
+        ref.write_text(short.replace("0009", "000A"))
+        with self.assertRaisesRegex(verify.Failed, "disagreement at frame 9"):
+            run()
 
     def test_cpu_target_comparison(self):
         rev = "d" * 40

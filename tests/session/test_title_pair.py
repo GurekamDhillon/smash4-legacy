@@ -17,6 +17,7 @@ def reports(delay, full_ticks=False):
     for slot in range(2):
         game = dict(number=1, frames=60, commits=60, confirmed=60, acknowledged=60,
                     checksums=1, agreement=True, presented=0, early_inputs=not full_ticks,
+                    swaps=55, tv_blocks=300, pad_blocks=300,
                     early_polls=0 if full_ticks else 59-slot, revisions=0,
                     samples=0 if full_ticks else 1, early=0, first_early=0,
                     first_predictions=2, rescued=0, introduced=0, rewinds=1, replayed=2,
@@ -283,6 +284,70 @@ class TitleDelay(unittest.TestCase):
         base[0]["games"][0]["delayed_queued"] = 1
         with self.assertRaises(RuntimeError):
             pair.validate(base, 60, "headless-title")
+
+    def test_confirmed_output_per_seat_including_silent_and_multi_swap(self):
+        for swaps, blocks in ((0, 0), (123, 8*60)):
+            data = reports(0)
+            for report in data:
+                report["games"][0].update(swaps=swaps, tv_blocks=blocks, pad_blocks=blocks)
+            pair.validate(data, 60, "headless-title")
+        for seat in (0, 1):
+            data = reports(0)
+            data[seat]["slot"] = bool(seat)
+            with self.assertRaisesRegex(RuntimeError, "incorrect peer"):
+                pair.validate(data, 60, "headless-title")
+            for changes in (dict(swaps=54), dict(swaps=True), dict(swaps=2**32),
+                            dict(tv_blocks=301), dict(pad_blocks=-1), dict(presented=False),
+                            dict(tv_blocks=299, pad_blocks=299), dict(checksums=True),
+                            dict(confirmed=60.0), dict(number=True)):
+                data = reports(0)
+                data[seat]["games"][0].update(changes)
+                with self.subTest(seat=seat, changes=changes), self.assertRaises(RuntimeError):
+                    pair.validate(data, 60, "headless-title")
+        for changes in (dict(swaps=-1), dict(tv_blocks=481, pad_blocks=481),
+                        dict(tv_blocks=300.0, pad_blocks=300.0), dict(tv_blocks=20)):
+            data = reports(0)
+            for report in data:
+                report["games"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                pair.validate(data, 60, "headless-title")
+        for field in ("swaps", "tv_blocks", "pad_blocks"):
+            data = reports(0)
+            del data[0]["games"][0][field]
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                pair.validate(data, 60, "headless-title")
+
+    def test_matching_seats_can_hide_mode_and_delay_output_drift(self):
+        early = reports(0)
+        for report in early:
+            report["games"][0]["swaps"] += 1
+        with self.assertRaisesRegex(RuntimeError, "swaps"):
+            pair.compare(reports(0, True), early)
+
+        def divergent(full, delay):
+            data = reports(delay, full)
+            if delay == 120:
+                for report in data:
+                    report["games"][0].update(tv_blocks=301, pad_blocks=301)
+            return data
+        with self.assertRaisesRegex(RuntimeError, "120 ms changed tv_blocks"):
+            pair.delay_matrix(divergent)
+
+    def test_received_hints_need_remote_reads_and_inbound_deliveries(self):
+        for receiver in (0, 1):
+            data = reports(40)
+            sender = data[1-receiver]["games"][0]
+            incoming = data[receiver]["games"][0]
+            sender["early_polls"] = 3
+            incoming["samples"] = 3
+            pair.validate(data, 60, "headless-title", delay_ms=40)
+            incoming["samples"] = 4
+            with self.assertRaisesRegex(RuntimeError, f"slot {receiver}.*polls"):
+                pair.validate(data, 60, "headless-title", delay_ms=40)
+            sender["early_polls"] = 15
+            incoming["samples"] = incoming["delayed_delivered"]
+            with self.assertRaisesRegex(RuntimeError, f"slot {receiver}.*deliveries"):
+                pair.validate(data, 60, "headless-title", delay_ms=40)
 
 
 if __name__ == "__main__":

@@ -69,8 +69,10 @@ def fixture_script(end: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False):
+def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False, boot_until=None):
     """Reject two identical truncations, skipped rows, stalls and extra output."""
+    if boot_until is not None and (partial or start != 0 or not 0 <= boot_until < end - 1):
+        raise Failed("invalid boot interval")
     with path.open("r", encoding="ascii") as log:
         def line():
             return log.readline().rstrip("\n")
@@ -101,8 +103,13 @@ def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False):
             row = text.split()
             if int(row[0]) != f:
                 raise Failed(f"frame sequence broke at {f}")
-            if rows and int(row[1]) != int(rows[-1][1]) + 1:
-                raise Failed(f"expected one display swap at frame {f}")
+            if rows:
+                delta = int(row[1]) - int(rows[-1][1])
+                if boot_until is not None and f <= boot_until:
+                    if delta < 0:
+                        raise Failed(f"display count decreased at frame {f}")
+                elif delta != 1:
+                    raise Failed(f"expected one display swap at frame {f}")
             rows.append(row)
         if line() != "complete" or log.read(1):
             raise Failed("missing footer or extra data")
