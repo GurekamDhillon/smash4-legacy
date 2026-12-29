@@ -490,7 +490,6 @@ void show_signs() {
 }
 // Numbers from -1 to 1. Shown as v/2 + 1/2: -1 is 0, 0 is 128, 1 is 255.
 void scene_history() {
-  if (!card) return;
   for (unsigned scenario = 0; scenario < 4; ++scenario) {
     Stage s;
     s.bridge.keep_going();
@@ -517,6 +516,7 @@ void scene_history() {
     check(scan.scene_clears == unsigned(scenario == 1) && !s.bridge.draws_left_out(),
           "only the preview resets an uncleared signed RGB composite, once per swap");
   }
+  if (!card) return;
   for (bool enabled : {false, true}) {
     Stage s;
     s.bridge.keep_going();

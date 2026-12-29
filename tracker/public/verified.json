@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T10:50:26.462Z",
+  "updated": "2026-12-29T11:15:29.570Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -565,9 +565,20 @@
       "note": "The compiled USA v304 guest initialized memory and executed 300 startup frames on Windows, with 75 swap requests and zero mismatches over four restores. This diagnostic used four local base archives. The display was blank and no match was reached."
     },
     "first-match": {
-      "at": "2026-12-29T09:47:26.123Z",
-      "note": "Full extracted US base on Release 412d11c. Two 120-frame boots matched byte for byte. CPU samples show the menu at 1510 and Luigi vs Meta Knight at 2990 and 3100 with the clock moving. All 104 scheduled seven-frame restores in 3,126 frames matched. Sampled graphics omit some draws. Interactive play through results and a second game remains blocked.",
-      "state": "blocked"
+      "at": "2026-12-29T11:15:29.570Z",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "kind": "match",
+      "environment": "target",
+      "proof": "runtime/driver/headless.cpp",
+      "state": "pass",
+      "review": "Manual review of the first GO, damage, KO scores, end of time, results, fighter select, stage select and rematch. Both screens report three moving match captures. Separate P1 and P2 stick tests confirmed control on this route.",
+      "metrics": {
+        "playable": true,
+        "inputs": 2,
+        "frames": 13764,
+        "pictures": 23
+      },
+      "note": "One scripted full-title headless process. First GO at 2940, KO scores at 8800, TIME at 10580, results at 11480 and 11800, reselection at 12600 and 12980, new stage and running clock at 13490, 13650 and 13763. Severe CPU preview light buildup. Physical devices, live video, full-route replay and performance remain open."
     },
     "rollback-budget": {
       "state": "active",
@@ -646,12 +657,19 @@
       "note": "Both simulated sound paths passed 4,636 checks and 1,000 seven-frame rewinds. Hardware output remains untested."
     },
     "menu-boot": {
-      "state": "active",
-      "at": "2026-12-27T03:41:25.720Z",
-      "note": "The scripted CPU preview reached menus at frame 1500 and fighter select at 1900. Three independent guest runs also reached the start of the tested window at frame 3000. Full-title navigation still needs verification.",
+      "at": "2026-12-29T11:15:29.570Z",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "kind": "match",
+      "environment": "target",
       "proof": "runtime/driver/headless.cpp",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "partial"
+      "state": "pass",
+      "review": "Inspected the unmodified full US menu, fighter and stage screens and progression into the match. No missing service symbols or stalled guest thread. The system content-path warning remains visible in the private log.",
+      "metrics": {
+        "inputs": 2,
+        "frames": 2519,
+        "pictures": 5
+      },
+      "note": "US base, update and DLC. Main menu 1510, fighter select 1900, stage select 2495 and 2518, GO at 2940. Zero missing system functions. A system directory lookup warning did not interrupt the run. CPU samples only."
     },
     "vulkan-output": {
       "state": "active",
@@ -5226,6 +5244,38 @@
       "source": "8cb3a5cec47fc94901e12ab3dedb2d7881b1a806",
       "name": "Hero · Resume the next unfinished controller test",
       "note": "The new runner rechecks the image, executable and completed captures before skipping a launch. Synthetic interruption and stale-input checks passed. The original full-title three-seat report still matches byte for byte. No extra gameplay credit."
+    },
+    {
+      "at": "2026-12-29T11:15:29.570Z",
+      "id": "menu-boot",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Verify full-title navigation through both selection screens",
+      "note": "US base, update and DLC. Main menu 1510, fighter select 1900, stage select 2495 and 2518, GO at 2940. Zero missing system functions. A system directory lookup warning did not interrupt the run. CPU samples only."
+    },
+    {
+      "at": "2026-12-29T11:15:29.570Z",
+      "id": "vulkan-output",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Flag a severe light buildup in the CPU preview",
+      "note": "Both offscreen CPU outputs washed out during sampled gameplay. On GamePad, near-white pixels increased from 0.50% at frame 2940 to 95.38% at 10200. The scoreboard was readable again at 11480. No Vulkan, continuous-draw or live-window conclusion."
+    },
+    {
+      "at": "2026-12-29T11:15:29.570Z",
+      "id": "first-match",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Finish the timed game and launch a rematch",
+      "note": "One scripted full-title headless process. First GO at 2940, KO scores at 8800, TIME at 10580, results at 11480 and 11800, reselection at 12600 and 12980, new stage and running clock at 13490, 13650 and 13763. Severe CPU preview light buildup. Physical devices, live video, full-route replay and performance remain open."
+    },
+    {
+      "at": "2026-12-29T11:15:29.570Z",
+      "id": "vulkan-output",
+      "author": "Hero",
+      "source": "4c4dd09dc2e7500cfb0b9c2647d3f652d4bbbe99",
+      "name": "Hero · Test an optional CPU scene history diagnostic",
+      "note": "2,404 graphics fixture checks passed. Two 45-frame synthetic traces agreed with the diagnostic off and on. No full-title retest with the diagnostic yet. No graphics approval."
     }
   ]
 }
