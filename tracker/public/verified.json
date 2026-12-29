@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T10:03:02.348Z",
+  "updated": "2026-12-29T10:31:43.741Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -841,12 +841,12 @@
     "base-preflight": {
       "state": "pass",
       "kind": "fixture",
-      "at": "2026-12-26T06:58:22.612Z",
-      "revision": "50040240be8283722a40a0a0df3fde2eab099d41",
+      "at": "2026-12-29T10:31:43.741Z",
+      "revision": "1c59375bcb0e0debeafcee573048b4fc6e289572",
       "proof": "tools/base_readiness.py",
-      "review": "Checked against test output",
+      "review": "Rechecked the v16 installation and the launcher suites",
       "environment": "simulation",
-      "note": "Eight layout tests passed. The bounded check found the US v304 update, a DLC v96 folder and four loose archives. The complete US base title was absent from those directories."
+      "note": "The extracted US base, update and DLC are present. The preflight accepts the embedded base resource table and rejects invalid masks. Launcher checks now require the selected profile, all 60 boot rows, zero missing imports and a complete footer."
     },
     "direct-handshake": {
       "state": "pass",
@@ -870,11 +870,11 @@
     },
     "repeat-match": {
       "state": "active",
-      "at": "2026-12-28T03:01:27.415Z",
-      "revision": "968557a36d66484b3ac40ce24090e04c0649c726",
-      "proof": "tools/run_evidence.py",
+      "at": "2026-12-29T10:31:43.741Z",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "proof": "runtime/driver/headless.cpp",
       "milestone": "partial",
-      "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
+      "note": "Full US game from boot through 126 fight frames, two identical runs of 3,126 frames, 2,866 swaps, zero missing imports. All four hashes matched throughout. This covers the opening of the match. Finish and rematch repetition remain open."
     },
     "rewind-match": {
       "at": "2026-12-29T10:03:02.348Z",
@@ -1021,12 +1021,22 @@
       "proof": "tests/host/xinput_provider.cpp"
     },
     "match-input": {
-      "state": "active",
-      "at": "2026-12-27T05:27:35.564Z",
-      "revision": "538d38343156ecd2618cc392b9000245c2b5851c",
-      "proof": "tests/rollback/pad_responses.cpp",
-      "milestone": "partial",
-      "note": "Independent stick and attack trials on the incomplete title gave distinct graphics and audio responses for P1 and P2. Neutral, P1, P2 and both ran twice from frame 3000. All 480 repeated rows and 16 restores matched. The correct fighter for each port still needs visual confirmation."
+      "state": "pass",
+      "at": "2026-12-29T10:31:43.741Z",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "kind": "match",
+      "proof": "runtime/driver/headless.cpp",
+      "environment": "target",
+      "review": "Checked neutral and both directional changes visually against the frame 3006 captures and compared both output tag positions with the independent script, log and replay checks in bc33ef5.",
+      "metrics": {
+        "playable": true,
+        "inputs": 2,
+        "frames": 7,
+        "pictures": 3,
+        "runs": 3,
+        "differences": 0
+      },
+      "note": "Full US match on 75 m. Three isolated runs agreed before frame 3000. P1 right moved only Luigi, P2 left moved only Meta Knight. At frame 3006 each active tag moved about 11 or 14 GamePad pixels. The other tag stayed within one pixel. Both displays agreed. Each seven-step replay matched its original memory, threads, drawing and sound endpoint. Scripted inputs only."
     },
     "live-rematch": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1078,8 +1088,8 @@
     },
     "candidate-review": {
       "state": "active",
-      "at": "2026-12-27T03:23:33.837Z",
-      "note": "Six isolated release-comparison checks passed. Actual paired cold and warm matches, full US base media, release inventory and explicit Hero review are still required.",
+      "at": "2026-12-29T10:31:43.741Z",
+      "note": "Full US title verified. The six isolated release-comparison checks passed. Cold and warm paired games against the other PC builds, final release inventory and explicit Hero review are still required.",
       "proof": "tests/release/test_shootout.py",
       "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
       "milestone": "fixture"
@@ -1864,8 +1874,8 @@
     },
     "live-crossplay": {
       "state": "blocked",
-      "at": "2026-12-27T06:10:54.727Z",
-      "note": "4Glory requires 0.3.18 online. The local v304 update matched our expected digest, but its whole-file CRC32 differed from their published value. Missing US base media, the supported protocol and authorized partners still block real native and Cemu-Poyo games."
+      "at": "2026-12-29T10:31:43.741Z",
+      "note": "The US base is installed. v304 matches our expected update fingerprint. Its whole-file CRC32 differs from the published 4Glory comparison. Protocol compatibility and independent partners are still required before native and Cemu-Poyo crossplay can pass."
     },
     "dash-dance": {
       "state": "active",
@@ -5168,6 +5178,38 @@
       "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
       "name": "Hero · Measure corrections in the full-game fight",
       "note": "Full US title, busy PC. All 120 forced corrections missed 12 ms. Median 67.87 ms, p95 123.66, maximum 321.66. Two separate straight runs measured 70.80 and 70.86 ms median for seven simulation steps alone. No release timing approval."
+    },
+    {
+      "at": "2026-12-29T10:31:43.741Z",
+      "id": "base-preflight",
+      "author": "Hero",
+      "source": "1c59375bcb0e0debeafcee573048b4fc6e289572",
+      "name": "Hero · Verify startup records for both launcher profiles",
+      "note": "The extracted US base, update and DLC are present. The preflight accepts the embedded base resource table and rejects invalid masks. Launcher checks now require the selected profile, all 60 boot rows, zero missing imports and a complete footer. Vanilla, Legacy and Vanilla again in separate save folders produced the same 60-frame trace on the full title. Gameplay rule isolation remains open."
+    },
+    {
+      "at": "2026-12-29T10:31:43.741Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "1c59375bcb0e0debeafcee573048b4fc6e289572",
+      "name": "Hero · Compare the original and updated aerial scripts",
+      "note": "Compared 255 shared aerials and found 35 update-only entries. 93 attack scripts changed. All six flagged cases retained the same timing fields, landing behavior in the scripts and unresolved diagnostics. Live action timing is still required."
+    },
+    {
+      "at": "2026-12-29T10:31:43.741Z",
+      "id": "repeat-match",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Compare both runs from boot through the first 126 fight frames",
+      "note": "Full US game from boot through 126 fight frames, two identical runs of 3,126 frames, 2,866 swaps, zero missing imports. All four hashes matched throughout. This covers the opening of the match. Finish and rematch repetition remain open."
+    },
+    {
+      "at": "2026-12-29T10:31:43.741Z",
+      "id": "match-input",
+      "author": "Hero",
+      "source": "bc33ef51469633952b404fdeac35bdb87c687630",
+      "name": "Hero · Verify both controller slots in a full-title fight",
+      "note": "Full US match on 75 m. Three isolated runs agreed before frame 3000. P1 right moved only Luigi, P2 left moved only Meta Knight. At frame 3006 each active tag moved about 11 or 14 GamePad pixels. The other tag stayed within one pixel. Both displays agreed. Each seven-step replay matched its original memory, threads, drawing and sound endpoint. Scripted inputs only."
     }
   ]
 }
