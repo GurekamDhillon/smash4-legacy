@@ -31,6 +31,45 @@ inline bool present(int file) {
     return file >= 0 && !content::node(file).dir && content::node(file).size;
 }
 
+// The stock US base can store "resource" inside a dt archive. A malformed
+// loose override must still fail. The normal fingerprint below reads every
+// byte of the index and both archives, including the embedded table.
+inline bool base_resource(int root) {
+    using namespace content;
+    const int loose = find(root, "resource");
+    if (loose >= 0) return present(loose);
+    const int ls = find(root, "ls");
+    if (!present(ls) || node(ls).size < 8 || node(ls).size > (1u << 20)) return false;
+    std::vector<uint8_t> index(size_t(node(ls).size));
+    if (!content::read(ls, 0, index.data(), uint32_t(index.size()))) return false;
+    const auto word = [&](size_t at) {
+        uint32_t n = 0;
+        for (int i = 3; i >= 0; --i) n = (n << 8) | index[at+i];
+        return n;
+    };
+    if (word(0) != 0x0002666fu || index.size() != 8 + 16ull * word(4)) return false;
+    // Same zero-seeded filename CRC as tools/content_inventory.cpp.
+    uint32_t crc = 0;
+    for (const char c : std::string("resource")) {
+        crc ^= uint8_t(c);
+        for (int i = 0; i < 8; ++i) crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
+    }
+    bool found = false;
+    for (size_t at = 8; at < index.size(); at += 16) {
+        if (word(at) != ~crc) continue;
+        const uint64_t offset = word(at+4), length = word(at+8);
+        const unsigned part = word(at+12) & 0xffff;
+        if (found || part > 1 || length <= 0x80) return false;
+        const int archive = find(root, part ? "dt01" : "dt00");
+        uint8_t magic[2];
+        if (!present(archive) || offset + length > node(archive).size ||
+            !content::read(archive, offset, magic, 2) || magic[0] != 'R' || magic[1] != 'F')
+            return false;
+        found = true;
+    }
+    return found;
+}
+
 // Bind every mounted file, independent of archive compression or node order.
 // Length-prefix names and contents. Avoid following host links or opening
 // private files outside the existing read-only mount.
@@ -42,11 +81,12 @@ inline bool fingerprint(const Hash& image_id, Hash& update_id, Identity& result)
     const int patch = find(root,"patch");
     const int music = find(find(root,"sound"),"bgm");
     for (int id : {rpx, find(root,"dt00"), find(root,"dt01"), find(root,"ls"),
-                   find(root,"resource"), find(patch,"resource"), find(patch,"patchlist"),
+                   find(patch,"resource"), find(patch,"patchlist"),
                    find(find(root,"movie"),"crs-f_mov_01_OP_EN.mp4"),
                    find(music,"snd_bgm_CRS01_Menu.nus3bank"),
                    find(music,"snd_bgm_Z57_J_Youso01.nus3bank")})
         if (!present(id)) return false;
+    if (!base_resource(root)) return false;
     const int data = find(patch, "data");
     if (data < 0 || !node(data).dir || !node(data).count) return false;
 

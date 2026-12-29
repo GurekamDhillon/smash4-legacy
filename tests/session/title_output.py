@@ -5,7 +5,9 @@ from pathlib import Path
 import argparse
 import asyncio
 import secrets
+import struct
 import tempfile
+import zlib
 import title_pair
 
 
@@ -81,6 +83,39 @@ def run(bins, tmp):
     waiting = invoke(commands()[0], "invalid")
     check("S4_TITLE_READY" in waiting.stderr and waiting.returncode != 0 and not waiting.stdout,
           "missing title readiness barrier")
+    # A retail base may have no loose resource. Exercise the native preflight
+    # before an invitation is provided, including the masking override case.
+    stock = roots[0] / "stock/content"
+    resource = stock / "resource"
+    index = stock / "ls"
+    originals = {p: p.read_bytes() for p in (index, resource, stock/"dt00", stock/"dt01")}
+    resource.unlink()
+    refused(commands()[0])
+    tag = zlib.crc32(b"resource", 0xffffffff)
+    def row(part=0, offset=7, size=129, key=tag):
+        return struct.pack("<IIIHxx", key, offset, size, part)
+    def table(*rows):
+        return struct.pack("<4sI", b"of\x02\x00", len(rows)) + b"".join(rows)
+    for part in (0, 1):
+        archive = stock / f"dt0{part}"
+        index.write_bytes(table(row(part)))
+        archive.write_bytes(b"." * 7 + b"RF" + bytes(127))
+        probe = invoke(commands()[0], "invalid")
+        check("S4_TITLE_READY" in probe.stderr and probe.returncode != 0 and not probe.stdout,
+              "valid embedded resource refused")
+        resource.write_bytes(b"")
+        refused(commands()[0])
+        resource.unlink()
+        archive.write_bytes(b"." * 136)
+        refused(commands()[0])
+        archive.write_bytes(b"." * 7 + b"RF" + bytes(127))
+    for bad in (table(), table(row())[:-1], table(row()) + b"!", table(row(2)),
+                table(row(), row(1)), table(row(offset=8)), table(row(offset=0xffffffff)),
+                table(row(size=128)), table(row(key=tag ^ 1)), b"xx" + table(row())[2:]):
+        index.write_bytes(bad)
+        refused(commands()[0])
+    for path, original in originals.items():
+        path.write_bytes(original)
     cmd = commands()[0]
     cmd[cmd.index("--game")+1] = roots[0] / "patch"
     refused(cmd)
