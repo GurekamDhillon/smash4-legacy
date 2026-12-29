@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T11:32:47.853Z",
+  "updated": "2026-12-29T11:58:34.261Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -5300,6 +5300,30 @@
       "source": "873959b019e846dc5111e0db9168affb1b59c6b2",
       "name": "Hero · Check peers against a third run",
       "note": "The offline checker compares both peers against independent input, state, output and swap evidence. Two matching but wrong peers were rejected in tests. Independent wire encoding matched every synthetic 0, 40, 80 and 120 ms run. No online credit."
+    },
+    {
+      "at": "2026-12-29T11:58:34.261Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "14cd7c825e101180b980104a8eba28d9a0c963bc",
+      "name": "Hero · Check both modes against offline play at every delay",
+      "note": "48 session tests passed. The checker catches a bad baseline even if early inputs match. Native synthetic peers passed both modes at 0, 40, 80 and 120 ms one way, plus dropped and reordered packets. Full-title peers and separate machines remain open."
+    },
+    {
+      "at": "2026-12-29T11:58:34.261Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "14cd7c825e101180b980104a8eba28d9a0c963bc",
+      "name": "Hero · Separate verified landing commands from incomplete scripts",
+      "note": "Compared 290 aerial scripts on the full installation. 151 had a decoded set and later clear. Diddy neutral and Game & Watch up and down had no later clear. 136 remain incompletely decoded. No landing gameplay approvals."
+    },
+    {
+      "at": "2026-12-29T11:58:34.261Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "4061b48551ed577427392dd8fc21a43b7c334ed6",
+      "name": "Hero · Time seven corrected steps on the full installation",
+      "note": "First control and experimental paired-transfer runs matched 960 reference points across 120 instrumented corrections. Medians 71.54 and 59.99 ms. Worst 79.07 and 87.81 ms. All missed budget. Reverse-order tests pending. Additional control hashing alone took 476 ms at the median."
     }
   ]
 }
