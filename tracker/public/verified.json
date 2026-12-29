@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T04:15:15.468Z",
+  "updated": "2026-12-29T04:41:05.439Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1032,12 +1032,12 @@
       "proof": "tests/host/session_fake.py"
     },
     "vanilla-direct": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Local Vanilla sessions agreed after a simulated game and rematch with revised controller input. Separate hosts, a playable game and retail stock parity still need verification.",
+      "at": "2026-12-29T04:41:05.439Z",
+      "note": "Two loopback peers each confirmed 60 synthetic frames against offline state and output with and without loss and reordering. Rejected mismatched content, missing media and changed executables. Live match and two computers still open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/session_fake.py"
+      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "proof": "tests/session/title_output.py"
     },
     "legacy-direct": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1712,10 +1712,10 @@
       "milestone": "integration"
     },
     "roster-catalog": {
-      "at": "2026-12-29T04:15:15.468Z",
-      "revision": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
-      "proof": "tools/roster_reconcile.py",
-      "note": "57 of 58 slots have at least one review flag. 28 have unresolved special families, 27 of those overlap other flags. 10 ground links, 74 fields, six aerials and 50 special families need review. The new private slot report reproduced all earlier aggregate counts. No fighter approval.",
+      "at": "2026-12-29T04:41:05.439Z",
+      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "proof": "tools/special_review.py",
+      "note": "Across 28 flagged fighters, four duplicate families have matching fields and one conflicts. 32 missing body scripts have other cues. Both independent weapon links have sound and one has effects. No motion index selected or gameplay approval.",
       "state": "active",
       "milestone": "integration"
     },
@@ -2321,6 +2321,30 @@
       "at": "2026-12-29T03:45:06.348Z",
       "note": "Two WSL runs each matched 17,628,000 checks against the pinned Dolphin interpreter, including estimates, paired math, carries and branches. Includes 65,485 mutual stops per run. See tests/README.md and TASK-5 for system exclusions and branch convention.",
       "review": "Checked against test output"
+    },
+    "arm64-parity": {
+      "state": "active",
+      "at": "2026-12-29T04:41:05.439Z",
+      "revision": "8ecd40eb4aa9d39b8f0cb8fd59d3d365d9823d10",
+      "proof": "docs/TASK-6.md",
+      "note": "Historical fixture only. The scheduler test with shared floating-point sums matched across 2,000 frames in QEMU ARM64, Wine and Linux x64. No native Apple hardware or real match comparison.",
+      "milestone": "fixture"
+    },
+    "save-roundtrip": {
+      "state": "active",
+      "at": "2026-12-29T04:41:05.439Z",
+      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "proof": "tests/presentation/host.cpp",
+      "note": "Eight menu host cases passed 7,260 checks. A fresh host restored settings and costumes for two players, isolated guests and preserved the previous file on a failed write. In-game exit and discarded changes still need testing.",
+      "milestone": "integration"
+    },
+    "platform-regression": {
+      "state": "active",
+      "at": "2026-12-29T04:41:05.439Z",
+      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "proof": "tests/release/platform_fixture.py",
+      "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit.",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -4699,6 +4723,46 @@
       "source": "6bf2845beaa94e050f6b6676dc12a807d9b308fd",
       "name": "Hero · Reject a slower transfer option after 240 trials",
       "note": "Partial instrumented test. All 1,920 reference points matched. All 240 corrections missed 12 ms. Two missed on restore, 80 on step one and 158 on step two. Median control times 57.97 and 58.34 ms. Transfer change needed 14.38% more cycles at paired median, so it stays disabled. Real match remains open."
+    },
+    {
+      "at": "2026-12-29T04:41:05.439Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "519e341adaf4444655052419c11e535da763ff2a",
+      "name": "Hero · Check 50 open special move families",
+      "note": "Across 28 flagged fighters, four duplicate families have matching fields and one conflicts. 32 missing body scripts have other cues. Both independent weapon links have sound and one has effects. No motion index selected or gameplay approval."
+    },
+    {
+      "at": "2026-12-29T04:41:05.439Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "519e341adaf4444655052419c11e535da763ff2a",
+      "name": "Hero · Connect the Vanilla title diagnostic",
+      "note": "Two loopback peers each confirmed 60 synthetic frames against offline state and output with and without loss and reordering. Rejected mismatched content, missing media and changed executables. Live match and two computers still open."
+    },
+    {
+      "at": "2026-12-29T04:41:05.439Z",
+      "id": "arm64-parity",
+      "author": "Hero",
+      "source": "8ecd40eb4aa9d39b8f0cb8fd59d3d365d9823d10",
+      "name": "Hero · Recover the historical ARM64 comparison",
+      "note": "Historical fixture only. The scheduler test with shared floating-point sums matched across 2,000 frames in QEMU ARM64, Wine and Linux x64. No native Apple hardware or real match comparison."
+    },
+    {
+      "at": "2026-12-29T04:41:05.439Z",
+      "id": "save-roundtrip",
+      "author": "Hero",
+      "source": "519e341adaf4444655052419c11e535da763ff2a",
+      "name": "Hero · Check save and reload across host restarts",
+      "note": "Eight menu host cases passed 7,260 checks. A fresh host restored settings and costumes for two players, isolated guests and preserved the previous file on a failed write. In-game exit and discarded changes still need testing."
+    },
+    {
+      "at": "2026-12-29T04:41:05.439Z",
+      "id": "platform-regression",
+      "author": "Hero",
+      "source": "519e341adaf4444655052419c11e535da763ff2a",
+      "name": "Hero · Compare repeat runs on Windows",
+      "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit."
     }
   ]
 }
