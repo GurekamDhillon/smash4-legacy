@@ -35,6 +35,22 @@ def isolated_peer():
     return exe
 
 
+def expected_changes():
+    # A disconnect holds neutral through the next commit. A refresh of
+    # the same revision observes the same scripted button or disconnect.
+    previous, revised, final, release = None, 0, 0, False
+    for poll in range(1, 3 * FRAMES - 1):
+        release |= poll % 17 == 0
+        button = None if release else poll % 2
+        if poll % 3 == 0:
+            revised += button != previous
+        if poll % 3 == 1:
+            final += poll > 1 and button != previous
+            release = False
+        previous = button
+    return revised, final
+
+
 def main():
     check(os.name == "nt", "Requires a Windows fixture build")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
@@ -60,12 +76,12 @@ def main():
                 for game in result["games"]:
                     check(game["agreement"] and game["commits"] == game["confirmed"] == FRAMES and
                           game["early_polls"] == game["revisions"] > 0 and
-                          game["revised_changes"] > 0 and game["final_changes"] > 0,
+                          (game["revised_changes"], game["final_changes"]) == expected_changes(),
                           "Incomplete native phase coverage")
             for a, b in zip(*(result["games"] for result in results)):
                 for field in ("transcript", "state_digest", "output_digest"):
                     check(a[field] == b[field], "Peer mismatch on " + field)
-            # The fake reader disconnects on every 17th call. Across both
+            # The fake reader disconnects on every 17th logical poll. Across both
             # games, overlap must preserve identical committed input effects.
             parallel = trial.pair([cmd + ["--overlap-input"] for cmd in cmds], 0)
             for before, after in zip(results, parallel, strict=True):
