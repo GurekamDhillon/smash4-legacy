@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T09:07:11.067Z",
+  "updated": "2026-12-29T09:14:56.495Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -464,8 +464,8 @@
     },
     "base-content": {
       "state": "active",
-      "at": "2026-12-26T08:09:07.603Z",
-      "note": "The four Rivals archives are available. The title metadata, base executable, opening movie and menu sound files are still absent at the original location. The update supplies the executable for diagnostics."
+      "at": "2026-12-29T09:14:56.495Z",
+      "note": "Checked the original modding project location. Found the US v304 update, v96 DLC and all four loose data archives. Original base title 0005000010144F00 and its startup media remain missing. The launcher and full-route check now explain the exact gap. 56 related tests passed."
     },
     "dlc-content": {
       "state": "pass",
@@ -5083,6 +5083,14 @@
       "source": "ce919104ab81076dacab83c36198b1c032eda875",
       "name": "Hero · Trace the slowest full correction on each peer",
       "note": "The peer records the eight actual phases behind its slowest replay. Reject impossible timing totals and 12 ms ties reported as passes. Four simulated delays matched offline state and output. Full and early replay counts were 15/1, 105/91, 186/174 and 224/216. Independent PCs and a full match remain open."
+    },
+    {
+      "at": "2026-12-29T09:14:56.495Z",
+      "id": "base-content",
+      "author": "Hero",
+      "source": "f260a7cb8b6347a5e5b86b25afeaaf4d5cd5851f",
+      "name": "Hero · Identify missing installation files before launch",
+      "note": "Checked the original modding project location. Found the US v304 update, v96 DLC and all four loose data archives. Original base title 0005000010144F00 and its startup media remain missing. The launcher and full-route check now explain the exact gap. 56 related tests passed."
     }
   ]
 }

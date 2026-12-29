@@ -219,13 +219,47 @@ def inspect(game, archives=None):
     }
 
 
+def guidance(report):
+    """Describe the selected folder without exposing any local paths."""
+    titles = report.get("titles")
+    if not titles:
+        return "Select the parent folder containing the extracted US base and update."
+    if report["route"] == "layout_candidate":
+        return "US base layout and update v304 found. Content and gameplay still need verification."
+    lines = []
+    for key in ("base", "update", "dlc"):
+        row = titles[key]
+        if row["matching_titles"] == 1:
+            version = row["version"]
+            lines.append("Found " + ("DLC" if key == "dlc" else key) +
+                         (f" v{version}" if version is not None else "") + ".")
+        elif key != "dlc" and not row["matching_titles"]:
+            lines.append(f"No US {key} ({TITLE_IDS[key]}) recognized in code/app.xml.")
+    for issue in report["issues"]:
+        if not issue.startswith("No matching USA "):
+            lines.append(issue + ".")
+    for key in ("base", "update"):
+        row = titles[key]
+        if row["matching_titles"] == 1 and row["missing_or_invalid"]:
+            lines.append(f"Missing or invalid in {key} folder: " + ", ".join(row["missing_or_invalid"]) + ".")
+    if not titles["base"]["matching_titles"]:
+        if report["loose_archives"]["present"] == len(ARCHIVES):
+            lines.append("All four loose archives are present. They support a diagnostic only.")
+        lines.append("Restore the complete original US game folder alongside the update, including "
+                     "code/app.xml, code/cross_f.rpx, content/dt00, content/dt01, content/ls, "
+                     "content/resource, content/movie/ and content/sound/.")
+    lines.append("Select their common parent. Keep the base and update in separate folders.")
+    return "\n".join(lines)
+
+
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", required=True, help="extracted title or parent directory")
     parser.add_argument("--probe-base-files", help="optional loose archive directory")
+    parser.add_argument("--explain", action="store_true", help="show setup guidance instead of JSON")
     options = parser.parse_args(args)
     report = inspect(options.game, options.probe_base_files)
-    print(json.dumps(report, indent=2))
+    print(guidance(report) if options.explain else json.dumps(report, indent=2))
     return 0 if report["route"] == "layout_candidate" else 1
 
 
