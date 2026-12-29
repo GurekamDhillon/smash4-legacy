@@ -2,6 +2,21 @@
 
 ## Full-title direct session diagnostic
 
+To build the three rollback checks and the title peer together from a
+fresh checkout, use the existing local dependencies below. This compiles
+the generated units once. Use the same options and folder on subsequent
+builds. The first command stops after linking. The second runs private,
+muted local peers with a two-player recording.
+
+```text
+python tools/build_game.py --game TITLE --folder private/complete --full-route-build --peer-deps DEPS --jobs 2
+python tests/session/title_pair.py --bin-dir private/complete/build/peers --game TITLE --image private/complete/generated/image.bin --recording private/inputs.txt --frames 3600 --delay-matrix
+```
+
+Use `private/complete/build/peers/driver` for the
+[independent straight replay and rewind checks](../rollback/PEER-TIMING.md#full-title-owner-check).
+Linking from an update executable alone cannot supply the base content.
+
 For a private US v304 generation, configure a separate build directory using
 the CMake command below with the full generated directory and an additional
 `-DS4_TITLE_RPX=<local-update-executable>`. Build target `s4_direct_title`.

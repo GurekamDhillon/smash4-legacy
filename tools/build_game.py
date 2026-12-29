@@ -154,7 +154,7 @@ def protect_inputs(folder, paths, args):
         directory = path in (folder / "generated", folder / "build", folder / "logs")
         if path.exists() and not (path.is_dir() if directory else path.is_file()):
             raise Failed("a managed output has the wrong file type")
-    for source in (args.game, args.rpx, args.script):
+    for source in (args.game, args.rpx, args.script, getattr(args, "peer_deps", None)):
         if source is None:
             continue
         path = source.resolve()
@@ -259,6 +259,8 @@ def main():
     ap.add_argument("--full-route-build", action="store_true",
                     help="build headless, rollback_trial and correction_cost together for full_route.py "
                          "in Release mode, implies --build-only")
+    ap.add_argument("--peer-deps", type=pathlib.Path,
+                    help="with --full-route-build, also link s4_direct_title against local ENet and Monocypher")
     ap.add_argument("--fast", action="store_true", help="without the check for wrong returns")
     ap.add_argument("--other-file", action="store_true", help="for tests: accept a program that is not the target")
     ap.add_argument("--clean", action="store_true")
@@ -269,6 +271,13 @@ def main():
         args.build_only = True
     step_math = args.local_step_math or args.local_single_transfer
     local_cpu = args.local_hot_units or step_math
+    if args.peer_deps:
+        if not args.full_route_build or local_cpu or args.other_file:
+            ap.error("--peer-deps requires --full-route-build with the standard title and CPU path")
+        deps = args.peer_deps.resolve()
+        if not all((deps / name).is_file() for name in
+                   ("enet/include/enet/enet.h", "monocypher/monocypher.c", "monocypher/monocypher-ed25519.c")):
+            raise Failed("missing local ENet or Monocypher sources")
     if args.legacy_cpu and local_cpu:
         ap.error("--legacy-cpu cannot be combined with local CPU experiments")
     if local_cpu and args.boot_build:
@@ -351,7 +360,14 @@ def main():
 
         t = time.time()
         game = build / "game"
-        if run(["cmake", "-S", ROOT, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
+        project = ROOT
+        if args.peer_deps:
+            # The session project includes the existing engine and game_code
+            # object targets under driver/. Do not compile a second guest.
+            project = ROOT / "tests/session"
+            game = build / "peers"
+            common.extend(["-DS4_DEPENDENCIES=" + deps.as_posix(), "-DS4_TITLE_RPX=" + rpx.as_posix()])
+        if run(["cmake", "-S", project, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
                 "-DS4_PAGE_DIGEST_MODE=" + args.page_digests.upper(), "-DS4_PROFILE_SLICES=OFF",
                 "-DS4_LOCAL_HOT_UNITS=" + ("ON" if local_cpu else "OFF"),
@@ -365,6 +381,10 @@ def main():
         targets = ["headless"]
         if args.full_route_build:
             targets.extend(["rollback_trial", "correction_cost"])
+            if args.peer_deps:
+                targets.append("s4_direct_title")
+                report["Replay runner folder"] = "build/peers/driver"
+                report["Title peer folder"] = "build/peers"
             report["Requested targets"] = ", ".join(targets)
         if run(["cmake", "--build", game, "-j", jobs, "--target", *targets, "--", "-k", "0"], logs / "compile.txt"):
             text = (logs / "compile.txt").read_text("utf-8", "replace")
@@ -372,7 +392,12 @@ def main():
             errors = [line for line in text.splitlines() if "error:" in line][:10]
             raise Failed("it does not all compile:\n" + "\n".join(errors or [tail(logs / "compile.txt")]))
         if args.full_route_build:
-            for artifact in [gen / "image.bin", *(game / (name + EXE) for name in targets)]:
+            runner_dir = game / "driver" if args.peer_deps else game
+            artifacts = [gen / "image.bin"]
+            for name in targets:
+                directory = game if name == "s4_direct_title" else runner_dir
+                artifacts.append(directory / (name + EXE))
+            for artifact in artifacts:
                 if not artifact.is_file() or not artifact.stat().st_size:
                     raise Failed("missing or empty full-route output: " + artifact.name)
         report["Compiled"] = "all %s files, linked" % facts.get("files")
