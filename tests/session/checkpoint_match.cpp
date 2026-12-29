@@ -247,7 +247,10 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             auto apply = [&](int n, const gameplay::Controls& c, const gameplay::Effects& effects, uint32_t& digest) {
                 ++callbacks;
                 CHECK(effects[0].landing_lag.has_value()==(n==8));
-                digest=value(c.buttons[0].live(),c.buttons[1].live());
+                // Accumulate both seats' bits exactly as on a single forward
+                // tick, even inside a full-depth replay and carried redraw.
+                CHECK(digest==0);
+                digest |= value(c.buttons[0].live(),c.buttons[1].live());
                 return true;
             };
             return m->advance_with_events(pad,observe,play,feedback,read,apply);

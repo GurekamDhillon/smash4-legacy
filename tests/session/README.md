@@ -32,8 +32,25 @@ prediction can rescue a guess that holding the previous pad would miss.
 It can also introduce a miss where holding would have been exact. The
 receipt counts both outcomes. Packet scheduling can differ across runs.
 
-For a controlled loopback comparison, use `--compare --delay-ms 120`.
-Repeat with 0, 40 and 80. Each peer holds incoming input-channel packets
+For all four delays and both input modes in one run, use a single
+two-player recording. For example, from the project root run
+
+```text
+python tests/session/title_pair.py --bin-dir build/title --game TITLE --image IMAGE --recording private/inputs.txt --frames 3600 --delay-matrix
+```
+
+Both pads must be connected at frame zero and throughout the requested
+prefix. Only one Wii U GamePad is addressable. The splitter validates
+the input, keeps the last change per seat per tick and omits changes
+outside the prefix. Temporary solo scripts are removed on exit.
+The matrix also accepts `--left` and `--right` instead of `--recording`.
+It checks that the confirmed controls, state and output agree across
+all eight runs, even if both peers agree on a wrong result at one delay.
+An offline reference is still needed to establish correctness. The
+two-seat `depth7` summary totals misses separately for the full call and
+the isolated replay. A null worst replay means no full-depth sample.
+
+For one delay use `--compare --delay-ms 120`. Each peer holds incoming input-channel packets
 for at least the specified milliseconds from first poll, so both directions
 contribute to round-trip delay. This includes acknowledgements and probes.
 Reliable setup and results stay immediate. The next network poll releases

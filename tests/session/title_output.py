@@ -118,22 +118,28 @@ def run(bins, tmp):
         altered = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
         check(altered[0]["games"][0]["output_digest"] != trial.oracle[1],
               f"slot {slot} had no effect on output")
-    # Every delay gets fresh invitations and the same two controller scripts.
-    # All eight runs must still match the two-pad offline oracle.
-    for delay in title_pair.DELAYS:
-        arms = []
-        for full in (True, False):
-            cmds = commands(full_ticks=full)
-            for cmd in cmds:
-                cmd.extend(["--delay-ms", str(delay)])
-            peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
-            game = peers[0]["games"][0]
-            check((game["state_digest"], game["output_digest"]) == trial.oracle,
-                  "incorrect delayed replay")
-            arms.append(peers)
-        comparison = title_pair.compare(*arms)
-        print("PASS fixed one-way delay", delay, "ms", "frames replayed (full/early)",
-              *(counts["replayed"] for counts in comparison.values()), "gameplay_accepted=0")
+    # Prefix each change with an overwritten pad. Last write must still
+    # reproduce the independent headless digest of the original recording.
+    recorded = tmp / "recorded.txt"
+    with recorded.open("x", encoding="ascii") as out:
+        print("s4 input script 1", file=out)
+        for line in (tmp / "both.txt").read_text("ascii").splitlines()[1:]:
+            frame, seat = line.split()[:2]
+            print(frame, "+0"+seat, "pro x 20 0 0 0 0 0", file=out)
+            print(line, file=out)
+        print(FRAMES, "1 none none 0 0 0 0 0 0", file=out)
+    paths = title_pair.split_recording(recorded, FRAMES, tmp)
+    def pair(full, delay):
+        cmds = title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
+                                   roots, paths, FRAMES, False, full, delay)
+        peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
+        game = peers[0]["games"][0]
+        check((game["state_digest"], game["output_digest"]) == trial.oracle,
+              "incorrect delayed replay")
+        return peers
+    for result in title_pair.delay_matrix(pair):
+        print("PASS fixed one-way delay", result["delay_ms"], "ms", "frames replayed (full/early)",
+              *(counts["replayed"] for counts in result["comparison"].values()), "gameplay_accepted=0")
     early_pair = None
     for stress, full_ticks in ((False, False), (True, False), (True, True)):
         receipts = asyncio.run(title_pair.run(commands(stress, full_ticks), FRAMES, "synthetic-title-test", 60))
