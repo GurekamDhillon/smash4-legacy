@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <vector>
 
 namespace {
 using gfx::DrawIssue;
@@ -39,6 +40,52 @@ void observe(const gfx::DrawPacket& packet, void* context) {
   auto& reports = *static_cast<std::vector<gfx::DrawPacket>*>(context);
   check(packet.draw.serial == reports.size() + 1, "draw sequence");
   reports.push_back(packet);
+}
+
+void packets() {
+  // Exercise every writer on the immediate and display-list paths. A full
+  // uniform packet includes a header and a register offset before the data.
+  // Keep the packet scratch range separate from raster()'s shader tables.
+  constexpr uint32_t src = SCREEN + 0x8000, list = SCREEN + 0xA000;
+  constexpr uint32_t capacity = 1040 * 4;
+  std::vector<uint32_t> expected{
+      gfx::head(gfx::DEFAULTS, 0),
+      gfx::head(gfx::ALPHA_TO_MASK, 1), 5,
+      gfx::head(gfx::ALPHA_TO_MASK, 1), 5,
+      gfx::head(gfx::UNIFORMS, 1), 1024,
+      gfx::head(gfx::UNIFORMS, 1025), 1u << 16};
+  for (uint32_t i = 0; i < 1024; ++i) {
+    const uint32_t value = 0xABCD0000u | i;
+    wr32(src + i * 4, value);
+    expected.push_back(value);
+  }
+  wr32(src + 4096, 5);
+  auto send = [&] {
+    call("GX2SetDefaultState");
+    call("GX2SetAlphaToMask", {1, 2});
+    call("GX2SetAlphaToMaskReg", {src + 4096});
+    call("GX2SetVertexUniformReg", {1024, 0, src});
+    call("GX2SetPixelUniformReg", {0, 1024, src});
+    call("GX2SetVertexUniformReg", {0xFFFFFFFFu, 1, src});
+  };
+  static std::vector<uint32_t> observed;
+  observed.clear();
+  gfx::sink = [](const uint32_t* p, size_t n) {
+    check(n && n == 1 + (p[0] & 0xFFFu), "packet length matches header");
+    observed.insert(observed.end(), p, p + n);
+  };
+  send();
+  check(observed == expected, "exact immediate packets");
+  wr32(list + capacity, 0xBAADF00D);
+  call("GX2BeginDisplayListEx", {list, capacity, 1});
+  send();
+  check(call("GX2EndDisplayList", {list}) == capacity, "uniform list padded length");
+  check(observed == expected, "recording does not forward packets");
+  gfx::sink = nullptr;
+  for (uint32_t i = 0; i < capacity / 4; ++i)
+    check(os::rd32(list + 4 * i) == (i < expected.size() ? expected[i] : gfx::head(gfx::PAD, 0)),
+          "display-list packet or padding");
+  check(os::rd32(list + capacity) == 0xBAADF00D, "display-list end sentinel");
 }
 
 void collect() {
@@ -352,6 +399,7 @@ void raster() {
 
 int main() {
   check(state::init(), "guest memory");
+  packets();
   collect();
   faults();
   shaders();
