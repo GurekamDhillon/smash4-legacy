@@ -61,15 +61,50 @@ class Unsupported(Exception):
     pass
 
 
+# Each of these instructions writes *both* lanes. They widen binary32,
+# or read a quantized integer of at most 16 bits scaled by a power of two.
+# The low 29 fraction bits are zero even for widened NaN payloads. All
+# nonzero finite values are normal binary64, so f25 is exactly identity.
+WIDENED = frozenset("""
+    lfs lfsu lfsx lfsux psq_l psq_lu psq_lx psq_lux
+    fadds fsubs fdivs fmuls fmadds fmsubs fnmadds fnmsubs frsp
+    ps_add ps_sub ps_div ps_mul ps_muls0 ps_muls1 ps_madd ps_msub
+    ps_nmadd ps_nmsub ps_madds0 ps_madds1 ps_sum0 ps_sum1 ps_rsqrte
+""".split())
+# Keep facts only across known non-writers. Calls, branches, unknown
+# operations and partial FPR writes all end the proof conservatively.
+PRESERVE = frozenset("""
+    add addi addis subf or ori oris xor xori xoris and rlwinm
+    cmp cmpl cmpi cmpli fcmpu fcmpo lwz lbz lhz lha stw stb sth
+    stfs stfd psq_st psq_stu psq_stx psq_stux
+""".split())
+
+# Same tie handling and original NaN arguments as ppc::madds/msubs.
+# This helper is included only in units using the optional specialization.
+WIDE_MAC = """
+template<bool subtract>
+static inline double wide_mac(double a, double k, double b) {
+  const double addend = subtract ? -b : b;
+  const double r = std::fma(a, k, addend);
+  if (S4_LIKELY(r == r && (ppc::bits(r) & 0x1FFFFFFFull) != 0x10000000ull)) return r;
+  return r == r ? ppc::fix_tie(r, a, k, addend) : ppc::nan_result(a, b, k);
+}
+"""
+
+
 class Emitter:
-    def __init__(self, program):
+    def __init__(self, program, *, widened_single=False):
         self.p = program
+        self.widened_single = widened_single
+        self.wide = set()
+        self.uses_wide_mac = False
         self.used = set()        # functions named in the current file
         self.used_imports = set()
         self.float_records = 0   # fadd. and friends: they read status bits we do not track
 
     # ---- one function ----
     def function(self, index):
+        self.wide.clear()
         p = self.p
         lo, hi = p.start[index], p.end[index]
         entries = sorted(p.entries.get(index, ()))
@@ -98,14 +133,22 @@ class Emitter:
         last = None
         for a, i in code:
             if a in labels:
+                self.wide.clear()
                 out.append("L_%08X:;" % a)
             if i is None:
+                self.wide.clear()
                 # A word nothing can run into is data placed between functions, not a missing instruction.
                 if a in labels or a == lo or last is None or not self._ends(last):
                     bad.append(a)
                 out.append("  ppc::fatal(c, \"undecodable instruction\", %s);" % hexs(a))
                 continue
             text = self.insn(a, i)
+            if self.widened_single:
+                # Update after emission. The destination may alias an input.
+                if i.op in WIDENED:
+                    self.wide.add(i.f["fd"])
+                elif i.op not in PRESERVE:
+                    self.wide.clear()
             if text:
                 out.append("  " + text)
             last = i
@@ -345,17 +388,27 @@ class Emitter:
         both = lambda x: "%s = %s = %s;" % (D0, D1, x)
         single = lambda x: both("ppc::fs(c, %s)" % x)
         double = lambda x: "%s = ppc::fd(c, %s);" % (D0, x)
+        def product(left, factor):
+            rhs = factor if k in self.wide else "ppc::f25(%s)" % factor
+            return "ppc::mul(%s, %s)" % (left, rhs)
+
+        def mac(fn, one):
+            if one and k in self.wide:
+                self.uses_wide_mac = True
+                return "wide_mac<true>" if fn == "ppc::msub" else "wide_mac<false>"
+            return fn + ("s" if one else "")
+
         arith = {"fadd": (A0, B0), "fsub": (A0, B0), "fmul": (A0, C0), "fdiv": (A0, B0)}
         if op in arith:
             return double("ppc::%s(%s, %s)" % ((op[1:],) + arith[op]))
         if op in ("fadds", "fsubs", "fdivs"):
             return single("ppc::%s(%s, %s)" % (op[1:4], A0, B0))
         if op == "fmuls":
-            return single("ppc::mul(%s, ppc::f25(%s))" % (A0, C0))
+            return single(product(A0, C0))
         if op[0] == "f" and op.rstrip("s")[1:] in MADD:
             one = op.endswith("s")
             fn, neg = MADD[op.rstrip("s")[1:]]
-            x = "%s(%s, %s, %s)" % (fn + ("s" if one else ""), A0, C0, B0)
+            x = "%s(%s, %s, %s)" % (mac(fn, one), A0, C0, B0)
             x = "ppc::%s(c, %s)" % ("fs" if one else "fd", x)
             x = "%s(%s)" % (neg, x) if neg else x
             return both(x) if one else "%s = %s;" % (D0, x)
@@ -391,11 +444,12 @@ class Emitter:
             return singles("ppc::%s(%s, %s)" % (kind, A0, B0), "ppc::%s(%s, %s)" % (kind, A1, B1))
         if kind in ("mul", "muls0", "muls1"):
             c0, c1 = (C0, C1) if kind == "mul" else (C0, C0) if kind == "muls0" else (C1, C1)
-            return singles("ppc::mul(%s, ppc::f25(%s))" % (A0, c0), "ppc::mul(%s, ppc::f25(%s))" % (A1, c1))
+            return singles(product(A0, c0), product(A1, c1))
         if kind in MADD or kind in ("madds0", "madds1"):
             c0, c1 = (C0, C1) if kind in MADD else (C0, C0) if kind == "madds0" else (C1, C1)
             fn, neg = MADD.get(kind, MADD["madd"])
-            x, y = ("ppc::fs(c, %ss(%s, %s, %s))" % ((fn,) + t) for t in ((A0, c0, B0), (A1, c1, B1)))
+            helper = mac(fn, True)
+            x, y = ("ppc::fs(c, %s(%s, %s, %s))" % ((helper,) + t) for t in ((A0, c0, B0), (A1, c1, B1)))
             return pair("%s(%s)" % (neg, x) if neg else x, "%s(%s)" % (neg, y) if neg else y)
         if kind == "sum0": return singles("ppc::add(%s, %s)" % (A0, B1), C1)
         if kind == "sum1": return singles(C0, "ppc::add(%s, %s)" % (A0, B1))

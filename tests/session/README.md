@@ -1,5 +1,43 @@
 # Local native session check
 
+## Full-title direct session diagnostic
+
+For a private US v304 generation, configure a separate build directory using
+the CMake command below with the full generated directory and an additional
+`-DS4_TITLE_RPX=<local-update-executable>`. Build target `s4_direct_title`.
+The standard generator, matching update, original generated image and explicit
+build revision are required. Local hot-unit and widened-single experiments
+are excluded. Keep generated data, scripts and all title files private.
+
+Run one endpoint per host, exchanging the ports and using slot 1 on the other.
+Each script starts at frame zero and contains only the local player.
+
+```text
+s4_direct_title --session --game TITLE --image IMAGE --script LOCAL --profile vanilla --games 1 --frames 3600 --slot 0 --port 26001 --peer ADDRESS:26002 --direct
+```
+
+The parent should open a separate stdin pipe per endpoint. Wait for **both**
+to emit `S4_TITLE_READY` on stderr before supplying the shared one-use
+invitation through the pipes. Allow time to read the entire mounted tree.
+Do not modify the files during a run. Matching fingerprints prove agreement
+on mounted bytes, not authenticity or DLC coverage. No partial boot, rematch
+or Legacy mode here. The optional Windows XInput provider and stress mode
+are loopback only.
+
+The process returns a headless receipt only after peer agreement. It hashes
+confirmed guest draw output and checks muted PCM, without presenting pictures.
+`depth7_call_ns` includes transport, restore, replay, confirmation and any
+forward step within the call. `with_forward` counts calls also advancing the
+head. A 12 ms tie is a miss. Missing samples produce null percentiles.
+Neither the timing nor the transcript establishes a real match or release.
+
+For a synthetic regression use the fixture configuration below, build
+`s4_title_output_test` and `headless`, then run
+`python tests/session/title_output.py --bin-dir build/session`. This target
+requires loopback and scripted input and marks results as synthetic.
+
+## Synthetic session build
+
 Use a Windows x64 developer shell after building the synthetic engine fixture.
 Pass a local third_party directory with the ENet and Monocypher source trees.
 The tested layout is the Windows Melee Unlocked checkout's port/third_party.

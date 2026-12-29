@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Headless fixture peer. Only normalized local pad samples cross the wire.
+// Headless peers. Never exchange mounted files or raw drawing commands.
 #include "direct_session.h"
 #include "session_input.h"
+#ifdef S4_DIRECT_TITLE
+#include "title_input.h"
+#include "title_output.h"
+#else
 #include "session_output.h"
+#endif
 #include "../net/driver_match.h"
 #include "../runtime/driver/script.h"
 #include "monocypher.h"
@@ -25,6 +30,21 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 
+#ifdef S4_DIRECT_TITLE
+bool pinned_image(const char* path, title::Hash& hash) {
+    return path && title::image(path, hash) &&
+           to_hex(hash.data(), hash.size()) == S4_TITLE_IMAGE_SHA512;
+}
+
+bool mount_identity(const char* path, const char* game, const title::Hash& hash, Bytes32& out) {
+    os::Options boot{};
+    boot.game = game;
+    if (!game || !driver::start(path, boot)) return false;
+    title::Hash update{};
+    const bool ok = title::fingerprint(hash, update, out);
+    return ok && to_hex(update.data(), update.size()) == S4_TITLE_RPX_SHA512;
+}
+#else
 bool image_digest(const char* path, Bytes32& digest, bool require_fixture = false) {
     std::error_code error;
     if (!fs::is_regular_file(path, error)) return false;
@@ -67,21 +87,31 @@ public:
         }
     }
 };
+#endif
 
 // Matches the canonical, little-endian records calculated independently by
 // tests/session/direct_session.py from a two-pad offline driver trace.
 struct Confirmations {
     crypto_blake2b_ctx hash, delivery;
     std::vector<uint8_t> record;
+#ifdef S4_DIRECT_TITLE
+    title::Confirmed sink;
+#else
     io::MutedPresenter sink;
+#endif
     bool progressing = true;
     Confirmations() {
         crypto_blake2b_init(&hash, 32);
         crypto_blake2b_init(&delivery, 32);
     }
+#ifdef S4_DIRECT_TITLE
+    void append(const s4net::Completed& frame) {
+        if (!progressing || !sink.accept(frame)) {
+#else
     void append(DrawCapture& capture, const s4net::Completed& frame) {
         if (!progressing || !capture.output.publish(frame.number, frame.pictures, sink) ||
             sink.drawn != frame.hashes.drawn || sink.heard != frame.hashes.heard) {
+#endif
             progressing = false;
             return;
         }
@@ -95,7 +125,7 @@ struct Confirmations {
         w.u64(frame.hashes.heard);
         crypto_blake2b_update(&hash, record.data(), record.size());
         record.clear();
-        w.u32(sink.presented - 1);
+        w.u32(frame.number - 1);
         w.u64(sink.drawn);
         w.u64(sink.heard);
         crypto_blake2b_update(&delivery, record.data(), record.size());
@@ -149,8 +179,21 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     d.rules_profile = 0x53000000u | (uint32_t(stress) << 23) | (uint32_t(synthetic_pads) << 22) |
                       (uint32_t(xinput_port >= 0) << 21) |
                       (uint32_t(games) << 16) | frames;
+#ifdef S4_DIRECT_TITLE
+    if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
+    d.rules_profile ^= 0x07000000u; // distinct title session domain
+#else
     if (!image_digest(image, d.content_hash)) return false;
-    if (synthetic_pads || xinput_port >= 0) return true;
+#endif
+    auto prepare_title = [&]() {
+#ifdef S4_DIRECT_TITLE
+        title::Hash hash{};
+        return pinned_image(image, hash) && mount_identity(image, game_root, hash, d.content_hash);
+#else
+        return true;
+#endif
+    };
+    if (synthetic_pads || xinput_port >= 0) return prepare_title();
     std::error_code error;
     driver::Script input;
     std::string why;
@@ -165,31 +208,50 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
         if (change.player != slot || change.frame >= end || end > frames) return false;
         local.resize(size_t(end), change.pad);
     }
-    return true;
+    return prepare_title();
 }
 
-int Simulation::check_fixture(const SessionDescriptor& agreed) const {
+int Simulation::check_input(const SessionDescriptor& agreed) const {
+#ifdef S4_DIRECT_TITLE
+    title::Hash hash{};
+    if (agreed.profile != GameplayProfile::Vanilla || !pinned_image(image, hash))
+        return fail(5, "The title or profile differs from this build.");
+#else
     Bytes32 current;
     if (!image_digest(image, current, true) || current != agreed.content_hash)
         return fail(5, "The driver requires its original synthetic fixture image.");
+#endif
     return 0;
 }
 
 int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link, int slot,
                     GameplayProfile profile) const {
     std::ostringstream reply;
+#if defined(S4_TITLE_OUTPUT_TEST)
+    reply << "{\"status\":\"synthetic-title-test\",\"profile\":\""
+#elif defined(S4_DIRECT_TITLE)
+    reply << "{\"status\":\"headless-title\",\"profile\":\""
+#else
     reply << "{\"status\":\"simulated\",\"profile\":\""
+#endif
           << (profile == GameplayProfile::Legacy ? "legacy" : "vanilla")
           << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
           << (xinput_port >= 0 ? "xinput" : synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
     for (int game = 1; game <= games; ++game) {
-        if (const int error = check_fixture(session.descriptor())) return error;
-        if (session.state() != SessionState::Ready || session.descriptor().profile != profile ||
-            !driver::start(image, {}))
+        if (const int error = check_input(session.descriptor())) return error;
+        if (session.state() != SessionState::Ready || session.descriptor().profile != profile)
+            return fail(5, "Session is not ready for the agreed profile.");
+#ifndef S4_DIRECT_TITLE
+        if (!driver::start(image, {}))
             return fail(5, "The driver could not start with the agreed profile.");
+#endif
         s4net::DriverMatch match(session, slot);
+#ifdef S4_DIRECT_TITLE
+        if (!match.start() || !match.bind_device(slot))
+#else
         DrawCapture capture;
         if (!match.start() || !match.bind_device(slot) || !capture.install())
+#endif
             return fail(5, "Driver could not start the negotiated session.");
         io::ScriptInput script_input(local);
         io::SyntheticInput synthetic(slot);
@@ -204,6 +266,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #endif
         io::Sampler sampler(*provider);
         Confirmations output;
+#ifdef S4_DIRECT_TITLE
+        // Only time the call. Formatting, pacing and input capture stay outside.
+        std::vector<int64_t> seven;
+        seven.reserve(frames);
+        int timed = 0, seven_forward = 0;
+#endif
         const auto dropped = test_link.dropped, reordered = test_link.reordered;
         if (stress) test_link.set_plan({1, 150, 0, 450, 3, false});
         const auto start = Clock::now();
@@ -231,6 +299,29 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (commit && (!sampler.poll(n, io::Phase::Commit, pad) ||
                            !match.latch_read(pad, slot, ++serial, stamp())))
                 return fail(6, "Local controller could not commit this frame.");
+#ifdef S4_DIRECT_TITLE
+            if (!commit && n == 0) {
+                session.tick();
+                if (session.state() != SessionState::Ready) return fail(6, "Session ended before first input.");
+                next = Clock::now() + 2ms;
+                continue;
+            }
+            const auto previous = match.counts().replayed;
+            const auto head = driver::frame();
+            const auto begin = Clock::now();
+            if (!match.advance(commit ? &pad : nullptr,
+                               [&](const s4net::Completed& f) { output.append(f); },
+                               [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); }) ||
+                !output.progressing || !output.sink.ok())
+                return fail(6, "The title peer or confirmed stream failed.");
+            const auto elapsed = Clock::now() - begin;
+            const auto depth = match.counts().replayed - previous;
+            if (depth) ++timed;
+            if (depth == 7) {
+                seven.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+                if (driver::frame() > head) ++seven_forward;
+            }
+#else
             capture.output.begin_tick();
             if (!match.advance(commit ? &pad : nullptr,
                                [&](const s4net::Completed& f) { output.append(capture, f); },
@@ -238,6 +329,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 return fail(6, "Input exchange, state comparison or driver step failed.");
             if (!output.progressing || !capture.output.ok())
                 return fail(6, "Synthetic guest output was incomplete or out of order.");
+#endif
             next = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
             std::this_thread::sleep_until(next - 10ms);
             session.tick();
@@ -250,8 +342,19 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 return fail(6, "Could not revise a provisional sample.");
         }
         GameResult result{};
-        if (output.sink.presented != frames || sampler.commits != frames ||
-            capture.output.replaced != match.counts().replayed ||
+#ifdef S4_DIRECT_TITLE
+        std::sort(seven.begin(), seven.end());
+        auto percentile = [&](size_t p) {
+            return seven.empty() ? "null" : std::to_string(seven[(seven.size()*p + 99)/100 - 1]);
+        };
+        if (timed != match.counts().rewinds) return fail(6, "Correction accounting mismatch.");
+#endif
+        if (sampler.commits != frames ||
+#ifdef S4_DIRECT_TITLE
+            output.sink.frames != frames ||
+#else
+            output.sink.presented != frames || capture.output.replaced != match.counts().replayed ||
+#endif
             !conclude(session, link, frames, game, game < games, result))
             return fail(7, "Peers did not agree on the complete input transcript.");
         const auto c = session.counters();
@@ -264,8 +367,18 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"confirmed\":" << match.confirmed() << ",\"acknowledged\":" << match.acknowledged()
               << ",\"commits\":" << sampler.commits << ",\"early_polls\":" << sampler.early
               << ",\"revisions\":" << sampler.revisions << ",\"revised_changes\":" << sampler.revised_changes
-              << ",\"final_changes\":" << sampler.final_changes << ",\"presented\":" << output.sink.presented
-              << ",\"replaced\":" << capture.output.replaced << ",\"tv_blocks\":" << output.sink.tv_blocks
+              << ",\"final_changes\":" << sampler.final_changes
+#ifdef S4_DIRECT_TITLE
+              << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
+              << ",\"timed_rewinds\":" << timed << ",\"depth7_call_ns\":{\"samples\":" << seven.size()
+              << ",\"with_forward\":" << seven_forward << ",\"misses_12ms\":"
+              << (seven.end() - std::lower_bound(seven.begin(), seven.end(), 12000000LL))
+              << ",\"p50\":" << percentile(50) << ",\"p95\":" << percentile(95)
+              << ",\"p99\":" << percentile(99) << ",\"max\":" << percentile(100) << "}"
+#else
+              << ",\"presented\":" << output.sink.presented << ",\"replaced\":" << capture.output.replaced
+#endif
+              << ",\"tv_blocks\":" << output.sink.tv_blocks
               << ",\"pad_blocks\":" << output.sink.pad_blocks
               << ",\"checksums\":" << c.checksums_compared << ",\"rewinds\":" << r.rewinds
               << ",\"replayed\":" << r.replayed << ",\"depth\":" << r.largest

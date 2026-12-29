@@ -119,6 +119,47 @@ target_link_libraries(s4_direct PRIVATE s4_net s4_mono)
 add_executable(s4_session_io_test EXCLUDE_FROM_ALL session_io.cpp)
 target_include_directories(s4_session_io_test PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
 
+# Full-title sessions pin the generated image and the matching owner's update.
+# No generated data or local file name is sent to the peer.
+function(add_title_peer name executable)
+  file(SHA512 "${executable}" pin_rpx)
+  file(SHA512 "${S4_GENERATED}/image.bin" pin_image)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${executable}" "${S4_GENERATED}/image.bin" "${S4_GENERATED}/report.json")
+  add_executable(${name} EXCLUDE_FROM_ALL "${root}/launcher/direct.cpp"
+      "${root}/launcher/direct_session.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+  target_include_directories(${name} PRIVATE "${root}/runtime/ppc" "${S4_GENERATED}")
+  target_compile_options(${name} PRIVATE -ffp-contract=off -fno-strict-aliasing)
+  target_compile_definitions(${name} PRIVATE S4_DIRECT_SESSION S4_DIRECT_TITLE
+      S4_REVISION="${S4_REVISION}" S4_TITLE_RPX_SHA512="${pin_rpx}" S4_TITLE_IMAGE_SHA512="${pin_image}")
+  if(S4_CHECK_RETURNS)
+    target_compile_definitions(${name} PRIVATE S4_CHECK_RETURNS)
+  endif()
+  target_link_libraries(${name} PRIVATE s4_net s4_mono content)
+  if(WIN32)
+    target_link_libraries(${name} PRIVATE shell32 xinput)
+  endif()
+endfunction()
+set(S4_TITLE_RPX "" CACHE FILEPATH "Private US v304 executable used to generate this build")
+if(S4_TITLE_RPX)
+  file(SHA1 "${S4_TITLE_RPX}" input_revision)
+  file(READ "${S4_GENERATED}/report.json" report)
+  string(JSON report_revision GET "${report}" sha1)
+  file(SHA512 "${S4_GENERATED}/image.bin" generated_image)
+  # Accept reports predating the optional widened-single experiment.
+  string(JSON widened ERROR_VARIABLE json_error GET "${report}" widened_single)
+  if(S4_LOCAL_HOT_UNITS OR (NOT json_error AND widened))
+    message(FATAL_ERROR "Full title peers require the standard code generation and math path")
+  endif()
+  if(NOT input_revision STREQUAL "a4cc56d89726c480637c20bea992a9afe8ee9ad9" OR
+     NOT input_revision STREQUAL report_revision OR
+     NOT generated_image STREQUAL "6a3d5209a6c795188c27d29efb9d37cd643de7a97695e423b8038ebb9d034c93b132ba2672689cfb5ba9ce7331dd7438dc7a1fa881c073a3c5cbd0f0a41e68cd" OR
+     NOT S4_REVISION OR S4_REVISION STREQUAL "unknown")
+    message(FATAL_ERROR "s4_direct_title requires matching US v304 generation, image and build revision")
+  endif()
+  add_title_peer(s4_direct_title "${S4_TITLE_RPX}")
+endif()
+
 # Keep the scripted driver out of the standalone connection check.
 # Only the generated synthetic guest can use the memory-only output sink.
 set(fixture "${root}/build/driver-fixture")
@@ -134,6 +175,8 @@ if(NOT generated_revision STREQUAL fixture_revision)
   return()
 endif()
 file(SHA512 "${fixture}/gen/image.bin" fixture_image)
+add_title_peer(s4_title_output_test "${fixture}/guest.rpx")
+target_compile_definitions(s4_title_output_test PRIVATE S4_TITLE_OUTPUT_TEST)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${fixture}/guest.rpx" "${fixture}/gen/image.bin" "${S4_GENERATED}/report.json")
 # Share the exact same launcher objects between the fixture and isolated test.

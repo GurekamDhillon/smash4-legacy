@@ -258,3 +258,17 @@ The checker cannot authenticate a human. Keep the original references and
 confirm authorization directly before public delivery. Earlier manual stops,
 measured latency, the real rollback result and live online results still
 need their own reviews.
+## Fixture repeatability before hardware trials
+
+Use a separate empty output tree for synthetic traces. With a matching
+synthetic headless build, run the following from the repository root.
+
+```text
+python tests/release/platform_fixture.py --out build/fixture-pairs --revision FULL_SHA --collect build/session/driver/headless.exe
+```
+
+Two independent processes per input exercise neutral and changing pads.
+To compare machines, place each machine's original platform directory in
+the same fixture `traces` folder and rerun without `--collect`. A single host
+reports zero cross-host comparisons. Only synthetic Windows x64, Linux x64
+and macOS ARM64 logs belong here. This never writes a release manifest.

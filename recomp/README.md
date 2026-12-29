@@ -20,3 +20,12 @@ from code addresses stored in the file. A wrong split costs speed, not correctne
 
 Compile the output with the settings in the plan: `-O3 -march=x86-64-v3 -ffp-contract=off -fno-strict-aliasing`.
 Add `-DS4_CHECK_RETURNS` while looking for problems: it stops at a function that returns to the wrong place.
+
+For a separate private comparison directory, add `--widened-single`. This
+experimental option skips 25-bit factor rounding only after the generator
+has proved both register lanes are widened single values in the current
+straight-line block. It preserves fused rounding, result precision and NaN
+selection. Branches, entry labels, calls and partial FPR writes clear the proof.
+Run `python -B tests/oracle/test_widened_single.py -v` with clang++ on PATH
+for synthetic code generation and bit checks. Compare the full oracle and
+replay traces before changing the default.
