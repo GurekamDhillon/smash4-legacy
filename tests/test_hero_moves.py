@@ -147,6 +147,132 @@ class TestMoves(unittest.TestCase):
         self.assertEqual(moves.flag13_commands(script),
                          [dict(timer=6, command="set"), dict(timer=9, command="clear")])
 
+    def test_direction_does_not_change_timer_or_skip_unknown_command(self):
+        prefix = struct.pack(">If", moves.ABS, 3) + words(*moves.SET, 0x63623560)
+        tail = struct.pack(">If", moves.WAIT, 2) + words(*moves.CLEAR, moves.END)
+        start = dict(timer=3, command="set")
+        self.assertEqual(moves.flag13_commands(prefix + tail), [start, dict(timer=5, command="clear")])
+        info = {}
+        self.assertIsNone(moves.flag13_commands(prefix + words(0x1234) + tail, diagnostic=info))
+        self.assertEqual(info, dict(stop_word=5, unsupported_opcode="00001234", prefix_events=[start]))
+        self.assertIsNone(moves.flag13_commands(prefix))
+
+    def test_direction_requires_two_independent_complete_scripts(self):
+        raw = words(0x63623560, moves.END)
+        body = {1: raw, 2: raw}
+        rows = [dict(file=moves.bindings.BODY + "/game.bin", hash=i,
+                     commands=["Reverse_Direction()", "Script_End()"]) for i in body]
+        moves.verify_reverse_reference(body, rows)
+        for invalid in (rows[:1], rows[:1]*2, rows + rows[:1], [rows[0], dict(rows[1], file="effect.bin")]):
+            with self.assertRaises(ValueError):
+                moves.verify_reverse_reference(body, invalid)
+        for invalid in (words(moves.END), raw + words(0), words(0x1234, moves.END)):
+            with self.assertRaises(ValueError):
+                moves.verify_reverse_reference({1: raw, 2: invalid}, rows)
+
+    def test_duration_preserves_script_timers_and_word_boundaries(self):
+        parts = [struct.pack(">If", moves.ABS, 4), words(*moves.SET),
+                 struct.pack(">If", 0x7172A764, 0.5), struct.pack(">If", moves.WAIT, 2),
+                 struct.pack(">If", 0x7172A764, 2), words(*moves.CLEAR, moves.END)]
+        changes, info = [None], {"stale": True}
+        events = moves.flag13_commands(b"".join(parts), durations=changes, diagnostic=info)
+        self.assertEqual(events, [dict(timer=4, command="set"), dict(timer=6, command="clear")])
+        self.assertEqual(changes, [dict(timer=4, word=4, speed=0.5), dict(timer=6, word=8, speed=2)])
+        self.assertEqual(info, {})
+        # A duration matching a hitbox argument is data only.
+        script = words(0xB738EABD) + parts[2] + bytes(22*4) + words(moves.END)
+        self.assertEqual(moves.flag13_commands(script, durations=changes), [])
+        self.assertEqual(changes, [])
+
+    def test_duration_invalid_or_followed_by_loop_never_completes(self):
+        rate = struct.pack(">If", moves.DURATION, 1.5)
+        changes, info = [], {}
+        for speed in (0, -1, float("inf"), float("-inf"), float("nan")):
+            suffix = struct.pack(">IfI", moves.DURATION, speed, moves.END)
+            self.assertIsNone(moves.flag13_commands(rate + suffix, durations=changes))
+            self.assertEqual(changes, [])
+        for suffix in (b"", rate[:7], words(moves.END, 0), struct.pack(">IfI", moves.WAIT, 2, moves.END)):
+            self.assertIsNone(moves.flag13_commands(rate + suffix, durations=changes))
+            self.assertEqual(changes, [])
+        script = rate + words(0x0EB375E3, 5, *moves.CLEAR, moves.END)
+        self.assertIsNone(moves.flag13_commands(script, durations=changes, diagnostic=info))
+        self.assertEqual(changes, [])
+        self.assertEqual(info, dict(prefix_events=[], prefix_frame_durations=[dict(word=0, timer=1, speed=1.5)],
+                                    stop_word=2, unsupported_opcode="0eb375e3"))
+
+    def test_duration_reference_requires_matching_operand_timer_and_complete_scripts(self):
+        def duration(speed):
+            return struct.pack(">If", moves.DURATION, speed)
+
+        rev, end = words(moves.REVERSE), words(moves.END)
+        body = {0x258F2AA5: duration(1.3) + end,
+                0x8D4CAFDD: rev + duration(1.2) + end,
+                0x171F025D: rev + duration(1.5) + struct.pack(">If", moves.ABS, 6) + duration(1.2) + end}
+        names = [["Set_Frame_Duration(Speed=1.3)"],
+                 ["Reverse_Direction()", "Set_Frame_Duration(Speed=1.2)"],
+                 ["Reverse_Direction()", "Set_Frame_Duration(Speed=1.5)",
+                  "Asynchronous_Timer(Frames=6)", "Set_Frame_Duration(Speed=1.2)"]]
+        rows = [dict(file=moves.bindings.BODY + "/game.bin", hash=k, commands=cmds + ["Script_End()"])
+                for k, cmds in zip(body, names)]
+        moves.verify_duration_reference(body, rows)
+        for invalid in (rows[:-1], rows + rows[:1], [dict(rows[0], file="effect.bin"), *rows[1:]],
+                        [*rows[:2], dict(rows[2], commands=rows[1]["commands"])]):
+            with self.assertRaises(ValueError):
+                moves.verify_duration_reference(body, invalid)
+        for key, script in body.items():
+            for corrupt in (script[:-4], script + end, script[:-5] + bytes([script[-5] ^ 1]) + end):
+                with self.assertRaises(ValueError):
+                    moves.verify_duration_reference({**body, key: corrupt}, rows)
+
+    def test_delete_is_two_words_without_changing_flag_timers(self):
+        hit = words(0xB738EABD, 2) + bytes(23*4)
+        other = words(0x7075DC5A, 1) + bytes(42*4)
+        prefix = struct.pack(">If", moves.ABS, 4) + words(*moves.SET) + hit + other
+        tail = struct.pack(">If", moves.WAIT, 2) + words(*moves.CLEAR, moves.END)
+        delete = words(0xFF379EB6, 1)
+        self.assertEqual(moves.flag13_commands(prefix + delete + words(0xFF379EB6, 2) + tail),
+                         [dict(timer=4, command="set"), dict(timer=6, command="clear")])
+        for invalid in (delete + delete, words(0xFF379EB6, 0), words(moves.REMOVE_ALL) + delete):
+            self.assertIsNone(moves.flag13_commands(prefix + invalid + tail))
+        self.assertIsNone(moves.flag13_commands(prefix + delete[:4]))
+        self.assertIsNone(moves.flag13_commands(delete + tail))
+        self.assertIsNotNone(moves.flag13_commands(prefix + delete + other + delete + tail))
+        for op in (0x5143DD2A, 0x15F0023E):
+            info = {}
+            self.assertIsNone(moves.flag13_commands(prefix + delete + words(op, 0) + tail, diagnostic=info))
+            self.assertEqual(info["unsupported_opcode"], f"{op:08x}")
+            self.assertEqual(info["prefix_events"], [dict(timer=4, command="set")])
+
+    def test_delete_anchors_require_matching_labels_slots_and_neighbors(self):
+        body, rows = {}, []
+        for key, count in ((0xF0F84867, 1), (0xD8F8BB0D, 2), (0x60DC32D7, 2)):
+            raw = struct.pack(">If", moves.ABS, 24)
+            labels = ["Asynchronous_Timer(Frames=24)"]
+            if count == 2:
+                raw += struct.pack(">If", moves.DURATION, 1)
+                labels.append("Set_Frame_Duration(Speed=1)")
+            for slot in range(count):
+                labels.append(f"Delete_Hitbox(ID=0x{slot})")
+                raw += words(0xFF379EB6, slot)
+            op, name = ((0x14FCC7E4, "Special_Hitbox") if count == 2 else
+                        (0x7075DC5A, "Extended_Special_Hitbox"))
+            labels += [f"{name}(ID=0x{count}" + ", arg=0"*(moves.LINEAR[op]-2) + ")", "Script_End()"]
+            body[key] = raw + words(op, count) + bytes(4*(moves.LINEAR[op]-2)) + words(moves.END)
+            rows.append(dict(file=moves.bindings.BODY+"/game.bin", hash=key, commands=labels))
+        moves.verify_delete_reference(body, rows)
+        for invalid in (rows[:-1], rows + rows[:1], [dict(rows[0], file="sound.bin"), *rows[1:]]):
+            with self.assertRaises(ValueError):
+                moves.verify_delete_reference(body, invalid)
+        first = rows[0]["hash"]
+        raw = body[first]
+        for invalid in (raw[:-4], raw + words(0), raw[:12] + words(1) + raw[16:],
+                        raw[:16] + words(0) + raw[20:]):
+            with self.assertRaises(ValueError):
+                moves.verify_delete_reference({**body, first: invalid}, rows)
+        rows[0]["commands"][1] = "Delete_Hitbox(ID=0x1)"
+        with self.assertRaises(ValueError):
+            moves.verify_delete_reference(body, rows)
+
     def test_incomplete_flag_decode_cannot_prove_one_sided_script(self):
         prefix = struct.pack(">If", moves.ABS, 8) + words(*moves.SET)
         for suffix in (b"", words(moves.END, 0), words(0xB738EABD, moves.END),

@@ -67,11 +67,12 @@ def action(actor, label, group, ids, params, names, commands):
 ABS, WAIT, CLEAR = 0x42ACFE7D, 0x4B7B6E51, 0x9245E1A8
 HITS = {0xB738EABD: ("Hitbox", 25), 0x14FCC7E4: ("Special_Hitbox", 42),
         0x2988D50F: ("Extended_Hitbox", 28), 0x7075DC5A: ("Extended_Special_Hitbox", 44)}
-SPECIFY, APPLY, REVERSE = 0xDF057B20, 0xD8DF1DCC, 0x63623560
+SPECIFY, APPLY, REVERSE = 0xDF057B20, 0xD8DF1DCC, moves.REVERSE
 MODEL = 0x96114CFC  # existing model changer in hero_moves.LINEAR
 NODE = 0xAC811479  # Attack reference node. Do not infer contact geometry from its two operands.
 OPS = {**HITS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Applier", 6),
-       REVERSE: ("Reverse_Direction", 1), ABS: ("Asynchronous_Timer", 2), WAIT: ("Synchronous_Timer", 2),
+       REVERSE: ("Reverse_Direction", moves.LINEAR[REVERSE]),
+       ABS: ("Asynchronous_Timer", 2), WAIT: ("Synchronous_Timer", 2),
        MODEL: ("Model_Changer", moves.LINEAR[MODEL]),
        NODE: ("ATK_REFERENCE_NODE", moves.LINEAR[NODE]),
        moves.SET[0]: ("Bit_Variable_Set", 2), CLEAR: ("Remove_All_Hitboxes", 1),
