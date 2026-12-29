@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T15:15:54.059Z",
+  "updated": "2026-12-29T15:52:47.059Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -5661,6 +5661,38 @@
       "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "name": "Hero · Measured restore plus seven simulation steps",
       "note": "10,000 full-title samples. Median 57.23 ms, p95 68.18 ms, p99 74.84 ms and worst 112.01 ms. 10,000 missed the strict 12 ms deadline. Simulation work remains the main cost. No network or release sign-off."
+    },
+    {
+      "at": "2026-12-29T15:52:47.059Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "21f29171933c8016e3e7d620728dc9574a9a9151",
+      "name": "Hero · Inspected all 76 unresolved aerial scripts",
+      "note": "Of 15 Mii clears, 13 request a frame and 2 wait relative to an earlier action. Four requests exceed clip length and four move backward across the roster. Runtime timing remains open."
+    },
+    {
+      "at": "2026-12-29T15:52:47.059Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Compared a faster inner loop in a full match",
+      "note": "Over 354 corrections the first median fell from 54.47 to 51.10 ms. Both runs matched the reference. All 708 missed 12 ms. Early comparison only. The 10,000-window result remains the baseline."
+    },
+    {
+      "at": "2026-12-29T15:52:47.059Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Cut repeated setup in a four-way speed test",
+      "note": "One boot covered 128 timings and 448 additional step checks. The scalar change was faster in 27 of 32 paired comparisons across eight match checkpoints. All four variants still missed the deadline."
+    },
+    {
+      "at": "2026-12-29T15:52:47.059Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "21f29171933c8016e3e7d620728dc9574a9a9151",
+      "name": "Hero · Found a gap in provisional input delivery",
+      "note": "Two local clients matched the 3,360-frame recording with early inputs on and off. Their receivers saw 96 and 148 early samples, but zero complete press, turn and release sequences. Checking late scheduling and receive timing."
     }
   ]
 }
