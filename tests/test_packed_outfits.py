@@ -296,7 +296,7 @@ class PackedOutfits(unittest.TestCase):
         # Only the full-title preflight and native process/log are substituted.
         with patch.dict("sys.modules", {"base_readiness": base_readiness}), \
                 patch.object(base_readiness, "inspect", return_value={"route": "layout_candidate"}), \
-                patch.object(client, "run", side_effect=start), patch.object(client, "check_outfit_trace") as checked:
+                patch.object(client, "run", side_effect=start), patch.object(client, "check_boot_trace") as checked:
             with self.assertRaises(client.Unavailable):
                 vanilla.boot(self.game, self.home, outfits=self.root)
             self.assertIn("1 fighter", legacy.boot(self.game, self.home, outfits=self.root))
