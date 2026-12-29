@@ -26,9 +26,24 @@ enum Kind : unsigned {
   FROM_STENCIL,                                 // the upper 8 bits of four words as the bytes of one
   FROM_FIRST_FLOAT, FROM_SECOND_STENCIL,        // the two halves of TO_FLOAT_STENCIL
   FROM_TO_SNORM, FROM_TO_HALF,                  // the way back of TO_FROM_SNORM and TO_FROM_HALF
+  ROUND_SNORM,                                  // round a wide signed picture in place through RGB10A2
+  ROUND_IMAGE,                                  // same quantizers on a mutable integer view
   KINDS
 };
 inline constexpr bool to_tiles(Kind k) { return k < FROM; }
+// The low half holds the RGB round trip, the high half the alpha one.
+// Keep the extra encoding of -1 distinct from the ordinary negative endpoint.
+inline constexpr uint32_t rounded_snorm(uint16_t bits) {
+  if (bits == 0x8000) return 0x80008000u;
+  const bool negative = bits > 0x8000;
+  const uint32_t magnitude = negative ? 65536u - bits : bits;
+  auto round_trip = [&](uint32_t scale) {
+    const uint32_t code = (magnitude * scale + 16383) / 32767;
+    const uint32_t wide = (code * 32767 + scale / 2) / scale;
+    return (negative ? 0u - wide : wide) & 65535u;
+  };
+  return round_trip(511) | (round_trip(1) << 16);
+}
 // Words of tiles that one turn of the program looks at
 inline constexpr uint32_t step(Kind k) { return k == FROM_STENCIL ? 4 : k == FROM_FIRST_FLOAT ? 2 : k == FROM_SECOND_STENCIL ? 8 : 1; }
 struct Push { uint32_t rows_at, place, table, pattern, width, height, across, wide, tall, other; };   // wide, tall: as shifts
@@ -171,6 +186,12 @@ private:
     put(types_, 30, {pushed, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32});
     const Id to_block = declare(32, {12, block}), to_push = declare(32, {9, pushed}), to_place = declare(32, {1, three});
     for (auto& b : buffers_) { b = next_++; put(types_, 59, {to_block, b, 12}); }
+    Id image_type = 0, image = 0;
+    if (kind == ROUND_IMAGE) {
+      image_type = declare(25, {u32, 1, 0, 0, 0, 2, 31});  // storage image, 2D Rgba16ui
+      image = next_++;
+      put(types_, 59, {declare(32, {0, image_type}), image, 0});
+    }
     push_ = next_++; put(types_, 59, {to_push, push_, 9});
     const Id where = next_++; put(types_, 59, {to_place, where, 1});
     const Id yes = next_++, done = next_++, start = next_++;
@@ -182,7 +203,26 @@ private:
     const Id in = make(167, bool_(), {make(176, bool_(), {x, width}), make(176, bool_(), {y, given(5)})});
     put(body_, 247, {done, 0}); put(body_, 250, {in, yes, done}); put(body_, 248, {yes});
     const Id n = add(mul(y, width), x), row = add(given(0), n), pair = add(given(0), shl(n, u(1)));
-    if (to_tiles(kind)) {
+    if (kind == ROUND_IMAGE) {
+      // One invocation per texel. Integer access preserves both encodings of -1.
+      const Id pixel = declare(23, {u32, 4}), target = make(61, image_type, {image});
+      const Id xy = make(80, declare(23, {u32, 2}), {x, y});
+      const Id raw = make(98, pixel, {target, xy});
+      Id c[4];
+      for (unsigned k = 0; k < 4; ++k) {
+        const Id v = load(TILES, make(81, u32, {raw, k}));
+        c[k] = k == 3 ? shr(v, u(16)) : both(v, u(65535));
+      }
+      put(body_, 99, {target, xy, make(80, pixel, {c[0], c[1], c[2], c[3]})});
+    } else if (kind == ROUND_SNORM) {
+      // Each invocation owns both words of its pixel. Use the exact two
+      // quantizers, including the two encodings of -1, without a tiled copy.
+      for (unsigned k = 0; k < 2; ++k) {
+        const Id index = add(pair, u(k)), v = load(ROWS, index);
+        const Id lo = load(TILES, both(v, u(65535))), hi = load(TILES, shr(v, u(16)));
+        store(ROWS, index, either(both(lo, u(65535)), k ? both(hi, u(0xFFFF0000)) : shl(hi, u(16))));
+      }
+    } else if (to_tiles(kind)) {
       Id v = 0;
       if (kind == TO) v = load(ROWS, row);
       else if (kind == TO_DEPTH_STENCIL || kind == TO_DEPTH_STENCIL_FROM_FLOAT) {
@@ -243,6 +283,7 @@ private:
     put(out, 71, {many, 6, 4}); put(out, 71, {block, 2}); put(out, 72, {block, 0, 35, 0});
     put(out, 71, {pushed, 2}); for (uint32_t k = 0; k < 10; ++k) put(out, 72, {pushed, k, 35, 4 * k});
     for (uint32_t k = 0; k < 3; ++k) { put(out, 71, {buffers_[k], 34, 0}); put(out, 71, {buffers_[k], 33, k}); }
+    if (image) { put(out, 71, {image, 34, 0}); put(out, 71, {image, 33, 3}); }
     out.insert(out.end(), types_.begin(), types_.end());
     out.insert(out.end(), body_.begin(), body_.end());
     return out;

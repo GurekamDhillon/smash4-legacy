@@ -596,3 +596,24 @@ frame hashes up to the end of the shorter run, the windows or the frames drawn a
 same. It is a hint. Growth too slow to show in ten seconds stays unseen. Look at the
 pictures, and if the light stays right the clears should go. Nobody has run this on the
 real game yet.
+
+### Comparing signed color blending
+
+The Vulkan backend normally rounds a blended signed RGB10A2 target before the
+next blend that needs its alpha. With `--wide-blend` in `tools/card_check.py`
+or `tools/play.py`, the backend retains the wider intermediate color across
+those blends. Sampling and packing still use the existing conversion paths.
+The mode is experimental because a later blend may see fractional alpha.
+The equivalent environment setting is `S4_WIDE_BLEND=1`. Leave it unset
+for the strict baseline.
+
+Use the same script, warm-up, pipeline cache and measured frames for both
+runs. Compare both screens at multiple points, including the second match.
+The simulation log alone cannot detect a change in lighting. A run without
+presentation measures rendering throughput, not the display refresh rate.
+
+The approach takes inspiration from the widened signed targets and binding
+reuse in [Smash4PC formats](https://github.com/josiahg2502-glitch/Smash4PC/blob/main/runtime/src/gpu/vulkan/formats.cpp)
+and [draw submission](https://github.com/josiahg2502-glitch/Smash4PC/blob/main/runtime/src/gpu/vulkan/draw.cpp).
+This backend tracks graphics and compute bindings separately, resets them
+for each command buffer and keeps the strict rounding path available.

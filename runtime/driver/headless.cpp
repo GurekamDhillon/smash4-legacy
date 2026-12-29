@@ -183,6 +183,10 @@ int main(int argc, char** argv) {
     const auto start_step = stamp();
     const driver::Step s = driver::step(script.at(f));
     const auto end_step = stamp();
+    if (profile && !pictures && s == driver::Step::Done) {
+      std::fprintf(stderr, "SIMULATION %llu step_ms %.4f\n", (unsigned long long)f,
+                   std::chrono::duration<double, std::milli>(end_step - start_step).count());
+    }
     if (pictures) {
       gfx::sink = hash_commands;                          // the replayed frames are not drawn
       if (!drawing) pictures->skipped();
@@ -205,7 +209,15 @@ int main(int argc, char** argv) {
     // During warmup only restore endpoints need a reference hash. Keep
     // capturing every frame so the first rollback can cross the log boundary.
     const bool checking = every && driver::frame() % every == 0;
-    if (f < from && !checking) continue;
+    if (f < from && !checking) {
+      if (profile && drawing) {
+        const auto end = stamp();
+        std::fprintf(stderr, "UNLOGGED %llu step_with_draw_ms %.4f after_step_ms %.4f\n", (unsigned long long)f,
+                     std::chrono::duration<double, std::milli>(end_step - start_step).count(),
+                     std::chrono::duration<double, std::milli>(end - end_step).count());
+      }
+      continue;
+    }
     const auto start_hash = stamp();
     last = driver::hashes();
     if (profile && drawing) {

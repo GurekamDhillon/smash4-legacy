@@ -6,6 +6,8 @@
 #include "../../runtime/gfx/draw_bridge.h"
 #include "../../runtime/gfx/lines.h"
 #include "../../runtime/gfx/vulkan_draw.h"
+#include "../../runtime/gfx/retile_spirv.h"
+#include <cmath>
 #include "../../runtime/driver/pictures.h"
 #include "../../runtime/os/os.h"
 #include "../../runtime/state/save.h"
@@ -578,6 +580,17 @@ void signs() {
 }
 // Ten bits with signs have an alpha of -1, 0 or 1. A card draws them in a wider format, which must not show.
 void coarse_alpha() {
+  bool exact = true;
+  for (int n = -32768; n <= 32767; ++n) {
+    auto reference = [&](int scale) -> uint32_t {
+      if (n == -32768) return 0x8000;
+      const long narrow = std::lround(double(n) * scale / 32767);
+      return uint16_t(std::lround(double(narrow) * 32767 / scale));
+    };
+    const auto pair = gfx::retile::rounded_snorm(uint16_t(n));
+    if ((pair & 65535) != reference(511) || (pair >> 16) != reference(1)) exact = false;
+  }
+  check(exact, "all signed 16-bit codes round through both RGB10 and A2, including both negative endpoints");
   constexpr uint32_t GLOW = 0x19050000, SCENE = 0x19058000;
   constexpr uint32_t ALPHA = (3u | 3u << 3 | 3u << 6 | 5u << 9) << 9 | 3u << 28;                 // the texture's alpha as a gray
   for (const auto& [alpha, seen] : {std::pair{.6f, 0xFFFFFFFFu}, std::pair{.4f, 0x000000FFu}}) {
