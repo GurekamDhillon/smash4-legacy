@@ -43,6 +43,10 @@ uint32_t pictures();                                     // buffer swaps the gam
 Hashes hashes();
 uint64_t draw_hash();                                    // hashes().drawn alone, without scanning guest RAM and threads
 void capture();                                          // capturing the same frame again replaces the old capture
+// A standalone trial will never restore a frame before this boundary.
+// Discard the entire older branch before saving the current frame. Live
+// peers and rolling history checks must continue to use capture().
+void capture_window_start();
 bool restore(uint64_t frame);                            // false: no such capture. Later captures are gone
 // Buffer guest address spans for invalidation after restore returns. Do not reenter the driver.
 using RestoredRange = void (*)(void* userdata, uint32_t at, uint32_t bytes) noexcept;

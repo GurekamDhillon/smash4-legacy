@@ -117,6 +117,36 @@ void lookahead(const char* image) {
     }
     require(changed > 0, "no meaningful preview");
     std::printf("PASS: 600 isolated one-frame previews, %d different drawings, 0 confirmed differences\n", changed);
+
+    // Slide across more than one full history. Drop the old branch with
+    // unrecorded writes still pending, restore the new anchor twice, and
+    // compare the rebuilt future to the same independent baseline.
+    require(driver::start(image, {}), "sliding restart");
+    for (size_t i = 0; i < 2*driver::MOST_CAPTURES; ++i) {
+        const auto pre = driver::hashes();
+        const auto count = driver::pictures();
+        driver::capture_window_start();
+        require(!i || !driver::restore(i-1), "obsolete anchor survived");
+        require(driver::frame() == i && driver::hashes() == pre && driver::pictures() == count,
+                "starting a window changed state");
+        for (size_t k = 0; k < 7; ++k) {
+            if (k) driver::capture();
+            auto guess = inputs[i+k];
+            guess.player[1].left_x *= -1;
+            require(driver::step(guess) == driver::Step::Done, "sliding prediction");
+        }
+        require(driver::restore(i+3) && driver::restore(i) && driver::hashes() == pre &&
+                driver::pictures() == count, "lost intermediate or anchor");
+        for (size_t k = 0; k < 7; ++k)
+            require(driver::step(inputs[i+k]) == driver::Step::Done &&
+                    driver::hashes() == straight[i+k] && driver::pictures() == swaps[i+k],
+                    "sliding correction mismatch");
+        require(driver::restore(i) && driver::hashes() == pre &&
+                driver::step(inputs[i]) == driver::Step::Done &&
+                driver::hashes() == straight[i] && driver::pictures() == swaps[i],
+                "sliding confirmation mismatch");
+    }
+    std::puts("PASS: 32 sliding windows, historical branches retired, 224 corrected frames");
 }
 }
 

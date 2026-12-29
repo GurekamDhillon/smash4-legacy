@@ -85,7 +85,7 @@ void probe(uint64_t f, const driver::Pads* inputs, const Ref* ref) {
 void replay(uint64_t f, const driver::Pads* inputs, const Ref* ref, Sample& out, bool first) {
     if (driver::frame() != f) stop(f, "position");
     auto start = Clock::now();
-    driver::capture();
+    driver::capture_window_start();
     out.capture = elapsed(start, Clock::now());
     if (first) probe(f, inputs, ref);
     const uint32_t before = driver::pictures();
