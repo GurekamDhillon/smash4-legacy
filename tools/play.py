@@ -16,6 +16,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+# Embedded Windows Python may omit the script directory from sys.path.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import card_check
 
 
@@ -25,6 +28,7 @@ def main():
     parser.add_argument("game", type=Path, nargs="?")
     parser.add_argument("--fast", action="store_true", help="the game's code compiled with optimization. The first time takes long")
     parser.add_argument("--cold-pipelines", action="store_true", help="leave the local Vulkan pipeline cache untouched")
+    parser.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: delay signed color rounding between blends, which can change lighting")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--measure", type=int, metavar="N", help="stop after N frames and do not wait for the clock")

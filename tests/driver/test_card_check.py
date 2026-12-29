@@ -28,6 +28,16 @@ class PhaseTests(unittest.TestCase):
             self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_WIDE_BLEND"], "1")
             self.assertNotIn("S4_WIDE_BLEND", card_check.os.environ)
 
+    def test_half_scene_is_opt_in_and_implies_wide_blend(self):
+        args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, wide_blend=True, half_scene=False)
+        with mock.patch.dict(card_check.os.environ, {}, clear=True):
+            self.assertNotIn("S4_HALF_SCENE", card_check.pipeline_environment(args, Path("private")))
+            args.wide_blend, args.half_scene = False, True
+            env = card_check.pipeline_environment(args, Path("private"))
+            self.assertEqual(env["S4_HALF_SCENE"], "1")
+            self.assertEqual(env["S4_WIDE_BLEND"], "1")
+            self.assertNotIn("S4_HALF_SCENE", card_check.os.environ)
+
     def test_pipeline_cache_is_private_and_optional(self):
         args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, where="card")
         def cache():

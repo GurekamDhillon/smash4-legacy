@@ -20,6 +20,7 @@ enum Kind : unsigned {
   TO_DEPTH_STENCIL_FROM_FLOAT,                  // the same from rows of numbers from 0 to 1
   TO_FLOAT_STENCIL,                             // the same for depth in 32 bits: the stencil is the word after it
   TO_FROM_SNORM, TO_FROM_HALF,                  // rows of four 16-bit numbers with signs to signed 10, 10, 10 and 2 bits
+  TO_EXPANDED,                                  // half-resolution RGBA8 to full-sized tiles
   FROM,                                         // tiles to rows, as they are
   FROM_DEPTH_FLOAT,                             // a depth buffer only takes 0 to 1
   FROM_DEPTH_STENCIL_AS_FLOAT,                  // the 24 bits of depth as the nearest number from 0 to 1
@@ -225,6 +226,10 @@ private:
     } else if (to_tiles(kind)) {
       Id v = 0;
       if (kind == TO) v = load(ROWS, row);
+      else if (kind == TO_EXPANDED) {
+        const Id source = add(mul(shr(y, u(1)), shr(width, u(1))), shr(x, u(1)));
+        v = load(ROWS, add(given(0), source));
+      }
       else if (kind == TO_DEPTH_STENCIL || kind == TO_DEPTH_STENCIL_FROM_FLOAT) {
         const Id mark = both(shr(load(ROWS, add(given(9), shr(n, u(2)))), shl(both(n, u(3)), u(3))), u(255));
         v = either(kind == TO_DEPTH_STENCIL ? both(load(ROWS, row), u(0xFFFFFF)) : to_24(load(ROWS, row)), shl(mark, u(24)));

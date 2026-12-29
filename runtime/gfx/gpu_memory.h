@@ -47,12 +47,12 @@ public:
       const unsigned which = frame_ & 15;
       for (unsigned line = 0; line < 256; line += 64) ask(now, 8 * 4096 + which * 256 + line);
       looked += 256; p.frame = frame_;
-      if (sum(now + which * 256, 256) == p.parts[which]) return p.sum;
+      if (part_sum(now + which * 256) == p.parts[which]) return p.sum;
     }
     looked += 4096;
     for (unsigned line = 0; line < 512; line += 64) ask(now, 4096 + line);
     p.sum = 1;
-    for (unsigned i = 0; i < 16; ++i) p.sum = (p.sum ^ (p.parts[i] = sum(now + i * 256, 256))) * 0x9E3779B97F4A7C15ull, p.sum ^= p.sum >> 29;
+    for (unsigned i = 0; i < 16; ++i) p.sum = (p.sum ^ (p.parts[i] = part_sum(now + i * 256))) * 0x9E3779B97F4A7C15ull, p.sum ^= p.sum >> 29;
     p.sum |= 1;                                  // 0: no such page
     p.sure = round_; p.frame = frame_;
     return p.sum;
@@ -76,6 +76,13 @@ public:
   }
 
 private:
+  // The GPU owns many surfaces whose guest backing remains zero. Compare
+  // every byte before reusing the same digest as the ordinary path.
+  static uint64_t part_sum(const uint8_t* p) {
+    alignas(64) static constexpr uint8_t blank[256]{};
+    static const uint64_t empty = sum(blank, 256);
+    return std::memcmp(p, blank, 256) == 0 ? empty : sum(p, 256);
+  }
   static void ask(const uint8_t* p, size_t further) { __builtin_prefetch((const void*)(uintptr_t(p) + further)); }     // only a hint: it may be no memory at all
   struct Page { std::array<uint64_t, 16> parts; uint64_t sum = 0, sure = 0, frame = 0; };
   using Group = std::array<Page, 256>;

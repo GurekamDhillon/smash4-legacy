@@ -617,3 +617,25 @@ reuse in [Smash4PC formats](https://github.com/josiahg2502-glitch/Smash4PC/blob/
 and [draw submission](https://github.com/josiahg2502-glitch/Smash4PC/blob/main/runtime/src/gpu/vulkan/draw.cpp).
 This backend tracks graphics and compute bindings separately, resets them
 for each command buffer and keeps the strict rounding path available.
+
+### Experimental half-resolution scene
+
+Use `--fast --half-scene` in `tools/card_check.py` or `tools/play.py` for
+a rendering-throughput comparison. This selects wide blending and scales
+the viewport and scissor of 1920 x 1088 passes together, including depth.
+The visible region is 960 x 540. The guest still uses its original pitch
+and addresses. Sampled crops follow the active region. The RGBA8 tile
+export duplicates each active pixel across a 2 x 2 block. TV output
+and screenshots keep their requested dimensions.
+
+Compare against `--fast --wide-blend` using the same script, driver and
+warm cache. Check both outputs for framing, small text, lighting and
+effects. Lower resolution softens the HUD too. This path targets the
+observed 1080p combat passes. Other scenes, unusual surface copies and
+restoring previously drawn surfaces need separate visual checks.
+The experiment adds no interpolated frames. Leave both switches off
+to get the original rendering settings.
+
+The [pass scaling in Smash4PC](https://github.com/josiahg2502-glitch/Smash4PC/blob/main/runtime/src/gpu/vulkan/draw.cpp#L1162-L1197)
+informed this experiment. Here the scale is used to reduce pixel work
+on integrated graphics.
