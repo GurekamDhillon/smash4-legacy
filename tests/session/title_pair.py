@@ -1,0 +1,98 @@
+"""Coordinate two muted scripted title peers on loopback. No real-match acceptance."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import asyncio
+import json
+from pathlib import Path
+import re
+import secrets
+
+from direct_session import EXT, FLAGS, check, local_ports
+
+
+def commands(binary, image, roots, scripts, frames, stress):
+    ports = local_ports()
+    return [[binary, "--session", "--profile", "vanilla", "--games", "1",
+             "--frames", str(frames), "--slot", str(i), "--loopback",
+             "--port", str(ports[i]), "--peer", f"127.0.0.1:{ports[1-i]}",
+             "--image", image, "--game", roots[i], "--script", scripts[i]]
+            + (["--stress"] if stress else []) for i in range(2)]
+
+
+def validate(receipts, frames, status):
+    check(len(receipts) == 2, "need two receipts")
+    games = []
+    for slot, report in enumerate(receipts):
+        check(report["slot"] == slot and report["status"] == status and
+              report["profile"] == "vanilla" and report["input"] == "script"
+              and report["playable"] is False, "incorrect peer or diagnostic mode")
+        game, = report["games"]
+        check(game["number"] == 1 and game["frames"] == game["commits"] ==
+              game["acknowledged"] == game["confirmed"] == frames and
+              game["checksums"] > 0 and game["agreement"] is True and
+              game["presented"] == 0, "unconfirmed or incomplete peer")
+        games.append(game)
+    for field in ("transcript", "state_digest", "output_digest"):
+        check(re.fullmatch("[a-f0-9]{64}", games[0][field]) and
+              games[0][field] == games[1][field], "peer disagreement on " + field)
+    return games
+
+
+async def ready(peer, slot):
+    while line := await peer.stderr.readline():
+        if line.rstrip(b"\r\n") == b"S4_TITLE_READY":
+            return
+        if b"no base game" in line:
+            raise RuntimeError(f"slot {slot} has the update but no base game")
+    raise RuntimeError(f"slot {slot} failed title preflight")
+
+
+async def run(cmds, frames, status="headless-title", startup=900):
+    peers = []
+    pipe = asyncio.subprocess.PIPE
+    try:
+        for cmd in cmds:
+            check("--loopback" in cmd and "--direct" not in cmd, "loopback only")
+            peers.append(await asyncio.create_subprocess_exec(
+                *cmd, stdin=pipe, stdout=pipe, stderr=pipe, creationflags=FLAGS))
+        # A full mount may take minutes. No peer starts its short network
+        # deadline until both local mounts have finished.
+        await asyncio.wait_for(asyncio.gather(*(ready(p, i) for i, p in enumerate(peers))), startup)
+        invite = secrets.token_hex(32).encode("ascii")
+        outputs = await asyncio.wait_for(asyncio.gather(*(
+            p.communicate(invite + b"\n") for p in peers)), 90 + frames / 10)
+        receipts = []
+        for i, (out, err) in enumerate(outputs):
+            check(invite not in out + err, "unexpected private data in peer output")
+            check(peers[i].returncode == 0, f"slot {i} exited with {peers[i].returncode}")
+            receipts.append(json.loads(out))
+        validate(receipts, frames, status)
+        return receipts
+    finally:
+        for peer in peers:
+            if peer.returncode is None:
+                try:
+                    peer.kill()
+                except ProcessLookupError:
+                    pass
+        await asyncio.gather(*(peer.wait() for peer in peers))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for flag in ("bin-dir", "image", "game", "left", "right"):
+        parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--frames", type=int, required=True)
+    parser.add_argument("--stress", action="store_true")
+    args = parser.parse_args()
+    if not 16 <= args.frames <= 10000:
+        parser.error("expected 16 to 10000 frames")
+    pair = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
+                    [args.game]*2, [args.left, args.right], args.frames, args.stress)
+    try:
+        reports = asyncio.run(run(pair, args.frames))
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as exc:
+        parser.exit(1, f"Title pair stopped ({type(exc).__name__}). " +
+                    (str(exc) if isinstance(exc, RuntimeError) else "Check both local inputs.") + "\n")
+    print(json.dumps(dict(scope="headless loopback", gameplay_accepted=False,
+                          stress=args.stress, peers=reports)))

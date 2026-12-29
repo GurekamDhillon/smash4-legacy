@@ -3,8 +3,10 @@
 from direct_session import Trial, FRAMES, IMAGE, SESSION, EXT, check, invoke
 from pathlib import Path
 import argparse
+import asyncio
 import secrets
 import tempfile
+import title_pair
 
 
 def make_mount(folder):
@@ -29,12 +31,8 @@ def run(bins, tmp):
         make_mount(path)
 
     def commands(stress=False):
-        cmds = trial.commands("vanilla", stress)
-        for i, cmd in enumerate(cmds):
-            cmd[0] = bins / ("s4_title_output_test" + EXT)
-            cmd[cmd.index("--games") + 1] = "1"
-            cmd.extend(["--game", roots[i]])
-        return cmds
+        return title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
+                                   roots, trial.paths, FRAMES, stress)
 
     def refused(cmd):
         p = invoke(cmd, secrets.token_hex(32))
@@ -49,6 +47,12 @@ def run(bins, tmp):
     wrong_slot = commands()[0]
     wrong_slot[wrong_slot.index("--script")+1] = trial.paths[1]
     refused(wrong_slot)
+    try:
+        asyncio.run(title_pair.run([wrong_slot, commands()[1]], FRAMES, "synthetic-title-test", 20))
+    except RuntimeError as error:
+        check("slot 0 failed title preflight" in str(error), "unexpected startup failure")
+    else:
+        raise RuntimeError("paired startup ignored wrong slot")
     stale = tmp / "old-image.bin"
     stale.write_bytes(Path(IMAGE).read_bytes() + b"!")
     wrong_image = commands()[0]
@@ -73,7 +77,18 @@ def run(bins, tmp):
     trial.pair(commands(), 4)
     files[1].write_bytes(files[0].read_bytes())
     for stress in (False, True):
-        receipts = trial.pair(commands(stress), 0)
+        receipts = asyncio.run(title_pair.run(commands(stress), FRAMES, "synthetic-title-test", 60))
+        for key in ("state_digest", "output_digest", "transcript"):
+            altered = receipts[1]["games"][0]
+            original = altered[key]
+            altered[key] = ("0" if original[0] != "0" else "1") + original[1:]
+            try:
+                title_pair.validate(receipts, FRAMES, "synthetic-title-test")
+            except RuntimeError as error:
+                check(key in str(error), "unexpected mismatch")
+            else:
+                raise RuntimeError("accepted changed " + key)
+            altered[key] = original
         games = []
         for slot, receipt in enumerate(receipts):
             check(receipt["status"] == "synthetic-title-test" and receipt["playable"] is False
@@ -98,8 +113,10 @@ def run(bins, tmp):
         if stress:
             for name in ("dropped", "reordered", "rewinds", "replayed"):
                 check(sum(g[name] for g in games) > 0, "missing " + name)
+            check(any(g["depth7_call_ns"]["samples"] for g in games), "no full-depth correction")
         print("PASS synthetic title loopback", FRAMES, "frames per peer, stress", stress,
-              "rewinds", sum(g["rewinds"] for g in games), "gameplay_accepted=0")
+              "rewinds", sum(g["rewinds"] for g in games),
+              "depth7", sum(g["depth7_call_ns"]["samples"] for g in games), "gameplay_accepted=0")
 
 
 if __name__ == "__main__":

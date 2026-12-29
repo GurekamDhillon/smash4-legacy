@@ -9,6 +9,17 @@ The standard generator, matching update, original generated image and explicit
 build revision are required. Local hot-unit and widened-single experiments
 are excluded. Keep generated data, scripts and all title files private.
 
+To run two separate local processes, the following helper waits for both
+mounts, supplies an ephemeral invitation privately, checks the frame counts,
+agreement and all three digests, and closes both children on failure.
+
+```text
+python tests/session/title_pair.py --bin-dir build/title --game TITLE --image IMAGE --left SLOT0 --right SLOT1 --frames 3600 --stress
+```
+
+Omit `--stress` for a control. Keep the output local. This test never
+connects to a remote machine and never counts as two-PC evidence.
+
 Run one endpoint per host, exchanging the ports and using slot 1 on the other.
 Each script starts at frame zero and contains only the local player.
 
@@ -35,6 +46,11 @@ For a synthetic regression use the fixture configuration below, build
 `s4_title_output_test` and `headless`, then run
 `python tests/session/title_output.py --bin-dir build/session`. This target
 requires loopback and scripted input and marks results as synthetic.
+Title `--stress` drops unreliable traffic during each peer's first seven
+commits, then injects loss and reordering. The fixture's first pads differ
+from the initially neutral prediction. At least one peer must rewind all
+seven frames and both must still agree with the offline run. A neutral
+opening script on a full title may legitimately produce no correction.
 
 ## Synthetic session build
 

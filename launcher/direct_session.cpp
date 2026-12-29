@@ -273,7 +273,19 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         int timed = 0, seven_forward = 0;
 #endif
         const auto dropped = test_link.dropped, reordered = test_link.reordered;
-        if (stress) test_link.set_plan({1, 150, 0, 450, 3, false});
+        const mu_net::FaultPlan faults{1, 150, 0, 450, 3, false};
+        if (stress) {
+#ifdef S4_DIRECT_TITLE
+            // A scripted loopback test starts with no remote input. Keep
+            // setup/control reliable. Once one peer has simulated seven
+            // speculative frames, a different first pad must rewind all seven.
+            auto initial = faults;
+            initial.blackout = true;
+            test_link.set_plan(initial);
+#else
+            test_link.set_plan(faults);
+#endif
+        }
         const auto start = Clock::now();
         const auto timeout = start + 30s + std::chrono::milliseconds(100 * frames);
         auto next = start;
@@ -292,6 +304,9 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (Clock::now() >= timeout) return fail(6, "Timed out waiting for confirmed frames.");
             std::this_thread::sleep_until(next);
             const int n = match.local();
+#ifdef S4_DIRECT_TITLE
+            if (stress && n == 7) test_link.set_plan(faults);
+#endif
             // Let delayed packets drain before the final commit and rematch.
             if (stress && n + 8 >= frames) test_link.set_plan({});
             os::Pad pad{};
