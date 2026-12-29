@@ -44,6 +44,13 @@ def run(bins, tmp):
         cmd[cmd.index(key) + 1] = value
         refused(cmd)
     refused(commands()[0][:-2])
+    for value in ("1", "-40", "040", "160", "65536"):
+        refused(commands()[0] + ["--delay-ms", value])
+    refused(commands()[0] + ["--delay-ms", "0", "--delay-ms", "40"])
+    refused(commands(True)[0] + ["--delay-ms", "40"])
+    mismatched = commands()
+    mismatched[0].extend(["--delay-ms", "40"])
+    trial.pair(mismatched, 4)
     for length in ("13000", "65535", "65536"):
         cmd = commands()[0]
         cmd[cmd.index("--frames")+1] = length
@@ -111,6 +118,22 @@ def run(bins, tmp):
         altered = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
         check(altered[0]["games"][0]["output_digest"] != trial.oracle[1],
               f"slot {slot} had no effect on output")
+    # Every delay gets fresh invitations and the same two controller scripts.
+    # All eight runs must still match the two-pad offline oracle.
+    for delay in title_pair.DELAYS:
+        arms = []
+        for full in (True, False):
+            cmds = commands(full_ticks=full)
+            for cmd in cmds:
+                cmd.extend(["--delay-ms", str(delay)])
+            peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
+            game = peers[0]["games"][0]
+            check((game["state_digest"], game["output_digest"]) == trial.oracle,
+                  "incorrect delayed replay")
+            arms.append(peers)
+        comparison = title_pair.compare(*arms)
+        print("PASS fixed one-way delay", delay, "ms", "frames replayed (full/early)",
+              *(counts["replayed"] for counts in comparison.values()), "gameplay_accepted=0")
     early_pair = None
     for stress, full_ticks in ((False, False), (True, False), (True, True)):
         receipts = asyncio.run(title_pair.run(commands(stress, full_ticks), FRAMES, "synthetic-title-test", 60))

@@ -9,18 +9,40 @@ import secrets
 
 from direct_session import EXT, FLAGS, check, local_ports
 
+DELAYS = (0, 40, 80, 120)
 
-def commands(binary, image, roots, scripts, frames, stress, full_ticks=False):
+
+def commands(binary, image, roots, scripts, frames, stress, full_ticks=False, delay_ms=0):
+    check(type(delay_ms) is int and delay_ms in DELAYS, "unsupported one-way delay")
+    check(not (stress and delay_ms), "fixed delay and stress are separate tests")
     ports = local_ports()
     return [[binary, "--session", "--profile", "vanilla", "--games", "1",
              "--frames", str(frames), "--slot", str(i), "--loopback",
              "--port", str(ports[i]), "--peer", f"127.0.0.1:{ports[1-i]}",
              "--image", image, "--game", roots[i], "--script", scripts[i]]
             + (["--stress"] if stress else []) + (["--full-ticks"] if full_ticks else [])
+            + (["--delay-ms", str(delay_ms)] if delay_ms else [])
             for i in range(2)]
 
 
-def validate(receipts, frames, status, full_ticks=False):
+def validate_delay(game, delay_ms):
+    keys = ("delay_ms", "delayed_queued", "delayed_delivered", "delayed_peak")
+    check(all(type(game.get(k)) is int and game[k] >= 0 for k in keys),
+          "missing or invalid delay counters")
+    configured, queued, delivered, peak = (game[k] for k in keys)
+    check(type(delay_ms) is int and configured == delay_ms and configured in DELAYS,
+          "incorrect one-way delay")
+    if delay_ms:
+        # Acknowledgement can finish while redundant input packets are still
+        # in flight. The undelivered tail cannot exceed the peak queue length.
+        check(0 < delivered <= queued and max(1, queued - delivered) <= peak <= min(queued, 256),
+              "inconsistent input delay queue")
+        check(game["dropped"] == game["reordered"] == 0, "unexpected faults during fixed delay")
+    else:
+        check(queued == delivered == peak == 0, "unexpected delayed traffic")
+
+
+def validate(receipts, frames, status, full_ticks=False, delay_ms=0):
     check(len(receipts) == 2, "need two receipts")
     games = []
     for slot, report in enumerate(receipts):
@@ -33,6 +55,7 @@ def validate(receipts, frames, status, full_ticks=False):
               game["checksums"] > 0 and game["agreement"] is True and
               game["presented"] == 0, "unconfirmed or incomplete peer")
         check(game["early_inputs"] is (not full_ticks), "incorrect early input mode")
+        validate_delay(game, delay_ms)
         check(0 <= game["rescued"] + game["introduced"] <= game["first_early"] <=
               game["first_predictions"] <= frames, "invalid prediction counters")
         if full_ticks:
@@ -48,13 +71,20 @@ def validate(receipts, frames, status, full_ticks=False):
 def compare(baseline, early):
     # The session transcript intentionally changes between invitations.
     # Each pair has already agreed on its own transcript in validate().
+    delay_ms = baseline[0]["games"][0]["delay_ms"]
+    for report in (*baseline, *early):
+        validate_delay(report["games"][0], delay_ms)
     for field in ("frames", "controls_digest", "state_digest", "output_digest"):
         check(baseline[0]["games"][0][field] == early[0]["games"][0][field],
               "full ticks and early inputs disagree on " + field)
     def counts(reports):
-        return {key: sum(r["games"][0][key] for r in reports)
-                for key in ("rewinds", "replayed", "first_predictions", "first_early",
-                            "rescued", "introduced", "samples", "dropped", "reordered")}
+        totals = {key: sum(r["games"][0][key] for r in reports)
+                  for key in ("rewinds", "replayed", "first_predictions", "first_early",
+                              "rescued", "introduced", "samples", "dropped", "reordered",
+                              "delayed_queued", "delayed_delivered")}
+        totals["delay_ms"] = delay_ms
+        totals["delayed_peak"] = max(r["games"][0]["delayed_peak"] for r in reports)
+        return totals
     return {"full_ticks": counts(baseline), "early_inputs": counts(early)}
 
 
@@ -67,9 +97,23 @@ async def ready(peer, slot):
     raise RuntimeError(f"slot {slot} failed title preflight")
 
 
+def command_delay(cmd):
+    if "--delay-ms" not in cmd:
+        return 0
+    index = cmd.index("--delay-ms") + 1
+    check(cmd.count("--delay-ms") == 1 and index < len(cmd) and cmd[index] in tuple(map(str, DELAYS)),
+          "unsupported one-way delay")
+    value = int(cmd[index])
+    check(not (value and "--stress" in cmd), "fixed delay and stress are separate tests")
+    return value
+
+
 async def run(cmds, frames, status="headless-title", startup=900):
     peers = []
     pipe = asyncio.subprocess.PIPE
+    check(len(cmds) == 2, "need exactly two commands")
+    delay_ms = command_delay(cmds[0])
+    check(command_delay(cmds[1]) == delay_ms, "peers must use the same one-way delay")
     try:
         for cmd in cmds:
             check("--loopback" in cmd and "--direct" not in cmd, "loopback only")
@@ -86,7 +130,7 @@ async def run(cmds, frames, status="headless-title", startup=900):
             check(invite not in out + err, "unexpected private data in peer output")
             check(peers[i].returncode == 0, f"slot {i} exited with {peers[i].returncode}")
             receipts.append(json.loads(out))
-        validate(receipts, frames, status, "--full-ticks" in cmds[0])
+        validate(receipts, frames, status, "--full-ticks" in cmds[0], delay_ms)
         return receipts
     finally:
         for peer in peers:
@@ -98,23 +142,29 @@ async def run(cmds, frames, status="headless-title", startup=900):
         await asyncio.gather(*(peer.wait() for peer in peers))
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("bin-dir", "image", "game", "left", "right"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--stress", action="store_true")
+    parser.add_argument("--delay-ms", type=int, choices=DELAYS, default=0,
+                        help="One-way input delay on each peer in milliseconds (default 0).")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--full-ticks", action="store_true", help="Disable provisional samples on both peers.")
     modes.add_argument("--compare", action="store_true", help="Check full ticks and early inputs on identical scripts.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not 16 <= args.frames <= 65535:
         parser.error("expected 16 to 65535 frames")
+    if args.stress and args.delay_ms:
+        parser.error("--stress cannot be combined with nonzero --delay-ms")
     def pair(full_ticks):
         cmds = commands(args.bin_dir.resolve() / ("s4_direct_title" + EXT), args.image,
-                        [args.game]*2, [args.left, args.right], args.frames, args.stress, full_ticks)
+                        [args.game]*2, [args.left, args.right], args.frames, args.stress,
+                        full_ticks, args.delay_ms)
         return asyncio.run(run(cmds, args.frames))
-    result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress)
+    result = dict(scope="headless loopback", gameplay_accepted=False, stress=args.stress,
+                  delay_ms=args.delay_ms)
     try:
         if args.compare:
             baseline = pair(True)
@@ -126,3 +176,7 @@ if __name__ == "__main__":
         parser.exit(1, f"Title pair stopped ({type(exc).__name__}). " +
                     (str(exc) if isinstance(exc, RuntimeError) else "Check both local inputs.") + "\n")
     print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

@@ -32,6 +32,18 @@ prediction can rescue a guess that holding the previous pad would miss.
 It can also introduce a miss where holding would have been exact. The
 receipt counts both outcomes. Packet scheduling can differ across runs.
 
+For a controlled loopback comparison, use `--compare --delay-ms 120`.
+Repeat with 0, 40 and 80. Each peer holds incoming input-channel packets
+for at least the specified milliseconds from first poll, so both directions
+contribute to round-trip delay. This includes acknowledgements and probes.
+Reliable setup and results stay immediate. The next network poll releases
+due packets in order. Host scheduling still affects the observed latency.
+The receipt gives cumulative queued and delivered counts plus peak queue
+occupancy. Redundant traffic may remain after both peers confirm the last
+frame. Reject overflow at 256 packets, a settings mismatch or nonzero delay
+combined with randomized stress. The default has no delay queue. This
+diagnostic cannot establish real network performance or match acceptance.
+
 Run one endpoint per host, exchanging the ports and using slot 1 on the other.
 Each script starts at frame zero and contains only the local player.
 Both players need a connected controller for the entire window. Two Wii U
