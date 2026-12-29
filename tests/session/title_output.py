@@ -185,13 +185,13 @@ def run(bins, tmp):
         if stress and not full_ticks:
             early_pair = receipts
         if full_ticks:
-            title_pair.compare(receipts, early_pair)
+            title_pair.compare(receipts, early_pair, stress=stress)
         for key in ("controls_digest", "state_digest", "output_digest", "transcript"):
             altered = receipts[1]["games"][0]
             original = altered[key]
             altered[key] = ("0" if original[0] != "0" else "1") + original[1:]
             try:
-                title_pair.validate(receipts, FRAMES, "synthetic-title-test", full_ticks)
+                title_pair.validate(receipts, FRAMES, "synthetic-title-test", full_ticks, stress=stress)
             except RuntimeError as error:
                 check(key in str(error), "unexpected mismatch")
             else:

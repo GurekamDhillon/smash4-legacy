@@ -36,7 +36,7 @@ def script_id(rows):
         f, seat, kind, keys, *axes = row.split()
         bits = 0
         if keys != "none":
-            for name in keys.split("+"):
+            for name in keys.removesuffix("+").split("+"):
                 bits |= 1 << BUTTONS.index(name)
         for word in (int(f), int(seat), ["none", "gamepad", "pro", "gamecube"].index(kind), bits, *map(int, axes)):
             for byte in word.to_bytes(8, "little", signed=True):

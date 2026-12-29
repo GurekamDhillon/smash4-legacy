@@ -82,6 +82,33 @@ def compare(original, current):
     return row
 
 
+def command_coverage(rows):
+    """Count only decoded flag commands. Raw word pairs can be operands.
+    A complete body without a clear says nothing about runtime state exits.
+    """
+    sets = []
+    unsupported = {}
+    pairs = incomplete = 0
+    for row in rows:
+        report = row["update"]
+        events = report["commands"]
+        if events is None:
+            incomplete += 1
+            opcode = report.get("incomplete", {}).get("unsupported_opcode")
+            if opcode:
+                unsupported[opcode] = unsupported.get(opcode, 0) + 1
+            continue
+        first = next((n for n, e in enumerate(events) if e["command"] == "set"), None)
+        if first is None:
+            continue
+        if any(e["command"] == "clear" for e in events[first+1:]):
+            pairs += 1
+        else:
+            sets.append(dict(actor=row["actor"], side=row["side"], timer=events[first]["timer"]))
+    return dict(complete_pairs=pairs, complete_set_without_later_clear=sets,
+                incomplete=incomplete, unsupported_opcodes=unsupported)
+
+
 def audit(base, update, ref):
     for folder, kind, version in ((base, "base", 16), (update, "update", 304)):
         need(ready._title(folder) == (ready.TITLE_IDS[kind], version), "wrong title or version")
@@ -119,7 +146,7 @@ def audit(base, update, ref):
                    review_scripts_changed=sum(not r["same_attack"] for r in review),
                    review_fields_unchanged=sum(r["same_fields"] for r in review),
                    review_landing_unchanged=sum(r["same_landing"] for r in review),
-                   gameplay_accepted=False)
+                   command_coverage=command_coverage(rows), gameplay_accepted=False)
     return dict(summary=summary, actions=rows)
 
 

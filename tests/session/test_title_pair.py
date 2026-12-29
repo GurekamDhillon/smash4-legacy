@@ -20,6 +20,7 @@ def reports(delay, full_ticks=False):
                     swaps=55, tv_blocks=300, pad_blocks=300,
                     early_polls=0 if full_ticks else 59-slot, revisions=0,
                     samples=0 if full_ticks else 1, early=0, first_early=0,
+                    speculative=2, overlap_input=False, revised_changes=0, final_changes=0,
                     first_predictions=2, rescued=0, introduced=0, rewinds=1, replayed=2,
                     dropped=0, reordered=0, delay_ms=delay, delayed_queued=12 if delay else 0,
                     delayed_delivered=10 if delay else 0, delayed_peak=3+slot if delay else 0,
@@ -35,6 +36,12 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_failure_only_returns_known_labels(self):
+        reason = b"Peer simulation stopped. Timed out waiting for confirmed frames."
+        self.assertEqual(pair.peer_failure(0, 6, b"private\n" + reason + b"\r\n"),
+                         "slot 0 exited with 6 (confirmed frame timeout)")
+        self.assertEqual(pair.peer_failure(1, 6, reason + b" private"), "slot 1 exited with 6")
+
     args = ["--bin-dir", ".", "--image", "img", "--game", "root", "--left", "p1",
             "--right", "p2", "--frames", "60"]
 
@@ -104,6 +111,19 @@ class TitleDelay(unittest.TestCase):
         data[1]["games"][0]["samples"] = 1
         with self.assertRaisesRegex(RuntimeError, "unexpected early traffic"):
             pair.compare(data, reports(0))
+
+    def test_scripted_prediction_and_fault_bounds(self):
+        for changes in (dict(early=3), dict(speculative=1), dict(speculative=63),
+                        dict(revised_changes=1), dict(final_changes=True),
+                        dict(overlap_input=True), dict(reordered=1)):
+            data = reports(0)
+            data[0]["games"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                pair.validate(data, 60, "headless-title")
+        with self.assertRaisesRegex(RuntimeError, "same stress mode"):
+            asyncio.run(pair.run([["--loopback"], ["--loopback","--stress"]], 60))
+        with self.assertRaisesRegex(RuntimeError, "fault or delay"):
+            pair.validate(reports(40), 60, "headless-title", delay_ms=40, stress=True)
 
     def test_bad_recordings(self):
         with TemporaryDirectory() as folder:

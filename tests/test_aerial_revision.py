@@ -43,6 +43,24 @@ class AerialRevisions(unittest.TestCase):
         self.assertEqual(result["update"]["incomplete"]["stop_word"], 2)
         self.assertEqual(result["update"]["field_2"], 0)
 
+    def test_complete_commands_only(self):
+        start = dict(timer=4, command="set")
+        stop = dict(timer=41, command="clear")
+
+        def action(events, **extra):
+            return dict(actor="test", side="n", update=dict(commands=events, **extra))
+
+        rows = [action([start, stop]), action([stop, start]), action([]),
+                action(None, signature="paired", incomplete=dict(
+                    prefix_events=[start, stop], unsupported_opcode="a1b6e607")),
+                action(None, signature="set_only")]
+        summary = rev.command_coverage(rows)
+        self.assertEqual(summary["complete_pairs"], 1)
+        self.assertEqual(summary["incomplete"], 2)
+        self.assertEqual(summary["unsupported_opcodes"], {"a1b6e607": 1})
+        self.assertEqual(summary["complete_set_without_later_clear"],
+                         [dict(actor="test", side="n", timer=4)])
+
     def test_dlc_has_no_inferred_base(self):
         result = rev.compare(None, rev.actions(Fixture("mario"), "mario")["n"])
         self.assertNotIn("base", result)

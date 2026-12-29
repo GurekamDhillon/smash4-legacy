@@ -29,7 +29,7 @@ class TitleReference(unittest.TestCase):
         self.trace.write_text("\n".join(lines + rows + ["complete", ""]))
         state, output = ref.offline_digest([r.split() for r in rows])
         self.data = dict(scope="headless loopback", gameplay_accepted=False,
-                         peers=reports(0), delay_ms=0)
+                         peers=reports(0), delay_ms=0, stress=False)
         # Repeated records on one tick must use the last state. Only the
         # first five frames hold A on the second pad.
         def neutral(kind, buttons=0):
@@ -44,6 +44,76 @@ class TitleReference(unittest.TestCase):
 
     def test_matching_diagnostic(self):
         self.assertFalse(self.review()["gameplay_accepted"])
+
+    def test_malformed_peer(self):
+        for bad in (None, {"games": [None]}, {"games": []}):
+            self.data["peers"][1] = bad
+            with self.assertRaisesRegex(RuntimeError, "invalid game receipt"):
+                self.review()
+
+    def test_large_swap_counter(self):
+        rows = self.trace.read_text().splitlines()
+        for n in range(60):
+            fields = rows[n-61].split()
+            fields[1] = str(2**32 + max(0, n-4))
+            rows[n-61] = " ".join(fields)
+        self.trace.write_text("\n".join(rows) + "\n")
+        with self.assertRaisesRegex(RuntimeError, "invalid reference swap counter"):
+            self.review()
+
+    def pair(self, full, delay):
+        pair = reports(delay, full)
+        for peer in pair:
+            for key in ("controls_digest", "state_digest", "output_digest"):
+                peer["games"][0][key] = self.data["peers"][0]["games"][0][key]
+        return pair
+
+    def test_verify_both_arms_and_recompute_summary(self):
+        baseline = self.pair(True, 0)
+        self.data.update(baseline=baseline, comparison=ref.title_pair.compare(baseline, self.data["peers"]))
+        self.assertEqual([run["early_inputs"] for run in self.review()["runs"]], [False, True])
+        self.data["comparison"]["early_inputs"]["samples"] += 1
+        with self.assertRaisesRegex(RuntimeError, "comparison summary"):
+            self.review()
+        self.data["comparison"]["early_inputs"]["samples"] -= 1
+        for peer in baseline:
+            peer["games"][0]["output_digest"] = "f"*64
+        with self.assertRaisesRegex(RuntimeError, "disagree on output_digest"):
+            self.review()
+        del self.data["baseline"]
+        with self.assertRaisesRegex(RuntimeError, "incomplete comparison"):
+            self.review()
+
+    def test_matrix_checks_all_delays(self):
+        runs = ref.title_pair.delay_matrix(self.pair)
+        del self.data["delay_ms"], self.data["peers"]
+        self.data["runs"] = runs
+        self.assertEqual([m["delay_ms"] for m in self.review()["runs"]], [0,0,40,40,80,80,120,120])
+        for key in ("baseline", "peers"):
+            for peer in runs[-1][key]:
+                peer["games"][0]["state_digest"] = "0"*64
+        with self.assertRaisesRegex(RuntimeError, "reference mismatch on state_digest"):
+            self.review()
+        runs.pop()
+        with self.assertRaisesRegex(RuntimeError, "incomplete delay matrix"):
+            self.review()
+
+    def test_stress_is_explicit(self):
+        self.data["peers"][0]["games"][0]["dropped"] = 1
+        with self.assertRaisesRegex(RuntimeError, "unexpected injected faults"):
+            self.review()
+        self.data["stress"] = True
+        self.assertTrue(self.review()["stress"])
+        self.data["stress"] = 1
+        with self.assertRaisesRegex(RuntimeError, "invalid stress flag"):
+            self.review()
+
+    def test_native_trailing_plus(self):
+        self.recording.write_text(self.recording.read_text().replace(" pro a ", " pro a+ "))
+        self.assertTrue(self.review()["early_inputs"])
+        self.recording.write_text(self.recording.read_text().replace(" pro a+ ", " pro a++b "))
+        with self.assertRaises(RuntimeError):
+            self.review()
 
     def test_equal_but_incorrect_peers(self):
         for field in ("state_digest", "output_digest", "controls_digest", "swaps"):
