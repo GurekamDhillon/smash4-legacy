@@ -70,6 +70,9 @@ class AerialRevisions(unittest.TestCase):
                 action(None, signature="paired", incomplete=dict(
                     prefix_events=[start, stop], unsupported_opcode="a1b6e607")),
                 action(None, signature="set_only")]
+        reopened = action([start, stop, dict(command="set", timer=20)])
+        self.assertEqual(rev.command_coverage([reopened])["complete_set_without_later_clear"],
+                         [dict(actor="test", side="n", timer=20)])
         summary = rev.command_coverage(rows)
         self.assertEqual(summary["complete_pairs"], 1)
         self.assertEqual(summary["incomplete"], 2)

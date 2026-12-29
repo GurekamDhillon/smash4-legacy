@@ -27,6 +27,7 @@ REVERSE = 0x63623560
 DURATION = 0x7172A764
 DELETE_HITBOX, REMOVE_ALL = 0xFF379EB6, 0x9245E1A8
 CHANGE_DAMAGE = 0xDFA4517A
+SET_LOOP, GOTO = 0x0EB375E3, 0x38A3EC78
 HITBOX_WIDTHS = {0xB738EABD: 25, 0x14FCC7E4: 42, 0x2988D50F: 28, 0x7075DC5A: 44}
 # Width in words, including the opcode. Only straight-line operations with
 # matching command boundaries in the independent ZSS command export.
@@ -214,6 +215,98 @@ def flag13_commands(script, *, diagnostic=None, durations=None):
     return None
 
 
+def verify_loop_reference(body, labels):
+    """Check operand units against independently named commands, never a word search."""
+    rows = [r for r in labels if r["file"] == bindings.BODY+"/game.bin" and r["hash"] == 0xBF7EF5B8]
+    need(len(rows) == 1, "missing or duplicate loop anchor")
+    data = body.get(0xBF7EF5B8, b"")
+    # Extra widths are only for locating the anchor in this reference.
+    # Never admit the conditional or its branches into LINEAR.
+    widths = {**LINEAR, SET_LOOP: 2, GOTO: 2, 0xC026EEC4: 2, 0xA21BC6EA: 2, 0xA5BD4F32: 2}
+    names = {ABS: "Asynchronous_Timer", WAIT: "Synchronous_Timer", REMOVE_ALL: "Remove_All_Hitboxes",
+             0xB738EABD: "Hitbox", SET[0]: "Bit_Variable_Set", END: "Script_End",
+             0xC026EEC4: "EXECUTE", 0xA21BC6EA: "If_Bit_is_Set", 0xA5BD4F32: "TRUE",
+             0x23A9AC4B: "Generate_Article", 0x425848C8: "Set_Anchored_Article_Action",
+             0xC436BF6E: "Remove_Article", SET_LOOP: "Set_Loop", GOTO: "Goto"}
+    offset, seen = 0, []
+    for label in rows[0]["commands"]:
+        need(offset+4 <= len(data), "short loop anchor")
+        op, = struct.unpack_from(">I", data, offset)
+        need(label.partition("(")[0] == names.get(op), "loop anchor command")
+        size = widths.get(op, 0)
+        need(label.endswith(")") and size == (1 if label.endswith("()") else 2+label.count(","))
+             and offset+4*size <= len(data), "loop anchor boundary")
+        if op in (SET_LOOP, GOTO):
+            value, = struct.unpack_from(">i", data, offset+4)
+            expected = f"Set_Loop(Iterations={value})" if op == SET_LOOP else f"Goto(Unknown={value})"
+            need(label == expected, "loop operand mismatch")
+            seen.append((offset//4, op, value))
+        need((op == END) == (label == "Script_End()") == (offset+4*size == len(data)), "loop anchor end")
+        offset += 4*size
+    need(offset == len(data) and seen == [(45, SET_LOOP, 5), (127, GOTO, -80)], "loop anchor mismatch")
+
+
+def flag13_path(script, *, diagnostic, durations, loops):
+    """Decode finite hitbox repetitions separately from the straight-line audit.
+
+    The signed branch displacement counts words from the Goto opcode to
+    the first instruction of its own body. Never branch into operands.
+    Only relative waits and hitbox operations may repeat. Preserve the
+    original failure if the entire path cannot be checked.
+    """
+    loops.clear()
+    plain = flag13_commands(script, diagnostic=diagnostic, durations=durations)
+    if plain is not None or diagnostic.get("unsupported_opcode") != f"{SET_LOOP:08x}":
+        return plain
+    flat, records = bytearray(), []
+    pos, start, count = 0, None, 0
+    while pos+4 <= len(script):
+        op, = struct.unpack_from(">I", script, pos)
+        words = 2 if op in (SET_LOOP, GOTO) else LINEAR.get(op)
+        if not words or pos+4*words > len(script) or op == DURATION:
+            return None
+        end = pos+4*words
+        if op == SET_LOOP:
+            count, = struct.unpack_from(">i", script, pos+4)
+            if start is not None or not 1 <= count <= 32 or len(records) >= 8:
+                return None
+            start = end
+            waited = hit = cleared = leading_clear = False
+        elif op == GOTO:
+            jump, = struct.unpack_from(">i", script, pos+4)
+            if start is None or pos+jump*4 != start or not (waited and hit and (cleared or leading_clear)):
+                return None
+            if len(flat)+(pos-start)*count > 65536:
+                return None
+            flat.extend(script[start:pos]*count)
+            records.append(dict(word=start//4-2, iterations=count, backedge=pos//4))
+            start = None
+        elif start is not None:
+            if op == WAIT:
+                waited = True
+            elif op in HITBOX_WIDTHS:
+                hit, cleared = True, False
+            elif op == REMOVE_ALL:
+                # Some repetitions clear at the start of the next pass.
+                # Replay in order. Never append an implied final clear.
+                leading_clear |= not hit
+                cleared = hit
+            elif op != 0x853CD75E:
+                return None
+        else:
+            if len(flat)+4*words > 65536:
+                return None
+            flat.extend(script[pos:end])
+        pos = end
+    if pos != len(script) or start is not None or not records:
+        return None
+    result = flag13_commands(flat)
+    if result is not None:
+        diagnostic.clear()
+        loops.extend(records)
+    return result
+
+
 def verify_damage_reference(dump, folder, labels):
     """Prove the damage command width against two independently labeled shots.
 
@@ -380,7 +473,10 @@ def audit_fighter(dump, actor, refs, row, zss):
                 for index, linked in ((attack, fields), (landing, landing_fields)):
                     need(linked == zss.fields[index*6:index*6+6], "ZSS action parameters disagree")
             diagnostic, durations = {}, []
-            commands13 = flag13_commands(script, diagnostic=diagnostic, durations=durations)
+            loops = []
+            commands13 = flag13_path(script, diagnostic=diagnostic, durations=durations, loops=loops)
+            if loops:
+                move["counted_loops"] = loops
             if durations:
                 move["frame_durations"] = durations
             if diagnostic:
@@ -405,7 +501,8 @@ def summarize(rows):
     good = [m for r in rows for m in r["moves"] if "error" not in m]
     review = [m for m in good if m["attack_timing_review"] or not m["flag13_set_then_clear_signature"]]
     return dict(fighters=len(rows), linked=len(good), missing_links=5*len(rows)-len(good),
-                linear_attacks=sum(m.get("flag13_commands") is not None for m in good),
+                linear_attacks=sum(m.get("flag13_commands") is not None and "counted_loops" not in m for m in good),
+                counted_attacks=sum("counted_loops" in m for m in good),
                 partial_flag_traces=sum(bool(m.get("flag13_incomplete", {}).get("prefix_events")) for m in good),
                 actions_for_review=len(review),
                 review_landing_absent=sum(m["landing_flag13_signature"] == "absent" for m in review),
@@ -439,6 +536,7 @@ def audit(args):
     verify_delete_reference(body, reports[bindings.COMMANDS])
     verify_damage_reference(dump, args.reference, reports[bindings.COMMANDS])
     aerial_body.verify(body, reports[bindings.COMMANDS], bindings.BODY + "/game.bin", LINEAR)
+    verify_loop_reference(body, reports[bindings.COMMANDS])
     for side in ("n", "f", "b", "hi"):
         key = zlib.crc32(("attackair" + side).encode("ascii"))
         source, = (r for r in reports[bindings.COMMANDS]
