@@ -79,7 +79,7 @@ Step step(const Pads& pads) {
 }
 
 namespace {
-void run(int seat,GameplayProfile profile) {
+void run(int seat,GameplayProfile profile,bool mismatch=false) {
     Wire wires[2];
     RollbackSession sessions[2];
     SessionDescriptor desc;
@@ -162,6 +162,22 @@ void run(int seat,GameplayProfile profile) {
             CHECK(host::pad_wire::pack(sample(1-seat,n),bytes));
             CHECK(remote.driver_exchange(n,bytes.data(),0,0,transport));
         }
+        // A transient error at frame four must survive a matching endpoint,
+        // even when both checks arrive before the local confirmation drain.
+        const auto middle = oracle(4);
+        const s4net::Completed mid{4,uint32_t(middle.tick/2),middle.hashes(),0};
+        const auto good = mid.check();
+        const auto sent = mismatch ? (good == 1 ? 2u : 1u) : good;
+        // Reject incomplete batches, absent checks and a conflicting endpoint
+        // without advancing the floor or poisoning the next valid submission.
+        for (const auto& invalid : {std::vector<uint32_t>{sent},
+                                    std::vector<uint32_t>{1,0,3,sent},
+                                    std::vector<uint32_t>{1,2,3,sent ^ 2u}}) {
+            CHECK(!remote.driver_exchange(end,nullptr,4,sent,transport,invalid));
+        }
+        CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
+        CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
+        const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
         CHECK(m->advance(&pad,observe,play,actions));
         CHECK(m->confirmed()==end && shown==end && audio==end && callbacks==(legacy?15:0));
@@ -171,7 +187,14 @@ void run(int seat,GameplayProfile profile) {
         const auto final = oracle(end);
         const s4net::Completed expected{end,uint32_t(final.tick/2),final.hashes(),0};
         CHECK(remote.driver_exchange(end,nullptr,end,expected.check(),transport));
+        if (mismatch) {
+            CHECK(!m->advance(nullptr,observe,play,actions));
+            CHECK(local.counters().desync && local.counters().checksum_mismatches==1);
+            CHECK(steps==15 && shown==end && audio==end);
+            return;
+        }
         CHECK(m->advance(nullptr,observe,play,actions) && m->synced());
+        CHECK(local.counters().checksums_compared == before + 2);
         CHECK(remote.driver_exchange(end,nullptr,end,expected.check(),transport));
         CHECK(transport.remote_checksum_frame()==end && transport.remote_checksum()==expected.check());
         CHECK(steps==15 && shown==end && audio==end && !remote.counters().desync);
@@ -188,6 +211,9 @@ void run(int seat,GameplayProfile profile) {
 }
 }
 int main() {
-    for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) run(seat,p);
-    std::puts("PASS synthetic checkpoint 3000, 8 depth-seven corrections including rematches, 64 confirmed");
+    for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {
+        run(seat,p,true);
+        run(seat,p);
+    }
+    std::puts("PASS synthetic checkpoint 3000, both seats and profiles, 8 clean corrections including rematches, 4 intermediate desyncs detected");
 }
