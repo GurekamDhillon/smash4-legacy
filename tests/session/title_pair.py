@@ -90,6 +90,10 @@ def validate_delay(game, delay_ms):
     check(all(type(game.get(k)) is int and game[k] >= 0 for k in keys),
           "missing or invalid delay counters")
     configured, queued, delivered, peak = (game[k] for k in keys)
+    # Older receipts predate heartbeat pacing. The count belongs to the
+    # sender, so it is not bounded by that same peer's inbound queue.
+    waits = game.get("paced_stalls", 0)
+    check(type(waits) is int and waits >= 0 and (delay_ms or not waits), "invalid paced stall count")
     check(type(delay_ms) is int and configured == delay_ms and configured in DELAYS,
           "incorrect one-way delay")
     if delay_ms:
@@ -368,6 +372,11 @@ def peer_failure(slot, code, stderr):
         b"Input delay simulation failed or did not run.": "delay simulation failure",
     }
     message = f"slot {slot} exited with {code}"
+    for line in stderr.splitlines():
+        if re.fullmatch(rb"S4_STOP local=\d{1,5} remote=\d{1,5} confirmed=\d{1,5} simulated=\d{1,5} "
+                        rb"rewind=[0-7] mismatch=[01] gone=[01] stream=[01] audio=[01] rejected=[01] peak=\d{1,3}", line):
+            message += " " + line.decode("ascii")
+            break
     for line in stderr.splitlines():
         prefix = b"Peer simulation stopped. "
         if line.startswith(prefix) and line[len(prefix):] in labels:

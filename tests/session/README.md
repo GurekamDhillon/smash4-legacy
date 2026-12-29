@@ -54,6 +54,14 @@ separately. Retain the individual receipts for timing and delay analysis.
 The base resource table may be inside either stock dt archive. Both archives
 and their index still participate in the full mount fingerprint.
 
+If a delayed loopback falls behind its display clock, a stalled frame can
+send redundant input packets faster than the receiver can release them.
+The title driver spaces repeated idle attempts by at least 2 ms when
+no input was committed, no step or rewind ran and confirmation stood still.
+The receipt records these waits in `paced_stalls`. The receive queue still
+rejects overflow at 256 packets. A stopped run can report its frame numbers,
+queue peak and failure flags without exposing packet contents.
+
 Use `--compare` to automatically run the same scripts first with full
 ticks and then with early input. For a single baseline use `--full-ticks`.
 Both peers must opt into that mode. It disables early
