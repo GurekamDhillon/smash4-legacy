@@ -201,7 +201,7 @@ public:
         return true;
       case INVALIDATE:
         if (count != 4) return reject();
-        if (w[0] & 0x42) memory_.guest.touched(w[1], w[2]);
+        if (w[0] & 0x42) memory_.guest.touched(w[1], w[2], !(w[0] & 0x40));
         if (card && (w[0] & 0x42)) { card->touched(w[1], w[2]); ++card->phases.changes; }
         // Without the processor's bit 6 the game only empties caches of the chip. That changes nothing: it is done
         // between drawing a picture and using it as a texture. Flushing all of memory names no surface.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "save.h"
+#include "../ppc/mem1_writes.h"
 #include "../platform/pages.h"
 #include "../sched/scheduler.h"
 #include <cstdio>
@@ -104,7 +105,7 @@ bool init() {
   if (!ppc::g_memory) return false;
   each_dirty([](uint32_t p) { used[p] = Unhashed; });
   for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p)
-    if (used[p]) { std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = Unused; }
+    if (used[p]) { ppc::note_backing_write(p); std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = Unused; }
   forget();
   sched::init();
   return true;
@@ -231,6 +232,7 @@ bool load(uint64_t frame, RestoredRange emit, void* userdata) {
   }
   const auto copy_page = [&](uint32_t p) {
     const size_t at = (size_t)p * PAGE;
+    ppc::note_backing_write(p);
     std::memcpy(ppc::g_memory + at, shadow + at, PAGE);
     used[p] = Unhashed;
     ++stats.pages_loaded;

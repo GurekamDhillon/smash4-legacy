@@ -2120,7 +2120,13 @@ private:
         if (!s.fetch(m, memory)) return fail(s.fault);
         const uint32_t shape[] = {l.width, l.height, l.slice.pitch, l.slice.rows, l.slice.mode, l.slice.swizzle, l.slice.depth, s.format_, s.packed_, uint32_t(s.kind_), l.from, l.planes};
         key = mix(key, shape, sizeof shape);
-        for (unsigned i = 0; i < 16; ++i) known.parts[i] = part_of(known.parts[i], l.bytes, bytes, i);
+        // Visit full textures in linear address order. Each accumulator
+        // still sees exactly the same pieces in the same order as part_of.
+        for (uint64_t at = 0; at < bytes; at += 256) {
+          auto& h = known.parts[(at >> 8) & 15];
+          h = (h ^ mix(at, l.bytes + at, std::min<uint64_t>(256, bytes - at))) * 0x9E3779B97F4A7C15ull;
+          h ^= h >> 32;
+        }
         known.at[m] = l.at; known.bytes[m] = bytes;
         count_.looked += bytes;
       }

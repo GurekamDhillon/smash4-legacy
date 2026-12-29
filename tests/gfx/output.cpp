@@ -1461,6 +1461,27 @@ void extended_inputs() {
   code(2, 2u << 13 | 2u << 15, DONE | END | XYZW);
   Stage::plain();
 }
+void mem1_tracking() {
+  gfx::GuestPages guest;
+  constexpr uint32_t at = ppc::MEM1_BASE + 0x8000, page = at >> 12;
+  auto* bytes = ppc::span(at, 8192, true);
+  std::memset(bytes, 0, 8192);
+  state::save(13);
+  const auto zero = guest.of(page), next = guest.of(page + 1);
+  const auto reads = guest.looked;
+  guest.touched(at, 8192, true);
+  guest.touched(0, ~0u, true);
+  check(guest.of(page) == zero && guest.of(page + 1) == next && guest.looked == reads,
+        "texture flush preserves unchanged MEM1 pages");
+  std::memset(ppc::span(at + 4095, 2, true), 7, 2);
+  check(guest.of(page) != zero && guest.of(page + 1) != next, "a write across MEM1 pages refreshes both");
+  check(state::load(13) && guest.of(page) == zero && guest.of(page + 1) == next, "restoring MEM1 refreshes both pages");
+  const auto before = guest.looked;
+  guest.touched(at, 1);
+  check(guest.of(page) == zero && guest.looked == before + 4096, "CPU invalidation still forces a complete read");
+  state::forget();
+}
+
 void chip_memory() {
   gfx::GpuMemory memory;
   std::vector<uint8_t> copy;
@@ -3084,6 +3105,7 @@ void contexts() {
 
 int main(int argc, char** argv) {
   if (!state::init()) return 2;
+  mem1_tracking();
   if (argc > 1 && std::string(argv[1]) == "--card") {
     std::string why;
     card = gfx::open_vulkan(why, true);

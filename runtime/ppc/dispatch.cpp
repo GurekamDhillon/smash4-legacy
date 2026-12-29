@@ -1,6 +1,6 @@
 // Guest memory outside the main block, and the table from guest address to C++ function.
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "ppc.h"
+#include "mem1_writes.h"
 
 namespace ppc {
 uint8_t* g_memory;
@@ -11,7 +11,10 @@ uint8_t* region(uint32_t ea, uint32_t bytes, bool write) {
   else if (ea - BUCKET_BASE < BUCKET_SIZE && bytes <= BUCKET_SIZE - (ea - BUCKET_BASE)) at = RAM_SIZE + MEM1_SIZE + (ea - BUCKET_BASE);
   else if (const uint32_t o = ea - LC_BASE; o < 3 * LC_STEP && o % LC_STEP < LC_SIZE && bytes <= LC_SIZE - o % LC_STEP) at = RAM_SIZE + MEM1_SIZE + BUCKET_SIZE + o / LC_STEP * LC_SIZE + o % LC_STEP;
   else return nullptr;
-  if (write && bytes) for (uint32_t p = at >> PAGE_SHIFT; p <= (at + bytes - 1) >> PAGE_SHIFT; ++p) g_dirty[p] = 1;
+  if (write && bytes) for (uint32_t p = at >> PAGE_SHIFT; p <= (at + bytes - 1) >> PAGE_SHIFT; ++p) {
+    g_dirty[p] = 1;
+    note_backing_write(p);
+  }
   return g_memory + at;
 }
 

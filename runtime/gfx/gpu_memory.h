@@ -12,7 +12,7 @@
 // pieces of 256 bytes are newest there. The rest of that copy is only filled in where the card is about to read it.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "../ppc/ppc.h"
+#include "../ppc/mem1_writes.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -38,7 +38,13 @@ public:
     auto& group = groups_[page >> 8];
     if (!group) group = std::make_unique<Group>();
     auto& p = (*group)[page & 255];
-    const bool sure = p.sure == round_ && frame_ - p.frame <= 2;
+    // A GPU-only texture flush does not write guest memory. MEM1 has a
+    // write counter for every page, including stores during rollback.
+    const uint32_t index = page - (ppc::MEM1_BASE >> ppc::PAGE_SHIFT);
+    const bool tracked = index < (ppc::MEM1_SIZE >> ppc::PAGE_SHIFT);
+    const uint64_t version = tracked ? ppc::mem1_writes[index] : 0;
+    const uint64_t epoch = tracked ? mem1_round_ : round_;
+    const bool sure = p.sure == epoch && p.version == version && frame_ - p.frame <= 2;
     if (sure && p.frame == frame_) return p.sum;
     const auto* now = ppc::span(page << 12, 4096, false);
     if (!now) return 0;
@@ -54,13 +60,14 @@ public:
     p.sum = 1;
     for (unsigned i = 0; i < 16; ++i) p.sum = (p.sum ^ (p.parts[i] = part_sum(now + i * 256))) * 0x9E3779B97F4A7C15ull, p.sum ^= p.sum >> 29;
     p.sum |= 1;                                  // 0: no such page
-    p.sure = round_; p.frame = frame_;
+    p.sure = epoch; p.version = version; p.frame = frame_;
     return p.sum;
   }
-  void touched(uint32_t at, uint32_t count) {
+  void touched(uint32_t at, uint32_t count, bool gpu_only = false) {
     if (!count) return;
     ++notes;
-    if (count >= 1u << 26) { ++round_; return; }
+    if (count >= 1u << 26) { ++round_; if (!gpu_only) ++mem1_round_; return; }
+    if (gpu_only && at - ppc::MEM1_BASE < ppc::MEM1_SIZE && count <= ppc::MEM1_SIZE - (at - ppc::MEM1_BASE)) return;
     const uint32_t last = uint32_t(std::min<uint64_t>(uint64_t(at) + count - 1, 0xFFFFFFFF) >> 12);
     for (uint32_t page = at >> 12; page <= last; ++page) {
       if (auto& group = groups_[page >> 8]) (*group)[page & 255].sure = 0; else page |= 255;
@@ -84,10 +91,10 @@ private:
     return std::memcmp(p, blank, 256) == 0 ? empty : sum(p, 256);
   }
   static void ask(const uint8_t* p, size_t further) { __builtin_prefetch((const void*)(uintptr_t(p) + further)); }     // only a hint: it may be no memory at all
-  struct Page { std::array<uint64_t, 16> parts; uint64_t sum = 0, sure = 0, frame = 0; };
+  struct Page { std::array<uint64_t, 16> parts; uint64_t sum = 0, sure = 0, frame = 0, version = 0; };
   using Group = std::array<Page, 256>;
   std::array<std::unique_ptr<Group>, 4096> groups_;
-  uint64_t round_ = 1, frame_ = 1;
+  uint64_t round_ = 1, mem1_round_ = 1, frame_ = 1;
 };
 
 class GpuMemory {

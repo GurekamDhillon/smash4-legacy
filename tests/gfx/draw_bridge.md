@@ -118,6 +118,14 @@ Whether the game wrote somewhere is decided by a sum for each page of 4 KiB
 case it does not say so, a sixteenth of the page is checked in every frame. A page
 that nobody asked about for more than two frames is read as a whole again.
 
+For MEM1 the CPU also marks each backing page when handing out a writable
+span. Reset and rollback update the same counters when they copy memory
+directly. This lets a texture-only invalidation reuse the checksums of
+unchanged MEM1 pages, including during a global GPU cache flush. An
+explicit CPU invalidation still triggers a full check. The counters live
+outside guest state. They are only a cache hint and never enter the
+simulation digest.
+
 Vertices past the end of their buffer are zero. The chip's register reference
 (R6xx 3D registers, `SQ_VTX_CONSTANT_WORD2.CLAMP_X`) says so. A color target that
 the pixel program has no color for keeps what it has (`CB_SHADER_MASK`). Polygon
