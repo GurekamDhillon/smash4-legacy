@@ -24,8 +24,17 @@ enum PageState : uint8_t { Unused, Unhashed, Empty, HasDigest };
 static uint8_t* used;                              // any nonzero state counts as used
 #ifdef S4_WATCH_PAGE_DIGESTS
 static uint8_t* watched;
+// Reuse the OS write set for at most seven hash calls
+// after a load. Still check every changed page on every call. Count hash
+// reads rather than frames so additional validation can only shorten it.
+static constexpr unsigned watch_batch = 7;
+static unsigned watch_reads_left = 0;
+#ifdef S4_TEST_DIGEST_COUNTS
+unsigned watch_remaining() { return watch_reads_left; }
+#endif
 static void* written[ppc::PAGE_COUNT];
 static void disable_watch() {
+  watch_reads_left = 0;
   watched = nullptr;
   stats.digest_fallback = true;
   std::fputs("Guest write tracking unavailable, using full memory scans.\n", stderr);
@@ -100,7 +109,15 @@ bool init() {
   sched::init();
   return true;
 }
-void forget() { while (!saves.empty()) { spare.push_back(std::move(saves.back())); saves.pop_back(); } }
+void forget() {
+#ifdef S4_WATCH_PAGE_DIGESTS
+  // A restore may immediately follow forget(), before another hash.
+  // Keep the final read pending so it drains any unmarked writes and
+  // repeated short windows cannot keep the same OS write set forever.
+  if (watch_reads_left) watch_reads_left = 1;
+#endif
+  while (!saves.empty()) { spare.push_back(std::move(saves.back())); saves.pop_back(); }
+}
 void keep(int n) { limit = n; }
 
 static bool has_stack(const sched::Thread& t) { return t.status == sched::Status::Ready || t.status == sched::Status::Waiting; }
@@ -239,6 +256,9 @@ bool load(uint64_t frame, RestoredRange emit, void* userdata) {
     saves.pop_back();
   }
   load_threads(saves.back().threads);
+#ifdef S4_WATCH_PAGE_DIGESTS
+  if (watched && !watch_reads_left) watch_reads_left = watch_batch;  // Never prolong an open interval.
+#endif
   return true;
 }
 
@@ -322,8 +342,10 @@ uint64_t hash_memory() {
 #ifdef S4_WATCH_PAGE_DIGESTS
   // Keep the same set of used/dirty pages as FULL. The OS only
   // invalidates cached digests. It never clears rollback's dirty bitmap.
+  if (watch_reads_left) --watch_reads_left;
+  const bool reset = !watch_reads_left;
   if (watched && (watched != ppc::g_memory ||
-      !platform::consume_writes<PAGE>(watched, written, [](uint32_t p) {
+      !platform::consume_writes<PAGE>(watched, written, reset, [](uint32_t p) {
         if (used[p] != Unused) used[p] = Unhashed;
       }))) disable_watch();
   if (!watched) return hash_full();

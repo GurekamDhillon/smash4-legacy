@@ -56,7 +56,7 @@ alignas(64) uint8_t g_dirty[PAGE_COUNT];
 [[noreturn]] void fatal(Context&,const char*,uint32_t) { std::abort(); }
 }
 #ifdef S4_TEST_DIGEST_COUNTS
-namespace state { extern uint64_t digest_page_reads; }
+namespace state { extern uint64_t digest_page_reads; unsigned watch_remaining(); }
 #endif
 
 namespace {
@@ -122,6 +122,60 @@ int missed_write(bool empty) {
 #endif
   return 0;
 }
+#if defined(S4_WATCH_PAGE_DIGESTS) && defined(S4_TEST_DIGEST_COUNTS)
+void reset_window() {
+  check(state::init());
+  state::keep(2);
+  auto* retained=ppc::span(3*page+19,1,true);
+  check(retained!=nullptr);
+  *retained=7;
+  state::save(0);
+  verify();
+  check(!state::load(1) && state::watch_remaining()==0);
+  ppc::Context c{};
+  ppc::st8(c,ppc::g_memory,3*page+19,13);
+  state::save(1);
+  check(state::load(0) && *retained==7 && state::watch_remaining()==7);
+  const auto start=state::digest_page_reads;
+  for (unsigned i=1; i<=7; ++i) {
+    if (i==2) *retained=0;
+    if (i==3) check(state::load(0) && state::watch_remaining()==5);
+    if (i==4) check(!state::load(1) && state::watch_remaining()==4);
+    if (i==6) *retained=91;
+    check(state::hash_memory()==reference(130));
+    check(state::watch_remaining()==7-i && !ppc::g_dirty[3]);
+    // The same touched page remains observable, including reads with no store.
+    check(state::digest_page_reads==start+i);
+  }
+  check(state::hash_memory()==reference(130) && state::digest_page_reads==start+7);
+  *retained=41;
+  check(state::hash_memory()==reference(130) && state::digest_page_reads==start+8);
+  check(state::load(0) && state::watch_remaining()==7);
+  *retained=19;
+  check(state::hash_memory()==reference(130));
+  *retained=23;
+  state::forget();
+  check(state::watch_remaining()==1);
+  verify();
+  // A fresh capture can forget its predecessor and restore before the
+  // next digest. A new window must never extend the pending OS write set.
+  for (unsigned i=0; i<12; ++i) {
+    state::forget();
+    state::save(0);
+    check(state::load(0));
+    check(state::watch_remaining()==(i%2 ? 1u : 7u));
+    *retained=uint8_t(24+i);
+    check(state::hash_memory()==reference(130));
+    if (i%2) {
+      check(!state::watch_remaining());
+      const auto reads=state::digest_page_reads;
+      check(state::hash_memory()==reference(130) && state::digest_page_reads==reads);
+    }
+  }
+  check(state::init() && state::watch_remaining()==0 && state::hash_memory()==0);
+  std::puts("PASS bounded seven-read write tracking, reentry, failed restore and reset");
+}
+#endif
 void differential() {
   ppc::Context c{};
   check(state::init());
@@ -454,6 +508,9 @@ int main(int argc,char** argv) {
   check(state::init() && allocation==2);
 #else
   check(state::init() && allocation==4);
+#endif
+#if defined(S4_WATCH_PAGE_DIGESTS) && defined(S4_TEST_DIGEST_COUNTS)
+  reset_window();
 #endif
   differential();
   distinct_restore();

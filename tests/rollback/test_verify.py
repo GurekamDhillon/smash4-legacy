@@ -259,9 +259,39 @@ class FixtureTests(unittest.TestCase):
                         "--script", self.script, "--frames", str(32 + count + 6),
                         "--from", "32", "--log", self.trace], check=True, capture_output=True, timeout=90)
 
-    def trial(self):
+    def trial(self, progress="0"):
         return subprocess.run([self.bin / ("rollback_trial" + self.ext), self.image, self.script, self.trace],
-                              text=True, capture_output=True, timeout=90)
+                              text=True, capture_output=True, timeout=90,
+                              env={**os.environ, "S4_ROLLBACK_PROGRESS": progress})
+
+    def test_progress_reports_only_confirmed_intervals(self):
+        self.headless(251)
+        result = self.trial("1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verify.parse_trial(result.stdout, 251)
+        rows = [dict(field.split("=") for field in line.split()[1:])
+                for line in result.stderr.splitlines() if line.startswith("PROGRESS ")]
+        self.assertEqual(len(rows), 2)
+        for row, (done, first, last) in zip(rows, [(250, 32, 281), (251, 282, 282)]):
+            self.assertEqual([int(row[k]) for k in ("confirmed", "total", "first", "last")],
+                             [done, 251, first, last])
+            self.assertTrue(first <= int(row["slowest"]) <= last)
+            self.assertGreaterEqual(float(row["max_ms"]), 0)
+        self.assertEqual(sum(int(row["at_or_over_12"]) for row in rows),
+                         int(result.stdout.split("at_or_over_12=")[1]))
+        lines = self.trace.read_text(encoding="ascii").splitlines()
+        fields = lines[-2].split()
+        fields[5] = f"{int(fields[5],16)^1:016X}"
+        lines[-2] = " ".join(fields)
+        self.trace.write_text("\n".join(lines) + "\n", encoding="ascii")
+        failed = self.trial("1")
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("PROGRESS confirmed=250 ", failed.stderr)
+        self.assertNotIn("PROGRESS confirmed=251 ", failed.stderr)
+        self.assertIn("FAIL frame=288 phase=replay field=heard", failed.stderr)
+        self.assertFalse(failed.stdout)
+        self.headless(1)
+        self.assertNotIn("PROGRESS ", self.trial().stderr)
 
     def test_wrong_revision_or_build(self):
         self.headless(1)
