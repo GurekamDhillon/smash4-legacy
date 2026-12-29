@@ -1265,6 +1265,11 @@ bool RollbackSession::peer_takes_early_pads() const {
   return impl_->opt.early_inputs && impl_->series.peer_info && impl_->series.peer_minor >= 2;
 }
 
+bool RollbackSession::peer_info_received() const {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  return impl_->series.peer_info;
+}
+
 NextGame RollbackSession::next_game(std::string* why) const {
   std::lock_guard<std::mutex> lock(impl_->mu);
   if (why) *why = impl_->series.next == NextGame::Over ? impl_->series.over_why : std::string();

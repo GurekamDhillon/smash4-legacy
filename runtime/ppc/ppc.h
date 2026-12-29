@@ -135,6 +135,41 @@ S4_HOT void st8(Context& c, uint8_t* m, uint32_t ea, uint32_t v) { store<uint8_t
 S4_HOT void st16(Context& c, uint8_t* m, uint32_t ea, uint32_t v) { store<uint16_t>(c, m, ea, (uint16_t)v); }
 S4_HOT void st32(Context& c, uint8_t* m, uint32_t ea, uint32_t v) { store<uint32_t>(c, m, ea, v); }
 S4_HOT void st64(Context& c, uint8_t* m, uint32_t ea, uint64_t v) { store<uint64_t>(c, m, ea, v); }
+
+// Opt-in generated lmw/stmw. The effective address is evaluated before
+// touching any register. Keep the original word order and partial effects
+// for a transfer crossing the end of main RAM or entering another region.
+template <unsigned First> constexpr bool multi_in_ram(uint32_t ea) {
+  static_assert(First < 32);
+  return ea <= RAM_SIZE - (32 - First) * 4;
+}
+template <unsigned First> S4_HOT void lmw(Context& c, uint8_t* m, uint32_t ea) {
+  if (S4_LIKELY(multi_in_ram<First>(ea))) {
+    for (unsigned i = First; i < 32; ++i, ea += 4) {
+      uint32_t v;
+      std::memcpy(&v, m + ea, sizeof v);
+      c.r[i] = swapped(v);
+    }
+  } else {
+    for (unsigned i = First; i < 32; ++i, ea += 4) c.r[i] = ld32(c, m, ea);
+  }
+}
+template <unsigned First> S4_HOT void stmw(Context& c, uint8_t* m, uint32_t ea) {
+  if (S4_LIKELY(multi_in_ram<First>(ea))) {
+    // At most 128 consecutive bytes can touch at most two 4 KiB pages.
+    constexpr unsigned bytes = (32 - First) * 4;
+    static_assert(bytes <= (1u << PAGE_SHIFT));
+    const uint32_t first = ea >> PAGE_SHIFT, last = (ea + bytes - 1) >> PAGE_SHIFT;
+    for (unsigned i = First; i < 32; ++i, ea += 4) {
+      const uint32_t v = swapped(c.r[i]);
+      std::memcpy(m + ea, &v, sizeof v);
+    }
+    g_dirty[first] = g_dirty[last] = 1;
+  } else {
+    for (unsigned i = First; i < 32; ++i, ea += 4) st32(c, m, ea, c.r[i]);
+  }
+}
+
 inline uint32_t ld32r(Context& c, uint8_t* m, uint32_t ea) { return __builtin_bswap32(ld32(c, m, ea)); }
 inline uint32_t ld16r(Context& c, uint8_t* m, uint32_t ea) { return __builtin_bswap16((uint16_t)ld16(c, m, ea)); }
 inline void st32r(Context& c, uint8_t* m, uint32_t ea, uint32_t v) { st32(c, m, ea, __builtin_bswap32(v)); }

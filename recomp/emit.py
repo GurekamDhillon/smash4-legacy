@@ -93,9 +93,10 @@ static inline double wide_mac(double a, double k, double b) {
 
 
 class Emitter:
-    def __init__(self, program, *, widened_single=False):
+    def __init__(self, program, *, widened_single=False, multi_transfer=False):
         self.p = program
         self.widened_single = widened_single
+        self.multi_transfer = multi_transfer
         self.wide = set()
         self.uses_wide_mac = False
         self.used = set()        # functions named in the current file
@@ -302,6 +303,9 @@ class Emitter:
             return "ppc::st%sr(c, m, %s, %s);" % ("32" if op == "stwbrx" else "16", ea_x(f), rs)
         if op == "lwarx": return "%s = ppc::lwarx(c, m, %s);" % (rd, ea_x(f))
         if op == "stwcx": return "ppc::stwcx(c, m, %s, %s);" % (ea_x(f), rs)
+        if self.multi_transfer and op in ("lmw", "stmw"):
+            first = f["rd" if op == "lmw" else "rs"]
+            return "ppc::%s<%d>(c, m, %s);" % (op, first, ea_d(f))
         if op == "lmw":
             return "{ uint32_t ea = %s; for (int i = %d; i < 32; ++i, ea += 4) c.r[i] = ppc::ld32(c, m, ea); }" % (ea_d(f), f["rd"])
         if op == "stmw":

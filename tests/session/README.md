@@ -6,8 +6,9 @@ For a private US v304 generation, configure a separate build directory using
 the CMake command below with the full generated directory and an additional
 `-DS4_TITLE_RPX=<local-update-executable>`. Build target `s4_direct_title`.
 The standard generator, matching update, original generated image and explicit
-build revision are required. Local hot-unit and widened-single experiments
-are excluded. Keep generated data, scripts and all title files private.
+build revision are required. Local hot-unit, widened-single and batched
+register experiments are excluded. Keep generated data, scripts and all
+title files private.
 
 To run two separate local processes, the following helper waits for both
 mounts, supplies an ephemeral invitation privately, checks the frame counts,
@@ -20,8 +21,24 @@ python tests/session/title_pair.py --bin-dir build/title --game TITLE --image IM
 Omit `--stress` for a control. Keep the output local. This test never
 connects to a remote machine and never counts as two-PC evidence.
 
+Use `--compare` to automatically run the same scripts first with full
+ticks and then with early input. For a single baseline use `--full-ticks`.
+Both peers must opt into that mode. It disables early
+reports without changing the final poll, session pacing or prediction
+horizon. A mode mismatch fails setup. Each peer pair agrees on its own
+session transcript. Across sessions the helper compares confirmed pad,
+state and output digests, and reports replayed frames. An early
+prediction can rescue a guess that holding the previous pad would miss.
+It can also introduce a miss where holding would have been exact. The
+receipt counts both outcomes. Packet scheduling can differ across runs.
+
 Run one endpoint per host, exchanging the ports and using slot 1 on the other.
 Each script starts at frame zero and contains only the local player.
+Both players need a connected controller for the entire window. Two Wii U
+GamePads cannot share the one VPAD channel. A temporarily missing prediction
+is allowed until confirmation. This route allows 16 to 65,535 ticks so a
+boot prefix and 10,000 gameplay frames can fit in one window. A frame count
+alone does not establish gameplay or the number of full-depth corrections.
 
 ```text
 s4_direct_title --session --game TITLE --image IMAGE --script LOCAL --profile vanilla --games 1 --frames 3600 --slot 0 --port 26001 --peer ADDRESS:26002 --direct
@@ -51,6 +68,9 @@ commits, then injects loss and reordering. The fixture's first pads differ
 from the initially neutral prediction. At least one peer must rewind all
 seven frames and both must still agree with the offline run. A neutral
 opening script on a full title may legitimately produce no correction.
+The synthetic trial neutralizes each controller separately and requires a
+change to the delivered output. This tests both guest readers. Independent
+fighter state and action checks on the full title are still required.
 
 ## Synthetic session build
 

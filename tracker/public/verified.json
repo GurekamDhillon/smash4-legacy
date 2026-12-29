@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T04:48:46.179Z",
+  "updated": "2026-12-29T05:11:57.350Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -4771,6 +4771,30 @@
       "source": "97a626f2d497cf6e5af6d7c2619fe7b00047ba49",
       "name": "Hero · Rewind the full seven frames on both peers",
       "note": "Five consecutive loopback stress tests forced ten full-depth corrections. Both synthetic peers matched the offline reference each time. The new two-process runner waits for both mounts and rejects a wrong seat or changed state, output or transcript. No real match timing or new pass."
+    },
+    {
+      "at": "2026-12-29T05:11:57.350Z",
+      "id": "vanilla-direct",
+      "author": "Hero",
+      "source": "0dcce08dda29129badd5e48b67d70980a87ac00b",
+      "name": "Hero · Prove each slot affects the synthetic guest",
+      "note": "Neutralizing either controller separately changed the delivered output. Overlapping GamePads, disconnected scripts and silent audio block errors are rejected. All 17 native session tests passed. Physical controls and a real match remain open."
+    },
+    {
+      "at": "2026-12-29T05:11:57.350Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "0dcce08dda29129badd5e48b67d70980a87ac00b",
+      "name": "Hero · Compare early inputs and full ticks",
+      "note": "600 frames per side, two modes, 2,400 confirmed peer frames. Controls, state and output agreed. Early hints rescued 183 first predictions and introduced zero misses in this synthetic run. 274 frames replayed with hints and 494 without. Packet schedules varied, so no speed claim."
+    },
+    {
+      "at": "2026-12-29T05:11:57.350Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "0dcce08dda29129badd5e48b67d70980a87ac00b",
+      "name": "Hero · Check the widened-single experiment in both orders",
+      "note": "All 1,920 comparisons matched. All 240 partial-title corrections missed 12 ms. Six missed at restore, 114 on step one and 120 on step two. Median paired cycle changes reversed from +8.64% to -32.91%. Keep it off. The separate register-transfer experiment passed 2,304 synthetic comparisons."
     }
   ]
 }

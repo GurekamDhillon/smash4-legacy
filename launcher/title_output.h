@@ -17,8 +17,11 @@ public:
     bool ok() const { return healthy && tv == 0 && pad == 0; }
     uint32_t pictures() const { return swaps; }
     void audio(sound::Device device, const int16_t* pcm) {
-        if (!healthy || !pcm || tv + pad >= 16 ||
-            (device != sound::TV && device != sound::GAMEPAD)) {
+        // sound_frame emits TV then GamePad without yielding. A leading
+        // silent TV block leaves the zero-seeded digest unchanged, so a
+        // digest alone cannot detect its loss or duplication.
+        const auto expected = tv == pad ? sound::TV : sound::GAMEPAD;
+        if (!healthy || !pcm || tv + pad >= 16 || device != expected) {
             healthy = false;
             return;
         }
@@ -29,7 +32,8 @@ public:
         }
     }
     bool accept(const s4net::Completed& f) {
-        if (!healthy || f.number != frames + 1 || f.pictures < swaps || f.hashes.heard != pending) {
+        if (!healthy || tv != pad || f.number != frames + 1 || f.pictures < swaps ||
+            f.hashes.heard != pending) {
             healthy = false;
             return false;
         }

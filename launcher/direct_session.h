@@ -7,6 +7,7 @@ namespace launcher {
 struct Simulation {
 #ifdef S4_DIRECT_TITLE
     const char* game_root = nullptr;
+    bool full_ticks = false;
 #endif
     const char* image = nullptr;
     const char* script = nullptr;

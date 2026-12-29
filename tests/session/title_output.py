@@ -30,9 +30,9 @@ def run(bins, tmp):
     for path in roots:
         make_mount(path)
 
-    def commands(stress=False):
+    def commands(stress=False, full_ticks=False):
         return title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
-                                   roots, trial.paths, FRAMES, stress)
+                                   roots, trial.paths, FRAMES, stress, full_ticks)
 
     def refused(cmd):
         p = invoke(cmd, secrets.token_hex(32))
@@ -44,6 +44,19 @@ def run(bins, tmp):
         cmd[cmd.index(key) + 1] = value
         refused(cmd)
     refused(commands()[0][:-2])
+    for length in ("13000", "65535", "65536"):
+        cmd = commands()[0]
+        cmd[cmd.index("--frames")+1] = length
+        probe = invoke(cmd, "invalid")
+        check(probe.returncode != 0 and ("S4_TITLE_READY" in probe.stderr) == (length != "65536"),
+              "incorrect title frame range")
+    # Disconnected intervals must fail before waiting on the other peer.
+    disconnected = tmp / "unplug.txt"
+    disconnected.write_text("s4 input script 1\n0 2 pro none 0 0 0 0 0 0\n"
+                            "31 2 none none 0 0 0 0 0 0\n", encoding="ascii")
+    cmd = commands()[1]
+    cmd[cmd.index("--script")+1] = disconnected
+    refused(cmd)
     wrong_slot = commands()[0]
     wrong_slot[wrong_slot.index("--script")+1] = trial.paths[1]
     refused(wrong_slot)
@@ -76,14 +89,41 @@ def run(bins, tmp):
         path.write_bytes(bytes(262144) + bytes([i]))
     trial.pair(commands(), 4)
     files[1].write_bytes(files[0].read_bytes())
-    for stress in (False, True):
-        receipts = asyncio.run(title_pair.run(commands(stress), FRAMES, "synthetic-title-test", 60))
-        for key in ("state_digest", "output_digest", "transcript"):
+    mismatch = commands()
+    mismatch[0].append("--full-ticks")
+    trial.pair(mismatch, 4)
+    # Both scripts are individually connected, but the guest only exposes
+    # one VPAD reader. Reject overlap even if it starts well into the game.
+    shared = commands()
+    for i, cmd in enumerate(shared):
+        pad = tmp / f"vpad-{i}.txt"
+        pad.write_text(f"s4 input script 1\n0 {i+1} pro none 0 0 0 0 0 0\n"
+                       f"{9+i} {i+1} gamepad none 0 0 0 0 0 0\n", encoding="ascii")
+        cmd[cmd.index("--script")+1] = pad
+    trial.pair(shared, 6)
+    # A different pad buffer alone could change memory. Require each pad
+    # to change the fixture's actual delivered output when neutralized.
+    for slot, kind in enumerate(("gamecube", "pro")):
+        neutral = tmp / f"neutral-{slot}.txt"
+        neutral.write_text(f"s4 input script 1\n0 {slot+1} {kind} none 0 0 0 0 0 0\n", encoding="ascii")
+        cmds = commands()
+        cmds[slot][cmds[slot].index("--script")+1] = neutral
+        altered = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
+        check(altered[0]["games"][0]["output_digest"] != trial.oracle[1],
+              f"slot {slot} had no effect on output")
+    early_pair = None
+    for stress, full_ticks in ((False, False), (True, False), (True, True)):
+        receipts = asyncio.run(title_pair.run(commands(stress, full_ticks), FRAMES, "synthetic-title-test", 60))
+        if stress and not full_ticks:
+            early_pair = receipts
+        if full_ticks:
+            title_pair.compare(receipts, early_pair)
+        for key in ("controls_digest", "state_digest", "output_digest", "transcript"):
             altered = receipts[1]["games"][0]
             original = altered[key]
             altered[key] = ("0" if original[0] != "0" else "1") + original[1:]
             try:
-                title_pair.validate(receipts, FRAMES, "synthetic-title-test")
+                title_pair.validate(receipts, FRAMES, "synthetic-title-test", full_ticks)
             except RuntimeError as error:
                 check(key in str(error), "unexpected mismatch")
             else:
@@ -97,6 +137,8 @@ def run(bins, tmp):
             check(game["confirmed"] == game["acknowledged"] == game["swaps"] == FRAMES
                   and game["presented"] == 0, "unconfirmed output")
             check((game["state_digest"], game["output_digest"]) == trial.oracle, "incorrect replay")
+            if not full_ticks:
+                check(game["early_polls"] and game["samples"], "expected live early sample exchange")
             times = game["depth7_call_ns"]
             check(game["timed_rewinds"] == game["rewinds"] and
                   0 <= times["with_forward"] <= times["samples"] <= game["rewinds"] and
@@ -115,6 +157,7 @@ def run(bins, tmp):
                 check(sum(g[name] for g in games) > 0, "missing " + name)
             check(any(g["depth7_call_ns"]["samples"] for g in games), "no full-depth correction")
         print("PASS synthetic title loopback", FRAMES, "frames per peer, stress", stress,
+              "full_ticks", full_ticks,
               "rewinds", sum(g["rewinds"] for g in games),
               "depth7", sum(g["depth7_call_ns"]["samples"] for g in games), "gameplay_accepted=0")
 
