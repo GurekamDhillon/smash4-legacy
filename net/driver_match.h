@@ -55,6 +55,7 @@ class DriverMatch {
     std::array<uint32_t, horizon + 1> confirmed_checks{};
     int submitted = 0, advertised = 0;
     bool ready = false;
+    LocalInput input = LocalInput::Open;
 public:
     DriverMatch(mu_net::RollbackSession& session, int local_slot)
         : session(session), seat(local_slot), peer(local_slot) {}
@@ -115,7 +116,12 @@ public:
     const Counters& counts() const { return peer.counts(); }
     // Limit sampled input lead as well as speculative gameplay. A slow or
     // suspended peer cannot accumulate an unbounded queue of stale local pads.
-    bool can_sample() const { return ready && submitted - confirmed() < horizon + 1; }
+    bool can_sample() const {
+        return ready && input == LocalInput::Open && submitted - confirmed() < horizon + 1;
+    }
+    // Irreversible for this match. Keep advancing with nullptr until
+    // synced(), including any submitted frame still waiting to run.
+    void finish_input() { input = LocalInput::Finished; }
     template<class Bridge, std::size_t Capacity>
     bool bind_graphics(host::GraphicsRestore<Bridge, Capacity>& pair) {
         return ready && !submitted && peer.bind_graphics(pair);
@@ -267,7 +273,7 @@ private:
                        driver::hashes() == original.hashes;
             });
         };
-        if (!peer.tick(inputs, begin, record, publish, rebuild, mark)) ready = false;
+        if (!peer.tick(inputs, begin, record, publish, rebuild, mark, input)) ready = false;
         if (device && can_sample()) device->resume(sender());
         return ready;
     }

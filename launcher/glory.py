@@ -78,7 +78,9 @@ def inspect(parent):
             issues.append(f"Expected USA {key} title {target}.")
             continue
         report["titles"][key] = "USA identity matched"
-        missing = [p for p in (*layout.EXPECTED[key], "meta/") if not layout._has(path, p)]
+        missing = layout.missing_entries(path, key)
+        if not layout._has(path, "meta/"):
+            missing.append("meta/")
         if missing:
             issues.append(f"{key} missing or invalid entries: " + ", ".join(missing))
         if key == "update":

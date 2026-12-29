@@ -50,8 +50,10 @@ python -B tools/base_readiness.py --game "TITLE_PARENT" --probe-base-files "ARCH
 Use one subfolder per title. Folder names can vary. The launcher reads
 the identity in each `code/app.xml`. The original US game is
 `0005000010144F00`. Its `code/cross_f.rpx`, `content/dt00`, `content/dt01`,
-`content/ls`, `content/resource`, `content/movie/` and `content/sound/`
-belong together. Keep the v304 update beside that folder. DLC is optional.
+`content/ls`, `content/movie/` and `content/sound/` belong together. The base
+resource table may be indexed inside dt00 or dt01. Leave it there. The
+v304 update has its own separate patch table. Keep the update beside
+the original game folder. DLC is optional.
 Loose archives can support a diagnostic. They cannot supply the base
 manifest or all the startup media. A successful layout check still needs a
 boot test. Omit `--explain` for JSON.

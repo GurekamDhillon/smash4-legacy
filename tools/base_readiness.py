@@ -14,8 +14,10 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 
 if __package__:
     from . import check_smash4_dump
@@ -80,6 +82,44 @@ def _layer_entry(root, relative):
 
 def _has(root, relative):
     return _layer_entry(root, relative) is True
+
+
+def _embedded_resource(base):
+    """Mirror content_inventory.cpp for an extracted title, without reading all of dt00/dt01."""
+    if not _has(base, "content/ls"):
+        return False
+    try:
+        with (base / "content/ls").open("rb") as stream:
+            index = stream.read((1 << 20) + 1)
+        if len(index) > 1 << 20 or len(index) < 8 or index[:4] != b"of\x02\x00":
+            return False
+        if len(index) != 8 + 16 * struct.unpack_from("<I", index, 4)[0]:
+            return False
+        wanted = zlib.crc32(b"resource", 0xffffffff)
+        rows = [(offset, size, part) for key, offset, size, part in
+                struct.iter_unpack("<IIIHxx", index[8:]) if key == wanted]
+        if len(rows) != 1:
+            return False
+        offset, size, part = rows[0]
+        if part not in (0, 1) or size <= 0x80 or not _has(base, f"content/dt0{part}"):
+            return False
+        with (base / f"content/dt0{part}").open("rb") as stream:
+            if offset + size > os.fstat(stream.fileno()).st_size:
+                return False
+            stream.seek(offset)
+            return stream.read(2) == b"RF"
+    except OSError:
+        return False
+
+
+def missing_entries(root, kind):
+    missing = [p for p in EXPECTED[kind] if not _has(root, p)]
+    # A malformed loose entry masks a lower source. The embedded table only
+    # applies to a real base directory, never to the four-file probe.
+    if (kind == "base" and "content/resource" in missing
+            and _layer_entry(root, "content/resource") is None and _embedded_resource(root)):
+        missing.remove("content/resource")
+    return missing
 
 
 def _title(root):
@@ -160,7 +200,7 @@ def inspect(game, archives=None):
                 issues.append("Multiple " + key + " titles in the same directory")
             if not matches:
                 issues.append("No matching USA " + key + " title in code/app.xml")
-        missing = [p for p in EXPECTED[key] if not _has(path, p)]
+        missing = missing_entries(path, key)
         if path is None:
             missing.insert(0, "code/app.xml")
         report[key] = {"required_id": target, "matching_titles": len(matches),
@@ -247,7 +287,7 @@ def guidance(report):
             lines.append("All four loose archives are present. They support a diagnostic only.")
         lines.append("Restore the complete original US game folder alongside the update, including "
                      "code/app.xml, code/cross_f.rpx, content/dt00, content/dt01, content/ls, "
-                     "content/resource, content/movie/ and content/sound/.")
+                     "content/movie/ and content/sound/. The resource table can be inside dt00 or dt01.")
     lines.append("Select their common parent. Keep the base and update in separate folders.")
     return "\n".join(lines)
 
