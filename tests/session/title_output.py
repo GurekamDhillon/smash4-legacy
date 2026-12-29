@@ -51,6 +51,8 @@ def run(bins, tmp):
         refused(commands()[0] + ["--delay-ms", value])
     refused(commands()[0] + ["--delay-ms", "0", "--delay-ms", "40"])
     refused(commands(True)[0] + ["--delay-ms", "40"])
+    refused(commands(False, True)[0] + ["--overlap-input"])
+    refused(commands()[0] + ["--overlap-input", "--overlap-input"])
     mismatched = commands()
     mismatched[0].extend(["--delay-ms", "40"])
     trial.pair(mismatched, 4)
@@ -166,9 +168,9 @@ def run(bins, tmp):
         print(FRAMES, "1 none none 0 0 0 0 0 0", file=out)
     paths = title_pair.split_recording(recorded, FRAMES, tmp)
     expected_controls = title_reference.controls(recorded, FRAMES)
-    def pair(full, delay):
+    def pair(full, delay, overlap=False):
         cmds = title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
-                                   roots, paths, FRAMES, False, full, delay)
+                                   roots, paths, FRAMES, False, full, delay, overlap=overlap)
         peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
         check(all(p["games"][0]["controls_digest"] == expected_controls for p in peers),
               "confirmed controls differ from independent wire encoding")
@@ -179,6 +181,11 @@ def run(bins, tmp):
     for result in title_pair.delay_matrix(pair):
         print("PASS fixed one-way delay", result["delay_ms"], "ms", "frames replayed (full/early)",
               *(counts["replayed"] for counts in result["comparison"].values()), "gameplay_accepted=0")
+        delay = result["delay_ms"]
+        overlapped = pair(False, delay, True)
+        counts = title_pair.compare(result["baseline"], overlapped, overlap=True)["early_inputs"]
+        print("PASS worker capture", delay, "ms, polls", counts["early_polls"],
+              "replayed", counts["replayed"], "gameplay_accepted=0")
     early_pair = None
     for stress, full_ticks in ((False, False), (True, False), (True, True)):
         receipts = asyncio.run(title_pair.run(commands(stress, full_ticks), FRAMES, "synthetic-title-test", 60))

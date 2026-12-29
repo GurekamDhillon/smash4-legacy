@@ -238,6 +238,25 @@ class TitleDelay(unittest.TestCase):
                          (84_000_000, 84_000_000))
         self.assertEqual(pair.timing_sum_bounds({4: 0, 7: 0}, 7), (0, 0))
 
+    def test_overlap_never_changes_full_tick_commands(self):
+        early = reports(40)
+        for report in early:
+            report["games"][0].update(overlap_input=True, early_polls=59, revisions=59)
+        output = io.StringIO()
+        with patch.object(pair, "local_ports", return_value=(1, 2)), \
+                patch.object(pair, "run", side_effect=[reports(40, True), early]) as run, \
+                contextlib.redirect_stdout(output):
+            pair.main(self.args + ["--delay-ms", "40", "--compare", "--overlap-input"])
+        self.assertTrue(json.loads(output.getvalue())["overlap_input"])
+        for index, call in enumerate(run.await_args_list):
+            for cmd in call.args[0]:
+                self.assertEqual("--full-ticks" in cmd, index == 0)
+                self.assertEqual("--overlap-input" in cmd, index == 1)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            pair.main(self.args + ["--overlap-input", "--full-ticks"])
+        with self.assertRaisesRegex(RuntimeError, "incompatible capture modes"):
+            asyncio.run(pair.run([["--loopback"], ["--loopback", "--overlap-input"]], 60))
+
     def test_compare_runs_both_directions_with_identical_latency(self):
         for delay in (0, 40, 80, 120):
             output = io.StringIO()

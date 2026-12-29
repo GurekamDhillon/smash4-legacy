@@ -134,7 +134,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
     }
 #ifdef S4_DIRECT_SESSION
     const bool native = sim.xinput_port >= 0;
-    if (sim.overlap_input && (!opts.loopback || !(native || sim.synthetic_pads))) return false;
+    if (sim.overlap_input && !opts.loopback) return false;
 #ifdef S4_DIRECT_TITLE
     if (sim.overlap_input && sim.full_ticks) return false;
 #ifdef S4_TITLE_OUTPUT_TEST
@@ -143,6 +143,8 @@ bool parse_args(int argc, char** argv, Options& opts) {
     if (delay_set && (!opts.loopback || (sim.delay_ms && sim.stress))) return false;
     if (!sim.game_root || opts.profile != GameplayProfile::Vanilla || sim.synthetic_pads ||
         sim.games != 1) return false;
+#else
+    if (sim.overlap_input && !(native || sim.synthetic_pads)) return false;
 #endif
     if (!session || !sim.image || bool(sim.script) + sim.synthetic_pads + native != 1 ||
         !sim.frames || !sim.games || ((sim.stress || native) && !opts.loopback)) return false;
@@ -315,11 +317,11 @@ int main(int argc, char** argv) {
 #ifdef S4_DIRECT_TITLE
         std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE (--script LOCAL"
 #ifdef _WIN32
-                   "|--xinput-port 1..4 [--overlap-input]"
+                   "|--xinput-port 1..4"
 #endif
                    ") --frames 16..65535 --games 1 --profile vanilla --slot 0|1 --port N "
-                   "--peer IPv4:port --loopback|--direct [--stress | --delay-ms 0|40|80|120] [--full-ticks]\n"
-                   "Muted headless title diagnostic. Stress, delay and Windows XInput require loopback.\n", stderr);
+                   "--peer IPv4:port --loopback|--direct [--stress | --delay-ms 0|40|80|120] [--full-ticks | --overlap-input]\n"
+                   "Muted headless title diagnostic. Stress, delay, overlap and Windows XInput require loopback.\n", stderr);
 #elif defined(S4_DIRECT_SESSION)
         std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
 #ifdef _WIN32

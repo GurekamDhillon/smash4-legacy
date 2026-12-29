@@ -108,6 +108,29 @@ class TitleReference(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "invalid stress flag"):
             self.review()
 
+    def test_worker_only_on_early_arm(self):
+        def worker(full, delay):
+            peers = self.pair(full, delay)
+            if not full:
+                for peer in peers:
+                    peer["games"][0].update(overlap_input=True, early_polls=59, revisions=59)
+            return peers
+        runs = ref.title_pair.delay_matrix(worker, overlap=True)
+        del self.data["delay_ms"], self.data["peers"]
+        self.data.update(runs=runs, overlap_input=True)
+        self.assertTrue(self.review()["overlap_input"])
+        self.data["overlap_input"] = False
+        with self.assertRaises(RuntimeError):
+            self.review()
+        self.data["overlap_input"] = True
+        game = runs[2]["peers"][1]["games"][0]
+        for change in (dict(revisions=58), dict(early_polls=58), dict(revised_changes=1)):
+            with self.subTest(change=change):
+                game.update(revisions=59, early_polls=59, revised_changes=0)
+                game.update(change)
+                with self.assertRaises(RuntimeError):
+                    self.review()
+
     def test_native_trailing_plus(self):
         self.recording.write_text(self.recording.read_text().replace(" pro a ", " pro a+ "))
         self.assertTrue(self.review()["early_inputs"])
