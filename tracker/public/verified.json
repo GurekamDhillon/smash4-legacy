@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T03:45:06.348Z",
+  "updated": "2026-12-29T03:58:49.033Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -602,9 +602,9 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-29T03:45:06.348Z",
-      "note": "95 checks mapped to 82 fixtures, three scripts, eight trace tests and two open player reviews. New comparisons detect move timing, throw, special, damage and hitbox differences in synthetic inputs. Real captures remain open.",
-      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "95 checks mapped to 84 fixtures, one script, eight trace tests and two open player reviews. Peer tests now cover forward dash and run braking. Roster regression covered 6,561 pairs, 3,280,500 restores and 3,827,844 takeoffs. Six aerial actions and three outfit sources still need review.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
       "proof": "docs/mechanics.tsv",
       "milestone": "fixture"
     },
@@ -1990,11 +1990,11 @@
     },
     "asdi-floor": {
       "state": "active",
-      "note": "Checked pre-impact and late down with and without a secondary stick and repeated release. Scripted inputs only. Actual floor collision, tumble, landing and action timing remain open.",
-      "at": "2026-12-28T02:16:36.342Z",
-      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
-      "proof": "tests/game/defense_cases.cpp",
-      "milestone": "fixture"
+      "note": "224 seven-frame corrections and 1,792 confirmations matched with 96 changed release predictions. Floor ASDI, tech windows and lockout boundaries, throw release direction and interrupted release with Vanilla controls. Uses scripted impact and supplied speeds. Throw formula and live contacts remain open.",
+      "at": "2026-12-29T03:58:49.033Z",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/impact_rewind.cpp",
+      "milestone": "integration"
     },
     "normal-fall": {
       "state": "active",
@@ -2118,19 +2118,19 @@
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "Both mirrored test routes require movement in the pressed direction during the recorded dash with matching velocity on a moving tick. Early displacement, wrong stick direction, repeated edges and bad facing are rejected. Real per-fighter timings remain open.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/test_motion.py",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "192 seven-frame corrections passed, including 184 with 23 locally prepared parameter sets. Both seats and facings, forward thresholds, entry speed, continued run, braking, interrupted actions and duplicate commits. The host supplies the action windows and floor.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/dash_rewind.cpp",
+      "milestone": "integration"
     },
     "run-stop": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "The comparison now requires one transition per dash, run and stop and forward velocity on a moving tick during the run. Reversals, extra edges and one-tick braking discrepancies fail in the synthetic test. The real run and stop curves need paired captures.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/motion.py",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "192 seven-frame corrections passed, including 184 with 23 locally prepared parameter sets. Both seats and facings, forward thresholds, entry speed, continued run, braking, interrupted actions and duplicate commits. The host supplies the action windows and floor.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/dash_rewind.cpp",
+      "milestone": "integration"
     },
     "double-jump": {
       "state": "active",
@@ -2214,19 +2214,19 @@
     },
     "ledge-hog": {
       "state": "active",
-      "at": "2026-12-28T07:39:39.903Z",
-      "note": "Standalone tests reject a new catch when an active holder faces the same side on a connected floor. They also check voluntary release, expiry and a separate cooldown per fighter. Real ledge ownership and simultaneous claims remain unverified.",
-      "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
-      "proof": "tests/game/ledge.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "56 seven-frame corrections and 448 confirmations matched. A changed release lets the second claimant catch in the same tick. Both facings and slots, 99 and 100 percent, attack, roll, jump, climb, drop, timeout and regrab lock. Synthetic contacts and supplied traversal order.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/ledge_rewind.cpp",
+      "milestone": "integration"
     },
     "ledge-options": {
       "state": "active",
-      "at": "2026-12-28T07:39:39.903Z",
-      "note": "The isolated selector checks attack, roll, jump, climb, drop and timeout, including the damage boundary at 100%. The ledge checks use supplied collision and angle inputs. Live timing, displacement, invulnerability and ledgedashing are separate requirements.",
-      "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
-      "proof": "tests/game/ledge.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "56 seven-frame corrections and 448 confirmations matched. A changed release lets the second claimant catch in the same tick. Both facings and slots, 99 and 100 percent, attack, roll, jump, climb, drop, timeout and regrab lock. Synthetic contacts and supplied traversal order.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/ledge_rewind.cpp",
+      "milestone": "integration"
     },
     "fixed-hit": {
       "state": "active",
@@ -2238,11 +2238,11 @@
     },
     "amsah-tech": {
       "state": "active",
-      "at": "2026-12-28T08:20:16.249Z",
-      "note": "4,237 synthetic checks cover both players, mirrored 18-degree DI, C-stick ASDI down, fallback, timing and lockout boundaries, misses and a corrected prediction. Floor contact was supplied one tick after release. Real collision timing and actual knockdowns remain open.",
-      "revision": "d9a340ab26238ebb88ebc0ece5ff24df4cefbaae",
-      "proof": "tests/game/amsah.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "224 seven-frame corrections and 1,792 confirmations matched with 96 changed release predictions. Floor ASDI, tech windows and lockout boundaries, throw release direction and interrupted release with Vanilla controls. Uses scripted impact and supplied speeds. Throw formula and live contacts remain open.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/impact_rewind.cpp",
+      "milestone": "integration"
     },
     "movement-traces": {
       "state": "active",
@@ -2254,27 +2254,27 @@
     },
     "floor-contact": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "216 synthetic sweeps cover two seats, three slopes, three descent speeds, both edges and solid or passable surfaces. The tests check the exact crossing point, a miss just outside the lip, upward motion and dodge landing. Real collision geometry and grounded flags remain open.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/support.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "80 traces and 240 seven-frame corrections with 640 confirmed ticks. Both seats, slopes, edges, platform contact, ASDI slideoff in stun and ledge drop through jump, dodge and landing. Synthetic surfaces. Live geometry and invulnerability timing remain open.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/support_rewind.cpp",
+      "milestone": "integration"
     },
     "slideoff": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "24 synthetic cases use three horizontal speeds, both surfaces, both directions and both players. A corrected path leaves support earlier without a free tech. Actual launch travel, collision response and actionable timing still need stage traces.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/support.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "80 traces and 240 seven-frame corrections with 640 confirmed ticks. Both seats, slopes, edges, platform contact, ASDI slideoff in stun and ledge drop through jump, dodge and landing. Synthetic surfaces. Live geometry and invulnerability timing remain open.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/support_rewind.cpp",
+      "milestone": "integration"
     },
     "ledge-dash": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "48 cases combine ledge release, air jump, a directional dodge and landing over a synthetic lip. A wrong upward dodge is replaced with a downward dodge after rewinding seven ticks. Both seats recover the straight run’s landing speed and lag. Live ledge geometry remains open.",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
-      "proof": "tests/game/support.cpp",
-      "milestone": "fixture"
+      "at": "2026-12-29T03:58:49.033Z",
+      "note": "80 traces and 240 seven-frame corrections with 640 confirmed ticks. Both seats, slopes, edges, platform contact, ASDI slideoff in stun and ledge drop through jump, dodge and landing. Synthetic surfaces. Live geometry and invulnerability timing remain open.",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "proof": "tests/host/support_rewind.cpp",
+      "milestone": "integration"
     },
     "ledgedash-timing": {
       "state": "active",
@@ -2286,11 +2286,11 @@
     },
     "throw-launch": {
       "state": "active",
-      "note": "1,184 isolated assertions cover both seats with two supplied speeds, steering, C-stick displacement, stale releases and interruption after crouch. Real grab and throw callbacks, damage dependence and first tumble still require live captures.",
-      "proof": "tests/game/throw_launch.cpp",
-      "milestone": "fixture",
-      "at": "2026-12-28T22:15:36.767Z",
-      "revision": "d45406af3135d42d732dd211aa36ce06b5621049"
+      "note": "224 seven-frame corrections and 1,792 confirmations matched with 96 changed release predictions. Floor ASDI, tech windows and lockout boundaries, throw release direction and interrupted release with Vanilla controls. Uses scripted impact and supplied speeds. Throw formula and live contacts remain open.",
+      "proof": "tests/host/impact_rewind.cpp",
+      "milestone": "integration",
+      "at": "2026-12-29T03:58:49.033Z",
+      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10"
     },
     "legacy-cpu": {
       "state": "active",
@@ -4609,6 +4609,46 @@
       "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
       "name": "Hero · Complete the paired arithmetic comparison",
       "note": "1,920 partial checkpoint points matched. 240 of 240 corrections missed 12 ms. The new arithmetic path used fewer cycles on only 62 of 120 paired trials. It stays disabled."
+    },
+    {
+      "at": "2026-12-29T03:58:49.033Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "name": "Hero · Check dash, run and braking through late input",
+      "note": "192 seven-frame corrections passed, including 184 with 23 locally prepared parameter sets. Both seats and facings, forward thresholds, entry speed, continued run, braking, interrupted actions and duplicate commits. The host supplies the action windows and floor."
+    },
+    {
+      "at": "2026-12-29T03:58:49.033Z",
+      "id": "ledge-hog",
+      "author": "Hero",
+      "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "name": "Hero · Replay two players claiming one ledge",
+      "note": "56 seven-frame corrections and 448 confirmations matched. A changed release lets the second claimant catch in the same tick. Both facings and slots, 99 and 100 percent, attack, roll, jump, climb, drop, timeout and regrab lock. Synthetic contacts and supplied traversal order."
+    },
+    {
+      "at": "2026-12-29T03:58:49.033Z",
+      "id": "floor-contact",
+      "author": "Hero",
+      "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "name": "Hero · Replay sloped landings, ledge movement and slideoff",
+      "note": "80 traces and 240 seven-frame corrections with 640 confirmed ticks. Both seats, slopes, edges, platform contact, ASDI slideoff in stun and ledge drop through jump, dodge and landing. Synthetic surfaces. Live geometry and invulnerability timing remain open."
+    },
+    {
+      "at": "2026-12-29T03:58:49.033Z",
+      "id": "asdi-floor",
+      "author": "Hero",
+      "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "name": "Hero · Correct impact, tech and release decisions",
+      "note": "224 seven-frame corrections and 1,792 confirmations matched with 96 changed release predictions. Floor ASDI, tech windows and lockout boundaries, throw release direction and interrupted release with Vanilla controls. Uses scripted impact and supplied speeds. Throw formula and live contacts remain open."
+    },
+    {
+      "at": "2026-12-29T03:58:49.033Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "c630b820d757b74fbd7656073ffd6a9506ffef10",
+      "name": "Hero · Run the roster regression after the movement changes",
+      "note": "95 checks mapped to 84 fixtures, one script, eight trace tests and two open player reviews. Peer tests now cover forward dash and run braking. Roster regression covered 6,561 pairs, 3,280,500 restores and 3,827,844 takeoffs. Six aerial actions and three outfit sources still need review."
     }
   ]
 }
