@@ -36,6 +36,22 @@ python tests/session/title_pair.py --bin-dir build/title --game TITLE --image IM
 Omit `--stress` for a control. Keep the output local. This test never
 connects to a remote machine and never counts as two-PC evidence.
 
+For a single run with `--recording`, save the JSON printed by
+`title_pair.py` to a private file. Run the independent headless driver
+from frame zero with the same complete title, recording and frame count.
+Use the first reviewed combat tick for `--fight`. One swap per tick is
+required from that point. For example, with 3,126 recorded frames
+
+```text
+python tests/session/title_reference.py private/pair.json private/trace.txt private/inputs.txt --revision FULL_TRACE_COMMIT --frames 3126 --fight 3000
+```
+
+The comparison checks the recording ID, both confirmed controller streams,
+state and output digests, and swap totals. Verify peer binary provenance
+separately. Retain the individual receipts for timing and delay analysis.
+The base resource table may be inside either stock dt archive. Both archives
+and their index still participate in the full mount fingerprint.
+
 Use `--compare` to automatically run the same scripts first with full
 ticks and then with early input. For a single baseline use `--full-ticks`.
 Both peers must opt into that mode. It disables early

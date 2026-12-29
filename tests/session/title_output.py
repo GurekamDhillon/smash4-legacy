@@ -9,6 +9,7 @@ import struct
 import tempfile
 import zlib
 import title_pair
+import title_reference
 
 
 def make_mount(folder):
@@ -164,10 +165,13 @@ def run(bins, tmp):
             print(line, file=out)
         print(FRAMES, "1 none none 0 0 0 0 0 0", file=out)
     paths = title_pair.split_recording(recorded, FRAMES, tmp)
+    expected_controls = title_reference.controls(recorded, FRAMES)
     def pair(full, delay):
         cmds = title_pair.commands(bins / ("s4_title_output_test" + EXT), IMAGE,
                                    roots, paths, FRAMES, False, full, delay)
         peers = asyncio.run(title_pair.run(cmds, FRAMES, "synthetic-title-test", 60))
+        check(all(p["games"][0]["controls_digest"] == expected_controls for p in peers),
+              "confirmed controls differ from independent wire encoding")
         game = peers[0]["games"][0]
         check((game["state_digest"], game["output_digest"]) == trial.oracle,
               "incorrect delayed replay")
