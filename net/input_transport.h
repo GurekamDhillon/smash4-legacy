@@ -96,7 +96,7 @@ struct TransportStats {
   uint64_t malformed = 0;          // wrong length, impossible frame numbers, unknown type
   uint64_t gaps = 0;               // a COMMIT whose history did not reach back to what we hold
   uint64_t conflicts = 0;          // a frame committed again with different pad bytes
-  uint64_t samples_ignored = 0;    // SAMPLE not taken: early inputs off here, an unknown version, or a frame already committed
+  uint64_t samples_ignored = 0;    // SAMPLE not kept, including stale revisions and hints after the trust cutoff
   uint64_t samples_received = 0;   // SAMPLE kept for prediction
   uint64_t samples_sent = 0;
   uint64_t too_far_ahead = 0;

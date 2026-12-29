@@ -353,7 +353,12 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
         ++stats_.samples_ignored;
         return true;
       }
-      if (!samples_.add(frame, pad, revision)) { ++stats_.samples_ignored; return true; }   // it changed places with a newer one on the way
+      // Buffer::add reports success even when trust is exhausted. Preserve
+      // retirement of late revisions above, but only count retained hints.
+      if (samples_.ignored() || !samples_.add(frame, pad, revision)) {
+        ++stats_.samples_ignored;
+        return true;
+      }
       ++stats_.samples_received;
       return true;
     }
