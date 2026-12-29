@@ -26,7 +26,7 @@ uint64_t seen[SEEN];
 uint32_t word(uint32_t at) { static Context h{}; return ppc::ld32(h, ppc::g_memory, at); }
 void write_down(unsigned call, bool out, const Context& c) {
   // Every fiber runs on the same host thread, and the one that runs is the one the scheduler says
-  if (&mark != only_one || &sched::self().c != &c) ++bad;
+  if (&mark != only_one || &sched::self().c != &c || c.core > 2) ++bad;
   if (!writing) return;
   uint64_t h = 0xCBF29CE484222325ull;
   const auto* p = reinterpret_cast<const uint8_t*>(&c);
@@ -39,7 +39,7 @@ void count(const char* name, const Context& c, bool out) {
   if (!writing) return;
   auto is = [&](const char* n) { return !strcmp(name, n); };
   if (out) { if (is("wait_event")) ++seen[c.r[3] ? EventInTime : EventLate]; return; }
-  ++seen[Core0 + c.core];
+  if (c.core <= 2) ++seen[Core0 + c.core];
   if (is("lock")) { const uint32_t owner = word(c.r[3] + 0x1C); seen[LockHeld] += owner && owner != sched::self().handle; }
   if (is("send")) seen[QueueFull] += word(c.r[3] + 0x38) >= word(c.r[3] + 0x30);
   if (is("receive")) seen[QueueEmpty] += !word(c.r[3] + 0x38);
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
     }
   } else for (uint32_t f = 0; f < n; ++f) one(f, true, 0);
   if (fclose(file)) ++bad;
-  printf("%llu entries, %llu bad\n", (unsigned long long)entries, (unsigned long long)bad);
+  printf("%llu entries, %llu bad, %zu context bytes\n", (unsigned long long)entries, (unsigned long long)bad, sizeof(Context));
   for (int i = 0; i < SEEN; ++i) printf("%llu %s\n", (unsigned long long)seen[i], seen_names[i]);
   return bad != 0;
 }

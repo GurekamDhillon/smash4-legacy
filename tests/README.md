@@ -27,8 +27,9 @@ No game file is needed for any of these.
 | `python tests/driver/test_card_check.py` | What that command and `tools/run_evidence.py` say about made-up runs. No build needed |
 | `python tests/driver/test_rematch.py` | The inputs of the second match, and what `REMATCH` says about made-up pictures of it. No build needed |
 | `python3 tests/preview/run.py` | Draws a synthetic triangle in the optional CPU preview from 18 camera directions and refuses flat or broken matrices. Linux only so far |
-| `python tests/sched/order.py [frames]` | Three cores, contended locks, timers, events and queues: every system call comes at the same time, on the same core and with the same registers in separate runs and after going back. Needs only clang, `ld.lld` and `llvm-nm` |
-| `tests/oracle/run.sh <dolphin source> 3000` | Every instruction, every kind of branch and random small programs give the same bits as Dolphin's interpreter |
+| `python tests/sched/order.py [frames]` | Three guest cores contend on locks, timers, events and queues. Compare call order, time and register state across processes and rewinds. Use Clang++, `ld.lld`, `llvm-nm` and PowerPC Clang or Zig on Windows. |
+| `sh tests/oracle/run.sh <dolphin source> 3000` | Compare translated instructions, branches and random programs with Dolphin. See the [scope and exceptions](../docs/TASK-5.md#known-limits). Set `CXX=g++` and `ORACLE_FMT_INCLUDE=/path/to/fmt/include` to use GCC and header-only fmt. |
+| `python tools/dlc_inventory.py --game <title-parent> --probe-base-files <archive-folder>` | Check US v304 and v96 metadata and list linked packs by shop row. This checks the source catalog and marker presence only. |
 | `tests/gfx/run.sh <Cemu source> 100000` | Layouts, state and the place of every pixel are the same as in Cemu's code. Linux. Needs a Cemu newer than 2.6, tested with `c9f3f1b43562e819a393f1cc92ce877484aeb368` |
 | `tests/program/run.sh` | A whole PowerPC program gives the same output through our recompiler and in qemu |
 | `python tests/driver/fixture.py` | Builds the small made-up game and `headless`, on Windows or Linux, and compares two runs. **Start here to write rollback tests** |
@@ -38,6 +39,32 @@ No game file is needed for any of these.
 The last three need Linux, or WSL on Windows, with clang, python3, libfmt-dev, gcc-powerpc-linux-gnu and qemu-user.
 With g++-aarch64-linux-gnu, g++-mingw-w64-x86-64-posix and wine64, `tests/sched` also checks ARM64 and Windows.
 Dolphin commit used: `232654f2b72d27f84bd72951233a5c822f126ee2`.
+
+### Reference runs on the PR 92 runtime
+
+The Windows scheduler fixture ran with LLVM and Zig 0.14.1. Over 100 frames
+the three guest cores recorded 336,500 entries with no ordering errors.
+The other process and the seven-frame rewind run each matched all
+10,787,760 bytes. A one-tick clock change and an input change at frame 50
+both first differed at frame 50. The fixture checks that only one guest
+fiber runs at a time. It does not measure game speed.
+
+The following comparisons used the revisions above on Ubuntu 24.04 under
+WSL, GCC 13.3 and header-only fmt 11.1.4. Keep both reference trees local.
+
+```sh
+CXX=g++ ORACLE_FMT_INCLUDE="$FMT/include" sh tests/oracle/run.sh "$DOLPHIN" 3000
+CC=gcc CXX=g++ sh tests/gfx/run.sh "$CEMU" 100000
+```
+
+The instruction test matched 17,628,000 comparisons, including 65,485
+cases that stopped on both sides. It exercised 200 individual instruction
+types and ten branch and program categories. The generator lists excluded
+instructions. The branch-link convention follows the correction in
+`oracle.cpp`. The GX2 fixture matched 9,749,640 comparisons across 68
+functions. It checked 81,241 slices in all 16 tile modes and refused none.
+These are processor and graphics state checks. They do not establish a
+working game window, visual parity or frame rate.
 
 ## Windows synthetic tests
 

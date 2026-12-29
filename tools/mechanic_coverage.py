@@ -1,5 +1,6 @@
 """Audit named mechanic test references only. No gameplay or tracker writes."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import ast
 import csv
 import hashlib
 import json
@@ -12,6 +13,12 @@ SCOPE = "d595de51bf76d0d13a94f8e9dea3f09820c70a962aa15620abb241331766a815"
 SWITCHES = dict(zip(("jump-cancel-grab", "jump-cancel-up-smash", "glide-toss",
                      "teeter-cancel", "taunt-cancel"),
                     ("JumpGrab", "JumpUpSmash", "GlideToss", "Teeter", "Taunt"), strict=True))
+MOVE_HARNESS = {
+    "attack-timing": "test_multihit_intervals_and_first_actionable",
+    "damage-angles": "test_fixed_hit_damage_and_trajectory",
+    "grab-throw": "test_grab_pummel_and_four_releases",
+    "special-moves": "test_ground_and_air_charge_release_and_interrupt",
+}
 
 
 def require(ok, why):
@@ -45,10 +52,20 @@ def check_case(root, kind, case, anchor):
     require(re.fullmatch(r"(?:(?:rollback|host)/)?[a-z_]+\.[a-z_]+", case), "invalid case name")
     file, name = case.split(".")
     if kind == "harness":
-        require(file == "test_motion" and anchor == "def "+name+"(" and name.startswith("test_"),
+        classes = {"test_motion": "Motion", "test_move_routes": "MoveRoutes", "test_hitboxes": "HitboxRoutes"}
+        require(file in classes and anchor == "def "+name+"(" and name.startswith("test_"),
                 "invalid harness test")
-        src = (tests / "test_motion.py").read_text(encoding="utf8")
-        require(any(line.lstrip().startswith(anchor) for line in src.splitlines()), "missing harness")
+        src = (tests / (file+".py")).read_text(encoding="utf8")
+        methods = [method for cls in ast.parse(src).body
+                   if isinstance(cls, ast.ClassDef) and cls.name == classes[file]
+                   for method in cls.body if isinstance(method, ast.FunctionDef) and method.name == name]
+        require(len(methods) == 1, "missing or duplicate harness")
+        if file in ("test_move_routes", "test_hitboxes"):
+            receiver, method = ("self", "reject_drift") if file == "test_move_routes" else ("hitboxes", "compare")
+            require(any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == method and isinstance(node.func.value, ast.Name)
+                        and node.func.value.id == receiver for node in ast.walk(methods[0])),
+                    "missing route comparison")
         return
     require(kind == "fixture", "unknown evidence type")
     folder = root / "tests" if "/" in file else tests
@@ -101,6 +118,12 @@ def audit(root=ROOT, mapping=MAPPING):
                 if key in SWITCHES:
                     require(kind == "fixture" and case == "gesture_fixture.switches" and
                             anchor == "Cancel::"+SWITCHES[key], "wrong cancel switch")
+                if key in MOVE_HARNESS:
+                    require(kind == "harness" and case == "test_move_routes."+MOVE_HARNESS[key],
+                            "wrong move harness")
+                if key == "hitboxes":
+                    require(kind == "harness" and case == "test_hitboxes.test_geometry_windows_and_contacts",
+                            "wrong hitbox harness")
                 seen[key] = kind
     require(seen.keys() == expected, "unmapped checks "+str(sorted(expected-seen.keys())))
     return dict(route_templates=route_count, mapped=len(seen), gaps=sorted(k for k in seen if seen[k] == "gap"),

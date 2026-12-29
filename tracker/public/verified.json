@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T03:24:28.717Z",
+  "updated": "2026-12-29T03:45:06.348Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -468,9 +468,14 @@
       "note": "The four Rivals archives are available. The title metadata, base executable, opening movie and menu sound files are still absent at the original location. The update supplies the executable for diagnostics."
     },
     "dlc-content": {
-      "state": "active",
-      "at": "2026-12-26T05:49:00Z",
-      "note": "The add-on title ID matches the USA region. Inventory and runtime loading of all packs are still open."
+      "state": "pass",
+      "kind": "source",
+      "environment": "local",
+      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "proof": "tools/dlc_inventory.py",
+      "at": "2026-12-29T03:45:06.348Z",
+      "note": "US v304 metadata matched v96 DLC. Seven fighter and eight stage rows mapped to 12 distinct markers with three shared. All 123 markers present. Ten tests passed. Actual loading and the standalone base are separate checks.",
+      "review": "Checked against test output"
     },
     "global-rules": {
       "state": "pass",
@@ -597,9 +602,9 @@
     },
     "mechanic-coverage": {
       "state": "active",
-      "at": "2026-12-29T02:59:34.889Z",
-      "note": "82 map to fixtures, three to scripts and three to the trace harness. Seven still lack direct checks. The newly mapped throw and multi-hit tests ran with synthetic inputs.",
-      "revision": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
+      "at": "2026-12-29T03:45:06.348Z",
+      "note": "95 checks mapped to 82 fixtures, three scripts, eight trace tests and two open player reviews. New comparisons detect move timing, throw, special, damage and hitbox differences in synthetic inputs. Real captures remain open.",
+      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
       "proof": "docs/mechanics.tsv",
       "milestone": "fixture"
     },
@@ -1769,12 +1774,14 @@
       "milestone": "integration"
     },
     "graphics-fixture": {
-      "state": "active",
-      "at": "2026-12-27T04:14:46.100Z",
-      "revision": "f76ae38fdb7c1f3788f070bd6bd8e0f55ecdfaf2",
-      "proof": "tests/gfx/aperture.cpp",
-      "milestone": "fixture",
-      "note": "Hero ran 2,225,420 GX2 checks across 112 address layouts on the merged tree. This includes comparing the new tiled 32-bit path with the scalar reference. A full comparison with Cemu remains open."
+      "state": "pass",
+      "kind": "fixture",
+      "environment": "simulation",
+      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "proof": "tests/gfx/run.sh",
+      "at": "2026-12-29T03:45:06.348Z",
+      "note": "9,749,640 comparisons matched across 68 functions on the pinned Cemu reference. Checked 81,241 slices across all 16 tile modes with no refusals. No in-game display or frame-rate claim.",
+      "review": "Checked against test output"
     },
     "sixty-fps": {
       "state": "active",
@@ -2292,6 +2299,26 @@
       "milestone": "integration",
       "at": "2026-12-28T22:15:36.767Z",
       "revision": "d45406af3135d42d732dd211aa36ce06b5621049"
+    },
+    "fiber-order": {
+      "state": "pass",
+      "kind": "fixture",
+      "environment": "simulation",
+      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "proof": "tests/sched/order.py",
+      "at": "2026-12-29T03:45:06.348Z",
+      "note": "100 synthetic frames and 336,500 scheduler entries. All 10,787,760 bytes matched in a second process and through seven-frame rewinds. Input and clock changes at frame 50 both diverged at frame 50.",
+      "review": "Checked against test output"
+    },
+    "instruction-oracle": {
+      "state": "pass",
+      "kind": "reference",
+      "environment": "target",
+      "revision": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "proof": "tests/oracle/run.sh",
+      "at": "2026-12-29T03:45:06.348Z",
+      "note": "Two WSL runs each matched 17,628,000 checks against the pinned Dolphin interpreter, including estimates, paired math, carries and branches. Includes 65,485 mutual stops per run. See tests/README.md and TASK-5 for system exclusions and branch convention.",
+      "review": "Checked against test output"
     }
   },
   "events": [
@@ -4534,6 +4561,54 @@
       "source": "0ceb715c8a35414c8e789477ca1e11e9b5939266",
       "name": "Hero · Measure seven simulation steps",
       "note": "One instrumented partial checkpoint run matched 480 reference points. Restore and seven steps missed 12 ms on 60 of 60 corrections. Median 58.01 ms, maximum 101.10 ms. This is a diagnostic on an incomplete title."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "dlc-content",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Identify US fighter and stage packs",
+      "note": "US v304 metadata matched v96 DLC. Seven fighter and eight stage rows mapped to 12 distinct markers with three shared. All 123 markers present. Ten tests passed. Actual loading and the standalone base are separate checks."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "fiber-order",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Verify three-core scheduling through rewinds",
+      "note": "100 synthetic frames and 336,500 scheduler entries. All 10,787,760 bytes matched in a second process and through seven-frame rewinds. Input and clock changes at frame 50 both diverged at frame 50."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "instruction-oracle",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Compare translated code against Dolphin",
+      "note": "Two WSL runs each matched 17,628,000 checks against the pinned Dolphin interpreter, including estimates, paired math, carries and branches. Includes 65,485 mutual stops per run. See tests/README.md and TASK-5 for system exclusions and branch convention."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "graphics-fixture",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Compare graphics state against Cemu",
+      "note": "9,749,640 comparisons matched across 68 functions on the pinned Cemu reference. Checked 81,241 slices across all 16 tile modes with no refusals. No in-game display or frame-rate claim."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "mechanic-coverage",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Compare recorded hit and hurt volumes",
+      "note": "95 checks mapped to 82 fixtures, three scripts, eight trace tests and two open player reviews. New comparisons detect move timing, throw, special, damage and hitbox differences in synthetic inputs. Real captures remain open."
+    },
+    {
+      "at": "2026-12-29T03:45:06.348Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "0673c2c0cdce27bac84df7a79ab44058f9114d73",
+      "name": "Hero · Complete the paired arithmetic comparison",
+      "note": "1,920 partial checkpoint points matched. 240 of 240 corrections missed 12 ms. The new arithmetic path used fewer cycles on only 62 of 120 paired trials. It stays disabled."
     }
   ]
 }
