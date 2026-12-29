@@ -138,10 +138,13 @@ def verify_anchor(label, motion, ids, params, data, reports):
         pos += width*4
     variant = motion["variants"]["default"]
     ticks = variant["ticks"]
+    # linear() requires at least one window or application. A throw may
+    # have no collateral hitbox, or its application may follow the clear.
+    required_tick = max([end for _, end in windows] + applications)
     moves.need(set(motion["variants"]) == {"default"} and not variant["conditions"]
                and not variant["anomalies"] and variant["uses_frame_speed_change"] is False
                and variant["hitbox_timing_same_in_other_clock_modes"] == {"exact": True, "f32acc": True}
-               and len(ticks) >= windows[-1][1] and len(ticks) == variant["tick_count"]
+               and len(ticks) >= required_tick and len(ticks) == variant["tick_count"]
                and all(t["t"] == i and type(t["hitboxes"]) is list for i, t in enumerate(ticks, 1))
                and [t["t"] for t in ticks if t["hitboxes"]] == [i for a, b in windows for i in range(a, b)],
                "reference active ticks differ")

@@ -154,6 +154,45 @@ class TestLinear(unittest.TestCase):
         for bad in (apply+END, spec+apply+apply+END, spec+apply[:8]+END, spec+END):
             self.assertIsNone(ground.linear(bad))
 
+    def test_throw_anchor_requires_the_exact_application_even_without_a_hitbox(self):
+        key = zlib.crc32(b"throwb")
+        prefix = words(ground.SPECIFY, *([0]*17)) + timer(ground.ABS, 4) + words(ground.REVERSE)
+        apply = words(ground.APPLY, *([0]*5))
+        script = prefix + apply + END
+        commands = ["Throw_Specifier(" + ",".join(["x"]*17) + ")", "Asynchronous_Timer(Frames=4)",
+                    "Reverse_Direction()", "Throw_Applier(x,x,x,x,x)", "Script_End()"]
+        reports = {ground.moves.bindings.COMMANDS: [
+            dict(file=ground.moves.bindings.BODY+"/game.bin", hash=key, commands=commands)]}
+        event = dict(script="game", cmd="Throw_Applier")
+        ticks = [dict(t=n, hitboxes=[], events=[event] if n == 4 else []) for n in range(1, 5)]
+        default = dict(conditions={}, anomalies=[], uses_frame_speed_change=False, tick_count=4, ticks=ticks,
+                       hitbox_timing_same_in_other_clock_modes=dict(exact=True, f32acc=True))
+        motion = dict(name="ThrowB", owner="body", hash_decimal=key, motion_table_index=0,
+                      raw_action_values=[0]*6, variants=dict(default=default))
+        args = ("ThrowB", motion, [key], bytes(26), script, reports)
+        ground.verify_anchor(*args)
+        for events in ([], [event, event], [dict(event, script="effect")]):
+            with self.subTest(events=events), patch.dict(ticks[3], events=events), self.assertRaises(ValueError):
+                ground.verify_anchor(*args)
+        with patch.dict(ticks[2], events=[event]), patch.dict(ticks[3], events=[]), self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+        with patch.dict(ticks[1], hitboxes=[{}]), self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+        with patch.dict(default, ticks=ticks[:3], tick_count=3), self.assertRaises(ValueError):
+            ground.verify_anchor(*args)
+
+        # A collateral hitbox may persist past the throw. The reference
+        # must still include the clear tick, even if every active tick fits.
+        commands[3:3] = ["Hitbox(" + ",".join(["x"]*24) + ")"]
+        commands[-1:-1] = ["Asynchronous_Timer(Frames=5)", "Remove_All_Hitboxes()"]
+        extended = prefix + HIT + apply + timer(ground.ABS, 5) + CLEAR + END
+        ticks[3]["hitboxes"] = [{}]
+        with self.assertRaises(ValueError):
+            ground.verify_anchor(*args[:4], extended, reports)
+        ticks.append(dict(t=5, hitboxes=[], events=[]))
+        default["tick_count"] = 5
+        ground.verify_anchor(*args[:4], extended, reports)
+
     def test_duplicate_rows_are_not_unique_actions(self):
         key = zlib.crc32(b"attack11")
         params = bytes(37)

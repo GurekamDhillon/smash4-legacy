@@ -2,6 +2,7 @@
 // Headless peers. Never exchange mounted files or raw drawing commands.
 #include "direct_session.h"
 #include "session_input.h"
+#include "../host/early_capture.h"
 #ifdef S4_DIRECT_TITLE
 #include "title_input.h"
 #include "title_output.h"
@@ -199,6 +200,7 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     // Agree on the provider, keeping the physical port private to this peer.
     d.rules_profile = 0x53000000u | (uint32_t(stress) << 23) | (uint32_t(synthetic_pads) << 22) |
                       (uint32_t(xinput_port >= 0) << 21) |
+                      (uint32_t(overlap_input) << 19) |
                       (uint32_t(games) << 16) | frames;
 #ifdef S4_DIRECT_TITLE
     if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
@@ -334,12 +336,18 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         auto stamp = [&] {
             return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
         };
-        auto report = [&](io::Phase phase, os::Pad& pad) {
-            if (!sampler.poll(match.local(), phase, pad)) return false;
+        auto report = [&](int target, bool revised) {
+            os::Pad pad{};
+            if (!sampler.poll(target, revised ? io::Phase::Revised : io::Phase::Early, pad)) return false;
             const auto result = match.device_event(slot, ++serial, stamp(), pad);
             // Provisional traffic is optional. Loss cannot block a real commit.
             return result != host::subframe::Result::Invalid && result != host::subframe::Result::Stale;
         };
+        // A worker may touch only the device event path during advance().
+        // Its destructor joins before report, sampler or match can go away.
+        host::EarlyCapture capture_worker;
+        if (overlap_input && !capture_worker.start(report))
+            return fail(6, "Could not start overlapped controller capture.");
         while (match.local() < frames || !match.synced()) {
             if (Clock::now() >= timeout) return fail(6, "Timed out waiting for confirmed frames.");
             std::this_thread::sleep_until(next);
@@ -354,6 +362,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (commit && (!sampler.poll(n, io::Phase::Commit, pad) ||
                            !match.latch_read(pad, slot, ++serial, stamp())))
                 return fail(6, "Local controller could not commit this frame.");
+            const auto deadline = start + std::chrono::microseconds((ticks + 1) * 1001000LL / 60);
+            // Hand the sampler and serial to the worker only after latch.
+            // The device buffers hints while the prediction window is full.
+            if (overlap_input && commit && n + 1 < frames &&
+                !capture_worker.arm(n + 1, deadline - 10ms, deadline - 4ms))
+                return fail(6, "Could not arm controller capture.");
 #ifdef S4_DIRECT_TITLE
             if (!commit && n == 0) {
                 session.tick();
@@ -398,16 +412,19 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (!output.progressing || !capture.output.ok())
                 return fail(6, "Synthetic guest output was incomplete or out of order.");
 #endif
-            next = start + std::chrono::microseconds(++ticks * 1001000LL / 60);
+            ++ticks;
+            next = deadline;
             std::this_thread::sleep_until(next - 10ms);
             session.tick();
-            const bool predict = use_hints && match.local() < frames && match.can_sample();
-            if (predict && !report(io::Phase::Early, pad))
+            const bool predict = !overlap_input && use_hints && match.local() < frames && match.can_sample();
+            if (predict && !report(match.local(), false))
                 return fail(6, "Could not send the next provisional sample.");
             std::this_thread::sleep_until(next - 4ms);
             session.tick();
-            if (predict && (synthetic_pads || xinput_port >= 0) && !report(io::Phase::Revised, pad))
+            if (predict && (synthetic_pads || xinput_port >= 0) && !report(match.local(), true))
                 return fail(6, "Could not revise a provisional sample.");
+            if (overlap_input && !capture_worker.finish())
+                return fail(6, "Overlapped controller capture failed.");
         }
         GameResult result{};
 #ifdef S4_DIRECT_TITLE
@@ -448,6 +465,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         reply << "{\"number\":" << game << ",\"frames\":" << frames
               << ",\"confirmed\":" << match.confirmed() << ",\"acknowledged\":" << match.acknowledged()
               << ",\"commits\":" << sampler.commits << ",\"early_polls\":" << sampler.early
+              << ",\"overlap_input\":" << (overlap_input ? "true" : "false")
               << ",\"revisions\":" << sampler.revisions << ",\"revised_changes\":" << sampler.revised_changes
               << ",\"final_changes\":" << sampler.final_changes
 #ifdef S4_DIRECT_TITLE

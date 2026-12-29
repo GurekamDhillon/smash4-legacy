@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T06:22:03.447Z",
+  "updated": "2026-12-29T07:31:59.741Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -520,12 +520,12 @@
     "generated-compile": {
       "state": "pass",
       "kind": "source",
-      "at": "2026-12-26T05:55:55.074Z",
-      "revision": "49861c19897e2c09d39df89d330378c94cc927eb",
-      "proof": "CMakeLists.txt",
+      "at": "2026-12-29T07:31:59.741Z",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "proof": "tests/session/CMakeLists.txt",
       "review": "Checked against test output",
       "environment": "local",
-      "note": "Clang linked the Windows x86-64 headless target after compiling all 1,525 generated files. This is a checked startup build with unoptimized generated code.",
+      "note": "Clang linked the headless, correction, rewind and title peer programs from one set of 1,525 generated objects. The peer detected the update without the original base game. No real match started.",
       "metrics": {
         "linked": true,
         "files": 1525,
@@ -566,9 +566,9 @@
     },
     "rollback-budget": {
       "state": "active",
-      "at": "2026-12-29T05:42:00.793Z",
-      "note": "All 1,920 register transfer reference checks agreed. All 240 corrections missed 12 ms. Three crossed at restore, 53 on step one and 184 on step two. The new timing probe passed its synthetic controls. No real match was measured.",
-      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
+      "at": "2026-12-29T07:31:59.741Z",
+      "note": "Both memory modes matched 480 reference points each. Hashing fell from 785.85 to 32.77 ms at the median. Restore plus seven steps still missed 12 ms in all 120 sweep trials and 120 sliding trials. Sliding median 92.25 ms, maximum 352.70 ms. Partial route only.",
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
       "proof": "tests/rollback/correction_cost.py",
       "milestone": "partial"
     },
@@ -872,12 +872,12 @@
       "note": "Seimy’s sampled headless run at fe7e490 recorded 25,501 frames and returned to character selection. The #59 checks used earlier captures. A playable two-controller rematch on the current build remains open."
     },
     "rewind-match": {
-      "at": "2026-12-28T06:18:02.953Z",
-      "note": "The headless verifier omits the restore footer on ordinary runs. Its sweep now checks both straight logs and their receipt separately. A compiled fixture compared 480 points in 60 corrections. The real-match path rejects synthetic receipts. Full title and two-player review still needed.",
+      "at": "2026-12-29T07:31:59.741Z",
+      "note": "Two straight runs agreed on 126 rows. All 120 corrections matched after 840 predicted steps. There were 46 changed drawing endpoints. This was a short partial-title diagnostic.",
       "state": "active",
       "milestone": "partial",
-      "revision": "8f39158ec58800778f3f71084f1251dd9ef1e6a5",
-      "proof": "tests/rollback/full_route.py"
+      "revision": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "proof": "tests/rollback/verify.py"
     },
     "costume-selection": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -4923,6 +4923,54 @@
       "source": "e2a384d11bd5ff357a1a9029c9e5b5b0449b8699",
       "name": "Hero · Measure the work inside each replay step",
       "note": "Across both players and six starts on the partial route, 96 state comparisons matched. Measured slices accounted for 98.57% of step cycles. The five largest groups together represented 27.98%. This identifies where slices ended. A full match and uninstrumented timing remain open."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "generated-compile",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Link all four optimized Windows programs",
+      "note": "Clang linked the headless, correction, rewind and title peer programs from one set of 1,525 generated objects. The peer detected the update without the original base game. No real match started."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Correct 120 consecutive preview windows",
+      "note": "Two straight runs agreed on 126 rows. All 120 corrections matched after 840 predicted steps. There were 46 changed drawing endpoints. This was a short partial-title diagnostic."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "412d11c925f0b3cd6f8f4b5adc0139276fc28915",
+      "name": "Hero · Separate replay cost from page hashing",
+      "note": "Both memory modes matched 480 reference points each. Hashing fell from 785.85 to 32.77 ms at the median. Restore plus seven steps still missed 12 ms in all 120 sweep trials and 120 sliding trials. Sliding median 92.25 ms, maximum 352.70 ms. Partial route only."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "grab-throw",
+      "author": "Hero",
+      "source": "2d27e8967e0d643f65b97a39f48abd00425b8e2c",
+      "name": "Hero · Handle throws without a collateral hitbox",
+      "note": "All 16 ground-action tests passed, including throws with no separate hitbox and missing, duplicate or mistimed applications. Source validation only."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "2d27e8967e0d643f65b97a39f48abd00425b8e2c",
+      "name": "Hero · Capture two readings while replay runs",
+      "note": "Opt-in capture preserved state and output across two simulated peers and rematches in both profiles. Tests covered a blocked simulation thread, disconnect, reconnect and a full prediction window. Physical latency and independent PCs remain open."
+    },
+    {
+      "at": "2026-12-29T07:31:59.741Z",
+      "id": "online-120ms",
+      "author": "Hero",
+      "source": "2d27e8967e0d643f65b97a39f48abd00425b8e2c",
+      "name": "Hero · Require two-way early input evidence",
+      "note": "Both directions now have to receive provisional samples at every delay. All four synthetic comparisons matched offline. At 120 ms one way, the full-tick pair replayed 235 frames and the early-input pair replayed 218. No online match credit."
     }
   ]
 }

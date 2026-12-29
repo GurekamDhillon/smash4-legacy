@@ -75,6 +75,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_SESSION
         if (key == "--session" && !session) { session = true; continue; }
         if (key == "--stress" && !sim.stress) { sim.stress = true; continue; }
+        if (key == "--overlap-input" && !sim.overlap_input) { sim.overlap_input = true; continue; }
 #ifdef S4_DIRECT_TITLE
         if (key == "--full-ticks" && !sim.full_ticks) { sim.full_ticks = true; continue; }
 #endif
@@ -133,7 +134,9 @@ bool parse_args(int argc, char** argv, Options& opts) {
     }
 #ifdef S4_DIRECT_SESSION
     const bool native = sim.xinput_port >= 0;
+    if (sim.overlap_input && (!opts.loopback || !(native || sim.synthetic_pads))) return false;
 #ifdef S4_DIRECT_TITLE
+    if (sim.overlap_input && sim.full_ticks) return false;
 #ifdef S4_TITLE_OUTPUT_TEST
     if (!opts.loopback || native) return false;
 #endif
@@ -310,8 +313,11 @@ int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
 #ifdef S4_DIRECT_TITLE
-        std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE --script LOCAL "
-                   "--frames 16..10000 --games 1 --profile vanilla --slot 0|1 --port N "
+        std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE (--script LOCAL"
+#ifdef _WIN32
+                   "|--xinput-port 1..4 [--overlap-input]"
+#endif
+                   ") --frames 16..65535 --games 1 --profile vanilla --slot 0|1 --port N "
                    "--peer IPv4:port --loopback|--direct [--stress | --delay-ms 0|40|80|120] [--full-ticks]\n"
                    "Muted headless title diagnostic. Stress, delay and Windows XInput require loopback.\n", stderr);
 #elif defined(S4_DIRECT_SESSION)
@@ -320,7 +326,7 @@ int main(int argc, char** argv) {
                    "|--xinput-port 1..4"
 #endif
                    ") --frames N --games N --profile legacy|vanilla --slot 0|1 --port N "
-                   "--peer IPv4:port --loopback|--direct [--stress]\n"
+                   "--peer IPv4:port --loopback|--direct [--stress] [--overlap-input]\n"
                    "Synthetic fixture only. XInput requires Windows and --loopback on both peers.\n", stderr);
 #else
         std::fputs("Usage: s4_direct --profile legacy|vanilla --slot 0|1 --port N --peer IPv4:port "
