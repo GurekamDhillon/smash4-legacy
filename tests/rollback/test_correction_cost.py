@@ -56,6 +56,19 @@ class CorrectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"missing seven-step"):
             self.read()
 
+    def test_first_budget_crossing(self):
+        self.profile_log()
+        for delay, changed, restore, steps, within in (
+            (12000000, 1, 1, [0]*7, 1),
+            (11999960, 1, 0, [1]+[0]*6, 1),
+            (11999900, 1, 0, [0]*6+[1], 1),
+            (11999899, 1, 0, [0]*7, 2),
+            (12000000, 0, 0, [0]*7, 1),
+        ):
+            self.log[10] = f"cost 3000 1 1 {changed} {delay} 100 100 100 13000000 14000000 26 20 7"
+            self.assertEqual(self.read()["responsive_first_12ms_crossing"],
+                             dict(restore=restore, steps=steps, within=within))
+
     def test_restore_cycles(self):
         self.profile_log()
         self.log[1] += " restore-cycles=1"
