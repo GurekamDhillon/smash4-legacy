@@ -261,6 +261,19 @@ void limits() {
       for (uint32_t i = 0; i < p->size(); ++i) ((i / SIDE < SIDE / 2) ? top : bottom) += (*p)[i] == R;
       check(!top && bottom, "nothing from behind shows up above the horizon");
     } }
+  // A direct triangle list starts after one unrelated vertex. A
+  // converted strip on either side must not leak its indices into the list.
+  { Stage s; s.full(RED);
+    call("GX2SetAttribBuffer", {0, 7 * 32, 32, VERTS});
+    uint32_t where = VERTS + 32;
+    for (const Corner& c : {Corner{-1, 1, 0, 1}, {-1, -1, 0, 1}, {1, 1, 0, 1},
+                            {1, 1, 0, 1}, {-1, -1, 0, 1}, {1, -1, 0, 1}}) {
+      floats(where, {c.x, c.y, 0, 1, 0, 1, 0, 1});
+      where += 32;
+    }
+    call("GX2DrawEx", {4, 6, 1, 1});
+    s.left(RED);
+    s.expect(R, G, "direct list with nonzero first vertex between strips"); }
   // Only four vertices are read, even when the binding exceeds a ring segment.
   { Stage s; call("GX2SetAttribBuffer", {0, 128u << 20, 32, VERTS});
     s.full(GREEN); s.expect(G, G, "small draw from a large vertex allocation"); }
@@ -1552,6 +1565,19 @@ void chip_memory() {
   uint8_t data[64];
   for (int i = 0; i < 64; ++i) data[i] = uint8_t(100 + i);
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0x01010101);
+  for (uint32_t offset = 0; offset < 32; ++offset) {
+    memory.clear();
+    bool ok = memory.write(at + offset, data, 64);
+    const auto* bytes = memory.read(at, 96, copy);
+    for (uint32_t j = 0; j < 96; ++j)
+      ok &= bytes && bytes[j] == (offset <= j && j < offset + 64 ? data[j - offset] : 1);
+    ok &= memory.lose(at + offset + 1, 62);
+    ok &= byte(offset) == 100 && byte(offset + 63) == 163 && !memory.read(at + offset, 64, copy);
+    ok &= memory.write(at + offset + 1, data + 1, 62);
+    bytes = memory.read(at + offset, 64, copy);
+    check(ok && bytes && !std::memcmp(data, bytes, 64), "partial line ownership at offset " + std::to_string(offset));
+  }
+  memory.clear();
   check(memory.write(at, data, 64) && byte(0) == 100 && byte(63) == 163 && byte(64) == 1 && os::rd32(at) == 0x01010101, "two pages, and the guest's own bytes");
   wr32(at + 20, 0x02020202);                                         // the line from +16 to +47 is the game's again
   check(byte(15) == 115 && byte(16) == 1 && byte(20) == 2 && byte(47) == 1 && byte(48) == 148, "whole lines go back to the game");

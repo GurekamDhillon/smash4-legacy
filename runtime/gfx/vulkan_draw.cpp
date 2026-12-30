@@ -304,11 +304,15 @@ public:
     // Indices, always as separate triangles, lines or points with the first corner first
     phases.enter(Phases::Corners);
     pixels_.clear();
+    // Native lists and CPU-expanded lines already have consecutive
+    // vertex IDs. Only indexed or converted primitives need a table.
+    indices_.clear();
+    uint32_t direct_count = 0;
     if (!by_pixel_) {
-      if (!list_corners(packet, corners)) return false;
-      if (indices_.empty()) return true;
+      if (!list_corners(packet, corners, direct_count)) return false;
+      if (!direct_count && indices_.empty()) return true;
     }
-    uint32_t low = ~0u;
+    uint32_t low = direct_count ? d.first : ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
     phases.enter(Phases::Data);
     VertexSpans spans;
@@ -363,9 +367,8 @@ public:
           return ok;
         }
       }
-      indices_.resize(pixels_.size() / corner);
-      std::iota(indices_.begin(), indices_.end(), 0u);
-      if (indices_.empty()) return true;
+      direct_count = uint32_t(pixels_.size() / corner);
+      if (!direct_count) return true;
     }
     // Data. After the pictures, because sending those can empty the buffer.
     phases.enter(Phases::Data);
@@ -376,7 +379,7 @@ public:
     if (!upload(packet, *vertex, pixel, *to.memory, spans, table, from_card)) return false;
     if (by_pixel_) table[latte::VERTEX_BUFFERS] = place(pixels_.data(), pixels_.size() * 4) / 4;
     base = place(table.data(), sizeof table) / 4;
-    const uint32_t first = place(indices_.data(), indices_.size() * 4);
+    const uint32_t first = direct_count ? 0 : place(indices_.data(), indices_.size() * 4);
 
     phases.enter(Phases::Shaders);
     VkPipeline pipeline[2]{};
@@ -435,11 +438,12 @@ public:
       const VkViewport all{0, 0, side, side, 0, 1};
       vkCmdSetViewport(command_, 0, 1, &all);
     }
-    vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
+    if (!direct_count) vkCmdBindIndexBuffer(command_, ring_.buffer, first, VK_INDEX_TYPE_UINT32);
     for (unsigned i = 0; i < passes; ++i) {
       bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline[i]);
       vkCmdSetDepthBias(command_, bias[i][0], bias[i][1], bias[i][2]);
-      vkCmdDrawIndexed(command_, (uint32_t)indices_.size(), by_pixel_ ? 1 : d.instances, 0, 0, 0);
+      if (direct_count) vkCmdDraw(command_, direct_count, by_pixel_ ? 1 : d.instances, by_pixel_ ? 0 : d.first, 0);
+      else vkCmdDrawIndexed(command_, uint32_t(indices_.size()), d.instances, 0, 0, 0);
     }
     for (unsigned i = 0; i < 8; ++i) if (auto* c = color[i]) {
       c->reduced_scene = reduced(width, height);
@@ -2486,20 +2490,19 @@ private:
   }
 
   // ---- one draw's data ----
-  bool list_corners(const DrawPacket& packet, unsigned each) {
+  bool list_corners(const DrawPacket& packet, unsigned each, uint32_t& direct_count) {
     const auto& d = packet.draw;
     const auto& b = packet.bindings;
-    indices_.clear();
     const unsigned group = Primitives::group(d.shape);
     if (d.count < Primitives::least(d.shape) || (group && d.count % group) || d.count > 4194304) return fail("invalid or oversized primitive batch");
     const unsigned width = d.index_format & 1 ? 4 : 2;
     const uint8_t* p = nullptr;
     if (d.indexed && !(p = ppc::span(d.indices, d.count * width, false))) return fail("unmapped index");
     if (group == each) {                                               // the list as it is
+      if (!d.indexed) { direct_count = d.count; return true; }
       indices_.resize(d.count);
       const bool turned = d.index_format > 1;
-      if (!d.indexed) for (uint32_t i = 0; i < d.count; ++i) indices_[i] = d.first + i;
-      else if (width == 4 ? turned ? take_list<uint32_t, true>(packet, p) : take_list<uint32_t, false>(packet, p) : turned ? take_list<uint16_t, true>(packet, p) : take_list<uint16_t, false>(packet, p)) return fail("restart inside primitive list");
+      if (width == 4 ? turned ? take_list<uint32_t, true>(packet, p) : take_list<uint32_t, false>(packet, p) : turned ? take_list<uint16_t, true>(packet, p) : take_list<uint16_t, false>(packet, p)) return fail("restart inside primitive list");
       return true;
     }
     indices_.resize(size_t(d.count) * 3 + 2);                        // no shape makes more

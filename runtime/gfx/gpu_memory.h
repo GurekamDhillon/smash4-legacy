@@ -150,7 +150,7 @@ public:
   // Whether some of this range may be lost. Then reading it here finds out.
   bool holes(uint32_t at, uint32_t count) const {
     const uint32_t last = (at + count - 1) >> 12;
-    for (uint32_t n = at >> 12; const auto* p = pages_.next(n, last); ++n) if (p->some_lost && p->card != 0xFFFF && p->lost.any()) return true;
+    for (uint32_t n = at >> 12; const auto* p = pages_.next(n, last); ++n) if (p->some_lost && p->card != 0xFFFF && std::any_of(p->lost.begin(), p->lost.end(), [](uint32_t bits) { return bits != 0; })) return true;
     return false;
   }
   // Fills in the rest of this range in the card's copy, so that the card can read all of it there. send: address, bytes, how many.
@@ -224,7 +224,8 @@ private:
   bool write_bytes(uint32_t at, const uint8_t* bytes, uint32_t count) const {
     return each(at, count, [&](Page& page, uint32_t from, uint32_t n, uint32_t done) {
       std::memcpy(&page.ours[from], bytes + done, n);
-      if (n == 4096) { page.valid.set(); page.lost.reset(); page.some_lost = false; } else for (uint32_t i = 0; i < n; ++i) { page.valid.set(from + i); page.lost.reset(from + i); }
+      mark(page, from, n, ~0u, 0);
+      if (n == 4096) page.some_lost = false;
       page.some_valid = true; page.stamp = ++stamps_;
     });
   }
@@ -232,7 +233,7 @@ public:
   // The chip wrote here in a form we cannot express as bytes. Reading it is refused until something replaces it.
   bool lose(uint32_t at, uint32_t count) {
     return replace(at, count) && each(at, count, [&](Page& page, uint32_t from, uint32_t n, uint32_t) {
-      for (uint32_t i = 0; i < n; ++i) { page.valid.reset(from + i); page.lost.set(from + i); }
+      mark(page, from, n, 0, ~0u);
       page.some_lost = true; page.stamp = ++stamps_;
     });
   }
@@ -254,11 +255,14 @@ public:
       const uint32_t from = std::max(at, start) - start, until = uint32_t(std::min<uint64_t>(uint64_t(at) + count, uint64_t(start) + 4096) - start);
       for (uint32_t i = from; i < until;) {
         const uint32_t line = i & ~31u, stop = std::min(line + 32, until);
-        if (p.lines[line / 32] && !std::memcmp(now + line, &p.seen[line], 32))
-          for (; i < stop; ++i) {
-            if (p.lost[i]) return nullptr;
-            if (p.valid[i]) copy[start + i - at] = p.ours[i];
-          }
+        const uint32_t valid = p.valid[line / 32], lost = p.lost[line / 32];
+        if ((valid | lost) && p.lines[line / 32] && !std::memcmp(now + line, &p.seen[line], 32)) {
+          const uint32_t mask = line_mask(i - line, stop - line);
+          if (lost & mask) return nullptr;
+          if ((valid & mask) == mask) std::memcpy(copy.data() + (start + i - at), &p.ours[i], stop - i);
+          else if (valid & mask) for (; i < stop; ++i)
+            if (valid & (1u << (i - line))) copy[start + i - at] = p.ours[i];
+        }
         i = stop;
       }
     }
@@ -272,7 +276,8 @@ private:
     bool some_valid = false, some_lost = false;  // false: none of those bits is set
     uint64_t guest = 0, stamp = 0;               // guest: what GuestPages said when all of `seen` was taken
     std::bitset<128> lines;
-    std::bitset<4096> valid, lost;
+    // One word per 32-byte line, one ownership bit per byte.
+    std::array<uint32_t, 128> valid{}, lost{};
     std::array<uint8_t, 4096> ours, seen;
   };
   class Pages {
@@ -309,10 +314,28 @@ private:
     const uint64_t start = uint64_t(page) << 12, from = std::max<uint64_t>(at, start) - start, until = std::min<uint64_t>(uint64_t(at) + count, start + 4096) - start;
     return uint16_t((1u << ((until + piece - 1) / piece)) - (1u << (from / piece)));
   }
+  static uint32_t line_mask(uint32_t first, uint32_t end) {
+    return (~0u << first) & (~0u >> (32 - end));
+  }
+  static void mark(Page& p, uint32_t from, uint32_t n, uint32_t valid, uint32_t lost) {
+    const uint32_t end = from + n;
+    if (!(from % 32) && !(n % 32)) {
+      std::fill_n(p.valid.begin() + from / 32, n / 32, valid);
+      std::fill_n(p.lost.begin() + from / 32, n / 32, lost);
+      return;
+    }
+    while (from < end) {
+      const uint32_t index = from / 32, stop = std::min(end, (index + 1) * 32);
+      const uint32_t mask = line_mask(from % 32, stop - index * 32);
+      p.valid[index] = (p.valid[index] & ~mask) | (valid & mask);
+      p.lost[index] = (p.lost[index] & ~mask) | (lost & mask);
+      from = stop;
+    }
+  }
   static void forget(Page& p, uint32_t from, uint32_t n) {
     if (!p.some_valid && !p.some_lost) return;
-    if (n == 4096) { p.valid.reset(); p.lost.reset(); p.some_valid = p.some_lost = false; }
-    else for (uint32_t i = from; i < from + n; ++i) { p.valid.reset(i); p.lost.reset(i); }
+    mark(p, from, n, 0, 0);
+    if (n == 4096) p.some_valid = p.some_lost = false;
   }
   // The game wrote nothing where the card has something newer.
   bool intact(uint32_t page, const Page& p) const {
@@ -338,7 +361,7 @@ private:
         const auto* now = ppc::span(line, 32, false);
         if (now && !std::memcmp(now, &p.seen[in], 32)) {
           std::memcpy(&p.ours[in], &back_[line - start], 32);
-          for (uint32_t i = in; i < in + 32; ++i) { p.valid.set(i); p.lost.reset(i); }
+          mark(p, in, 32, ~0u, 0);
           p.some_valid = true;
         } else { forget(p, in, 32); p.lines.reset(in / 32); p.guest = 0; }
         p.card &= uint16_t(~(1u << (in / piece)));
@@ -399,7 +422,7 @@ private:
       auto& page = pages_[(at + done) >> 12];
       for (uint32_t line = from & ~31u; line < from + n; line += 32) {
         if (page.lines[line / 32] && std::memcmp(now + line, &page.seen[line], 32))
-          for (uint32_t i = line; i < line + 32; ++i) { page.valid.reset(i); page.lost.reset(i); }
+          mark(page, line, 32, 0, 0);
         std::memcpy(&page.seen[line], now + line, 32);
         page.lines.set(line / 32);
       }
