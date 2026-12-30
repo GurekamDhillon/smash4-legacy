@@ -92,8 +92,28 @@ async function branch(name,feed,load){
   const result=newer?await load(newer):null
   return {commits,head:newer||head||null,result:await original,newer,resultAtHead:result}
 }
+// Losing Relay also loses file-level evidence that GitHub's PR titles
+// cannot reconstruct. Try one ordinary read on a different cache key only
+// when the primary feed is unavailable. Never force a sync or score the
+// archive. Leave eight seconds for branch validation in the 18s UI budget.
+async function loadFeed(){
+  const deadline=Date.now()+9000
+  const original=await read(feedURL).catch(()=>null)
+  if(Array.isArray(original?.data?.items))return original
+  const remaining=Math.min(3000,deadline-Date.now())
+  if(remaining<250)return null
+  const retry=await read(feedURL+'&retry=1',fetch,remaining).catch(()=>null)
+  const d=retry?.data
+  if(retry?.stale!==false||d?.schema!==3||!Array.isArray(d.items)||!Array.isArray(d.commits)||
+     !Number.isSafeInteger(d.time)||d.time>Date.now()+5000||Date.now()-d.time>420000||
+     d.progress?.course!==snapshot.course||d.progress.checkedMain!==d.mainHead||
+     d.progress.checkedHead!==d.workingHead||
+     ![d.mainHead,d.workingHead].every(sha=>typeof sha==='string'&&/^[0-9a-f]{40}$/.test(sha)&&
+        d.commits.some(c=>c?.id===sha)))return null
+  return {data:d,stale:false,recovered:true}
+}
 export async function onRequestGet({env}){
-  const feed=read(feedURL).catch(()=>null)
+  const feed=loadFeed()
   const reports=new Map()
   function load(ref){
     if(!reports.has(ref))reports.set(ref,read('https://raw.githubusercontent.com/'+repo+'/'+ref+'/tracker/public/verified.json').catch(()=>null))
@@ -110,7 +130,8 @@ export async function onRequestGet({env}){
   const hasItems=Array.isArray(relay?.data?.items)
   const items=hasItems?relay.data.items:[]
   const history=hasItems?[]:archivedMerges(main,prs)
-  const evidence=scoringItems(relay,items,prs)
+  // A recovered response already spent the one extra Relay request.
+  const evidence=relay?.recovered?items:scoringItems(relay,items,prs)
   const pulls=publicPulls([...prs,...items])
   const fromRelay=(Array.isArray(relay?.data?.commits)?relay.data.commits:[]).filter(c=>/^[a-f0-9]{40}$/.test(c?.id)&&Number.isFinite(Date.parse(c.date))).map(c=>({
     sha:c.id,at:c.date,title:String(c.title).slice(0,145),author:c.user,branch:c.branch==='hero/full-build'?c.branch:'main',merge:!!c.merge
@@ -137,7 +158,7 @@ export async function onRequestGet({env}){
   return Response.json({glory,buildStatus,pulls:archive.length?publicPulls([...pulls,...archive]):pulls,
     relayActivity:relaySummary(rows),report,commits,...totals,
     checkedAt:Date.now(),heads,reportOnline,mainOnline:!!heads.main,
-    relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{
+    feedRecovered:relay?.recovered===true,relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
   })
 }
