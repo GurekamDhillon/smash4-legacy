@@ -6,6 +6,10 @@
 #ifdef S4_DIRECT_TITLE
 #include "title_input.h"
 #include "title_output.h"
+#ifdef S4_TITLE_CPU
+#include "title_cpu.h"
+#include <memory>
+#endif
 #else
 #include "session_output.h"
 #endif
@@ -207,6 +211,9 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
 #ifdef S4_DIRECT_TITLE
     if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
     d.rules_profile ^= 0x07000000u; // distinct title session domain
+#ifdef S4_TITLE_CPU
+    d.rules_profile ^= 0x02000000u; // do not pair a CPU probe with a timing peer
+#endif
     if (gesture_probe) {
         if (!overlap_input || full_ticks || stress || xinput_port >= 0 || !script) return false;
         d.rules_profile ^= 0x01000000u; // dedicated scripted provisional-input domain
@@ -270,7 +277,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                     int slot,
                     GameplayProfile profile) const {
     std::ostringstream reply;
-#if defined(S4_TITLE_OUTPUT_TEST)
+#if defined(S4_TITLE_CPU) && defined(S4_TITLE_OUTPUT_TEST)
+    reply << "{\"status\":\"synthetic-title-cpu\",\"profile\":\""
+#elif defined(S4_TITLE_CPU)
+    reply << "{\"status\":\"headless-title-cpu\",\"profile\":\""
+#elif defined(S4_TITLE_OUTPUT_TEST)
     reply << "{\"status\":\"synthetic-title-test\",\"profile\":\""
 #elif defined(S4_DIRECT_TITLE)
     reply << "{\"status\":\"headless-title\",\"profile\":\""
@@ -288,6 +299,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         if (!driver::start(image, {}))
             return fail(5, "The driver could not start with the agreed profile.");
 #endif
+#ifdef S4_TITLE_CPU
+        // prepare() already started and fingerprinted this driver at frame zero.
+        // Destroy the match before its graphics owner, on the simulation thread.
+        auto cpu = std::make_unique<title::CpuOutput>();
+#endif
         s4net::DriverMatch match(session, slot);
 #ifdef S4_DIRECT_TITLE
         if (!match.start() || !match.bind_device(slot))
@@ -296,6 +312,9 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         if (!match.start() || !match.bind_device(slot) || !capture.install())
 #endif
             return fail(5, "Driver could not start the negotiated session.");
+#ifdef S4_TITLE_CPU
+        if (!cpu->attach(match)) return fail(5, "CPU rollback graphics binding failed.");
+#endif
         io::ScriptInput script_input(local);
         io::SyntheticInput synthetic(slot);
         io::InputProvider* provider = &script_input;
@@ -433,11 +452,19 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             };
             const auto begin = Clock::now();
             if (!match.advance(commit ? &pad : nullptr,
-                               [&](const s4net::Completed& f) { output.append(f); },
+                               [&](const s4net::Completed& f) {
+#ifdef S4_TITLE_CPU
+                                   cpu->confirm(f);
+#endif
+                                   output.append(f);
+                               },
                                [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); },
                                [](int, gameplay::Controls&) -> uint32_t { return 0; },
                                [](int) { return gameplay::Controls::Hitlag{}; }, mark) ||
                 !output.progressing || !output.sink.ok()) {
+#ifdef S4_TITLE_CPU
+                cpu->diagnose(match);
+#endif
                 const auto state = session.counters();
                 // Fixed fields only. No addresses, packet data or filenames.
                 std::fprintf(stderr, "S4_STOP local=%d remote=%d confirmed=%d simulated=%d "
@@ -449,6 +476,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                 return fail(6, "The title peer or confirmed stream failed.");
             }
             const auto elapsed = Clock::now() - begin;
+#ifdef S4_TITLE_CPU
+            if (!cpu->after_advance(match)) {
+                cpu->diagnose(match);
+                return fail(6, "Incomplete CPU graphics stream.");
+            }
+#endif
             const auto depth = match.counts().replayed - previous;
             if (depth) ++timed;
             if (marked != (depth == 7 ? 9 : 0)) return fail(6, "Missing or out-of-order rewind timing.");
@@ -513,6 +546,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
                   << ",\"p99\":" << percentile(99) << ",\"max\":" << percentile(100) << "}";
         };
         if (timed != match.counts().rewinds) return fail(6, "Correction accounting mismatch.");
+#ifdef S4_TITLE_CPU
+        if (!cpu->finish(match, frames)) {
+            cpu->diagnose(match);
+            return fail(6, "Missing or inconsistent final CPU graphics evidence.");
+        }
+#endif
 #endif
         if (sampler.commits != frames ||
 #ifdef S4_DIRECT_TITLE
@@ -542,6 +581,9 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"final_changes\":" << sampler.final_changes
 #ifdef S4_DIRECT_TITLE
               << ",\"gesture_probe\":" << (gesture_probe ? "true" : "false");
+#ifdef S4_TITLE_CPU
+        cpu->describe(reply, r);
+#endif
         if (gesture_probe) reply << ",\"probe_rebases\":" << cadence.rebases
                                  << ",\"probe_worker_polls\":" << worker_polls;
         reply

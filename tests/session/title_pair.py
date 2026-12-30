@@ -467,8 +467,17 @@ def peer_failure(slot, code, stderr):
         b"Input exchange, state comparison or driver step failed.": "exchange or simulation failure",
         b"Missing or out-of-order rewind timing.": "rewind timing failure",
         b"Input delay simulation failed or did not run.": "delay simulation failure",
+        b"CPU rollback graphics binding failed.": "CPU bridge binding failure",
+        b"Incomplete CPU graphics stream.": "CPU graphics stream failure",
+        b"Missing or inconsistent final CPU graphics evidence.": "missing confirmed CPU image or swap",
     }
     message = f"slot {slot} exited with {code}"
+    for line in stderr.splitlines():
+        if re.fullmatch(rb"S4_CPU frame=\d{1,5} confirmed=\d{1,5} last_swap=\d{1,5} fresh=[01] "
+                        rb"attached=[01] redraw=[01] stream=[01] render=[01] unrendered=(?:-1|\d{1,4}) "
+                        rb"omissions=\d{1,8} assumptions=\d{1,8} approximate=\d{1,16}", line):
+            message += " " + line.decode("ascii")
+            break
     for line in stderr.splitlines():
         if re.fullmatch(rb"S4_STOP local=\d{1,5} remote=\d{1,5} confirmed=\d{1,5} simulated=\d{1,5} "
                         rb"rewind=[0-7] mismatch=[01] gone=[01] stream=[01] audio=[01] rejected=[01] peak=\d{1,3}", line):

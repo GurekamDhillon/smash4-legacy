@@ -181,6 +181,8 @@ if(S4_TITLE_RPX)
     message(FATAL_ERROR "s4_direct_title requires matching US v304 generation, image and build revision")
   endif()
   add_title_peer(s4_direct_title "${S4_TITLE_RPX}")
+  add_title_peer(s4_direct_title_cpu "${S4_TITLE_RPX}")
+  target_compile_definitions(s4_direct_title_cpu PRIVATE S4_TITLE_CPU)
 endif()
 
 # Keep the scripted driver out of the standalone connection check.
@@ -200,6 +202,8 @@ endif()
 file(SHA512 "${fixture}/gen/image.bin" fixture_image)
 add_title_peer(s4_title_output_test "${fixture}/guest.rpx")
 target_compile_definitions(s4_title_output_test PRIVATE S4_TITLE_OUTPUT_TEST)
+add_title_peer(s4_title_cpu_test "${fixture}/guest.rpx")
+target_compile_definitions(s4_title_cpu_test PRIVATE S4_TITLE_OUTPUT_TEST S4_TITLE_CPU)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${fixture}/guest.rpx" "${fixture}/gen/image.bin" "${S4_GENERATED}/report.json")
 # Share the exact same launcher objects between the fixture and isolated test.
