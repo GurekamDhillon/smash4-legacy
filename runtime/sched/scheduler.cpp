@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scheduler.h"
+#include "arm64_stack.h"
 #include "../platform/pages.h"
 #include <cstddef>
 #include <cstdio>
@@ -77,9 +78,7 @@ static void prepare_stack(int index) {
   std::memset(s, 0, 7 * 8);
   s[0] = 0x0000037F00001F80ull;
 #elif defined(__aarch64__)
-  s -= 22;
-  std::memset(s, 0, 22 * 8);
-  s[11] = (uint64_t)(uintptr_t)&thread_main;
+  s = prepare_arm64_stack(s, (uint64_t)(uintptr_t)&thread_main);
 #endif
   g->threads[index].host_sp = (uint64_t)(uintptr_t)s;
 }
