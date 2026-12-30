@@ -42,4 +42,7 @@ enum Op : uint32_t {
 };
 // Gets every command that is not inside a display list. nullptr: nobody draws. It must not change the game.
 extern void (*sink)(const uint32_t* words, size_t count);
+// Registered by driver::start. Only this reversible packet hash may sit
+// behind a rollback bridge, including when a carried picture is rebuilt.
+inline decltype(sink) driver_digest = nullptr;
 }  // namespace gfx

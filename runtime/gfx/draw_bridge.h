@@ -26,6 +26,9 @@ public:
     return true;
   }
   bool attached() const { return current_ == this && sink == receive; }
+  // Standalone observers can chain another renderer. Rollback cannot:
+  // receive() also forwards hidden packets and redraws to the saved sink.
+  bool rollback_attached() const { return attached() && driver_digest && previous_ == driver_digest; }
   // Keep the driver's original packet digest in the chain during replay.
   // A displaced sink cannot be switched into replay mode.
   bool hidden_replay(bool on) {

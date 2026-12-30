@@ -3,6 +3,7 @@
 #include "../../runtime/gfx/draw_probe.h"
 #include "../../runtime/os/os.h"
 #include "../../runtime/state/save.h"
+#include "../../host/graphics_restore.h"
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
@@ -36,6 +37,35 @@ void set(uint32_t base, std::initializer_list<uint32_t> words) {
   for (auto w : words) { wr32(base, w); base += 4; }
 }
 void forward(const uint32_t*, size_t) { ++forwarded; }
+
+void rollback_sink() {
+  const uint32_t packet = gfx::head(gfx::PAD, 0);
+  const auto before = forwarded;
+  gfx::DrawBridge bridge;
+  host::GraphicsRestore pair(bridge);
+  gfx::sink = nullptr;
+  check(bridge.attach() && !pair.claim(), "rollback requires a digest");
+  bridge.detach();
+  gfx::driver_digest = forward;
+  gfx::sink = [](const uint32_t*, size_t) { ++forwarded; ++forwarded; };
+  check(bridge.attach() && !pair.claim(), "rollback rejects an existing renderer");
+  gfx::sink(&packet, 1);
+  check(forwarded == before + 2, "standalone forwarding remains available");
+  bridge.detach();
+  gfx::sink = gfx::driver_digest;
+  check(bridge.attach() && pair.claim(), "rollback owns a digest-only bridge");
+  check(bridge.hidden_replay(true), "enter hidden replay");
+  gfx::sink(&packet, 1);
+  check(bridge.hidden_replay(false), "leave hidden replay");
+  gfx::sink(&packet, 1);
+  check(!pair.needs_redraw() && forwarded == before + 4, "one digest per packet");
+  bridge.detach();
+  check(gfx::sink == gfx::driver_digest, "digest restored");
+  gfx::sink = nullptr;
+  check(bridge.attach() && pair.needs_redraw(), "replaced digest invalidates rollback");
+  bridge.detach();
+  gfx::driver_digest = nullptr;
+}
 void observe(const gfx::DrawPacket& packet, void* context) {
   auto& reports = *static_cast<std::vector<gfx::DrawPacket>*>(context);
   check(packet.draw.serial == reports.size() + 1, "draw sequence");
@@ -399,6 +429,7 @@ void raster() {
 
 int main() {
   check(state::init(), "guest memory");
+  rollback_sink();
   packets();
   collect();
   faults();
