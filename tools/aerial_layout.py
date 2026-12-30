@@ -141,7 +141,7 @@ def anchors(sizes, archive, labels):
     return dict(scripts=len(keys), commands=total, distinct_ids=len(ops))
 
 
-def link(seq):
+def link(seq, *, records=None):
     """Count forward links without treating differing coordinates as equal."""
     result = Counter()
     for i, (op, _) in enumerate(seq):
@@ -155,6 +155,7 @@ def link(seq):
         p = j+2
         if seq[p] == (moves.SET[0], (moves.SET[1],)):
             p += 1
+        first_hit = p
         hits = {}
         while p < len(seq) and seq[p][0] in moves.HITBOX_WIDTHS:
             hit = seq[p][1]
@@ -174,6 +175,40 @@ def link(seq):
             result["equal_xyz" if entry[2:] == hit[9:12] else "different_xyz"] += 1
         result["groups"] += 1
         result["additional_hits"] += len(hits)-len(seen)
+        if records is not None:
+            # Slots can be reused in a later group. Match groups in file order,
+            # including their adjacent timers, reference, flag and hit layout.
+            context = (seq[i-1], tuple(seq[j:first_hit]),
+                       tuple((op, args[0], args[2]) for op, args in seq[first_hit:p]),
+                       tuple(entry[:2] for _, entry in seq[i:j]))
+            pairs = tuple((entry[2:], hits[entry[0]][9:12]) for _, entry in seq[i:j])
+            records.append((context, pairs))
+    return result
+
+
+def compare_nodes(current, previous):
+    """Compare paired XYZ words only. No claim about the NODE handler or timing."""
+    new, old = [], []
+    result = dict(update=link(current, records=new), alignment="update_only", runtime_verified=False)
+    need(new, "missing six-word records")
+    if previous is None:
+        return result
+    result["base"] = link(previous, records=old)
+    if [ctx for ctx, _ in old] != [ctx for ctx, _ in new]:
+        result["alignment"] = "different_context"
+        return result
+    result["alignment"] = "aligned"
+    changes, mismatches = Counter(), Counter()
+    categories = {(False, False): "unchanged", (True, True): "both",
+                  (True, False): "node_only", (False, True): "hit_only"}
+    for (_, before), (_, after) in zip(old, new, strict=True):
+        for (node, hit), (new_node, new_hit) in zip(before, after, strict=True):
+            category = categories[node != new_node, hit != new_hit]
+            changes[category] += 1
+            if node == hit and new_node != new_hit:
+                mismatches[category] += 1
+    result["xyz_changes"] = changes
+    result["new_xyz_mismatches"] = mismatches
     return result
 
 
@@ -212,8 +247,10 @@ class Layout:
                            six_word_records=self.links, physical_markers=self.flags, gameplay_accepted=False)
 
     def add(self, actor, old, new):
+        previous = None
         if old:
-            self.counts["base_commands"] += len(walk(old[0], self.sizes))
+            previous = walk(old[0], self.sizes)
+            self.counts["base_commands"] += len(previous)
             self.counts["base_bodies"] += 1
         seq = walk(new[0], self.sizes)
         self.counts["update_bodies"] += 1
@@ -226,8 +263,10 @@ class Layout:
         self.groups[key] += 1
         if key == "other":
             return
-        self.links.update(link(seq))
+        comparison = compare_nodes(seq, previous) if key == "six_words" else None
+        self.links.update(comparison["update"] if comparison else link(seq))
         flags = tuple(k for k, args in seq if k in (moves.SET[0], moves.CLEAR[0]) and args == (moves.SET[1],))
         need(flags in ((moves.SET[0], moves.CLEAR[0]), (moves.SET[0],)), "unexpected physical flag order")
         self.flags["set_and_clear" if len(flags) == 2 else "set_only"] += 1
         self.flags["with_loop"] += any(k in (moves.SET_LOOP, moves.GOTO) for k, args in seq)
+        return comparison

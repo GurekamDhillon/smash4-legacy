@@ -17,7 +17,7 @@ import sys
 import tempfile
 import threading
 
-from verify import FIXTURE, FIELDS, Failed, read_trace
+from verify import FIXTURE, FIELDS, Failed, benchmark_environment, read_trace
 
 EXT = ".exe" if sys.platform == "win32" else ""
 IMAGE = FIXTURE / "gen/image.bin"
@@ -43,7 +43,7 @@ def validate_predictions(s, frames, early):
         raise Failed("inconsistent first-prediction counts")
 
 
-def scripts(folder, frames, bins=BINS):
+def scripts(folder, frames, bins=BINS, *, env=None):
     files = [folder / name for name in ("left.txt", "right.txt", "both.txt")]
     rows = [["s4 input script 1"] for _ in files]
     for frame in range(frames):
@@ -61,7 +61,7 @@ def scripts(folder, frames, bins=BINS):
         path.write_text("\n".join(lines) + "\n", encoding="ascii")
     log = folder / "reference.txt"
     subprocess.run([bins / ("headless" + EXT), "--image", IMAGE, "--script", files[2],
-                    "--frames", str(frames), "--log", log], check=True, timeout=600)
+                    "--frames", str(frames), "--log", log], check=True, timeout=600, env=env)
     meta, expected = read_trace(log, 0, frames, 0)
     return files[:2], meta, expected
 
@@ -141,12 +141,14 @@ def verify_old_drift(children):
 
 
 def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpoint=(), scheduler=None,
-          initial=None, time_corrections=False):
+          initial=None, time_corrections=False, env=None):
     """Optional scheduler(tick, source, bytes) returns a tuple of delay ticks per datagram.
 
     Empty drops, two delays duplicate. The fixed lag is the minimum in either
     direction. Only the default fault injector uses global datagram counts.
     """
+    if env is None:
+        env = benchmark_environment(diagnostic=True)
     if scheduler is not None and faults:
         raise Failed("choose only one packet scheduler")
     checkpoint, flags = split_policy(checkpoint, early)
@@ -213,7 +215,7 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
                                   str(frames), str(int(early)), *checkpoint, *flags], stdin=subprocess.PIPE,
                                  creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
                                  if sys.platform == "win32" else 0,
-                                 stdout=subprocess.PIPE, text=True, encoding="ascii")
+                                 stdout=subprocess.PIPE, text=True, encoding="ascii", env=env)
             stack.callback(shutdown, p)
             peers.append(p)
             timers.append(watchdog(p))
@@ -303,6 +305,7 @@ def match(paths, expected, ms, early, faults, *, bins=BINS, image=IMAGE, checkpo
         if faults and not min(dropped, repeated, delayed):
             raise Failed("insufficient packet fault coverage")
         return {**({"late_stick": policy} if policy else {}),
+                "heap_index": env.get("S4_HEAP_INDEX") == "1",
                 "one_way_ms": ms, "scheduled_ticks": lag, "early": early,
                 "faults": faults, "dropped": dropped, "duplicated": repeated,
                 "held_two_extra_ticks": delayed, "loopback_datagrams": carried,
@@ -320,18 +323,20 @@ def main():
     args = parser.parse_args()
     if not 160 <= args.frames <= 10000:
         parser.error("use 160 to 10000 frames")
+    env = benchmark_environment(diagnostic=True)
     with tempfile.TemporaryDirectory() as tmp:
-        paths, meta, expected = scripts(Path(tmp), args.frames, args.bin_dir)
+        paths, meta, expected = scripts(Path(tmp), args.frames, args.bin_dir, env=env)
         runs = []
         for ms, early, faults in [(ms, True, False) for ms in (0, 40, 80, 120)] + [
                 (80, False, False), (80, True, True)]:
             run = match(paths, expected, ms, early, faults, bins=args.bin_dir,
                         checkpoint=[args.stick_flag] if early and args.stick_flag else [],
-                        time_corrections=args.time_corrections)
+                        time_corrections=args.time_corrections, env=env)
             runs.append(run)
             print(f"PASS {ms}ms ({run['scheduled_ticks']} ticks) early={early} faults={faults} "
                   f"2 x {args.frames} confirmed, 0 different", flush=True)
     report = {"scope": "synthetic, two child engines, UDP loopback, simulated one-way delay",
+              "heap_index": env.get("S4_HEAP_INDEX") == "1",
               "task10_accepted": False, "reference": meta, "runs": runs}
     if args.stick_flag:
         report["late_stick"] = POLICIES[args.stick_flag]

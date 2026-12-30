@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T19:43:21.769Z",
+  "updated": "2026-12-30T20:08:59.526Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6543,6 +6543,46 @@
       "source": "8de4a4fa5c1b51bf12d0aa9840b3be4d89ac0694",
       "name": "Seimy · Repeated the full match at native size on 91ee5f1",
       "note": "Two independent processes matched every state row from 0 through 14600 and all 34 sampled RGB pairs, including 13430. Both requested 14,320 pictures and issued all 14,953 recorded draws. Native size, sparse drawing, fixed coverage. Earlier default coverage differed on 8 of 32 images. Display timing and Cemu parity remain separate."
+    },
+    {
+      "at": "2026-12-30T20:08:59.526Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "c4886302592a878997913c109246f6f4b9fca662",
+      "name": "Hero · Reduced the last-gap restore case from 394 reads to 10",
+      "note": "The default allocator now checks the last two free extents directly. At 384 gaps the isolated post-restore test took 10 guest reads for insertion and 9 for coalescing. All four configurations passed. This measures memory reads, not match time."
+    },
+    {
+      "at": "2026-12-30T20:08:59.526Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "c4886302592a878997913c109246f6f4b9fca662",
+      "name": "Hero · Kept experimental peer runs separate from timing evidence",
+      "note": "Profiles must match their baseline allocator setting. Private peer diagnostics can use the index but cannot record progress. The rollback suite passed 118 tests. No live latency credit."
+    },
+    {
+      "at": "2026-12-30T20:08:59.526Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "c4886302592a878997913c109246f6f4b9fca662",
+      "name": "Hero · Compared hitbox changes across 25 aerial scripts",
+      "note": "Of 25 actions, 20 had matching context, four had no base counterpart and one changed context. Of 82 aligned coordinate pairs, 68 stayed the same, eight moved together and six changed only on the hitbox side. Runtime meaning is open."
+    },
+    {
+      "at": "2026-12-30T20:08:59.526Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "c4886302592a878997913c109246f6f4b9fca662",
+      "name": "Hero · Tested candidate fighter identity fields",
+      "note": "Each proposed shortcut disagreed with the full fighter handle in 320 of 640 observations. All 32 comparisons preserved the other seat. Two same-state writes and identical X and Y status traces still prevent action identification."
+    },
+    {
+      "at": "2026-12-30T20:08:59.526Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "c4886302592a878997913c109246f6f4b9fca662",
+      "name": "Hero · Linked agent check-ins to the verified task list",
+      "note": "Both leads now get the first task and remaining count per queue. Completed transfers drop off after review. A missing or inconsistent report preserves the original handoff with a warning. Sixteen sync tests passed."
     }
   ]
 }

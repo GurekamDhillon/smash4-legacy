@@ -24,7 +24,10 @@ class ReplayTests(unittest.TestCase):
         meta = dict(revision="abcdef1", build="clang", platform="test", start_memory="0"*16,
                     script="1"*16, start_time="0", frames="3008", system_functions_missing="0")
         meta["from"] = "3000"
-        self.source = dict(scope=profile.PARTIAL, diagnostic=profile.DIAGNOSTIC, task7_accepted=False,
+        heap = patch.dict(verify.os.environ, S4_HEAP_INDEX="0")
+        heap.start()
+        self.addCleanup(heap.stop)
+        self.source = dict(scope=profile.PARTIAL, diagnostic=profile.DIAGNOSTIC, task7_accepted=False, heap_index=False,
                            headless=meta, first_confirmed=3000, last_confirmed=3001, confirmed=2,
                            straight_processes=2, straight_rows_each=8, depth=7, replayed_endpoints=2,
                            predicted_steps=14, differences=0, changed_draws=2,
@@ -47,9 +50,36 @@ class ReplayTests(unittest.TestCase):
                 patch("builtins.print") as printed:
             profile.run(self.args)
         result = json.loads(printed.call_args.args[0])
+        self.assertIs(result["heap_index"], self.source["heap_index"])
+        self.assertIs(child.call_args.kwargs["env"].get("S4_HEAP_INDEX") == "1", result["heap_index"])
         self.assertIs(result["task7_accepted"], False)
         self.assertEqual(result["scope"], self.source["scope"])
         return child.call_args, result
+
+    def test_matching_indexed_probe_only(self):
+        with patch.dict(verify.os.environ, S4_HEAP_INDEX="1"):
+            with patch.object(subprocess, "run") as launch, self.assertRaisesRegex(verify.Failed, "heap_index"):
+                profile.run(self.args)
+            launch.assert_not_called()
+            self.source["heap_index"] = True
+            self.write()
+            self.run_fake(True)
+            self.args.probe_base_files = None
+            self.source["scope"] = "external-unverified"
+            del self.source["diagnostic"]
+            self.write(False)
+            with patch.object(subprocess, "run") as launch, self.assertRaisesRegex(verify.Failed, "S4_HEAP_INDEX=1"):
+                profile.run(self.args)
+            launch.assert_not_called()
+
+    def test_missing_non_boolean_or_mismatched_receipt_never_launches(self):
+        del self.source["heap_index"]
+        for marker in ({}, {"heap_index": 0}, {"heap_index": True}, {"heap_index": "false"}):
+            with self.subTest(marker=marker), patch.dict(self.source, marker), patch.object(subprocess, "run") as launch:
+                self.write()
+                with self.assertRaisesRegex(verify.Failed, "heap_index"):
+                    profile.run(self.args)
+                launch.assert_not_called()
 
     def test_partial_forwarding_and_scope(self):
         child, result = self.run_fake(True)

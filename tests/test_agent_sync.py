@@ -15,6 +15,40 @@ import agent_sync as sync
 
 
 class AgentSyncTests(unittest.TestCase):
+    def test_validated_plan_filters_completed_transfers_and_build_links(self):
+        course = json.loads((Path(__file__).resolve().parents[1] / "tracker/public/course.json").read_text(encoding="utf8"))
+        ids = {c["id"] for stage in course["stages"] for c in stage["checks"]}
+        groups = {k: [] for batches in sync.BUILD.values() for k in batches}
+        groups.update(fighters=["legacy-match", "fighter-fox"], render=["vulkan-output"],
+                      menus=["menu-navigation"], modes=["stage-camera"])
+        later = {k: {phase: [] for phase in sync.LATER} for k in ("Hero", "Seimy")}
+        later["Seimy"]["verify"] = ["platform-regression"]
+        later["Hero"]["approval"] = ["release-approval"]
+        passed = sorted(ids.difference(*groups.values(), *later["Seimy"].values(), *later["Hero"].values()))
+        plan = dict(groups=groups, updated=self.date, passed=passed, later=later)
+        self.data.update(reportOnline=True, workPlan=plan, report=dict(
+            updated=self.date, results={k: dict(state="pass") for k in passed}))
+        result = sync.summarize(self.data, "hero")
+        self.assertEqual(list(result["build_queues"]), ["fighters"])
+        self.assertEqual(result["current"]["hero"]["build"]["fighters"], ["legacy-match", "fighter-fox"])
+        self.assertEqual(result["transfers"]["peace"]["checks"], ["menu-navigation"])
+        self.assertEqual(result["transfers"]["t26"]["checks"], ["stage-camera", "platform-regression"])
+        self.assertIn("fighters (2) legacy-match", result["next_action"])
+        self.assertIn("approval (1) release-approval", result["next_action"])
+        self.assertEqual(result["lanes"]["seimy"]["next_action"], sync.summarize(self.data, "seimy")["next_action"])
+        self.assertNotIn("repeat-match", sync.markdown(result))
+        self.assertEqual(json.loads(json.dumps(result)), result)
+        for change in (dict(reportOnline=False), dict(workPlan=None), dict(workPlan={**plan, "updated": "old"}),
+                       dict(workPlan={**plan, "passed": passed[1:]}),
+                       dict(workPlan={**plan, "groups": {**groups, "fighters": ["fighter-fox", "fighter-fox"]}}),
+                       dict(workPlan={**plan, "groups": {**groups, "menus": ["untrusted action"]}}),
+                       dict(workPlan={**plan, "groups": {**groups, "modes": [], "rollback": ["stage-camera"]}}),
+                       dict(report=dict(updated=self.date, results={}))):
+            fallback = sync.summarize({**self.data, **change}, "hero")
+            self.assertFalse(fallback["current"])
+            self.assertEqual(len(fallback["transfers"]["t26"]["checks"]), 11)
+            self.assertNotIn("untrusted action", sync.markdown(fallback))
+
     def test_build_queues(self):
         seen = set()
         for role, names in (("hero", {"fighters", "rollback", "ports"}),

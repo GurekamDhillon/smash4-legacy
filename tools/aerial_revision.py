@@ -11,6 +11,7 @@ An absent clear in both versions is still a review, never a pass.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import struct
@@ -211,7 +212,9 @@ def audit(base, update, ref, image=None):
             previous = None if dlc else old[side]
             row = compare(previous, new[side])
             if layout:
-                layout.add(actor, previous, new[side])
+                nodes = layout.add(actor, previous, new[side])
+                if nodes is not None:
+                    row["six_word_comparison"] = nodes
                 row["motion_clips"] = dict(update=after[side])
                 if not dlc:
                     row["motion_clips"]["base"] = before[side]
@@ -245,6 +248,13 @@ def audit(base, update, ref, image=None):
         need(markers.counts["bodies"] == layout.counts["incomplete_bodies"]
              == summary["command_coverage"]["incomplete"], "scope drift")
         layout.report["marker_evidence"] = markers.report
+        nodes = [r["six_word_comparison"] for r in rows if "six_word_comparison" in r]
+        layout.report["six_word_comparison"] = dict(
+            bodies=len(nodes), alignment=Counter(n["alignment"] for n in nodes),
+            update=sum((n["update"] for n in nodes), Counter()),
+            aligned_xyz_changes=sum((n["xyz_changes"] for n in nodes if "xyz_changes" in n), Counter()),
+            new_xyz_mismatches=sum((n["new_xyz_mismatches"] for n in nodes if "xyz_changes" in n), Counter()),
+            runtime_verified=False)
         callers = [r for r in rows if "local_call_model" in r["update"]]
         models = [r["update"]["local_call_model"] for r in callers]
         sites = [s for m in models for s in m["sites"]]

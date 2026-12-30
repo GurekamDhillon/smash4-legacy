@@ -13,6 +13,12 @@ diagnostics and rerun the verifier before using them as a benchmark.
 Synthetic runs, `--preview-probe` and standalone heap tests can still
 exercise the index.
 
+Use the same heap setting for `profile_replay.py` as for its verifier
+receipt. The profiler checks the marker before launching. Loopback checks
+share one environment snapshot across the reference and both peers.
+Private checkpoint diagnostics can compare prediction policies with the
+index enabled, but only the default heap qualifies for `--record-progress`.
+
 ## Independent fighter inputs on the full title
 
 Use a clean Release build and an empty, ignored directory under `private/`.

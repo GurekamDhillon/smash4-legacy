@@ -310,11 +310,8 @@ int main() {
                     merge_left ? "coalesce" : "insert", small.warm, large.warm,
                     small.restored, large.restored);
         std::fflush(stdout);
-#ifdef S4_LOCAL_HEAP_TAIL
         CHECK(large.warm <= small.warm + 2);
-#else
-        if (os::free_blocks(heap)) CHECK(large.warm <= small.warm + 2);
-#endif
+        if (!os::free_blocks(heap)) CHECK(large.restored <= small.restored + 2);
     }
     const auto near = clustered_tail(15), miss = clustered_tail(16), far = clustered_tail(256);
     std::printf("clustered tail: 15/16/256 intervening holes %u/%u/%u reads\n", near, miss, far);

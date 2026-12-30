@@ -109,6 +109,36 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             a.link(seq[:2] + seq[3:])
 
+    @staticmethod
+    def node_group(timer=1, bone=3, node=0, hit=0):
+        return [(m.ABS, (timer,)), (a.NODE, (2, bone, 0, 0, node)), (a.REF, (2, 0xffffffff)),
+                (m.ABS, (timer+1,)), (next(iter(m.HITBOX_WIDTHS)), (2, 0, bone, *([0]*8), hit))]
+
+    def test_xyz_changes_with_reused_slots_are_group_local(self):
+        base = sum((self.node_group(i) for i in range(4)), []) + [(m.END, ())]
+        update = (self.node_group(0, hit=1) + self.node_group(1, node=1) +
+                  self.node_group(2, node=1, hit=1) + self.node_group(3) + [(m.END, ())])
+        result = a.compare_nodes(update, base)
+        self.assertEqual(result["alignment"], "aligned")
+        self.assertEqual(result["xyz_changes"], dict(unchanged=1, both=1, node_only=1, hit_only=1))
+        self.assertEqual(result["new_xyz_mismatches"], dict(node_only=1, hit_only=1))
+        self.assertEqual(result["base"]["equal_xyz"], 4)
+        self.assertEqual(result["update"]["different_xyz"], 2)
+        self.assertFalse(result["runtime_verified"])
+        self.assertFalse(a.compare_nodes(update, update)["new_xyz_mismatches"])
+
+    def test_unaligned_or_absent_base_never_compares_coordinates(self):
+        seq = self.node_group() + [(m.END, ())]
+        for old in (None, self.node_group(2), self.node_group(bone=9), self.node_group()+self.node_group(),
+                    [*seq[:2], (a.REF, (1, 0xffffffff)), *seq[3:]],
+                    [*seq[:4], (m.SET[0], (m.SET[1],)), *seq[4:]]):
+            result = a.compare_nodes(seq, old)
+            self.assertEqual(result["alignment"], "update_only" if old is None else "different_context")
+            self.assertNotIn("xyz_changes", result)
+            self.assertFalse(result["runtime_verified"])
+        with self.assertRaisesRegex(ValueError, "different bone"):
+            a.compare_nodes(seq, [*seq[:4], *self.node_group(bone=9)[4:]])
+
     def test_unverified_control_flow(self):
         self.assertEqual(a.group("reflet", [(0xa21bc6ea, (1,)), (m.END, ())]), "other")
         self.assertEqual(a.group("koopa", [(0xfa1bc28a, (2,)), (m.END, ())]), "other")
