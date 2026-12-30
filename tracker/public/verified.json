@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T10:00:25.702Z",
+  "updated": "2026-12-30T10:23:15.177Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -968,28 +968,28 @@
       "proof": "tests/modes/stage_restore.cpp"
     },
     "stage-collision": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "A geometry reader and comparison tests exist. Runtime contact and moving-stage checks remain open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/stage_files.cpp"
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "The selection and restore path loaded 110 installed exports and 185 collision forms with synthetic alternate visuals. All 110 restores matched. No legal list, motion or live match approved. Probed 5,786 nondegenerate segments including 3,776 slopes. One zero-length segment was skipped. Moving references in 168 forms and actual alternate files remain open.",
+      "proof": "tests/modes/stage_contract.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "integration"
     },
     "stage-camera": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Stage files expose camera fields to the comparison model. Live camera behavior still needs to be measured.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/stage_files.cpp"
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "The selection and restore path loaded 110 installed exports and 185 collision forms with synthetic alternate visuals. All 110 restores matched. No legal list, motion or live match approved. Compared 740 boundary traces using controlled camera clamps. Runtime camera motion and real alternate layouts still need review.",
+      "proof": "tests/modes/stage_contract.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "integration"
     },
     "stage-blast-zones": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The geometry tool compares exported boundaries. Runtime blast limits and validation across all forms remain open.",
       "state": "active",
-      "milestone": "fixture",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/presentation/stage_files.cpp"
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "The selection and restore path loaded 110 installed exports and 185 collision forms with synthetic alternate visuals. All 110 restores matched. No legal list, motion or live match approved. Compared 740 synthetic boundary crossings. No live launches or KO frames were measured.",
+      "proof": "tests/modes/stage_contract.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "integration"
     },
     "content-audit": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -1147,11 +1147,11 @@
     },
     "candidate-review": {
       "state": "active",
-      "at": "2026-12-29T10:31:43.741Z",
-      "note": "Full US title verified. The six isolated release-comparison checks passed. Cold and warm paired games against the other PC builds, final release inventory and explicit Hero review are still required.",
-      "proof": "tests/release/test_shootout.py",
-      "revision": "c9cbfd24768649bcfb75ddb1f90dde5da3dc1254",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "One 687-file source ZIP matched the installed upgrade and fresh install. Both US catalog reads agreed, 12 synthetic startup attempts classified correctly and settings survived. Native package, final assets, real game logs and Hero review remain outstanding.",
+      "proof": "tests/release/candidate.py",
+      "revision": "5fd31f4c6c5e54780459b69619e0c9f7ef44cd1a",
+      "milestone": "integration"
     },
     "menu-style": {
       "at": "2026-12-28T02:48:37.954Z",
@@ -2154,11 +2154,11 @@
     },
     "special-moves": {
       "state": "active",
-      "at": "2026-12-28T05:08:53.346Z",
-      "note": "414 of 464 families have a stock body link. Of the remaining 50, 32 lack a body script, six lack a standard animation, five lack unique motion IDs, five have competing rows with scripts and two link to separate weapons. Fighter ownership and live timing remain open.",
-      "revision": "403a1f75f5bb35d597ec9ecfc8200f330a6c2875",
-      "proof": "tools/hero_specials.py",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "ZSS grounded and airborne shot and side-special schedules passed 176 adapter cases with 480 changed seven-frame corrections over 9,312 checked frames. Resolver inputs controlled charge, projectile ownership, lifetime and contact. Live dispatch and the remaining roster are open.",
+      "proof": "tests/game/special_replay.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "integration"
     },
     "air-drift": {
       "state": "active",
@@ -2442,6 +2442,22 @@
       "note": "The new off/on comparison checked synthetic switch and photon edges on a fixed setup. It detected a 2,100 microsecond regression and rejected mixed hardware, actions, revisions and incomplete pairs. Physical measurements remain open.",
       "proof": "tests/devices/test_latency.py",
       "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "fixture"
+    },
+    "legal-stages": {
+      "state": "active",
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "The selection and restore path loaded 110 installed exports and 185 collision forms with synthetic alternate visuals. All 110 restores matched. No legal list, motion or live match approved. Checked 740 start or respawn points and 458 ledge probes against static source geometry. Live contacts, grabbing, spawning and KOs remain open.",
+      "proof": "tests/modes/stage_contract.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "integration"
+    },
+    "video-playback": {
+      "state": "active",
+      "at": "2026-12-30T10:23:15.177Z",
+      "note": "Opening metadata has 987 adjacent timestamp reversals in decode order. A simulated menu tested normal completion and skip with one fresh confirmation each. Both paths matched over 35 replay ticks each. Decoder, sound, real skip and menu return remain unverified.",
+      "proof": "tests/driver/opening_timeline.py",
+      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
       "milestone": "fixture"
     }
   },
@@ -6197,6 +6213,46 @@
       "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
       "name": "Hero · Replay pummels, releases and escapes on both ports",
       "note": "Replayed 174 throw application schedules from 51 fighters and 55 pummel windows through corrected peer inputs. All 1,612 seven-frame rewinds matched across 68,140 confirmed frames. Contact, damage and escape eligibility were controlled. Separate weapon links, variants and live dispatch remain open."
+    },
+    {
+      "at": "2026-12-30T10:23:15.177Z",
+      "id": "candidate-review",
+      "author": "Hero",
+      "source": "d3431954a372360cc1fbc2ce2e1cdfb754ed8568",
+      "name": "Hero · Update build weights and separate six implementation queues",
+      "note": "PR #139 had 72 passes. The same evidence moved from 71.1% to 78.6% solely from reweighting. No verification, approval or team ownership changed. Each lead gets three focused queues through agent sync."
+    },
+    {
+      "at": "2026-12-30T10:23:15.177Z",
+      "id": "candidate-review",
+      "author": "Hero",
+      "source": "5fd31f4c6c5e54780459b69619e0c9f7ef44cd1a",
+      "name": "Hero · Bind upgrade, first run and installed catalog to one source revision",
+      "note": "One 687-file source ZIP matched the installed upgrade and fresh install. Both US catalog reads agreed, 12 synthetic startup attempts classified correctly and settings survived. Native package, final assets, real game logs and Hero review remain outstanding."
+    },
+    {
+      "at": "2026-12-30T10:23:15.177Z",
+      "id": "special-moves",
+      "author": "Hero",
+      "source": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "name": "Hero · Correct special releases, projectiles and interruptions on both ports",
+      "note": "ZSS grounded and airborne shot and side-special schedules passed 176 adapter cases with 480 changed seven-frame corrections over 9,312 checked frames. Resolver inputs controlled charge, projectile ownership, lifetime and contact. Live dispatch and the remaining roster are open."
+    },
+    {
+      "at": "2026-12-30T10:23:15.177Z",
+      "id": "legal-stages",
+      "author": "Hero",
+      "source": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "name": "Hero · Load stage geometry through selection and restore",
+      "note": "The selection and restore path loaded 110 installed exports and 185 collision forms with synthetic alternate visuals. All 110 restores matched. No legal list, motion or live match approved. Rejected 550 one-bit changes at selection and 550 changed catalogs on restore."
+    },
+    {
+      "at": "2026-12-30T10:23:15.177Z",
+      "id": "video-playback",
+      "author": "Hero",
+      "source": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "name": "Hero · Replay opening and skip boundaries using installed movie timing",
+      "note": "Opening metadata has 987 adjacent timestamp reversals in decode order. A simulated menu tested normal completion and skip with one fresh confirmation each. Both paths matched over 35 replay ticks each. Decoder, sound, real skip and menu return remain unverified."
     }
   ]
 }
