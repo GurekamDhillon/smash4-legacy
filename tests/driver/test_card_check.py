@@ -185,6 +185,12 @@ class ReplayAudit(Folder):
         for side in ("one", "two"):
             self.file(side + "/frames.txt", log(3, header=header))
         self.assertEqual(verify(), 0)
+        # Different names must not allow a single image to stand in for two runs.
+        twin = self.at / "two/pictures/2-tv.bmp"
+        twin.unlink()
+        twin.hardlink_to(self.at / "one/pictures/2-tv.bmp")
+        with self.assertRaisesRegex(ValueError, "reused capture file"):
+            verify()
         for side in ("one", "two"):
             self.file(side + "/frames.txt", log(3, header=dict(header, system_functions_missing="1")))
         with self.assertRaisesRegex(ValueError, "missing system"):
