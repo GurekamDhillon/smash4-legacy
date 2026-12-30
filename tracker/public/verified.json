@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T08:38:45.717Z",
+  "updated": "2026-12-30T09:10:25.201Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6077,6 +6077,22 @@
       "source": "c12b10e527628817100f6e5163cceec005f9374a",
       "name": "Hero · Checked the seven corrected frames with Legacy fighter events",
       "note": "Verified marker order and frame identities on both seats. Forward steps and carried redraws stay outside the correction. A failed render can return all nine markers and must still be rejected. Three clean synthetic runs passed. Real title timings remain open."
+    },
+    {
+      "at": "2026-12-30T09:10:25.201Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Checked input changes against archived fighter events",
+      "note": "Compared 2,540 rows and 594 transitions from a partial run. The 224 first-change checks narrow the search. Identifying each player and verifying continuous state after restore still require a new capture."
+    },
+    {
+      "at": "2026-12-30T09:10:25.201Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "79f48da9d31b38de946933dfa3e22c4d5d23bc24",
+      "name": "Hero · Added extracted game support to both launch tools",
+      "note": "The play and renderer checks now accept a validated base and update folder. The launcher can also find the peer build runner. The installed layout was accepted and 117 regression tests passed. A fresh install and full match still need verification."
     }
   ]
 }
