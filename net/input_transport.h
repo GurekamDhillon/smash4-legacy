@@ -158,12 +158,17 @@ class InputTransport {
   uint32_t remote_checksum() const { return remote_checksum_; }
   bool has_ping() const { return has_ping_; }
   uint32_t ping_us() const { return ping_us_; }
-  // Late controller read: how long before `now_us` the remote pad for `frame` arrived, taken from the
-  // newest frame received and the frame rate the pads are sent at (negative: still on its way).
-  // False before any remote frame has arrived.
+  // Late controller read: report the actual first arrival for a recent
+  // confirmed pad. Only extrapolate pads still in flight. No estimate
+  // for a retired receipt or a clock that moved backwards.
   bool remote_early_us(int32_t frame, uint64_t now_us, int64_t* early_us) const {
-    if (newest_remote_seen_ <= 0 || newest_remote_us_ == 0) return false;
-    *early_us = (int64_t)now_us - (int64_t)newest_remote_us_ + (int64_t)frame_us_ * ((int64_t)newest_remote_seen_ - frame);
+    if (!early_us || frame < 1 || frame >= kGameFrameSpan || !remote_latest_ ||
+        remote_latest_ - frame >= kArrivalHistory) return false;
+    const bool known = frame <= remote_latest_;
+    const uint64_t received = known ? arrived_[frame % kArrivalHistory] : last_progress_us_;
+    if (now_us < received || now_us - received > INT64_MAX) return false;
+    *early_us = int64_t(now_us - received);
+    if (!known) *early_us -= int64_t(frame_us_) * (frame - remote_latest_);
     return true;
   }
   // How far this side's frame clock runs ahead of the peer's, in microseconds (negative: behind).
@@ -184,7 +189,10 @@ class InputTransport {
   int32_t base_ = 0;
   int32_t local_latest_ = 0, remote_latest_ = 0, peer_ack_ = 0, floor_ = 0;
   int32_t newest_remote_seen_ = 0;
-  uint64_t newest_remote_us_ = 0;   // when it arrived
+  // One rollback window, maximum delay and the current pad. Accepted
+  // remote frames are contiguous. Only fresh frames populate this ring.
+  static constexpr int kArrivalHistory = kRollbackHorizon + kMaxInputDelay + 1;
+  uint64_t arrived_[kArrivalHistory]{};
   int32_t checksum_frame_ = 0, remote_checksum_frame_ = 0;
   uint32_t checksum_ = 0, remote_checksum_ = 0;
   uint32_t remote_commit_stamp_ = 0; // sender's clock for heartbeats at the same pad frame
