@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T10:23:15.177Z",
+  "updated": "2026-12-30T11:04:16.450Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2414,11 +2414,11 @@
     },
     "platform-regression": {
       "state": "active",
-      "at": "2026-12-29T04:41:05.439Z",
-      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "at": "2026-12-30T11:04:16.450Z",
+      "note": "Windows and Linux x86-64 ran the same synthetic guest at 940ce9c with Clang 23 and 20. Eight fresh runs covered neutral and exchanged inputs. All 1,200 repeat comparisons and 600 cross-system frames agreed. Full private regressions, real title runs and the other platforms remain open.",
       "proof": "tests/release/platform_fixture.py",
-      "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit.",
-      "milestone": "fixture"
+      "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "milestone": "integration"
     },
     "clean-install": {
       "state": "active",
@@ -2458,6 +2458,14 @@
       "note": "Opening metadata has 987 adjacent timestamp reversals in decode order. A simulated menu tested normal completion and skip with one fresh confirmation each. Both paths matched over 35 replay ticks each. Decoder, sound, real skip and menu return remain unverified.",
       "proof": "tests/driver/opening_timeline.py",
       "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
+      "milestone": "fixture"
+    },
+    "linux": {
+      "state": "active",
+      "at": "2026-12-30T11:04:16.450Z",
+      "note": "Linux x86-64 under WSL built and ran the corrected host. All 43 Linux and 46 Windows scheduler checks passed after the fix. Four 300-frame synthetic Linux runs matched in pairs. Native Linux hardware, controllers, graphics, audio and local and network matches remain open.",
+      "proof": "tests/release/platform_fixture.py",
+      "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
       "milestone": "fixture"
     }
   },
@@ -6253,6 +6261,54 @@
       "source": "f74d16955e2e488bd1b357681079313d9e2c245f",
       "name": "Hero · Replay opening and skip boundaries using installed movie timing",
       "note": "Opening metadata has 987 adjacent timestamp reversals in decode order. A simulated menu tested normal completion and skip with one fresh confirmation each. Both paths matched over 35 replay ticks each. Decoder, sound, real skip and menu return remain unverified."
+    },
+    {
+      "at": "2026-12-30T11:00:42.969Z",
+      "id": "rewind-windows",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Restore a suspended thread after its stack was reused",
+      "note": "All 46 Windows scheduler checks passed. A replacement wrote to the same stack location. Reloading the earlier snapshot resumed the original thread and recovered its saved value. This checks restore correctness, not match timing."
+    },
+    {
+      "at": "2026-12-30T11:00:42.969Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Reject the wrong input script or diagnostic build",
+      "note": "Both native synthetic profiles wrote the expected controller identifier over 60 frames. The launcher also checks the selected diagnostic executable, image and logged revision. 30 profile and outfit checks passed. No full-title startup or match accepted here."
+    },
+    {
+      "at": "2026-12-30T11:00:42.969Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Cross-check the route from fighter status to a player entry",
+      "note": "Two independent paths in the installed image agreed on the fighter entry lookup. The reader checked 640 synthetic owner snapshots and withheld ambiguous assignments. Live inputs, fighter actions and seat identity still need a title run."
+    },
+    {
+      "at": "2026-12-30T11:00:42.969Z",
+      "id": "linux",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Fix the Linux headless build",
+      "note": "Fixed the POSIX sync naming collision and linked the native Linux x86-64 headless target with Clang 20 under WSL against the synthetic guest. Both header orders compiled. No Linux hardware, render, controller, sound, match or online approval."
+    },
+    {
+      "at": "2026-12-30T11:04:16.450Z",
+      "id": "linux",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Run the Linux host and repeat the Windows restore tests",
+      "note": "Linux x86-64 under WSL built and ran the corrected host. All 43 Linux and 46 Windows scheduler checks passed after the fix. Four 300-frame synthetic Linux runs matched in pairs. Native Linux hardware, controllers, graphics, audio and local and network matches remain open."
+    },
+    {
+      "at": "2026-12-30T11:04:16.450Z",
+      "id": "platform-regression",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Compare Windows and Linux frames using the same source",
+      "note": "Windows and Linux x86-64 ran the same synthetic guest at 940ce9c with Clang 23 and 20. Eight fresh runs covered neutral and exchanged inputs. All 1,200 repeat comparisons and 600 cross-system frames agreed. Full private regressions, real title runs and the other platforms remain open."
     }
   ]
 }

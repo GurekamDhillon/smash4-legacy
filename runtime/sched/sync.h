@@ -3,7 +3,8 @@
 #pragma once
 #include "scheduler.h"
 
-namespace sync {
+// Global sync is a POSIX function declared by unistd.h, including via <atomic>.
+namespace guest_sync {
 void mutex_init(uint32_t m);
 void mutex_lock(uint32_t m);                  // the same thread may lock it again
 bool mutex_try(uint32_t m);
@@ -28,4 +29,4 @@ struct Message { uint32_t v[4]; };
 void queue_init(uint32_t q, uint32_t messages, uint32_t size);
 bool queue_send(uint32_t q, const Message& message, bool block, bool urgent);
 bool queue_receive(uint32_t q, Message& message, bool block);
-}  // namespace sync
+}  // namespace guest_sync

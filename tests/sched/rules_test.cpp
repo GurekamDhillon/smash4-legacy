@@ -85,6 +85,40 @@ int main() {
   thread([](uint32_t) { sleep(MS); say('c'); }, 0, 10, 1);
   run(6 * MS);
   expect_trace("replay and reuse second slot", "babaca");
+
+  // Save an already-running Ready fiber while it is suspended. A new entry
+  // then overwrites the same slot, including the local used after resume.
+  begin();
+  thread([](uint32_t) {}, 0, 10, 1, false);  // keep the first slot occupied
+  static uintptr_t marker_address;
+  const auto pause_with_marker = [](uint32_t arg) {
+    volatile char marker = (char)arg;
+    marker_address = (uintptr_t)&marker;
+    say(marker);
+    suspend(self().handle);
+    say(marker);
+  };
+  const auto saved = thread(pause_with_marker, 'a', 10, 1);
+  run(MS);
+  const auto address = marker_address;
+  const auto* slot = &sched::state().threads[1];
+  const auto entry = slot->entry;
+  expect("saved second slot suspended and ready",
+         find(saved) == slot && slot->status == Status::Ready && slot->suspended == 1);
+  state::save(1);
+  detach(saved);
+  cancel(saved);
+  const auto replacement = thread(pause_with_marker, 'b', 10, 1);
+  run(2 * MS);
+  expect("different entry reused same stack location",
+         find(replacement) == slot && slot->entry != entry && address && marker_address == address);
+  expect_trace("replacement suspended over saved marker", "ab");
+  expect("restore overwritten ready stack", state::load(1) && !find(replacement) &&
+         find(saved) == slot && slot->entry == entry && slot->status == Status::Ready && slot->suspended == 1);
+  expect("resume original suspended fiber", resume(saved) == 1);
+  run(2 * MS);
+  expect_trace("restored original stack local", "aba");
+
   begin();
   expect("stack address stable across restart", bottom == host_stack_top(0) - HOST_STACK);
 #ifdef _WIN32
@@ -124,51 +158,51 @@ int main() {
   run(100 * MS); expect_trace("equals do not interrupt each other, important ones do", "abc");
 
   begin();                                         // mutex: recursion, order, fairness
-  thread([](uint32_t) { sync::mutex_init(OBJ); sync::mutex_lock(OBJ); sync::mutex_lock(OBJ); say('1'); sleep(MS); sync::mutex_unlock(OBJ); sleep(MS); say('2'); sync::mutex_unlock(OBJ); say('5'); }, 0, 15, 1);
-  thread([](uint32_t) { sleep(10); say(sync::mutex_try(OBJ) ? 'x' : 'n'); sync::mutex_lock(OBJ); say('4'); sync::mutex_unlock(OBJ); }, 0, 12, 1);
-  thread([](uint32_t) { sleep(20); sync::mutex_lock(OBJ); say('3'); sync::mutex_unlock(OBJ); }, 0, 4, 1);
+  thread([](uint32_t) { guest_sync::mutex_init(OBJ); guest_sync::mutex_lock(OBJ); guest_sync::mutex_lock(OBJ); say('1'); sleep(MS); guest_sync::mutex_unlock(OBJ); sleep(MS); say('2'); guest_sync::mutex_unlock(OBJ); say('5'); }, 0, 15, 1);
+  thread([](uint32_t) { sleep(10); say(guest_sync::mutex_try(OBJ) ? 'x' : 'n'); guest_sync::mutex_lock(OBJ); say('4'); guest_sync::mutex_unlock(OBJ); }, 0, 12, 1);
+  thread([](uint32_t) { sleep(20); guest_sync::mutex_lock(OBJ); say('3'); guest_sync::mutex_unlock(OBJ); }, 0, 4, 1);
   run(20 * MS); expect_trace("a mutex locks twice and goes to the most important", "1n2345");
 
   begin();                                         // priority inheritance
-  other = thread([](uint32_t) { sync::mutex_init(OBJ); sync::mutex_lock(OBJ); say('l'); for (int i = 0; i < 20000; ++i) ppc::backedge(self().c); say(self().priority == 2 ? 'r' : 'x'); sync::mutex_unlock(OBJ); say(self().priority == 25 ? 'e' : 'x'); }, 0, 25, 1);
-  thread([](uint32_t) { sleep(1000); sync::mutex_lock(OBJ); say('H'); sync::mutex_unlock(OBJ); }, 0, 2, 1);
+  other = thread([](uint32_t) { guest_sync::mutex_init(OBJ); guest_sync::mutex_lock(OBJ); say('l'); for (int i = 0; i < 20000; ++i) ppc::backedge(self().c); say(self().priority == 2 ? 'r' : 'x'); guest_sync::mutex_unlock(OBJ); say(self().priority == 25 ? 'e' : 'x'); }, 0, 25, 1);
+  thread([](uint32_t) { sleep(1000); guest_sync::mutex_lock(OBJ); say('H'); guest_sync::mutex_unlock(OBJ); }, 0, 2, 1);
   thread([](uint32_t) { sleep(2000); say('m'); }, 0, 10, 1);
   run(50 * MS); expect_trace("the holder of a lock is as important as who waits for it", "lrHme");
 
   begin();                                         // events
-  sync::event_init(OBJ, false, true);
-  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
-  thread([](uint32_t) { sync::event_signal(OBJ); say('1'); sleep(100); sync::event_signal(OBJ); sync::event_signal(OBJ); say(sync::event_wait(OBJ, 0) ? 'y' : 'x'); say(sync::event_wait(OBJ, 0) ? 'x' : 'n'); }, 0, 20, 2);
+  guest_sync::event_init(OBJ, false, true);
+  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { guest_sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
+  thread([](uint32_t) { guest_sync::event_signal(OBJ); say('1'); sleep(100); guest_sync::event_signal(OBJ); guest_sync::event_signal(OBJ); say(guest_sync::event_wait(OBJ, 0) ? 'y' : 'x'); say(guest_sync::event_wait(OBJ, 0) ? 'x' : 'n'); }, 0, 20, 2);
   run(MS); expect_trace("an automatic event lets one through", "1aynb");
 
   begin();
-  sync::event_init(OBJ, false, false);
-  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
-  thread([](uint32_t) { sync::event_signal(OBJ); say(sync::event_wait(OBJ) ? 'y' : 'x'); sync::event_reset(OBJ); say(sync::event_wait(OBJ, 10) ? 'x' : 't'); }, 0, 20, 1);
+  guest_sync::event_init(OBJ, false, false);
+  for (uint32_t i = 0; i < 2; ++i) thread([](uint32_t a) { guest_sync::event_wait(OBJ); say((char)a); }, 'a' + i, 10, 1);
+  thread([](uint32_t) { guest_sync::event_signal(OBJ); say(guest_sync::event_wait(OBJ) ? 'y' : 'x'); guest_sync::event_reset(OBJ); say(guest_sync::event_wait(OBJ, 10) ? 'x' : 't'); }, 0, 20, 1);
   run(MS); expect_trace("a manual event lets everyone through until reset", "abyt");
 
   begin();                                         // semaphore
-  sync::semaphore_init(OBJ, 1);
-  thread([](uint32_t) { for (int i = 0; i < 3; ++i) { sync::semaphore_wait(OBJ); say('w'); } }, 0, 10, 1);
-  thread([](uint32_t) { say('1'); sync::semaphore_signal(OBJ); say('2'); sync::semaphore_signal(OBJ); say('3'); }, 0, 20, 1);
+  guest_sync::semaphore_init(OBJ, 1);
+  thread([](uint32_t) { for (int i = 0; i < 3; ++i) { guest_sync::semaphore_wait(OBJ); say('w'); } }, 0, 10, 1);
+  thread([](uint32_t) { say('1'); guest_sync::semaphore_signal(OBJ); say('2'); guest_sync::semaphore_signal(OBJ); say('3'); }, 0, 20, 1);
   run(MS); expect_trace("a semaphore counts", "w1w2w3");
 
   begin();                                         // message queue of 2: a full one blocks, urgent goes first
-  sync::queue_init(OBJ, OBJ + 0x100, 2);
-  thread([](uint32_t) { for (uint32_t i = 'a'; i < 'd'; ++i) sync::queue_send(OBJ, {{i, 0, 0, 0}}, true, false); say('.'); say(sync::queue_send(OBJ, {{'z', 0, 0, 0}}, false, false) ? 'x' : 'f'); }, 0, 10, 1);
-  thread([](uint32_t) { sync::Message m; sync::queue_receive(OBJ, m, true); say((char)m.v[0]); sync::queue_receive(OBJ, m, true); say((char)m.v[0]); sync::queue_send(OBJ, {{'u', 0, 0, 0}}, true, true);
-    while (sync::queue_receive(OBJ, m, false)) say((char)m.v[0]); }, 0, 20, 1);
+  guest_sync::queue_init(OBJ, OBJ + 0x100, 2);
+  thread([](uint32_t) { for (uint32_t i = 'a'; i < 'd'; ++i) guest_sync::queue_send(OBJ, {{i, 0, 0, 0}}, true, false); say('.'); say(guest_sync::queue_send(OBJ, {{'z', 0, 0, 0}}, false, false) ? 'x' : 'f'); }, 0, 10, 1);
+  thread([](uint32_t) { guest_sync::Message m; guest_sync::queue_receive(OBJ, m, true); say((char)m.v[0]); guest_sync::queue_receive(OBJ, m, true); say((char)m.v[0]); guest_sync::queue_send(OBJ, {{'u', 0, 0, 0}}, true, true);
+    while (guest_sync::queue_receive(OBJ, m, false)) say((char)m.v[0]); }, 0, 20, 1);
   run(MS); expect_trace("a message queue blocks when full and keeps order", ".fabuc");
 
   begin();                                         // condition variable
-  sync::mutex_init(OBJ); sync::cond_init(OBJ + 0x40);
-  thread([](uint32_t) { sync::mutex_lock(OBJ); say('1'); sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); sync::mutex_unlock(OBJ); }, 0, 10, 1);
-  thread([](uint32_t) { sync::mutex_lock(OBJ); say('2'); sync::cond_signal(OBJ + 0x40); say('3'); sync::mutex_unlock(OBJ); }, 0, 5, 1);
+  guest_sync::mutex_init(OBJ); guest_sync::cond_init(OBJ + 0x40);
+  thread([](uint32_t) { guest_sync::mutex_lock(OBJ); say('1'); guest_sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); guest_sync::mutex_unlock(OBJ); }, 0, 10, 1);
+  thread([](uint32_t) { guest_sync::mutex_lock(OBJ); say('2'); guest_sync::cond_signal(OBJ + 0x40); say('3'); guest_sync::mutex_unlock(OBJ); }, 0, 5, 1);
   run(MS); expect_trace("a condition signalled too early is not kept", "231");
   begin();
-  sync::mutex_init(OBJ); sync::cond_init(OBJ + 0x40);
-  thread([](uint32_t) { sync::mutex_lock(OBJ); say('1'); sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); sync::mutex_unlock(OBJ); }, 0, 5, 1);
-  thread([](uint32_t) { sync::mutex_lock(OBJ); say('2'); sync::cond_signal(OBJ + 0x40); say('3'); sync::mutex_unlock(OBJ); }, 0, 10, 1);
+  guest_sync::mutex_init(OBJ); guest_sync::cond_init(OBJ + 0x40);
+  thread([](uint32_t) { guest_sync::mutex_lock(OBJ); say('1'); guest_sync::cond_wait(OBJ + 0x40, OBJ); say('4'); say(ppc::ld32(self().c, ppc::g_memory, OBJ + 0x1C) == self().handle ? 'o' : 'x'); guest_sync::mutex_unlock(OBJ); }, 0, 5, 1);
+  thread([](uint32_t) { guest_sync::mutex_lock(OBJ); say('2'); guest_sync::cond_signal(OBJ + 0x40); say('3'); guest_sync::mutex_unlock(OBJ); }, 0, 10, 1);
   run(MS); expect_trace("a condition gives the lock back", "1234o");
 
   begin();                                         // join, exit value, suspend, cancel

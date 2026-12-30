@@ -212,11 +212,11 @@ static int32_t error_code(int r) {
   }
 }
 template <typename F> static int command(uint32_t client, uint64_t ticks, F f) {
-  sync::mutex_lock(DRIVE);
+  guest_sync::mutex_lock(DRIVE);
   sched::sleep(ticks);
   const int r = f();                                     // text lives only in here: see the rule in scheduler.h
   if (client) wr32(inner(client) + CL_ERROR, (uint32_t)error_code(r));
-  sync::mutex_unlock(DRIVE);
+  guest_sync::mutex_unlock(DRIVE);
   return r;
 }
 static int noted(const char* what, const std::string& path, int r) { if (r < 0 && r != END && file_note) file_note(what, path.c_str(), r); return r; }
@@ -380,7 +380,7 @@ OS(file_loop) {
     wr32(b + B_RESULT + 0x24, (uint32_t)r);
     const uint32_t f = rd32(b + B_RESULT), param = rd32(b + B_RESULT + 4), q = rd32(b + B_RESULT + 8);
     if (f) { c.r[6] = param; call_guest(c, f, a[0], a[1], (uint32_t)r); }
-    else { sync::Message m; for (int i = 0; i < 4; ++i) m.v[i] = rd32(b + B_RESULT + 0x0C + i * 4); sync::queue_send(q, m, true, false); }
+    else { guest_sync::Message m; for (int i = 0; i < 4; ++i) m.v[i] = rd32(b + B_RESULT + 0x0C + i * 4); guest_sync::queue_send(q, m, true, false); }
   }
 }
 
@@ -443,7 +443,7 @@ OS(SAVEGetSharedSaveDataPath) { other_title(c, "/vol/storage_mlc01/usr/save/%08x
 
 void init_files(Context& c) {
   fill(c, FS_STATE, 0, 0x1000 + MAX_HANDLES * HANDLE_STEP);
-  sync::mutex_init(DRIVE);
+  guest_sync::mutex_init(DRIVE);
   disk::format(c);
   if (!make_thread(c, FILE_THREAD, native(file_loop), 0, 0, STACKS + 7 * STACK_STEP, 0x10000, -1, 2)) stop(c, "no room for the file thread");
   sched::resume(FILE_THREAD);

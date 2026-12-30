@@ -28,21 +28,21 @@ SYS(s_end_thread) { sched::exit(c.r[3]); }
 SYS(s_wait_frame) { sched::wait(FRAME_KEY); }
 SYS(s_sleep_ticks) { sched::sleep(c.r[3]); }
 SYS(s_my_core) { c.r[3] = c.core; }
-SYS(s_init_lock) { sync::mutex_init(c.r[3]); }
-SYS(s_lock) { sync::mutex_lock(c.r[3]); }
-SYS(s_unlock) { sync::mutex_unlock(c.r[3]); }
-SYS(s_init_queue) { sync::queue_init(c.r[3], c.r[4], c.r[5]); }
-SYS(s_send) { sync::queue_send(c.r[3], {{c.r[4], c.r[5], 0, 0}}, true, false); }
-SYS(s_receive) { const uint32_t out = c.r[4]; sync::Message m; sync::queue_receive(c.r[3], m, true); ppc::st32(c, ppc::g_memory, out, m.v[1]); c.r[3] = m.v[0]; }
-SYS(s_init_sem) { sync::semaphore_init(c.r[3], (int32_t)c.r[4]); }
-SYS(s_sem_wait) { sync::semaphore_wait(c.r[3]); }
-SYS(s_sem_signal) { sync::semaphore_signal(c.r[3]); }
-SYS(s_init_event) { sync::event_init(c.r[3], false, c.r[4]); }
-SYS(s_signal) { sync::event_signal(c.r[3]); }
-SYS(s_wait_event) { c.r[3] = sync::event_wait(c.r[3], c.r[4]); }
-SYS(s_init_cond) { sync::cond_init(c.r[3]); }
-SYS(s_cond_wait) { sync::cond_wait(c.r[3], c.r[4]); }
-SYS(s_cond_signal) { sync::cond_signal(c.r[3]); }
+SYS(s_init_lock) { guest_sync::mutex_init(c.r[3]); }
+SYS(s_lock) { guest_sync::mutex_lock(c.r[3]); }
+SYS(s_unlock) { guest_sync::mutex_unlock(c.r[3]); }
+SYS(s_init_queue) { guest_sync::queue_init(c.r[3], c.r[4], c.r[5]); }
+SYS(s_send) { guest_sync::queue_send(c.r[3], {{c.r[4], c.r[5], 0, 0}}, true, false); }
+SYS(s_receive) { const uint32_t out = c.r[4]; guest_sync::Message m; guest_sync::queue_receive(c.r[3], m, true); ppc::st32(c, ppc::g_memory, out, m.v[1]); c.r[3] = m.v[0]; }
+SYS(s_init_sem) { guest_sync::semaphore_init(c.r[3], (int32_t)c.r[4]); }
+SYS(s_sem_wait) { guest_sync::semaphore_wait(c.r[3]); }
+SYS(s_sem_signal) { guest_sync::semaphore_signal(c.r[3]); }
+SYS(s_init_event) { guest_sync::event_init(c.r[3], false, c.r[4]); }
+SYS(s_signal) { guest_sync::event_signal(c.r[3]); }
+SYS(s_wait_event) { c.r[3] = guest_sync::event_wait(c.r[3], c.r[4]); }
+SYS(s_init_cond) { guest_sync::cond_init(c.r[3]); }
+SYS(s_cond_wait) { guest_sync::cond_wait(c.r[3], c.r[4]); }
+SYS(s_cond_signal) { guest_sync::cond_signal(c.r[3]); }
 static const struct { const char* name; ppc::Fn fn; } system_calls[] = {
 #define S(n) {#n, s_##n}
   S(make_thread), S(join_thread), S(end_thread), S(wait_frame), S(sleep_ticks), S(my_core), S(init_lock), S(lock), S(unlock), S(init_queue), S(send),

@@ -96,38 +96,38 @@ OS(OSRestoreInterrupts) { const bool was = !sched::lock_core(!arg(c, 0)); ret(c,
 OS(__gh_set_errno) { wr32(self_thread() + T_ERRNO, arg(c, 0)); }
 
 // ---- locks ----
-OS(OSInitMutex) { sync::mutex_init(arg(c, 0)); }
-OS(OSLockMutex) { sync::mutex_lock(arg(c, 0)); }
-OS(OSTryLockMutex) { ret(c, sync::mutex_try(arg(c, 0))); }
-OS(OSUnlockMutex) { sync::mutex_unlock(arg(c, 0)); }
+OS(OSInitMutex) { guest_sync::mutex_init(arg(c, 0)); }
+OS(OSLockMutex) { guest_sync::mutex_lock(arg(c, 0)); }
+OS(OSTryLockMutex) { ret(c, guest_sync::mutex_try(arg(c, 0))); }
+OS(OSUnlockMutex) { guest_sync::mutex_unlock(arg(c, 0)); }
 // Fast mutexes keep owner and count at the same places as the others
-OS(OSFastMutex_Init) { const uint32_t m = arg(c, 0), name = arg(c, 1); sync::mutex_init(m); wr32(m, 0x664D7458); wr32(m + 4, name); }
-OS(OSInitCond) { sync::cond_init(arg(c, 0)); }
-OS(OSWaitCond) { sync::cond_wait(arg(c, 0), arg(c, 1)); }
-OS(OSSignalCond) { sync::cond_signal(arg(c, 0)); }
-OS(OSInitEvent) { sync::event_init(arg(c, 0), arg(c, 1), arg(c, 2)); }
-OS(OSInitEventEx) { const uint32_t e = arg(c, 0), name = arg(c, 3); sync::event_init(e, arg(c, 1), arg(c, 2)); wr32(e + 4, name); }
-OS(OSSignalEvent) { sync::event_signal(arg(c, 0)); }
-OS(OSSignalEventAll) { sync::event_signal_all(arg(c, 0)); }
-OS(OSResetEvent) { sync::event_reset(arg(c, 0)); }
-OS(OSWaitEvent) { sync::event_wait(arg(c, 0)); }
+OS(OSFastMutex_Init) { const uint32_t m = arg(c, 0), name = arg(c, 1); guest_sync::mutex_init(m); wr32(m, 0x664D7458); wr32(m + 4, name); }
+OS(OSInitCond) { guest_sync::cond_init(arg(c, 0)); }
+OS(OSWaitCond) { guest_sync::cond_wait(arg(c, 0), arg(c, 1)); }
+OS(OSSignalCond) { guest_sync::cond_signal(arg(c, 0)); }
+OS(OSInitEvent) { guest_sync::event_init(arg(c, 0), arg(c, 1), arg(c, 2)); }
+OS(OSInitEventEx) { const uint32_t e = arg(c, 0), name = arg(c, 3); guest_sync::event_init(e, arg(c, 1), arg(c, 2)); wr32(e + 4, name); }
+OS(OSSignalEvent) { guest_sync::event_signal(arg(c, 0)); }
+OS(OSSignalEventAll) { guest_sync::event_signal_all(arg(c, 0)); }
+OS(OSResetEvent) { guest_sync::event_reset(arg(c, 0)); }
+OS(OSWaitEvent) { guest_sync::event_wait(arg(c, 0)); }
 OS(OSWaitEventWithTimeout) {
   const uint64_t ns = arg64(c, 2);                       // nanoseconds, unlike the rest
   const uint64_t ticks = ns > ~0ull / 1989 ? sched::NEVER : ns * 1989 / 32000;   // 62.15625 ticks per microsecond
-  ret(c, sync::event_wait(arg(c, 0), ns && !ticks ? 1 : ticks));
+  ret(c, guest_sync::event_wait(arg(c, 0), ns && !ticks ? 1 : ticks));
 }
-OS(OSInitSemaphore) { sync::semaphore_init(arg(c, 0), (int32_t)arg(c, 1)); }
-OS(OSWaitSemaphore) { ret(c, (uint32_t)sync::semaphore_wait(arg(c, 0))); }
-OS(OSSignalSemaphore) { ret(c, (uint32_t)sync::semaphore_signal(arg(c, 0))); }
-OS(OSInitMessageQueue) { sync::queue_init(arg(c, 0), arg(c, 1), arg(c, 2)); }
+OS(OSInitSemaphore) { guest_sync::semaphore_init(arg(c, 0), (int32_t)arg(c, 1)); }
+OS(OSWaitSemaphore) { ret(c, (uint32_t)guest_sync::semaphore_wait(arg(c, 0))); }
+OS(OSSignalSemaphore) { ret(c, (uint32_t)guest_sync::semaphore_signal(arg(c, 0))); }
+OS(OSInitMessageQueue) { guest_sync::queue_init(arg(c, 0), arg(c, 1), arg(c, 2)); }
 OS(OSSendMessage) {
-  const uint32_t from = arg(c, 1), flags = arg(c, 2); sync::Message m;
+  const uint32_t from = arg(c, 1), flags = arg(c, 2); guest_sync::Message m;
   for (int i = 0; i < 4; ++i) m.v[i] = rd32(from + i * 4);
-  ret(c, sync::queue_send(arg(c, 0), m, flags & 1, flags & 2));
+  ret(c, guest_sync::queue_send(arg(c, 0), m, flags & 1, flags & 2));
 }
 OS(OSReceiveMessage) {
-  const uint32_t to = arg(c, 1); sync::Message m;
-  const bool ok = sync::queue_receive(arg(c, 0), m, arg(c, 2) & 1);
+  const uint32_t to = arg(c, 1); guest_sync::Message m;
+  const bool ok = guest_sync::queue_receive(arg(c, 0), m, arg(c, 2) & 1);
   if (ok) for (int i = 0; i < 4; ++i) wr32(to + i * 4, m.v[i]);
   ret(c, ok);
 }
@@ -148,14 +148,14 @@ OS(OSReleaseSpinLock) {
 // The C library's own locks
 OS(__ghs_flock_ptr) { ret(c, FILE_LOCK_IDS + (arg(c, 0) - variable("_iob")) / 16 * 4); }
 static uint32_t file_lock(Context& c) { if (arg(c, 0) >= 100) stop(c, "no such file lock"); return FILE_LOCKS + arg(c, 0) * 0x30; }
-OS(__ghs_flock_file) { sync::mutex_lock(file_lock(c)); }
-OS(__ghs_funlock_file) { sync::mutex_unlock(file_lock(c)); }
-OS(__ghs_flock_destroy) { sync::mutex_init(file_lock(c)); }
-OS(__ghsLock) { (void)c; sync::mutex_lock(GHS_LOCK); }
-OS(__ghsUnlock) { (void)c; sync::mutex_unlock(GHS_LOCK); }
+OS(__ghs_flock_file) { guest_sync::mutex_lock(file_lock(c)); }
+OS(__ghs_funlock_file) { guest_sync::mutex_unlock(file_lock(c)); }
+OS(__ghs_flock_destroy) { guest_sync::mutex_init(file_lock(c)); }
+OS(__ghsLock) { (void)c; guest_sync::mutex_lock(GHS_LOCK); }
+OS(__ghsUnlock) { (void)c; guest_sync::mutex_unlock(GHS_LOCK); }
 // The C++ runtime still needs locks after the application replaces MEM2's
 // default heap. Keep the mutexes and their allocation state in the OS image.
-// A free slot has tag zero. sync::mutex_init sets a live mutex's tag.
+// A free slot has tag zero. guest_sync::mutex_init sets a live mutex's tag.
 constexpr uint32_t MTX_BASE = OS_AREA + 0x8000, MTX_STEP = 0x40;
 static_assert(MTX_BASE >= FILE_LOCK_IDS + 100 * 4 && MTX_BASE + 512 * MTX_STEP == FS_STATE);
 static uint32_t library_mutex(Context& c, bool allow_empty = false) {
@@ -167,7 +167,7 @@ static uint32_t library_mutex(Context& c, bool allow_empty = false) {
 }
 OS(__ghs_mtx_init) {
   for (uint32_t m = MTX_BASE; m < FS_STATE; m += MTX_STEP) if (!rd32(m)) {
-    sync::mutex_init(m); wr32(arg(c, 0), m); return;
+    guest_sync::mutex_init(m); wr32(arg(c, 0), m); return;
   }
   stop(c, "all 512 C library mutexes in use");
 }
@@ -177,8 +177,8 @@ OS(__ghs_mtx_dst) {
     fill(c, m, 0, MTX_STEP); wr32(arg(c, 0), 0);
   }
 }
-OS(__ghs_mtx_lock) { sync::mutex_lock(library_mutex(c)); }
-OS(__ghs_mtx_unlock) { sync::mutex_unlock(library_mutex(c)); }
+OS(__ghs_mtx_lock) { guest_sync::mutex_lock(library_mutex(c)); }
+OS(__ghs_mtx_unlock) { guest_sync::mutex_unlock(library_mutex(c)); }
 
 // ---- 64-bit atomics: nothing can interrupt one of our functions ----
 OS(OSGetAtomic64) { ret64(c, rd64(arg(c, 0))); }
@@ -281,9 +281,9 @@ OS(OSGetAlarmUserData) { ret(c, rd32(arg(c, 0) + A_USER)); }
 
 void init_threads(Context& c) {
   sched::on_finish = finished_thread;
-  sync::mutex_init(GHS_LOCK);
+  guest_sync::mutex_init(GHS_LOCK);
   fill(c, MTX_BASE, 0, FS_STATE - MTX_BASE);
-  for (uint32_t i = 0; i < 100; ++i) { sync::mutex_init(FILE_LOCKS + i * 0x30); wr32(FILE_LOCK_IDS + i * 4, i); }
+  for (uint32_t i = 0; i < 100; ++i) { guest_sync::mutex_init(FILE_LOCKS + i * 0x30); wr32(FILE_LOCK_IDS + i * 4, i); }
   for (uint32_t k = 0; k < 3; ++k) {
     const uint32_t t = ALARM_THREADS + k * THREAD_STEP;
     make_thread(c, t, native(alarm_loop), k, 0, STACKS + (4 + k) * STACK_STEP, 0x10000, -1, 1u << k);
