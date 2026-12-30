@@ -27,6 +27,7 @@ inputs, hitboxes, collision, ledges, camera limits, trails and frame rate.
 |---|---|
 | Practice starts | `practice.open(training, host, competitive, descriptor.profile)` after `Training::start` |
 | Every display frame | `practice.frame(pads, tech_now)` in place of `Training::step`. `Frozen` means show the last picture again |
+| Draw the menu | Include `game/presentation/practice_screen.h` and draw `presentation::practice_screen(practice)` only when the practice menu is visible. It uses the normal 1456 by 819 menu coordinates and returns no sprites for closed controls. |
 | The menu is open | `practice.tick(menu_pads.read(pads))` instead |
 | The match or session ends | `practice.close()` |
 
@@ -35,3 +36,17 @@ inputs, hitboxes, collision, ledges, camera limits, trails and frame rate.
 **For Hero:** if `Training` kept percent and shield changes on its tape next to the pads, saving would work after them too.
 
 Still open, in the game: every row of the menu, and that a frame step moves exactly one game frame.
+
+### Controller changes during a drill
+
+A disconnected slot contributes a neutral pad. After a disconnect or
+controller type change, the incoming Start and Z buttons are ignored
+until individually released. This prevents an accidental resume or
+repeated slow steps. The first frame of a new drill still accepts Start.
+A replacement of the same controller type without a disconnected sample
+cannot be distinguished from continuous play by this interface.
+
+The practice suite uses a synthetic driver and the real Training model.
+It covers both ports, 32 held frames on reconnect, fresh step and resume,
+14 focused rows, percent adjustment, CPU tech and layout bounds. Physical
+controllers and in-game overlay integration remain unverified.

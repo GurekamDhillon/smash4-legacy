@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The real Training on a tiny made-up driver, so each step, save and replay can be counted.
-#include "../../game/presentation/practice.h"
+#include "../../game/presentation/practice_screen.h"
 #include "cases.h"
 #include <map>
 
@@ -74,6 +74,65 @@ struct Room {
         CHECK(practice.view() == id);
     }
 };
+
+void practice_page() {
+    Room r;
+    auto has = [&](const std::string& text) {
+        for (const auto& item : practice_screen(r.practice))
+            if (item.kind == Sprite::Text && item.id == text) return true;
+        return false;
+    };
+    CHECK(has("> P1 damage") && has("Running"));
+    CHECK(r.press(1, PAD_R) == Event::Preview && has("10%"));
+    CHECK(r.frame(PAD_PLUS) == Step::Frozen && has("Paused"));
+    for (const auto& control : practice_controls) {
+        CHECK(r.practice.view() == std::string(control.id));
+        int highlights = 0;
+        for (const auto& item : practice_screen(r.practice)) {
+            highlights += item.id == "options/row-lit";
+            CHECK(item.x >= 0 && item.y >= 0 && item.x + item.w <= 1456 && item.y + item.h <= 819);
+        }
+        CHECK(highlights == 1);
+        CHECK(r.press(1, PAD_DOWN) == Event::Preview);
+    }
+    CHECK(has("> P1 damage"));
+    r.go("cpu_tech");
+    CHECK(r.press(0, PAD_RIGHT) == Event::Preview && has("In place"));
+    r.practice.close();
+    CHECK(practice_screen(r.practice).empty());
+    CHECK(!r.practice.open(r.training, r.host, true) && practice_screen(r.practice).empty());
+    CHECK(!r.practice.open(r.training, r.host, false, Profile::Vanilla) && practice_screen(r.practice).empty());
+}
+
+void reconnect() {
+    for (int port : {0, 1}) {
+        Room r;
+        auto& pad = r.held.player[port];
+        const auto drive = [&](uint32_t bits) { return port ? r.frame(0, bits) : r.frame(bits, 0); };
+        CHECK(drive(0) == Step::Played);
+        CHECK(drive(PAD_PLUS) == Step::Frozen);
+        CHECK(drive(0) == Step::Frozen);
+        const auto start = driver::frame();
+        pad.kind = PadKind::None;
+        CHECK(drive(PAD_PLUS | PAD_ZR) == Step::Frozen);
+        CHECK(drive(0) == Step::Frozen);
+        pad.kind = PadKind::Pro;
+        for (int n = 0; n < 32; ++n) CHECK(drive(PAD_PLUS | PAD_ZR) == Step::Frozen);
+        CHECK(driver::frame() == start);
+        CHECK(drive(PAD_ZR) == Step::Frozen);
+        CHECK(drive(0) == Step::Frozen);
+        CHECK(drive(PAD_ZR | PAD_A) == Step::Played);
+        CHECK(driver::frame() == start + 1 && toy::last.player[port].buttons == PAD_A);
+        pad.kind = PadKind::GameCube;
+        CHECK(drive(PAD_PLUS) == Step::Frozen);
+        CHECK(drive(0) == Step::Frozen);
+        CHECK(drive(PAD_PLUS) == Step::Played);
+        pad.kind = PadKind::None;
+        pad.left_x = 1;
+        CHECK(drive(PAD_B | PAD_ZR) == Step::Played);
+        CHECK(!toy::last.player[port].buttons && toy::last.player[port].left_x == 0);
+    }
+}
 
 void single_step() {
     for (int me : {0, 1}) {
@@ -171,7 +230,17 @@ void slots_after_a_change() {
         for (int i = 0; i < 40; ++i) CHECK(r.frame(PAD_B) == Step::Played);
         // The slot from before still replays, with the shield off, and saving works again.
         CHECK(r.practice.load(0) == Loaded::Replayed && driver::hashes() == saved && !toy::shield[0] && !toy::shield[1]);
+        CHECK(r.practice.value("percent_1") == 0 && r.practice.value("percent_2") == 0);
         CHECK(r.practice.value("shield_1") == 0 && r.practice.value("shield_2") == 0 && r.practice.save(1) && r.frame() == Step::Played);
+    }
+    for (int port : {0, 1}) {
+        Room quick;
+        CHECK(quick.frame() == Step::Played && quick.practice.save(0));
+        quick.go(port ? "percent_2" : "percent_1");
+        CHECK(quick.press(port, PAD_R) == Event::Preview);
+        CHECK(quick.practice.load(0) == Loaded::Checkpoint);
+        CHECK(quick.practice.value("percent_1") == 0 && quick.practice.value("percent_2") == 0);
+        CHECK(quick.press(port, PAD_RIGHT) == Event::Preview && toy::now.percent[port] == 1);
     }
     // Why: Training alone would lose the session here.
     Room r;
@@ -205,6 +274,6 @@ void competitive_and_vanilla() {
 } // namespace
 
 int main() {
-    return run_cases("practice", {{"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
+    return run_cases("practice", {{"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
         {"saved positions after a change", slots_after_a_change}, {"competitive and Vanilla", competitive_and_vanilla}});
 }
