@@ -529,6 +529,8 @@ def in_order(*lists):
 
 def pipeline_environment(args, private):
     env = dict(os.environ)
+    if getattr(args, "fixed_coverage", False):
+        env["S4_FIXED_COVERAGE"] = "1"
     if getattr(args, "third_scene", False):
         env.pop("S4_HALF_SCENE", None)
         env["S4_THIRD_SCENE"] = "1"
@@ -579,6 +581,8 @@ def arguments(argv=None):
     scale = parser.add_mutually_exclusive_group()
     scale.add_argument("--third-scene", action="store_true", help="experimental Vulkan 640x360 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     scale.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
+    parser.add_argument("--fixed-coverage", action="store_true",
+                        help="diagnostic only: use a single-sample alpha threshold of 0.5 on CPU and Vulkan")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: keep signed RGB10A2 at higher precision between blends, which can change colors")
     parser.add_argument("--profile-restore", action="store_true",
                         help="time frame phases with a capture every frame and one seven-frame replay at the end. Uses the build's existing digest mode")
@@ -697,6 +701,11 @@ def main():
         script = out / "extended.txt"
         script.write_text(short_inputs(), encoding="utf8")
         print("Experiment: nobody has seen the game take these inputs yet.")
+    if script != out / "extended.txt":
+        # Keep the exact bytes used by this launch, even if the source changes later.
+        snapshot = out / "extended.txt"
+        snapshot.write_bytes(script.read_bytes())
+        script = snapshot
     command = [str(program), "--image", str(image), "--script", str(script.resolve()), "--frames", str(args.frames), "--log", "frames.txt",
                "--draw", args.where, "--pictures", ",".join(map(str, samples))]
     if args.sample_only:
@@ -709,6 +718,8 @@ def main():
             drawn.update(f - n for f in samples for n in range(3) if f >= n)
         print(f"Drawing every frame of {', '.join(f'{a}-{b}' for a, b in args.windows)}, after a warm-up of {args.warm_up} frames each that is neither judged nor timed: {len(drawn)} frames in all.")
     environment = pipeline_environment(args, private)
+    if environment.get("S4_FIXED_COVERAGE") == "1":
+        print("Diagnostic single-sample coverage. Do not use for console parity approval.")
     if environment.get("S4_THIRD_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":
         print("Experimental 640x360 scene. Output dimensions stay unchanged.")
     elif environment.get("S4_HALF_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":

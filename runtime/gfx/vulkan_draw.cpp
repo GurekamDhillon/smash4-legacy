@@ -77,6 +77,7 @@ uint64_t mix(uint64_t h, const void* data, size_t n) {
 class VulkanDraw final : public Card {
 public:
   bool check_shaders = false, for_window = false;
+  const bool fixed_coverage_ = latte::fixed_coverage();
   const bool wide_blend_ = [] {
     const char* value = std::getenv("S4_WIDE_BLEND");
     return value && std::strcmp(value, "1") == 0;
@@ -2314,7 +2315,7 @@ private:
     }
     if (stage) {
       const char* why;
-      const uint32_t more[] = {wanted, alpha, uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_};
+      const uint32_t more[] = {wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask, uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_};
       key = mix(key, more, sizeof more);
     }
     else {
@@ -2330,7 +2331,7 @@ private:
       latte::Translator t(packet, stage);
       t.assume = assume_; t.coarse = coarse_; t.points = !stage && !strides && packet.draw.shape == POINTS;
       if (strides) s.from = t.stream(*strides);
-      else if (stage) s.from = t.pixel(inputs, wanted, alpha);
+      else if (stage) s.from = t.pixel(inputs, wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask);
       else { t.join(inputs); s.from = t.vertex(half); }
       compile(s);
     }
@@ -2393,7 +2394,7 @@ private:
     if (key.corners == 3 && !by_pixel_) { key.offset = b.polygon >> 11 & 3 ? 1 : 0; key.polygon = (b.polygon & 7) | hide; }
     if (key.corners == 2) key.width = std::bit_cast<uint32_t>(size_);
     if (!by_pixel_ && (b.clip >> 26 & 1) != (b.clip >> 27 & 1)) { fail("only one depth limit switched off"); return VK_NULL_HANDLE; }
-    key.coverage = b.alpha_to_mask;
+    key.coverage = b.alpha_to_mask && !fixed_coverage_;
     key.clamp = by_pixel_ || (b.clip >> 26 & 1);
     if (depth) { key.depth = depth->format; key.control = b.depth_control; }
     auto& out = pipelines_[mix(5, &key, sizeof key)];

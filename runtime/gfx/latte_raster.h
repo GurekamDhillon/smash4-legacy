@@ -5,9 +5,18 @@
 #pragma once
 #include "latte_shader.h"
 #include "lines.h"
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace gfx::latte {
+// Diagnostic single-sample rule for comparing the CPU renderer and Vulkan.
+// Keep native GPU coverage and the CPU refusal in normal mode.
+inline bool fixed_coverage() {
+  const char* mode = std::getenv("S4_FIXED_COVERAGE");
+  return mode && !std::strcmp(mode, "1");
+}
+
 // The renderer's own depth and stencil, never guest memory. Kinds are the chip's: 1 is D16, 3 is D24S8,
 // 6 is D32F, 7 is D32F with stencil. 2, 4 and 5 are D24 without stencil and the two with a small float. Values are kept as words that sort like the depths they stand for.
 struct ColorTarget {
@@ -208,7 +217,7 @@ private:
     const auto& b = packet_.bindings;
     if (b.inherited) for (unsigned op : {ALPHA_TEST, ALPHA_TO_MASK, DEPTH_STENCIL, POLYGON, CHANNEL_MASKS, CLIP})
       if (!b.written[op]) return fail("state left from another context");
-    if (b.alpha_to_mask) return fail("alpha to mask");
+    if (b.alpha_to_mask && !fixed_coverage()) return fail("alpha to mask");
     if (b.polygon >> 11 & 3 && b.depth_control & 2) if (const char* why = offsets()) return fail(why);
     if (b.depth_control & 3) {
       const auto* depth_ = targets_.depth;
@@ -625,13 +634,14 @@ private:
       const auto& state = packet_.bindings;
       const bool tests_alpha = state.alpha_test & 8;
       const bool copies = state.color_control & 2;                    // the first color goes to every target
-      const unsigned wanted = probe_ || copies || tests_alpha ? (copies ? 1u : writes_ | 1u) : writes_;
+      const unsigned wanted = probe_ || copies || tests_alpha || state.alpha_to_mask ? (copies ? 1u : writes_ | 1u) : writes_;
       const bool knew = pixel_.wants_neighbours;
       if (!pixel_.pixel(inputs, color, wanted)) return fail(pixel_.fault);
       if (!knew && pixel_.wants_neighbours) { --x; continue; }        // found out just now: this pixel again
       if (probe_) { ++fragments; return true; }
       if (pixel_.killed) continue;
-      if (tests_alpha && !(pixel_.exported & 1)) return fail("alpha test without a color");
+      if ((tests_alpha || state.alpha_to_mask) && !(pixel_.exported & 1)) return fail("alpha test without a color");
+      if (state.alpha_to_mask && pixel_.colors[0][3] < .5f) continue;
       if (tests_alpha && !passes(state.alpha_test & 7, pixel_.colors[0][3], std::bit_cast<float>(state.alpha_reference))) continue;
       if (pixel_.own_depth && !std::isfinite(*pixel_.own_depth)) return fail("pixel depth that is no number");
       if (!visible(unsigned(x), unsigned(y), pixel_.own_depth ? double(*pixel_.own_depth) : (ea * a.z + eb * b.z + ec * c.z) / area + nearer, front)) continue;

@@ -227,6 +227,20 @@ void blending() {
   { Stage s(gray); call("GX2SetColorControl", {0x66, 0, 0, 1}); s.full(RED); s.refused("unsupported logic operation"); }
   { Stage s; call("GX2SetAlphaTest", {1, 4}, {.5}); s.full({1, 0, 0, .5f}); s.left({0, 1, 0, .6f});
     s.expect(0x00FF0099, K, "alpha test, greater"); }
+  if (const char* mode = std::getenv("S4_FIXED_COVERAGE"); mode && !std::strcmp(mode, "1")) {
+    Stage s;
+    call("GX2SetAlphaToMask", {1, 0});
+    s.full({1, 0, 0, .49f});
+    s.left({0, 1, 0, .5f});
+    s.expect(0x00FF0080, K, "single sample threshold includes one half");
+    call("GX2SetAlphaTest", {1, 4}, {.75});
+    s.full({1, 0, 0, .6f});
+    s.expect(0x00FF0080, K, "coverage also requires the guest alpha test");
+    call("GX2SetAlphaToMask", {0, 0});
+    call("GX2SetAlphaTest", {0, 7}, {0});
+    s.full({1, 0, 0, .25f});
+    s.expect(0xFF000040, 0xFF000040, "disabling coverage restores normal output");
+  }
 }
 void sides() {
   auto cull = [](uint32_t face, uint32_t front, uint32_t back) { call("GX2SetCullOnlyControl", {face, front, back}); };

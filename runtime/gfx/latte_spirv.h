@@ -63,7 +63,7 @@ public:
     return finish();
   }
   // wanted: color targets that must be written. alpha: comparison for the alpha test, or 8 for none.
-  Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha) { inputs_ = inputs; wanted_ = wanted; alpha_ = alpha; return finish(); }
+  Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha, bool fixed_coverage = false) { fixed_coverage_ = fixed_coverage; inputs_ = inputs; wanted_ = wanted; alpha_ = alpha; return finish(); }
 
 private:
   using Id = uint32_t;
@@ -76,6 +76,7 @@ private:
   Id stream_index_ = 0, stream_end_ = 0;
   PixelInputs inputs_;
   unsigned wanted_ = 0, alpha_ = 8;
+  bool fixed_coverage_ = false;
   Translation out_;
   Id next_ = 1;
   Words marks_, types_, locals_, body_, interface_;
@@ -1008,6 +1009,12 @@ private:
       go(stream_end_); open(stream_end_);
     } else if (stage_) {
       Id drop = load(bool_(), killed_);
+      // Test the original alpha independently of the guest alpha test.
+      if (fixed_coverage_) {
+        if (!(out_.exported & 1)) { fail("alpha test without a color"); return std::move(out_); }
+        const Id a = make(81, float_(), {load(vector_(4), colors_[0]), 3});
+        drop = make(166, bool_(), {drop, make(184, bool_(), {a, f(.5f)})});
+      }
       if (alpha_ < 8) {
         if (!(out_.exported & 1)) { fail("alpha test without a color"); return std::move(out_); }
         const Id a = make(81, float_(), {load(vector_(4), colors_[0]), 3}), r = as_float(start_of(ALPHA_REFERENCE));

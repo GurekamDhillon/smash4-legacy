@@ -11,7 +11,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_evidence import Log, compare_logs, compare_pictures, read_picture, is_blank
 
 
-def audit(left, right, frames, window=None):
+def input_id(data):
+    """Recompute the driver::Script ID from the local replay, including controller kinds."""
+    kinds = "none gamepad pro gamecube".split()
+    buttons = "a b x y l r zl zr plus minus home up down left right sl sr".split()
+    rows = [line.partition("#")[0].split() for line in data.decode("utf8").splitlines()]
+    rows = [row for row in rows if row]
+    if not rows or rows[0] != ["s4", "input", "script", "1"] or len(rows) == 1:
+        raise ValueError("need a nonempty input script")
+    value = 0xCBF29CE484222325
+    previous = 0
+    for row in rows[1:]:
+        if len(row) != 10:
+            raise ValueError("invalid input row")
+        tick, player = map(int, row[:2])
+        analog = list(map(int, row[4:]))
+        if not previous <= tick < 1 << 63 or player not in (1, 2):
+            raise ValueError("invalid frame or controller slot")
+        previous = tick
+        if any(not (-100 if i < 4 else 0) <= v <= 100 for i, v in enumerate(analog)):
+            raise ValueError("invalid stick or trigger value")
+        mask = 0
+        if row[3] != "none":
+            for name in row[3].split("+"):
+                mask |= 1 << buttons.index(name)
+        for n in (tick, player, kinds.index(row[2]), mask, *analog):
+            for shift in range(0, 64, 8):
+                value = ((value ^ ((n >> shift) & 255)) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016X}"
+
+
+def audit(left, right, frames, window=None, strict=False):
     a, b = left / "frames.txt", right / "frames.txt"
     if a.samefile(b):
         raise ValueError("two distinct logs required")
@@ -25,6 +55,8 @@ def audit(left, right, frames, window=None):
         if status != "0" or other != "0":
             raise ValueError("both processes must exit successfully")
     else:
+        if strict:
+            raise ValueError("strict audit requires executable and exit records")
         print("Legacy logs: executable identity and exit codes unverified.")
     first, second = Log(a), Log(b)
     equal, messages, mismatch = compare_logs(first, second)
@@ -41,6 +73,11 @@ def audit(left, right, frames, window=None):
     script = (left / "extended.txt").read_bytes()
     if not script or script != (right / "extended.txt").read_bytes():
         raise ValueError("input files differ or are empty")
+    if strict:
+        if first.header["system_functions_missing"] != "0":
+            raise ValueError("missing system functions")
+        if input_id(script) != first.header["script"]:
+            raise ValueError("input script does not match the recorded ID")
     print(f"State logs match across {count} frames. Verify launch provenance and saves separately.")
     expected = {f"{f}-{screen}.bmp" for f in frames for screen in ("tv", "gamepad")}
     if not expected or not set(frames) <= first.rows.keys():
@@ -68,8 +105,10 @@ if __name__ == "__main__":
     parser.add_argument("--samples", required=True, type=int, nargs="+")
     parser.add_argument("--window", nargs=2, type=int, metavar=("FIRST", "LAST"),
                         help="diagnostic only, require exactly this inclusive interval")
+    parser.add_argument("--strict", action="store_true",
+                        help="require matching executable fingerprints, successful exits, script ID and no missing functions")
     args = parser.parse_args()
     try:
-        raise SystemExit(audit(args.left, args.right, args.samples, args.window))
+        raise SystemExit(audit(args.left, args.right, args.samples, args.window, args.strict))
     except (ValueError, OSError, KeyError) as error:
         parser.exit(1, str(error) + "\n")

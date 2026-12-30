@@ -21,6 +21,16 @@ import audit_replay
 
 
 class PhaseTests(unittest.TestCase):
+    def test_fixed_coverage_is_independent_of_scaling(self):
+        args = argparse.Namespace(fast=False, fixture=False, cold_pipelines=True)
+        with mock.patch.dict(card_check.os.environ, {}, clear=True):
+            self.assertNotIn("S4_FIXED_COVERAGE", card_check.pipeline_environment(args, Path("private")))
+            args.fixed_coverage = True
+            env = card_check.pipeline_environment(args, Path("private"))
+            self.assertEqual(env["S4_FIXED_COVERAGE"], "1")
+            self.assertNotIn("S4_WIDE_BLEND", env)
+            self.assertNotIn("S4_FIXED_COVERAGE", card_check.os.environ)
+
     def test_wide_blending_is_opt_in(self):
         args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, wide_blend=False)
         with mock.patch.dict(card_check.os.environ, {}, clear=True):
@@ -159,6 +169,34 @@ class ReplayAudit(Folder):
         (self.at / "one/pictures/2-tv.bmp").unlink()
         with self.assertRaisesRegex(ValueError, "missing"):
             self.compare()
+
+    def test_strict_replay_provenance(self):
+        def verify():
+            with contextlib.redirect_stdout(io.StringIO()):
+                return audit_replay.audit(self.at / "one", self.at / "two", [2], strict=True)
+        with self.assertRaisesRegex(ValueError, "requires executable"):
+            verify()
+        for side in ("one", "two"):
+            self.file(side + "/executable.sha256", "a" * 64)
+            self.file(side + "/exit-code.txt", "0")
+        with self.assertRaisesRegex(ValueError, "recorded ID"):
+            verify()
+        header = dict(self.header, script=audit_replay.input_id(SCRIPT.encode()))
+        for side in ("one", "two"):
+            self.file(side + "/frames.txt", log(3, header=header))
+        self.assertEqual(verify(), 0)
+        for side in ("one", "two"):
+            self.file(side + "/frames.txt", log(3, header=dict(header, system_functions_missing="1")))
+        with self.assertRaisesRegex(ValueError, "missing system"):
+            verify()
+
+    def test_script_identity_covers_controls(self):
+        row = b"s4 input script 1\n0 1 gamepad a+b -100 0 0 0 0 100\n"
+        code = audit_replay.input_id(row)
+        self.assertEqual(code, audit_replay.input_id(row.replace(b"a+b", b"b+a") + b"# ignored"))
+        self.assertNotEqual(code, audit_replay.input_id(row.replace(b"gamepad", b"pro")))
+        with self.assertRaises(ValueError):
+            audit_replay.input_id(row.replace(b"-100", b"-101"))
 
     def test_binary_identity_and_exit(self):
         binary = self.at / "program"

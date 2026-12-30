@@ -155,3 +155,31 @@ Keep the visual and performance gates open.
 ```text
 python -B tools/audit_replay.py RUN_A RUN_B --window 13350 13540 --samples 13350 13351 13356 13361 13366 13371 13376 13381 13386 13391 13396 13400 13430 13540
 ```
+
+### Single-sample alpha coverage experiment
+
+For diagnostics use `tools/card_check.py --fixed-coverage` with the same
+route, resolution and cache settings. This sets `S4_FIXED_COVERAGE=1`.
+Only draws with alpha-to-mask enabled use the new threshold. A sample
+survives at alpha >= 0.5 and must still pass the guest alpha test.
+Normal Vulkan coverage remains the default. Thin edges, foliage and
+partially transparent effects can change. Compare with Cemu and hardware
+before considering this rule for normal play.
+
+On the 13350-13540 window above, two cold-cache third-size runs with
+the experimental shader matched on all 191 state rows and 28/28
+nonblank RGB pairs. Each executed 88801/88801 draws. The prior pair
+differed on 20/28. This establishes repeatability for the sampled
+frames only. Re-run the previous audit command with `--strict` to
+require successful exits, matching executable fingerprints, the logged
+input ID and no missing system functions.
+
+A separate `--draw both` probe at 13351 with two warm-up frames showed
+the CPU stopped omitting the alpha-to-mask draw at 13349. The CPU still
+omitted draws 39 and 120 during warm-up (nonfinite arithmetic and guard
+band). The first reported target mismatch at 13351 was draw 38 on
+0xF4FF4000, format 0x19, with 76.91% of the intermediate surface over
+the comparator threshold. Earlier omissions can affect this target.
+The figure does not describe the final screen. CPU and Vulkan parity
+is still open. CPU output checks passed 2419/2419 with the experiment,
+Vulkan passed 7563/7563 enabled and 7560/7560 disabled.
