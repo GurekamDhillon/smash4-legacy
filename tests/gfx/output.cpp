@@ -2982,6 +2982,24 @@ void presentation() {
   using Log = gfx::PresentLog;
   Log log;
   const auto zero = Log::Clock::time_point{} + std::chrono::hours(1);
+  {
+    Log accepted;
+    accepted.add(0, Log::Shown, zero);
+    check(!accepted.accepted_hz(), "one accepted picture has no rate");
+    accepted.add(0, Log::Again, zero + std::chrono::milliseconds(1));
+    accepted.add(1, Log::Busy, zero + std::chrono::milliseconds(2));
+    accepted.add(2, Log::Shown, zero + std::chrono::milliseconds(5));
+    accepted.add(3, Log::Shown, zero + std::chrono::milliseconds(20));
+    check(accepted.accepted_hz() == 100 && accepted.report().find("100.000 Hz across 2 intervals") != std::string::npos,
+          "rate uses elapsed time, excluding repeats, skips and retries");
+    accepted.add(3, Log::Shown, zero + std::chrono::milliseconds(30));
+    check(!accepted.accepted_hz() && accepted.skipped() == 1, "duplicate picture misclassified as shown invalidates rate");
+    Log reversed;
+    reversed.add(1, Log::Shown, zero);
+    reversed.add(2, Log::Shown, zero - std::chrono::milliseconds(1));
+    reversed.add(3, Log::Shown, zero + std::chrono::milliseconds(3));
+    check(!reversed.accepted_hz(), "reversed timestamps invalidate the entire rate");
+  }
   double now = 0;
   auto at = [&](double ms) { now += ms; return zero + std::chrono::duration_cast<Log::Clock::duration>(std::chrono::duration<double, std::milli>(now)); };
   uint64_t n = 1;

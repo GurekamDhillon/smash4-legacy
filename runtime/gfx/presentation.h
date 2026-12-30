@@ -52,19 +52,28 @@ public:
     if (acquire_.size() < most) { acquire_.push_back((float)acquire); hand_.push_back((float)hand); }
     if (o == Again) return;
     if (any_) {
-      skipped_ += number - last_ - 1;
+      if (number > last_) skipped_ += number - last_ - 1;
+      if (number <= last_ || when < when_) ordered_ = false;
       const double ms = std::chrono::duration<double, std::milli>(when - when_).count();
       if (apart_.size() < most) apart_.push_back((float)ms);
       const auto missed = uint64_t(std::max(0., ms / tick - .5));    // ticks that went by without a new picture
       missed_ += missed;
       if (missed) { ++streak_; longest_streak_ = std::max(longest_streak_, streak_); } else streak_ = 0;
     }
+    if (!any_) first_ = when;
     any_ = true; last_ = number; when_ = when;
   }
   bool any() const { return any_; }
   uint64_t last() const { return last_; }
   uint64_t count(Outcome o) const { return outcomes_[o]; }
   uint64_t shown() const { return outcomes_[Shown]; }
+  // Count intervals between distinct picture numbers over the entire log,
+  // even after the percentile sample fills up. This is a host submission
+  // rate. It cannot verify unique RGB content or physical scanout.
+  double accepted_hz() const {
+    if (!ordered_ || shown() < 2 || when_ <= first_) return 0;
+    return double(shown() - 1) / std::chrono::duration<double>(when_ - first_).count();
+  }
   uint64_t skipped() const { return skipped_; }  // numbers that were never shown although a later one was
   uint64_t missed() const { return missed_; }
   uint64_t longest_streak() const { return longest_streak_; }          // late pictures in a row
@@ -99,6 +108,11 @@ public:
                   "PRESENT %llu ticks of %.2f ms without a new picture, at most %llu late pictures in a row",
                   n(shown()), n(outcomes_[Again]), n(skipped_), n(outcomes_[Backwards]), n(outcomes_[Hidden]), n(outcomes_[Busy]), n(outcomes_[Out_of_date]), n(outcomes_[Failed]), n(missed_), tick, n(longest_streak_));
     auto text = std::string(t) + "\nPRESENT between pictures: " + apart().text() + "\nPRESENT waiting for a place: " + acquire().text() + "\nPRESENT handing over: " + hand().text();
+    if (const double rate = accepted_hz(); rate > 0) {
+      std::snprintf(t, sizeof t, "\nPRESENT distinct picture numbers accepted by host: %.3f Hz across %llu intervals",
+                    rate, n(shown() - 1));
+      text += t;
+    }
     for (unsigned hz : {120u, 144u, 240u}) {
       const auto c = cadence(hz);
       if (!c.intervals) break;
@@ -115,7 +129,8 @@ private:
   std::array<uint64_t, Outcomes> outcomes_{};
   bool any_ = false;
   uint64_t last_ = 0, skipped_ = 0, missed_ = 0, streak_ = 0, longest_streak_ = 0;
-  Clock::time_point when_{};
+  bool ordered_ = true;
+  Clock::time_point first_{}, when_{};
   std::vector<float> apart_, acquire_, hand_;
 };
 }  // namespace gfx
