@@ -32,7 +32,9 @@ class ConfirmedAudio {
 
     static void collect(sound::Device d, const int16_t* data) {
         auto& s = *owner;
-        if (s.previous) s.previous(d, data);  // keep the driver's per-frame hash
+        // The saved listener may already be connected to the speakers.
+        // Only the reversible driver digest can see speculative and redraw PCM.
+        if (sound::driver_digest) sound::driver_digest(d, data);
         if (s.discarding) return;
         Frame* f = s.writing;
         if (!f || f->count == f->blocks.size()) {
@@ -93,7 +95,8 @@ public:
     }
     template<class Consume>
     bool publish(int n, Consume consume) {
-        if (failed || writing || discarding || n <= 0 || n != released + 1) return false;
+        if (owner != this || sound::sink != collect || failed || writing || discarding ||
+            n <= 0 || n != released + 1) return false;
         Frame& f = frames[n % capacity];
         if (f.number != n) return false;
         released = n;

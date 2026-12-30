@@ -9,4 +9,7 @@ namespace sound {
 constexpr int PAIRS = 144;
 enum Device { TV = 0, GAMEPAD = 1 };
 extern void (*sink)(Device device, const int16_t* pairs);   // nullptr: nobody listens. The game cannot tell
+// Only driver::start registers this reversible per-frame observer. A window
+// can replace sink with a device callback without replacing the digest.
+inline decltype(sink) driver_digest = nullptr;
 }

@@ -19,7 +19,7 @@ static uint64_t end_of(uint64_t frame) { return (frame + 1) * sched::TICKS_PER_S
 bool start(const char* image, const os::Options& options) {
   started = false; number = 0; drawn = heard = 0;
   captures.clear();
-  gfx::sink = draw; sound::sink = listen;
+  gfx::sink = draw; sound::sink = sound::driver_digest = listen;
   if (!os::boot(image, options)) return false;
   state::keep(MOST_CAPTURES);
   for (int i = 0; i < os::MAX_PADS; ++i) os::set_pad(i, {});
