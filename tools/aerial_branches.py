@@ -1,15 +1,84 @@
 """Bounded comparison of conditional landing markers in the v304 script audit.
 
-Only model two-way, forward, non-nested If_Bit_is_Set blocks. The two
-encountered tests can read different values even when they test the same bit.
+Model two-way, forward, non-nested If_Bit_is_Set blocks. Separately inspect
+Villager's repeated three-arm physical shape with an unnamed selector.
 This is static evidence, never a substitute for the live actor trace.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
+from itertools import product
+
 from aerial_layout import walk, moves, need
 
 IF_BIT, YES, NO = 0xA21BC6EA, 0xA5BD4F32, 0x895B9275
 ALLOWED = {moves.ABS, moves.WAIT, moves.REMOVE_ALL, moves.DELETE_HITBOX,
            moves.SET[0], moves.CLEAR[0], *moves.HITBOX_WIDTHS}
+
+
+def choice_model(body, sizes):
+    """Villager up/down only. The selector is unidentified. Keep the two
+    groups independent and never infer execution from matching operands.
+    """
+    if not body or len(body) > 65536:
+        return None
+    seq = walk(body, sizes)
+    offsets = [0]
+    for _, args in seq:
+        offsets.append(offsets[-1] + len(args) + 1)
+
+    def chunk(start, end):
+        return body[4*offsets[start]:4*offsets[end]]
+
+    if (len(seq) < 26 or seq[0][0] != moves.ABS or seq[1] != (moves.SET[0], (moves.SET[1],))
+            or seq[-5][0] != moves.ABS or seq[-4] != (moves.REMOVE_ALL, ())
+            or seq[-3][0] != moves.ABS or seq[-2] != (moves.CLEAR[0], (moves.CLEAR[1],))):
+        return None
+    cursor, groups, extra = 2, [], []
+    for group in range(2):
+        start = cursor
+        # Each TRUE spans its hit and the next FALSE header. The first
+        # FALSE lands on the second FALSE, the second on the group end.
+        for arm in (1, 2):
+            if (cursor+3 >= len(seq) or seq[cursor] != (0x477705C2, (0x11000004, 0, arm))
+                    or seq[cursor+1] != (YES, (offsets[cursor+4]-offsets[cursor+1],))
+                    or seq[cursor+2][0] != 0xB738EABD or seq[cursor+2][1][0] != 0
+                    or seq[cursor+3][0] != NO):
+                return None
+            cursor += 4
+        if cursor >= len(seq) or seq[cursor][0] != 0xB738EABD or seq[cursor][1][0] != 0:
+            return None
+        cursor += 1
+        extra.append(cursor < len(seq) and seq[cursor][0] in (0xB738EABD, moves.DELETE_HITBOX))
+        if extra[-1]:
+            if (seq[cursor][0] != (0xB738EABD if group == 0 else moves.DELETE_HITBOX)
+                    or seq[cursor][1][0] != 1):
+                return None
+            cursor += 1
+        if (seq[start+3] != (NO, (offsets[start+7]-offsets[start+3],)) or
+                seq[start+7] != (NO, (offsets[cursor]-offsets[start+7],))):
+            return None
+        groups.append((chunk(start+2, start+3), chunk(start+6, start+7), chunk(start+8, cursor)))
+        if not group:
+            if cursor >= len(seq) or seq[cursor][0] != moves.WAIT:
+                return None
+            wait = chunk(cursor, cursor+1)
+            cursor += 1
+    if cursor != len(seq)-5:
+        return None
+    traces, unlinked = [], []
+    for left, right in product(range(3), repeat=2):
+        script = chunk(0, 2) + groups[0][left] + wait + groups[1][right] + chunk(cursor, len(seq))
+        events = moves.flag13_commands(script)
+        if extra[1] and right == 2 and not (extra[0] and left == 2):
+            if events is not None:
+                return None
+            unlinked.append([left+1, right+1])
+        elif events is None:
+            return None
+        else:
+            traces.append(events)
+    same = not unlinked and all(events == traces[0] for events in traces)
+    return dict(candidate_paths=9, unlinked_deletes=unlinked, selector_verified=False,
+                common_commands=traces[0] if same else None, runtime_verified=False)
 
 
 def verify_branches(current, labels, sizes):

@@ -195,7 +195,7 @@ def audit(base, update, ref, image=None):
         from aerial_markers import MarkerAudit
         layout = Layout(image, ref, original, current, labels)
         verify_calls(commands, labels, layout.sizes)
-        from aerial_branches import flag_paths, verify_branches
+        from aerial_branches import choice_model, flag_paths, verify_branches
         verify_branches(current, labels, layout.sizes)
         markers = MarkerAudit(current, layout.sizes)
     rows = []
@@ -224,6 +224,10 @@ def audit(base, update, ref, image=None):
                         branch = flag_paths(new[side][0], sizes)
                         if branch:
                             row["conditional_paths"] = branch
+                    if actor == "murabito" and side in ("hi", "lw"):
+                        model = choice_model(new[side][0], sizes)
+                        if model:
+                            row["choice_model"] = dict(update=model, base=choice_model(previous[0], sizes))
             rows.append(dict(actor=actor, side=side, **row))
     shared = [r for r in rows if "base" in r]
     need(len(rows) == 290 and len(shared) == 255, "incomplete aerial coverage")
@@ -268,6 +272,12 @@ def audit(base, update, ref, image=None):
         layout.report["conditional_paths"] = dict(
             bodies=len(branched), paths=sum(b["paths"] for b in branched),
             common_flags=sum(bool(b["common_commands"]) for b in branched), runtime_verified=False)
+        choices = [r["choice_model"] for r in rows if "choice_model" in r]
+        layout.report["choice_model"] = dict(
+            bodies=len(choices), same_base_model=sum(c["update"] == c["base"] for c in choices),
+            candidate_paths=sum(c["update"]["candidate_paths"] for c in choices),
+            unlinked_deletes=sum(len(c["update"]["unlinked_deletes"]) for c in choices),
+            selector_verified=False, runtime_verified=False)
         summary["physical_layout"] = layout.report
     return dict(summary=summary, actions=rows)
 

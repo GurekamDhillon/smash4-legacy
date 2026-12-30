@@ -10,6 +10,8 @@ The check-in shows the first outstanding ID and count in each build queue, follo
 
 ## Automatic check-in and disconnect
 
+Use the [parallel finish order](FINISH-ORDER.md) to pick independent work while the other lead is testing. The check-in lists the next acceptance test for each group.
+
 Once the current main branch is available, compatible agents read AGENTS.md or CLAUDE.md on startup. No packets, account connection or background service are required. A running agent must read the new instructions before they apply. Agents in isolated cloud sessions may need their next checkout. Sync cannot start a stopped agent or send commands to another computer.
 
 * Run `python tools/agent_sync.py` to read the team queue. An explicit role overrides branch detection. Use `git config --local smash.role t26` to remember a role on an ambiguous checkout. Use only your own role.

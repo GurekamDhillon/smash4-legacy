@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T20:21:17.044Z",
+  "updated": "2026-12-30T20:40:11.232Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6599,6 +6599,30 @@
       "source": "5012da9316a2c73b6731429584a9a8ca4754b2db",
       "name": "Hero · Ran optimized movement and combat checks",
       "note": "The optimized builds passed 40,401 damage vectors, 64 priority cases, eight corrections, 1,110 technique checks and 1,988 adapter assertions. These isolated checks leave the live fighter observations open."
+    },
+    {
+      "at": "2026-12-30T20:40:11.232Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "223ff9971868ee3237891536b879b25e386736eb",
+      "name": "Hero · Rejected missing simulation intervals",
+      "note": "Eight corruptions of a 12.2 ms diagnostic used to look under budget. Zero restore and step times are now rejected. The report shows where a correction first reaches 12 ms. All 122 rollback tests passed. Real match speed remains open."
+    },
+    {
+      "at": "2026-12-30T20:40:11.232Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "223ff9971868ee3237891536b879b25e386736eb",
+      "name": "Hero · Checked Villager aerial branches on both revisions",
+      "note": "All nine modeled up-air paths agree. Two of nine hypothetical down-air paths delete an undeclared hitbox. The selector and runtime behavior are still unknown. All 42 aerial tests passed."
+    },
+    {
+      "at": "2026-12-30T20:40:11.232Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "223ff9971868ee3237891536b879b25e386736eb",
+      "name": "Hero · Split the remaining builds into parallel groups",
+      "note": "The two lead check-ins account for all 209 open items without duplication. Hero has 12 parallel implementation groups and Seimy has seven. Each includes the next acceptance test from the course. All 17 coordination tests passed."
     }
   ]
 }

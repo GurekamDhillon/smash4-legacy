@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from aerial_branches import IF_BIT, YES, NO, flag_paths, moves as m
+from aerial_branches import IF_BIT, YES, NO, choice_model, flag_paths, moves as m
 
 SIZES = {**m.LINEAR, IF_BIT: 2, YES: 2, NO: 2, m.SET_LOOP: 2}
 BIT = 0x2000007A
@@ -25,6 +25,42 @@ def compare(*words):
 
 
 class Paths(unittest.TestCase):
+    @staticmethod
+    def choices(*, first=(), second=(), operand=2, slot=0, skip=0, link=0, end=0,
+                wait=0x40000000, middle=()):
+        selector = 0x477705C2
+        hit = (HIT[0], slot, *HIT[2:])
+
+        def group(extra):
+            return (selector, 0x11000004, 0, 1, YES, 29+skip, *hit, NO, 33+link,
+                    selector, 0x11000004, 0, operand, YES, 29, *hit,
+                    NO, 27+len(extra)+end, *hit, *extra)
+
+        code = (*ABS, *m.SET, *group(first), m.WAIT, wait, *middle, *group(second),
+                m.ABS, 0x41000000, m.REMOVE_ALL, m.ABS, 0x41200000, *m.CLEAR, m.END)
+        body = struct.pack(f">{len(code)}I", *code)
+        return choice_model(body, {**SIZES, selector: 4})
+
+    def test_independent_choices_do_not_borrow_slots(self):
+        model = self.choices()
+        self.assertEqual(model["candidate_paths"], 9)
+        self.assertFalse(model["selector_verified"] or model["runtime_verified"])
+        self.assertEqual(model["common_commands"], [dict(timer=4, command="set"),
+                                                    dict(timer=10, command="clear")])
+        model = self.choices(first=HIT, second=(m.DELETE_HITBOX, 1))
+        self.assertEqual(model["unlinked_deletes"], [[1, 3], [2, 3]])
+        self.assertIsNone(model["common_commands"])
+        model = self.choices(second=(m.DELETE_HITBOX, 1))
+        self.assertEqual(model["unlinked_deletes"], [[1, 3], [2, 3], [3, 3]])
+
+    def test_reject_unrecognized_choice_or_invalid_non_delete_path(self):
+        for kwargs in [dict(operand=3), dict(slot=1), dict(skip=1), dict(link=-1),
+                       dict(end=2), dict(wait=0x7f800000), dict(middle=m.SET),
+                       dict(first=(m.DELETE_HITBOX, 1)), dict(second=HIT),
+                       dict(second=(m.DELETE_HITBOX, 0))]:
+            with self.subTest(kwargs=kwargs):
+                self.assertIsNone(self.choices(**kwargs))
+
     def test_independent_branch_labels_and_operands(self):
         from unittest.mock import Mock, patch
         from aerial_branches import verify_branches

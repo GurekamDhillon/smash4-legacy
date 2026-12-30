@@ -227,6 +227,52 @@ BUILD = {"hero": ("fighters", "rollback", "ports"), "seimy": ("render", "menus",
 LATER = ("verify", "approval", "blocked")
 
 
+# The live plan is authoritative for the phase and lead. Split only build work
+# so a blocked match capture never queues unrelated host work behind it.
+def dispatch(current, course):
+    by_id = {c["id"]: (stage["id"], c["test"]) for stage in course["stages"]
+             for c in stage["checks"]}
+
+    def route(batch, key):
+        stage, _ = by_id[key]
+        if batch == "fighters":
+            if key in ("legacy-match", "movement-traces", "fighter-fox"):
+                return "seat-binding"
+            if key.startswith("fighter-"):
+                return "fighter-pairs"
+            if key.startswith("landing-") or key in ("manual-l-cancel", "auto-l-cancel",
+                                                     "l-cancel-feedback", "shffl"):
+                return "landings"
+            return {"motion": "movement", "combat": "combat", "roster": "roster-data"}.get(stage, batch)
+        if batch == "rollback":
+            return {"online": "peer-recovery", "match": "controllers"}.get(stage, "seven-steps")
+        if batch == "ports":
+            if key in ("credits", "clean-install"):
+                return "packaging"
+            return "arm-hosts" if key in ("arm64-parity", "macos", "ios") else "desktop-hosts"
+        if batch == "render":
+            return "frame-output" if key in ("vulkan-output", "sixty-fps", "high-refresh") else "save-media"
+        if batch == "menus":
+            return "outfits" if key in ("portrait-art", "costume-selection", "te-outfits", "content-audit") else "navigation"
+        if batch == "modes":
+            if key in ("legacy-direct", "vanilla-direct"):
+                return "direct-play"
+            return "stages" if "stage" in key else "practice-replays"
+        return batch
+
+    output = {}
+    for lead, lane in current.items():
+        groups = {}
+        for batch, checks in lane["build"].items():
+            for key in checks:
+                groups.setdefault(route(batch, key), []).append(key)
+        output[lead] = {}
+        for label, checks in groups.items():
+            first = checks[0]
+            output[lead][label] = dict(checks=checks, first=first, acceptance=by_id[first][1])
+    return output
+
+
 def current_plan(data):
     """Accept a complete partition of the local course. Never render remote instructions."""
     plan, report = data.get("workPlan"), data.get("report")
@@ -236,8 +282,8 @@ def current_plan(data):
         return None
     try:
         path = Path(__file__).resolve().parents[1] / "tracker/public/course.json"
-        ids = {c["id"] for stage in json.loads(path.read_text(encoding="utf8"))["stages"]
-               for c in stage["checks"]}
+        course = json.loads(path.read_text(encoding="utf8"))
+        ids = {c["id"] for stage in course["stages"] for c in stage["checks"]}
         groups, later = plan["groups"], plan["later"]
         if (not isinstance(groups, dict) or groups.keys() != set(sum(BUILD.values(), ()))
                 or not isinstance(later, dict) or later.keys() != {"Hero", "Seimy"}
@@ -250,12 +296,15 @@ def current_plan(data):
         if len(rows) != len(ids) or set(rows) != ids:
             return None
         done = set(plan["passed"])
-        if any(report["results"][k]["state"] != "pass" for k in done):
+        results = report["results"]
+        if not isinstance(results, dict) or any(not isinstance(r, dict) for r in results.values()):
+            return None
+        if done != {k for k, result in results.items() if result.get("state") == "pass"}:
             return None
         for owner, batch in (("peace", "menus"), ("t26", "modes")):
             if set(TRANSFERRED[owner]) - done - set(groups[batch]).union(*later["Seimy"].values()):
                 return None
-        return dict(groups=groups, later=later, passed=done)
+        return dict(groups=groups, later=later, passed=done, course=course)
     except (OSError, TypeError, KeyError, ValueError):
         return None
 
@@ -346,7 +395,7 @@ def summarize(data, role, review_dir=None):
             if role == actor:
                 action = next_step
     return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
-                build_queues=work, current=current,
+                build_queues=work, current=current, parallel=dispatch(current, plan["course"]) if plan else {},
                 transfers={key: dict(to="seimy", checks=[k for k in ids if k not in passed])
                            for key, ids in TRANSFERRED.items()},
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
@@ -374,6 +423,11 @@ def markdown(result):
         lines.append(f"- {key.upper()} · {status} · {lane['next_action']}")
     if not result["current"]:
         lines.append("Live assignments unavailable. Check the tracker before repeating handoff tasks.")
+    for actor, jobs in result.get("parallel", {}).items():
+        if jobs and result["role"] in ("shared", actor):
+            lines.append(f"## {actor.title()} parallel work · docs/agents/FINISH-ORDER.md")
+            for name, job in jobs.items():
+                lines.append(f"- {name} ({len(job['checks'])}) · {job['first']} · {job['acceptance']}")
     lines.append("## Assigned work by original score group")
     for group, transfer in result["transfers"].items():
         lines.append(f"- {group.upper()} to {transfer['to'].upper()} · remaining work only · "

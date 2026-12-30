@@ -343,13 +343,20 @@ requested windows. The report excludes hash values, input data and file paths.
 
 - load_plus_seven sums restore and step_1 through step_7 for each window before
   computing percentiles. steps_7 excludes the restore. Times are milliseconds.
-  The threshold counts every window at or above 12 ms.
+  The threshold counts every window at or above 12 ms. A zero restore or
+  step duration invalidates the profile. Repeat with a working clock.
+- `budget.first_crossing` counts where the elapsed time first reached 12 ms
+  in each window. `within` counts the windows that stayed below it.
+  `budget.projected_misses_at_10x_steps` keeps each measured restore and
+  divides the seven steps from that same window by ten. It is an estimate.
 - capture, predict_7, predict_hash, replay_hash and the three confirm fields
   are separate costs outside that interval. The initial controller probe and
   warmup also stay outside the replay measurements.
 - largest_part_at_or_over_12ms counts the longest single component in each
   missed window. slowest shows up to five starting frames for local follow-up.
-  Several moderate steps can add up to a miss.
+  Each entry includes its eight measured intervals in `split_ns` and
+  the minimum `required_savings_ns` to meet the strict budget. Exactly
+  12,000,000 ns requires saving at least one nanosecond.
 - On Windows, thread_cycles samples QueryThreadCycleTime around the whole
   replay. Compare the under-budget and over-budget groups. High wall time
   with similar cycle counts can justify investigating scheduling, but the
