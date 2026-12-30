@@ -374,12 +374,14 @@ bool InputTransport::on_message(const uint8_t* data, size_t size, uint64_t now_u
       const int32_t frame = wire - base_;
       if (frame > floor_ + kMaxRemoteLead) { ++stats_.samples_ignored; return true; }
       if (!host::pad_wire::valid(pad)) break;
-      if (frame <= resume_after_ ||
-          (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_)) {
+      if (revision ? retired_revision_ && int32_t(revision - retired_revision_) <= 0 : frame <= retired_target_) {
         ++stats_.samples_ignored;
         return true;
       }
-      if (frame <= remote_latest_) {
+      // A sender can revise its first eligible target back into the
+      // post-toggle exclusion window. Use only the ordering information
+      // to withdraw earlier guesses, even if they arrive out of order.
+      if (frame <= remote_latest_ || frame <= resume_after_) {
         samples_.retire_revision(revision);
         ++stats_.samples_ignored;
         return true;
