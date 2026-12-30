@@ -370,6 +370,7 @@ def main():
         if run(["cmake", "-S", project, "-B", game, *common, "-DS4_GENERATED=" + gen.as_posix(), "-DS4_REVISION=" + revision,
                 "-DS4_BOOT_BUILD=" + ("ON" if args.boot_build else "OFF"),
                 "-DS4_PAGE_DIGEST_MODE=" + args.page_digests.upper(), "-DS4_PROFILE_SLICES=OFF",
+                "-DS4_LOCAL_PSQ_ZERO=OFF",
                 "-DS4_LOCAL_HOT_UNITS=" + ("ON" if local_cpu else "OFF"),
                 "-DS4_LOCAL_STEP_MATH=" + ("ON" if step_math else "OFF"),
                 "-DS4_LOCAL_SINGLE_TRANSFER=" + ("ON" if args.local_single_transfer else "OFF"),

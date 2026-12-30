@@ -87,6 +87,15 @@ class OwnerBuild(unittest.TestCase):
         self.assertEqual(self.invoke("--build-only"), 0)
         self.assertEqual(self.commands[-1][-5:], ["--target", "headless", "--", "-k", "0"])
 
+    def test_clear_cached_psq_comparisons(self):
+        for flags in (["--build-only"], ["--full-route-build"],
+                      ["--full-route-build", "--peer-deps", str(self.deps)]):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.invoke(*flags), 0)
+                config = self.commands[-2]
+                option = "-DS4_LOCAL_PSQ_ZERO="
+                self.assertEqual([v for v in config if str(v).startswith(option)], [option + "OFF"])
+
     def test_shared_title_build(self):
         self.assertEqual(self.invoke("--full-route-build", "--peer-deps", str(self.deps)), 0)
         config, link = self.commands[-2:]
