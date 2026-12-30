@@ -325,6 +325,17 @@ class PrivateFolder(unittest.TestCase):
             with self.assertRaisesRegex(audit.Invalid, "first disagreement at frame 5 in memory"):
                 audit.traces(self.root, results(), inventory(), REV, hashlib.sha256())
 
+    def test_apple_traces_require_the_right_device_target(self):
+        for target, other in (("ios-arm64", "macos arm64"), ("mac-arm64", "ios arm64")):
+            path = self.root / "traces" / target / "test-0.txt"
+            original = trace(target)
+            for label in (other, "apple arm64", "ios simulator arm64", "ios catalyst arm64"):
+                with self.subTest(target=target, label=label):
+                    path.write_bytes(original.replace(audit.LABELS[target].encode(), label.encode()))
+                    with self.assertRaises(audit.Invalid):
+                        audit.traces(self.root, results(), inventory(), REV, hashlib.sha256())
+                    path.write_bytes(original)
+
     def test_stale_and_truncated_traces(self):
         path = self.root / "traces/linux-x64/test-0.txt"
         data = trace("linux-x64")

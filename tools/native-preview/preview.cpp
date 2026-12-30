@@ -16,6 +16,7 @@
 // the game's own messages go to stderr. Exit: 0 all frames done, 1 the game stopped or a check failed, 2 wrong use.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "runtime/driver/script.h"
+#include "runtime/platform/trace_target.h"
 #include "runtime/driver/graphics_probe.h"
 #include "draw_probe.h"
 #include "game.h"
@@ -57,17 +58,7 @@ static bool number(const char* text, uint64_t& v) {
   const auto r = std::from_chars(text, end, v);
   return r.ec == std::errc{} && r.ptr == end;
 }
-static const char* platform() {
-#if defined(_WIN32) && defined(__x86_64__)
-  return "windows x86-64";
-#elif defined(__APPLE__)
-  return "apple arm64";
-#elif defined(__aarch64__)
-  return "linux arm64";
-#else
-  return "linux x86-64";
-#endif
-}
+static const char* platform() { return platform_info::trace_target(); }
 unsigned long long diagnostic_frame = 0;
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
 static driver::GraphicsProbe graphics;

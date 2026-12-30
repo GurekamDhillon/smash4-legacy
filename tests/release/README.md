@@ -226,8 +226,10 @@ start time and bounds. The recorded frame count excludes the preroll.
 The existing rollback parser checks completeness, sequence, swap counts,
 metadata and each frame. After matching repeats, the audit compares every
 platform against the first, ignoring only compiler and platform labels.
-It also binds the parsed traces into the private identity. Both Apple
-targets identify themselves as `apple arm64` today. Check machine provenance
+It also binds the parsed traces into the private identity. Apple traces must
+identify the target as `macos arm64` or `ios arm64`. Previous ambiguous
+`apple arm64` logs, Catalyst builds and simulators cannot establish either
+device result. Collect fresh logs on each target. Check machine provenance
 and real-match status manually. A trace alone cannot establish either.
 
 ## Private crossplay receipts

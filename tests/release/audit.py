@@ -21,7 +21,7 @@ import source_archive
 VETERANS = frozenset(FILES.values())
 PILOTS = {FILES[n] for n in ("Fox", "Falco", "Marth", "Sheik", "Captain Falcon", "Mario")}
 LABELS = {"windows-x64": "windows x86-64", "linux-x64": "linux x86-64",
-          "mac-arm64": "apple arm64", "ios-arm64": "apple arm64"}
+          "mac-arm64": "macos arm64", "ios-arm64": "ios arm64"}
 PLATFORMS = set(LABELS)
 PARTS = ("costume", "portrait", "stock")
 GEOMETRY = ("collision", "camera", "blast")

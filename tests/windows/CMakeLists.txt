@@ -19,8 +19,13 @@ if(CHECK_SCHEDULER)
   set(rt "${CMAKE_CURRENT_SOURCE_DIR}/../../runtime")
   set(sched "${CMAKE_CURRENT_SOURCE_DIR}/../sched")
   set(fiber "${CMAKE_CURRENT_BINARY_DIR}/fiber_switch.obj")
+  # Match the explicitly selected Clang target, if any.
+  set(fiber_target "")
+  if(CMAKE_CXX_COMPILER_TARGET)
+    set(fiber_target "--target=${CMAKE_CXX_COMPILER_TARGET}")
+  endif()
   add_custom_command(OUTPUT "${fiber}"
-    COMMAND "${CMAKE_CXX_COMPILER}" -c "${rt}/sched/fiber_switch.S" -o "${fiber}"
+    COMMAND "${CMAKE_CXX_COMPILER}" ${fiber_target} -c "${rt}/sched/fiber_switch.S" -o "${fiber}"
     DEPENDS "${rt}/sched/fiber_switch.S" VERBATIM)
   add_library(scheduler STATIC
     "${rt}/ppc/ppc_runtime.cpp" "${rt}/ppc/dispatch.cpp"
