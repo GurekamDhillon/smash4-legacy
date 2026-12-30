@@ -27,10 +27,10 @@ PULLS = "https://api.github.com/repos/seiiimy/smash4-legacy/pulls?state=all&sort
 LIMIT = 4_000_000
 ROLES = {
     "hero": ("Gameplay, rollback, networking, host devices and release",
-             "Verify the release through stalled reconnects and profile seven corrections. Own seeded stage restore, replay and compatibility in modes.",
+             "Bind fighter actions, contacts and damage to each seat. Profile all seven correction steps separately. Own seeded stage restore, replay and compatibility in modes.",
              "Integrate Seimy’s surfaces, presentation models and mode evidence. Cover remaining work outside her queue."),
     "seimy": ("Graphics, all unfinished Peace presentation and T26 mode checks",
-              "Compare #78 with current main before changing textures. Verify Vulkan rematch and work the transferred checks in docs/agents/SEIMY.md in parallel.",
+              "Fix Vulkan rematch rendering. Compare #78 with current main before changing textures. Connect menus, outfits and modes in parallel using docs/agents/SEIMY.md.",
               "Use Hero’s restore and replay interfaces. Link both branches and report the first differing frame. Hero owns rollback, launcher and host integration."),
     "peace": ("Presentation handoff to Seimy",
               "Preserve and link existing work for Seimy. Hold new implementation until explicitly reassigned.",
@@ -289,7 +289,12 @@ def summarize(data, role, review_dir=None):
                           active=[p["id"] for p in active if belongs(p)],
                           latest_merged=next((p["id"] for p in merged if belongs(p)), None),
                           tentative=key == "t26" and any(belongs(p) for p in active + merged))
+    leads = {"hero": ("Hero", ("fighters", "rollback", "ports")),
+             "seimy": ("Seimy", ("render", "menus", "modes"))}
+    work = {batch: f"https://smash4-legacy.pages.dev/#tests?work=build&lead={lead}&batch={batch}"
+            for actor, (lead, batches) in leads.items() if role in (actor, "shared") for batch in batches}
     return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
+                build_queues=work,
                 transfers={key: dict(to="seimy", checks=list(ids)) for key, ids in TRANSFERRED.items()},
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
                 active=active, merged=merged, overlaps=overlaps, commits=branches,
@@ -300,6 +305,7 @@ def markdown(result):
     r = result["relayActivity"]
     lines = [f"# Smash 4 Legacy | {result['role'].upper()} ({result.get('selection', 'explicit')})", result["assignment"], result["guide"],
              result["next_action"], result["dependencies"],
+             *[f"Build now · {batch} · {url}" for batch, url in result["build_queues"].items()],
              "Public snapshot with optional host review markers. Check linked diffs before editing. Topic matches are provisional.",
              "Unavailable or unknown at snapshot time: " +
              (", ".join(k for k, v in result["sources"].items() if not v) or "none"),

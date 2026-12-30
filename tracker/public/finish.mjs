@@ -18,7 +18,26 @@ const priority=[
 const rank=new Map(priority.map((id,i)=>[id,i]))
 export const titles={
   pass:'Verified',
-  build:'Build & connect',verify:'Run validation',approval:'Review & sign off',blocked:'Blocked'
+  build:'Build now',verify:'Validate',approval:'Sign off',blocked:'Blocked'
+}
+// A batch groups existing IDs by common work. No batch awards points.
+export const batches={
+  fighters:['Live fighter state','Bind both seats to actions, ground contact and damage. Replay changed inputs.'],
+  rollback:['Rollback & inputs','Profile restore and all seven steps. Compare confirmed state, audio and input order.'],
+  ports:['Platforms & packaging','Build the missing native targets and check startup, saves and device support.'],
+  render:['Rendering & speed','Trace the first divergent rematch draw and fix the missing texture updates.'],
+  menus:['Menus & outfits','Connect controller navigation, outfit choices, portraits and settings.'],
+  modes:['Stages & modes','Connect stage geometry, practice, rematches and replay controls.']
+}
+function batchFor(c,lead,owner){
+  if(lead==='Hero'){
+    if(['motion','combat','roster'].includes(c.stage)||c.id==='legacy-match')return 'fighters'
+    if(['rollback','online'].includes(c.stage)||c.id==='gamecube-pad')return 'rollback'
+    return 'ports'
+  }
+  if(owner==='T26')return 'modes'
+  if(owner==='Peace'||['main-menu','fighter-select','stage-select'].includes(c.id))return 'menus'
+  return 'render'
 }
 function next(c){
   if(c.state==='pass')return 'pass'
@@ -29,9 +48,9 @@ function next(c){
 }
 export function finishPlan(checks,assignments){
   const bins=Object.fromEntries(Object.keys(titles).map(k=>[k,[]]))
-  const leads=new Map()
+  const leads=new Map(),owners=new Map()
   for(const [name,ids] of Object.entries(assignments)){
-    for(const id of ids)leads.set(id,leadFor(name))
+    for(const id of ids){leads.set(id,leadFor(name));owners.set(id,name)}
   }
   for(const c of checks){
     bins[next(c)].push(c.id)
@@ -39,9 +58,13 @@ export function finishPlan(checks,assignments){
   for(const k of ['build','verify','approval','blocked']){
     bins[k].sort((a,b)=>(rank.get(a)??999)-(rank.get(b)??999))
   }
-  return {bins,leads,total:checks.length}
+  const byId=new Map(checks.map(c=>[c.id,c]))
+  const groups=Object.fromEntries(Object.keys(batches).map(k=>[k,[]]))
+  for(const id of bins.build)groups[batchFor(byId.get(id),leads.get(id),owners.get(id))].push(id)
+  return {bins,leads,groups,total:checks.length}
 }
-export function workFilter(plan,key,group){
+export function workFilter(plan,key,group,batch){
   if(!Object.hasOwn(plan.bins,key))return group
-  return new Set(plan.bins[key].filter(id=>!group||group.has(id)))
+  const ids=key==='build'&&Object.hasOwn(plan.groups,batch)?plan.groups[batch]:plan.bins[key]
+  return new Set(ids.filter(id=>!group||group.has(id)))
 }

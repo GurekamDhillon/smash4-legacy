@@ -56,12 +56,12 @@ assert.ok(documented.length)
 for(const c of documented){
   const retained=checkShare(c)
   if(c.evidence.milestone==='demonstrated'){
-    assert.equal(retained,85)
+    assert.equal(retained,90)
     const proof=fs.readFileSync(new URL('../'+c.evidence.proof,import.meta.url),'utf8')
     const {observed,remaining,runs}=c.evidence.demo
     for(const item of [c.id,c.evidence.revision,observed,remaining,...runs.map(run=>run.receipt)])
       assert.ok(proof.includes(item),'Missing demonstration evidence for '+c.id)
-  }else assert.ok(retained>=40&&retained<=70)
+  }else assert.equal(retained,{code:40,fixture:50,integration:75,partial:82.5}[c.evidence.milestone])
   assert.equal(checkShare(c,35),retained)
   assert.equal(checkShare(c,71),retained)
   assert.equal(checkShare(c,70),Math.max(retained,70))

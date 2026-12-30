@@ -3,7 +3,7 @@ import {describeBuild} from './build-status.mjs'
 import {startRefresh,feedState} from './refresh.mjs'
 import {teamScore,teamBreakdown,checkShare} from './team-score.mjs'
 import {queues,leadFor} from './queues.mjs'
-import {finishPlan,titles,workFilter} from './finish.mjs'
+import {finishPlan,titles,workFilter,batches} from './finish.mjs'
 import {renderFinish} from './finish.js'
 import {milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
@@ -159,7 +159,6 @@ function overview(){
   const focusOwner=document.activeElement?.closest('#crew .point-panel')?.dataset.owner
   $('#crew').innerHTML=people.map(({name,points,cap,detail},i)=>
     '<div style="--ink:'+['#55edda','#ffab73','#86bdff','#d4a4ff'][i]+'"><b>'+(name==='T26'?'T26 · Modes':name)+'</b><strong>'+points.toFixed(1)+' <small>/ '+cap+' pts</small></strong><span>'+detail+'</span><i style="--fill:'+details[name].raw*100/cap+'%"></i></div>').join('')
-  const focus=['rollback-budget','vulkan-output','menu-navigation','legal-stages']
   const coverage=[
     'Seven-frame timing · host integration',
     'Vulkan rematch · target over 120 distinct FPS',
@@ -187,7 +186,7 @@ function overview(){
       work.latest?'<a rel="noopener" target="_blank" href="'+git+'/pull/'+work.latest.id+'">#'+work.latest.id+' '+escape(work.latest.title)+' ↗</a>':''
     const checks=assignments[work.name].map(find)
     const count=state=>checks.filter(c=>c.state===state).length
-    const next=checks.find(c=>c.id===focus[i]&&c.state!=='pass')||checks.find(c=>c.state==='active')||checks.find(c=>c.state!=='pass')
+    const next=['build','verify','approval','blocked'].flatMap(k=>plan.bins[k]).map(find).find(c=>assignments[work.name].includes(c.id))
     const tally=count('pass')+' / '+checks.length+' passed · '+count('active')+' active'+(count('blocked')?' · '+count('blocked')+' blocked':'')
     const scope='#tests?owner='+work.name, lead=leadFor(work.name)
     const base=retained.people[i].points, live=people[i].points-base
@@ -207,7 +206,7 @@ function overview(){
   $('#meter').setAttribute('aria-label','Project progress estimate')
   $('#meter').setAttribute('aria-valuetext',percent+' percent estimated, '+t.pass+' of '+checks.length+' checks verified')
   $('#score').innerHTML='<strong>'+board.percent.toFixed(1)+'% verified</strong> · '+t.pass+' of '+checks.length+' checks'
-  $('#basis').textContent=percent>retained.percent?retained.percent.toFixed(1)+' retained + '+(percent-retained.percent).toFixed(1)+' activity points ↗':'How the team total works ↗'
+  $('#basis').textContent=percent>retained.percent?retained.percent.toFixed(1)+' retained + '+(percent-retained.percent).toFixed(1)+' activity points ↗':'Build weighting · See what changed ↗'
   $('#age').textContent='Test report · '+date(board.updated,true)
   const states=Object.keys(labels).filter(k=>k!=='failed'||t.failed)
   $('#summary').style.setProperty('--states',states.length)
@@ -230,12 +229,12 @@ function tests(){
   const {assignments}=teamScore(board,signals,latest.seimyOriginalPercent)
   const lanes=queues(board.checks,assignments)
   const lane=Object.hasOwn(lanes,lead)?lanes[lead]:null
-  const work=args.get('work')
+  const work=args.get('work'),batch=args.get('batch')
   const assigned=lane?lane.ids:Object.hasOwn(assignments,owner)?new Set(assignments[owner]):null
-  const group=workFilter(finishPlan(board.checks,assignments),work,assigned)
+  const group=workFilter(finishPlan(board.checks,assignments),work,assigned,batch)
   const hits=board.checks.filter(c=>(!group||group.has(c.id))&&(!filters.stage.value||filters.stage.value===c.stage)&&(!filters.status.value||filters.status.value===c.state)&&query.every(q=>[c.id,c.name,c.test,c.group,kinds[c.kind]].join(' ').toLowerCase().includes(q)))
   $('#found').textContent=(lane?lead+' · Remaining · ':assigned?owner+' · ':'')+
-    (Object.hasOwn(titles,work)?titles[work]+' · ':'')+hits.length+' of '+(group?.size??board.checks.length)+' checks'
+    (Object.hasOwn(titles,work)?titles[work]+' · ':'')+(work==='build'&&Object.hasOwn(batches,batch)?batches[batch][0]+' · ':'')+hits.length+' of '+(group?.size??board.checks.length)+' checks'
   // Keep the course and its colors intact while showing the next dependency first.
   const stages=board.stages.map((s,i)=>({s,i}))
   if(Object.hasOwn(titles,work)){
@@ -342,7 +341,7 @@ function detail(c){
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
 function policy(){
-  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p>The main number is the weighted team estimate. The work list puts implementation first, with separate queues for blockers, validation and approval. Reordering a check never changes its points.</p><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and the shared modes group (15). Seimy covers her own open checks and the unfinished Peace and T26 groups. Hero covers the remaining gameplay, device, networking and release checks and coordinates integration. Each check counts once in its original group. The PR list shows authorship.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. The 22 points cover the work already present in the first handoff. New progress earns a share of her remaining 14 points. Her card shows this gain separately. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. Modes has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Before review, a specific Relay topic can show 10% of an unstarted check. A matching PR file can show 15%, rising to 20% on merge. These estimates never verify a check or change its test status. Blocked checks and approvals cannot gain activity credit.</p><p><strong>Active checks start at 25% of their share.</strong> Reviewed work keeps its share when feeds go quiet. Implementation earns 40%, isolated tests 50%, integrated simulation 60% and partial title tests 70%. A reviewed gameplay or presentation feature demonstrated twice on the full game earns 85% pending final validation. This requires two distinct runs on one revision and a recorded remaining test. Open the check for the source revision. Only the higher of this stage and the activity estimate counts.</p><p>The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Starting from the same 25%, each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
+  modal('<div class="cap">'+icon('badge')+' Release rules</div><h2 id="detail-title">How progress is scored</h2><p>The main number is the weighted team estimate. The build queue groups features that share implementation work. Validation, sign-off and blockers each have their own queue. <strong>Scoring update</strong> · The same 72 verified checks and supporting work at PR #139 scored 71.1% before and 78.6% under the new build weights. The 7.5 point difference comes entirely from the formula. Every test and team allocation stays in place.</p><p><strong>Verified</strong> counts one point per passed check out of '+board.checks.length+'. A simulation can only pass its own test. Every result links to the code and revision reviewed.</p><p><strong>Team estimate</strong> adds project points from Hero (36), Seimy (36), Peace (13) and the shared modes group (15). Seimy covers her own open checks and the unfinished Peace and T26 groups. Hero covers the remaining gameplay, device, networking and release checks and coordinates integration. Each check counts once in its original group. The PR list shows authorship.</p><p>Seimy reported 44% of her original 50 points, or 22 project points. Her written handoff proposed 21. The 22 points cover the work already present in the first handoff. New progress earns a share of her remaining 14 points. Her card shows this gain separately. The report grants no verified passes.</p><p>Hero has 6 points for rollback, 5 online, 9 mechanics, 9 roster, 4 devices and 3 release. Peace has 8 content, 2 menu integration and 3 access. Modes has 4 stages, 3 friendlies, 3 practice, 2 replays and 3 compatibility. Each check belongs to one group. A pass earns its share. Before review, a specific Relay topic can show 10% of an unstarted check. A matching PR file can show 15%, rising to 20% on merge. These estimates never verify a check or change its test status. Blocked checks and approvals cannot gain activity credit.</p><p><strong>Active checks start at 25% of their share.</strong> Reviewed work keeps its share when feeds go quiet. Implementation earns 40%, isolated tests 50%, integrated simulation 75% and partial title tests 82.5%. A reviewed gameplay or presentation feature demonstrated twice on the full game earns 90% pending final validation. This requires two distinct runs on one revision and a recorded remaining test. Open the check for the source revision. Only the higher of this stage and the activity estimate counts.</p><p>The strongest matching GitHub signal adds 10 percentage points for an open or draft PR, or 15 for a merged PR or direct commit from the last seven days. Merged PRs keep their credit while listed. The same work only counts once on GitHub.</p><p>Starting from the same 25%, each distinct Relay machine with matching work in the last 24 hours adds 10 points to that check, up to 30. A file path or specific description must identify the check. Broad topics stay on the timeline. Activity can bring a check to 70% at most. Only test evidence can verify it.</p><p> Each contribution rounds down to tenths. Only all checks passing unlocks 100%.</p><p>All checks must pass on one reviewed build with real gameplay, online clients, both rollback modes, all movement and content tests, and approval from Hero. The open page checks every 30 seconds. Hourly bars count public commits, PR arrivals and merges in the feed. Times are local.</p>'+link('blob/hero/full-build/docs/PLAN.md','Read the full plan'))
 }
 let pendingSection=true
 function route(resetScroll=true){
@@ -423,7 +422,7 @@ function init(){
   for(const el of Object.values(filters))el.oninput=()=>{
     const args=new URLSearchParams()
     const current=new URLSearchParams(location.hash.split('?')[1])
-    for(const key of ['owner','lead','work'])if(current.get(key))args.set(key,current.get(key))
+    for(const key of ['owner','lead','work','batch'])if(current.get(key))args.set(key,current.get(key))
     for(const [k,f] of Object.entries(filters))if(f.value)args.set(k,f.value)
     history.replaceState(null,'',shareURL('tests',args))
     tests()
