@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import card_check
 import run_evidence as evidence
 import frame_phases
+import audit_replay
 
 
 class PhaseTests(unittest.TestCase):
@@ -126,6 +127,44 @@ class Folder(unittest.TestCase):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_text(text)
         return path
+
+
+class ReplayAudit(Folder):
+    def setUp(self):
+        super().setUp()
+        self.header = {"revision": "a" * 40}
+        for root in ("one", "two"):
+            self.file(root + "/frames.txt", log(3, header=self.header))
+            self.file(root + "/extended.txt", SCRIPT)
+            for screen in ("tv", "gamepad"):
+                picture(self.at / root / "pictures" / f"2-{screen}.bmp")
+
+    def compare(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return audit_replay.audit(self.at / "one", self.at / "two", [2])
+
+    def test_separate_rgb_and_state(self):
+        self.assertEqual(self.compare(), 0)
+        picture(self.at / "two/pictures/2-gamepad.bmp", color=65)
+        self.assertEqual(self.compare(), 2)
+        self.file("two/frames.txt", log(3, change=(1, "memory"), header=self.header))
+        with self.assertRaisesRegex(ValueError, "first differing frame: 1"):
+            self.compare()
+
+    def test_reject_blank_and_missing(self):
+        for side in ("one", "two"):
+            picture(self.at / side / "pictures/2-tv.bmp", color=0)
+        with self.assertRaisesRegex(ValueError, "blank"):
+            self.compare()
+        (self.at / "one/pictures/2-tv.bmp").unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.compare()
+
+    def test_same_suffix_does_not_prove_boot(self):
+        for side in ("one", "two"):
+            self.file(side + "/frames.txt", log(3, first=1, header=self.header))
+        with self.assertRaises(ValueError):
+            self.compare()
 
 
 class Logs(Folder):

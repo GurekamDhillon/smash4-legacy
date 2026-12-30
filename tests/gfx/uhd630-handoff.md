@@ -48,3 +48,40 @@ came from an isolated Ninja build before this cache file was added.
 1. Profile the rematch starting around 13614, where 17 frames in a row exceeded budget. Drawing time doubled relative to early combat while median game time barely changed. Separate surface copies, vertex uploads and GPU waits before trying further changes.
 2. Repeat with identical clocks and input. Compare tail latency, consecutive misses, draw counts, hashes and both outputs. Keep strict rendering as the reference.
 3. Run the full replay with the final candidate. Validate interactive input, presentation and frame pacing separately when a visible test is authorized. Keep the 60 FPS milestone open until verified.
+
+## Independent replay evidence for Hero
+
+Two existing Windows headless runs report revision
+`cd69310e282adf82c08a50cfd5f8316dee85d983`, the same Clang 23.1.7
+build header, no missing system functions, tick zero, identical initial
+memory and identical two-player input scripts (GamePad and Pro).
+The card_check route supplies no saves. Console durations were 1536.0
+and 1547.3 seconds. Both completed and requested 14320 pictures.
+This is historical evidence for the recorded build. The log header
+alone cannot attest to the current source tree or external save files.
+
+The two complete logs matched byte for byte. All 14601 consecutive
+rows from boot through 14600 agreed on pictures, memory, threads,
+drawn and heard. There was no differing simulation frame. The
+script reaches the first match, reselection and a second match.
+Review this evidence for `repeat-match` separately from graphics.
+
+Reproduce against two local card_check directories with these captures:
+
+```text
+python -B tools/audit_replay.py RUN_A RUN_B --samples 2490 2520 2940 3050 3160 3700 5500 8500 12600 12880 12900 12980 13010 13080 13250 13430 13540 13650 13775 13955 14065 14175 14400 14600
+```
+
+Exit 2 indicates matching simulation logs with RGB differences. Exit 1
+indicates invalid evidence or a state mismatch. Exit 0 requires matching
+logs and RGB for the requested nonblank pairs. Verify process exits,
+saves, build provenance and route coverage separately.
+
+The audit returned 2. Both runs issued 17903 draws and executed 17825.
+All 48 sampled outputs were nonblank. Sixteen differed. The first
+sampled difference at 13430 had a maximum channel delta of one in
+TV bounds (400,187)-(418,195) and GamePad (178,83)-(185,86).
+The largest channel delta across all samples was eight. No surface ID
+was recorded. These sparse runs do not demonstrate continuous Vulkan
+output, Cemu parity or sustained frame rate. Next capture the surface
+history around 13250-13430 before assigning the difference to a shader.
