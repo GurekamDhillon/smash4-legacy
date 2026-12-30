@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T21:46:01.048Z",
+  "updated": "2026-12-30T21:48:45.694Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2334,10 +2334,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-30T21:46:01.048Z",
-      "note": "On the full title at 2611fb9, all 32 isolated button presses changed the intended motion. Across 560 observed actor steps, all 100 position changes matched the prior position field. No other seat moved relative to its neutral control. Two fighters sampled. Velocity, roster coverage and Legacy parity remain open.",
+      "at": "2026-12-30T21:48:45.694Z",
+      "note": "On the full title at 2611fb9, all 32 isolated presses changed the intended motion. Kinetic sums predicted position on all 100 moving steps and 456 of 460 stationary steps. Meta Knight had +1 vertical speed with no displacement at B startup in all four windows. The update order, remaining roster and Legacy parity are open.",
       "proof": "docs/evidence/movement-traces.md",
-      "revision": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "revision": "3f2964009a5fab9f96d037e0373e023be279b5f9",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -6671,6 +6671,22 @@
       "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
       "name": "Hero · Matched jump motion and the first upward step",
       "note": "On the full title at 2611fb9, all 32 isolated button presses changed the intended motion. Across 560 observed actor steps, all 100 position changes matched the prior position field. No other seat moved relative to its neutral control. Two fighters sampled. Velocity, roster coverage and Legacy parity remain open."
+    },
+    {
+      "at": "2026-12-30T21:48:45.694Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "name": "Hero · Isolated four B startup exceptions",
+      "note": "On the full title at 2611fb9, all 32 isolated presses changed the intended motion. Kinetic sums predicted position on all 100 moving steps and 456 of 460 stationary steps. Meta Knight had +1 vertical speed with no displacement at B startup in all four windows. The update order, remaining roster and Legacy parity are open."
+    },
+    {
+      "at": "2026-12-30T21:48:45.694Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "name": "Hero · Repeated the seven-step workload independently",
+      "note": "Repeating the six windows without another title probe recovered all 480 checkpoints. Restore plus seven simulation steps took 86.09 ms median and 129.18 ms at p95. All 60 missed 12 ms. This is a local diagnostic, with no two-PC qualification."
     }
   ]
 }
