@@ -1,8 +1,8 @@
 # Smash 4 Legacy • Hero’s standing goal
 
-## Current coverage after PR 88
+## Current coverage • 29 December 2026
 
-The current [team coverage](START.md) supersedes earlier implementation assignments. Keep the 36/36/13/15 scoring weights and count each check once. Attribute commits and PRs to their actual authors.
+The [current assignment](START.md) supersedes earlier implementation assignments. Seimy takes every remaining Peace and T26 check alongside graphics. Hero covers all remaining work outside Seimy’s assignment. Keep the 36/36/13/15 scoring weights and count each check once. Attribute commits and PRs to their actual authors.
 
 ```text
 /goal Finish Smash 4 Legacy as Hero, host and integration lead for the Fantastic Four. Require full 4Glory rollback interoperability on both their native and Cemu-Poyo clients. Require a same-PC performance comparison against all accessible Smash 4 PC builds before release. Read docs/agents/GOAL.md in full, AGENTS.md, docs/agents/START.md and all four role guides. Recover the original plan and later decisions. Check GitHub, Relay and the tracker before editing. Keep a durable request and evidence ledger, work every unblocked lane in parallel, audit and merge clean tested PRs, and cover work others explicitly leave. Prioritize real gameplay and direct netplay. Trace Arte’s original Kristal design through Melee Unlocked and YouGame, port the proven behavior and improve it with matched measurements. Get an optimized full-game match running, meet the rollback and connection gates, complete both gameplay profiles and all content, and keep both mobile sites live with automatic attribution. No routine handoffs to Hero. Respect stops, opt-outs, privacy and silent background testing. Never claim 100% without the full release evidence and Hero’s approval.
@@ -16,17 +16,17 @@ Track each original request and change of direction. For each checkpoint record 
 
 ## The Fantastic Four
 
-These weights describe the project estimate. Rebalance actual work by unresolved time, difficulty and dependencies. The latest four-person plan supersedes the initial two-person split.
+These weights describe the project estimate. Rebalance actual work by unresolved time, difficulty and dependencies. Current implementation owners are separate from the four scoring groups.
 
-| Owner | Points | Responsibility and boundary |
+| Original group | Points | Responsibility and boundary |
 |---|---:|---|
 | [Hero](HERO.md) | 36 | Own the window loop, optimized build, rollback, gameplay, launcher, controllers, audio, saves, direct P2P, integration, tests, tracker, Relay and approval evidence. |
 | [Seimy](SEIMY.md) | 36 | Own GPU rendering, surfaces, first differing draw, every picture accounted for, pause recovery and sustained Vulkan output. Agree on surface lifetime, resize, discard and confirmed frame IDs with Hero. |
-| [Peace](PEACE.md) | 13 | Own menu models, P2 presentation, costumes, portraits, accessibility, options persistence and host-facing tests. Supply stable identifiers to T26 and Hero. |
-| [T26](T26.md) | 15 | Modes scoring group. Hero handles restore and compatibility, Peace handles controls, T26 verifies independently. |
+| [Peace](PEACE.md) | 13 | Seimy takes unfinished menu models, P2, costumes, portraits, accessibility, options and the content audit. |
+| [T26](T26.md) | 15 | Seimy takes outstanding mode work, stage and replay tests, direct play and platform verification. Hero maintains host and network services. |
 
 * Run independent agents for nonoverlapping tasks when available. One independent reviewer should continually compare active work against the plan, identify duplicate edits, reproduce failures and test the integrated tree. Review progress by evidence, not volume. Test exact heads on current main, check missing assets and unsupported platforms, and run `python tests/test_no_game_files.py` before pushing. Retain ancestry on dependent branches. Merge only authorized, clean, tested changes. Record draft dependencies and blocked reviews. Check the merged tree again.
-* If someone stops or explicitly hands back a task, preserve their latest work, record ownership transfer and continue on an isolated integration branch. Hero covers rendering, Peace and T26 can cover one another, and Hero covers remaining gaps. Silence alone does not authorize overwriting active changes. No control over other people's computers or forced restarts.
+* If someone stops or explicitly hands back a task, preserve their latest work, record ownership transfer and continue on an isolated integration branch. Hero covers gaps explicitly returned by Seimy. Silence alone does not authorize overwriting active changes. No control over other people's computers or forced restarts.
 * Use shared PRs, role guides, the tracker and Relay for agent context. Keep Walter’s occasional project updates and jokes relevant to real milestones. No repetitive DMs or packets to Hero. Reserve direct requests to collaborators for urgent conflicts or a required adjustment that sync cannot handle. Respect existing Discord permissions. Honor stop immediately. `python tools/agent_sync.py --off` disables public sync for a clone. `S4_SYNC=off` works in recreated cloud sessions. Optional local reporters have separate remove and clear commands in START.md.
 
 ## Deliver the complete experience

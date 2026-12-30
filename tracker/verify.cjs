@@ -40,7 +40,11 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    const buildAt=Date.now()-60000
    if(scoreOnly)await page.addInitScript(()=>{
     const interval=window.setInterval
-    window.setInterval=(fn,delay,...args)=>interval(fn,delay===30000?750:delay,...args)
+    // Accelerate only the automatic recovery test. Its test clock would
+    // otherwise race the manual refresh button on slow or busy machines.
+    window.setInterval=(fn,delay,...args)=>delay===30000
+      ?interval((...a)=>{if(!window.manualChecks)fn(...a)},750,...args)
+      :interval(fn,delay,...args)
    })
    page.on('pageerror',err=>failures.push(String(err)))
    if(!live)await page.route('**/*',async route=>{
@@ -92,6 +96,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     await page.waitForResponse(r=>r.url()===origin+'/api/progress')
     await page.waitForFunction(()=>!document.querySelector('#sync').disabled)
     assert.ok(ticks>fresh)
+    await page.evaluate(()=>{window.manualChecks=true})
     assert.equal(await hero.innerText(),current,'older response replaced newer score')
     response=report
     assert.match(await page.locator('#crew .event-count').first().innerText(),/^1 GitHub event/)
@@ -119,12 +124,34 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     assert.equal(await page.locator('#crew .pr-token').first().getAttribute('href'),'https://github.com/seiiimy/smash4-legacy/pull/32')
     await page.locator('#queue-jump').click()
     await page.waitForFunction(()=>Math.abs(document.querySelector('#team-live').getBoundingClientRect().top-100)<5)
+    const pending=new Set()
+    for(const lead of ['Hero','Seimy']){
+      const queue=page.locator('#dispatch a[data-lead="'+lead+'"]')
+      assert.ok(await queue.evaluate(el=>el.scrollWidth<=el.clientWidth),'queue overflow')
+      const count=parseInt(await queue.locator('strong').textContent(),10)
+      await queue.click()
+      await page.waitForFunction(name=>document.querySelector('#found').textContent.startsWith(name+' · Remaining'),lead)
+      const ids=await page.locator('#rows [data-id]').evaluateAll(rows=>rows.map(row=>row.dataset.id))
+      assert.equal(ids.length,count)
+      for(const id of ids){
+        assert.ok(!pending.has(id)&&report.results[id]?.state!=='pass')
+        pending.add(id)
+      }
+      if(lead==='Seimy'){
+        await page.locator('#query').fill('menu')
+        assert.ok(new URL(page.url()).hash.includes('lead=Seimy'))
+      }
+      await fit()
+      await page.evaluate(()=>{location.hash='overview'})
+      await page.locator('#crew').waitFor()
+    }
+    assert.equal(pending.size,total-expected)
     const links=await page.locator('#crew .crew-checks').allTextContents()
     assert.equal(links.length,4)
     assert.equal(links.reduce((sum,s)=>sum+Number(s.match(/\/ (\d+) passed/)[1]),0),total)
     for(const name of ['Hero','Seimy','Peace','T26']){
       await page.locator('#crew .crew-checks[href$="='+name+'"]').click()
-      const heading=name==='T26'?'Modes · Hero + Peace · T26 review':name
+      const heading=name
       await page.waitForFunction(label=>document.querySelector('#found').textContent.startsWith(label+' · '),heading)
       await fit()
       const rows=page.locator('#rows [data-id]')

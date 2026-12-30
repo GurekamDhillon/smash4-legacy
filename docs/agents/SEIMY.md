@@ -1,8 +1,24 @@
-# Seimy | Vulkan through a complete match
+# Seimy | Rendering, presentation and modes
 
-## Current coverage after PR 88
+## Current coverage • 29 December 2026
 
-Keep changes in rendering. Verify restored texture ranges in #78, then compare CPU and Vulkan output through results and rematch. Report the first differing frame and surface ID. Hero owns restore behavior and Peace owns preview state.
+Keep rendering and take **all unfinished Peace and T26 work**. Hero owns the rest, including the host, rollback, replay and compatibility services. Use separate branches for graphics, presentation and modes. Check current main and active diffs first. Preserve existing authorship and link any unpublished work before editing the same paths. A blocked GPU or missing second PC should leave the other work moving.
+
+1. **Graphics.** Compare current main with draft #78 before choosing any hunks. The handoff baseline `be472da` already contains MEM1 tracking, single-tile refresh and rematch diagnostics. Reproduce the shared-page regression below against current code. Compare both screens through results and rematch with the same input and report the first differing draw or frame. Keep measured 60 Hz simulation separate from the target of over 120 distinct frames per second.
+2. **Presentation and content.** Continue the [existing presentation contracts](PEACE.md) and menu host. Run `python tests/presentation/run.py`, `python tests/presentation/test_dump.py`, `python tests/presentation/test_roster.py` and `python tests/test_legacy_te_inventory.py`. Verify controller-only P2 reconnect, outfit and portrait pairing, missing content, focus, reset and persisted per-player settings. Bind stage, friendlies and practice controls to the existing models.
+3. **Modes and stage behavior.** Continue the [mode contracts](T26.md) on top of Hero’s existing restore and replay services. Run `python tests/modes/run.py` and compare matching seeds and IDs across processes. Check alternates, spawns, ledges, camera and knockouts, friendlies rotation, offline training restrictions, save failures and replay recovery. Check changed paths with Hero before modifying shared adapters.
+4. **Independent runs.** Use the same revision, profiles and input on both machines. Verify Vanilla and Legacy Direct through a real match and rematch. Compare confirmed frames after corrections and isolate the first difference. Repeat on each target for the platform check. Obtain a matching build and input summary from Hero. A same-PC loopback or synthetic platform test cannot clear either independent gate.
+
+### Transferred checks
+
+Use each exact ID in [the course](../../tracker/public/course.json) and check [current evidence](../../tracker/public/verified.json) before repeating a test. Skip completed checks unless a regression invalidates them. Keep raw captures, inputs and game files local. Return revision, tested paths, commands, environment, first mismatch and next owner. Hero reviews evidence and handles approvals.
+
+| Original group | Outstanding IDs at handoff |
+|---|---|
+| Peace | `menu-style`, `menu-navigation`, `code-menu`, `portrait-art`, `costume-selection`, `te-access`, `te-outfits`, `content-audit` |
+| T26 | `vanilla-direct`, `legacy-direct`, `legal-stages`, `stage-collision`, `stage-camera`, `stage-blast-zones`, `te-stages`, `te-friendlies`, `te-training`, `te-replays`, `platform-regression` |
+
+## Graphics workstream
 
 ### Texture regression to check before merging #78
 
@@ -22,9 +38,9 @@ reuse. Keep the fast path for unmarked textures. Compare with the uncached
 reference before remeasuring performance. This finding is from source
 review. Keep the draft separate until the test runs on the candidate.
 
-Forward this file and START.md unchanged. Your scope is graphics only. PR #12 contains a standalone Windows host prototype. Preserve that branch for Hero to review. Leave play.cpp, play_window.h, tools/play.py, window events, keyboard/XInput, saves, sound, network and rollback integration to Hero. Continue changes to GPU format handling, shader accuracy, surface lifetime and presentation accounting independently. Count successful presents only, with discarded or out-of-date submissions recorded separately. Use isolated headless checks. No player launch on an active desktop.
+The following guidance covers the graphics branch. PR #12 contains a standalone Windows host prototype. Preserve that branch for Hero to review. Leave play.cpp, play_window.h, tools/play.py, window events, keyboard/XInput, saves, sound, network and rollback integration to Hero. Continue changes to GPU format handling, shader accuracy, surface lifetime and presentation accounting independently. Count successful presents only, with discarded or out-of-date submissions recorded separately. Use isolated headless checks. No player launch on an active desktop.
 
-Seimy, tu agente puede empezar por las cuatro tareas de abajo. Tú llevas Vulkan y la presentación de imágenes. Hero se encarga de la ventana, los dispositivos y los controles. Si una prueba necesita archivos que no tienes, deja constancia y sigue con la siguiente tarea.
+Seimy, tu agente puede empezar por las cuatro tareas de abajo. Además de Vulkan, llevas las tareas pendientes de Peace y T26 de la lista anterior. Hero se encarga de la ventana, los dispositivos y los controles. Si una prueba necesita archivos que no tienes, deja constancia y sigue con la siguiente tarea.
 
 **Objective.** Produce correct moving TV and GamePad output from boot through selection, play, pause, results and rematch. Sustain the game's normal 60 Hz cadence on a documented machine. Hero is your backup and owns final sign-off. Leave a resumable checkpoint when you pause.
 
@@ -112,8 +128,8 @@ Inspect each fresh `private/card-check-*` directory locally. Keep `frames.txt`, 
 |---|---|
 | Seimy | Own Vulkan device resources, surface-specific capabilities, swapchain, synchronization, rendering and graphics diagnostics. Preserve guest state and forward the existing draw sink. Treat packet storage as borrowed. Rebuild or restore graphics history after a rewind. |
 | Hero | Own host window, device and event hooks, input, audio, gameplay, rollback, networking and launcher. Agree on native surface creation, resize events, frame IDs, discard/confirm notifications and teardown order before shared edits. Supply a synthetic consumer while waiting. Hero covers rendering only after an explicit handoff. |
-| Peace | Own menu presentation and option models. Accept stable stage, variant, outfit and preview IDs. Return missing-texture and focus visibility defects with frame IDs. Leave catalog order, navigation and gameplay settings to Peace. |
-| Modes | Hero owns implementation. Peace owns the controls. T26 reviews independent results. |
+| Presentation | Seimy maintains the existing models and identifiers. Record missing textures and focus visibility defects with frame IDs. |
+| Modes | Seimy owns unfinished mode work and independent comparisons. Hero maintains host services, seeded restore, compatibility and replay storage. |
 
 Coordinate changes to shared driver files, GX2 service code, scheduler or CMake with Hero first. Keep patches small and parallelize with synthetic adapters. Do not create another host window, input loop, settings store or rollback engine.
 

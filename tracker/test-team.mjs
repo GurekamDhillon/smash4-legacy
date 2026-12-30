@@ -1,3 +1,4 @@
+import {queues} from './public/queues.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {teamScore,teamBreakdown,checkShare} from './public/team-score.mjs'
@@ -8,6 +9,22 @@ const current=teamScore(b,{},r.seimyOriginalPercent)
 assert.deepEqual(Object.values(current.assignments).flat().sort(),b.checks.map(x=>x.id).sort())
 for(const [owner,id] of Object.entries({Hero:'rollback-budget',Seimy:'vulkan-output',Peace:'menu-navigation',T26:'legal-stages'}))
   assert.ok(current.assignments[owner].includes(id))
+const original=structuredClone(current)
+const lanes=queues(b.checks,current.assignments)
+assert.deepEqual(current,original)
+assert.deepEqual([...lanes.Hero.ids,...lanes.Seimy.ids].sort(),b.checks.filter(x=>x.state!=='pass').map(x=>x.id).sort())
+for(const [key,owners] of Object.entries({Hero:['Hero'],Seimy:['Seimy','Peace','T26']})){
+  const lane=lanes[key]
+  const scope=new Set(owners.flatMap(o=>current.assignments[o]))
+  assert.deepEqual(lane.groups.map(g=>g.name),owners)
+  assert.equal(lane.groups.reduce((n,g)=>n+g.count,0),lane.ids.size)
+  assert.ok([...lane.ids].every(id=>scope.has(id)))
+  assert.equal(lane.active,b.checks.filter(x=>scope.has(x.id)&&x.state==='active').length)
+  assert.equal(lane.blocked,b.checks.filter(x=>scope.has(x.id)&&x.state==='blocked').length)
+  console.log(key,lane.ids.size,lane.groups)
+}
+const passing=queues(b.checks.map(x=>({...x,state:'pass'})),current.assignments)
+assert.equal(passing.Hero.ids.size+passing.Seimy.ids.size,0)
 console.log(current)
 const blank={checks:b.checks.map(x=>({...x,state:'pending',evidence:undefined}))}
 assert.equal(teamScore(blank).percent,0)

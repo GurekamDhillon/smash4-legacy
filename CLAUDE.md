@@ -1,5 +1,9 @@
 # For Claude
 
+## Current coverage • 29 December 2026
+
+Use [START](docs/agents/START.md) for ownership. Seimy keeps graphics and takes every remaining Peace and T26 check listed in [SEIMY](docs/agents/SEIMY.md). Hero handles all other work and final integration. Preserve existing branches, credits, approvals and opt-outs. Peace and T26 can link existing work and should hold duplicate implementation unless reassigned.
+
 Follow [team coordination](AGENTS.md) for the shared port. If asked to stop, stop immediately. During active work run `python tools/agent_sync.py` at session start and before crossing team boundaries or handing off. Use the current role guide and later decisions in docs/VISION.md. The original plan's single-agent sequence below is historical. Preserve Seimy's directives on her assignments.
 
 Read `docs/PLAN.md` first, then `docs/PROGRESS-2026-12-24.md`. The task list in the plan is the order of work.
