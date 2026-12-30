@@ -38,6 +38,17 @@ class AgentSyncTests(unittest.TestCase):
         self.assertEqual(result["lanes"]["seimy"]["next_action"], sync.summarize(self.data, "seimy")["next_action"])
         self.assertNotIn("repeat-match", sync.markdown(result))
         self.assertEqual(json.loads(json.dumps(result)), result)
+        self.assertEqual(result["parallel"]["hero"]["seat-binding"]["checks"], groups["fighters"])
+        self.assertEqual(result["parallel"]["seimy"]["stages"]["checks"], ["stage-camera"])
+        self.assertNotIn("stage-camera ·", sync.markdown(result))
+        self.assertIn("stage-camera ·", sync.markdown(sync.summarize(self.data, "seimy")))
+        local = next(c for s in course["stages"] for c in s["checks"] if c["id"] == "legacy-match")
+        self.assertIn(local["test"], sync.markdown(result))
+        moved = dict(report=self.data["report"] | {"results": {
+            **self.data["report"]["results"], "legacy-match": {"state": "pass"}}})
+        self.assertFalse(sync.summarize({**self.data, **moved}, "hero")["parallel"])
+        self.assertFalse(sync.summarize({**self.data, "report": {
+            "updated": self.date, "results": []}}, "hero")["parallel"])
         for change in (dict(reportOnline=False), dict(workPlan=None), dict(workPlan={**plan, "updated": "old"}),
                        dict(workPlan={**plan, "passed": passed[1:]}),
                        dict(workPlan={**plan, "groups": {**groups, "fighters": ["fighter-fox", "fighter-fox"]}}),
@@ -46,8 +57,29 @@ class AgentSyncTests(unittest.TestCase):
                        dict(report=dict(updated=self.date, results={}))):
             fallback = sync.summarize({**self.data, **change}, "hero")
             self.assertFalse(fallback["current"])
+            self.assertFalse(fallback["parallel"])
             self.assertEqual(len(fallback["transfers"]["t26"]["checks"]), 11)
             self.assertNotIn("untrusted action", sync.markdown(fallback))
+
+    def test_parallel_partition_and_scope(self):
+        course = json.loads((Path(__file__).resolve().parents[1] / "tracker/public/course.json").read_text(encoding="utf8"))
+        ids = [c["id"] for stage in course["stages"] for c in stage["checks"]]
+        # A failed validation can return to any build batch. Preserve the
+        # original ID and never duplicate it or lose it to an unknown bucket.
+        for lead, batches in sync.BUILD.items():
+            for batch in batches:
+                lane = {"build": {batch: ids}, "verify": [], "approval": [], "blocked": []}
+                jobs = sync.dispatch({lead: lane}, course)[lead]
+                self.assertCountEqual([key for j in jobs.values() for key in j["checks"]], ids)
+                for job in jobs.values():
+                    self.assertEqual(job["first"], job["checks"][0])
+                    self.assertTrue(job["acceptance"])
+        jobs = sync.dispatch({"hero": {"build": {
+            "fighters": ["fighter-fox", "fighter-falco", "auto-l-cancel", "hitlag", "perfect-pivot"],
+            "rollback": ["rollback-budget", "gamecube-pad", "live-rematch"]},
+            "approval": ["pilot-approval"]}}, course)["hero"]
+        self.assertEqual(set(jobs), {"seat-binding", "fighter-pairs", "landings", "combat", "movement",
+                                     "seven-steps", "controllers", "peer-recovery"})
 
     def test_build_queues(self):
         seen = set()

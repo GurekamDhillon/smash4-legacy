@@ -12,6 +12,42 @@ import profile_replay as profile
 import verify
 
 
+class SplitBudgetTests(unittest.TestCase):
+    @staticmethod
+    def sample(restore, steps, *, missing=None, **extra):
+        row = dict.fromkeys(profile.FIELDS, 1)
+        row.update(frame=123, restore=restore, thread_cycles=0, predict_hash=0)
+        row.update(zip(profile.SPLIT[1:], steps, strict=True))
+        row.update(extra)
+        if missing:
+            row[missing] = 0
+        line = " ".join(str(row[key]) for key in profile.FIELDS)
+        return profile.parse(f"s4 replay profile 1\n{line}\ncomplete\n", 123, 1)[0]
+
+    def test_each_interval_required_even_with_positive_total(self):
+        valid = self.sample(1_000_000, [1_600_000] * 7)
+        self.assertEqual(valid["load_plus_seven"], 12_200_000)
+        for missing in profile.SPLIT:
+            with self.subTest(missing=missing), self.assertRaisesRegex(verify.Failed, missing):
+                self.sample(1_000_000, [1_600_000] * 7, missing=missing)
+
+    def test_first_crossing_includes_exact_boundary_and_excludes_overhead(self):
+        rows = [self.sample(profile.LIMIT, [1] * 7)]
+        for k in range(7):
+            steps = [1] * 7
+            steps[k] = profile.LIMIT - 1_000_000 - k
+            rows.append(self.sample(1_000_000, steps))
+        rows.append(self.sample(profile.LIMIT - 8, [1] * 7, capture=profile.LIMIT, replay_hash=profile.LIMIT))
+        budget = profile.split_budget(rows)
+        self.assertEqual(budget["first_crossing"], dict.fromkeys([*profile.SPLIT, "within"], 1))
+        self.assertEqual(budget["at_or_over_12"], 8)
+        self.assertEqual(budget["projected_misses_at_10x_steps"], 1)
+
+    def test_tenfold_projection_keeps_actual_restore_and_sub_nanosecond_residue(self):
+        rows = [self.sample(5_000_000, [10_000_000] * 6 + [last]) for last in (9_999_999, 10_000_000)]
+        self.assertEqual(profile.split_budget(rows)["projected_misses_at_10x_steps"], 1)
+
+
 class ReplayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -88,6 +124,19 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(result["diagnostic"], profile.DIAGNOSTIC)
         self.assertEqual(result["reference_confirmed"], 2)
         self.assertEqual(result["confirmed"], 1)
+
+    def test_slowest_window_is_paired_and_prefix_cannot_exceed_baseline(self):
+        row = SplitBudgetTests.sample(5_000_000, [1_000_000] * 7)
+        result = profile.summarize(self.source, [row])
+        self.assertEqual(result["budget"]["at_or_over_12"], result["timing_ms"]["load_plus_seven"]["at_or_over_12"])
+        detail = result["slowest"][0]
+        self.assertEqual(sum(detail["split_ns"].values()), profile.LIMIT)
+        self.assertEqual((detail["first_crossing"], detail["required_savings_ns"]), ("step_7", 1))
+        for original_changes in (1, 3):
+            source = dict(self.source, confirmed=3, changed_draws=original_changes)
+            second = dict(row, frame=124, changed=int(original_changes == 1))
+            with self.assertRaisesRegex(verify.Failed, "prediction count"):
+                profile.summarize(source, [row, second])
 
     def test_no_partial_without_flags_and_generated_input(self):
         for key in ("archive", "probe_base_files", "image", "bin_dir", "script"):

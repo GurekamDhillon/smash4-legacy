@@ -77,9 +77,14 @@ def parse(text, start, n, *, partial=False):
         if len(tokens) != len(FIELDS) or not all(re.fullmatch(r"[0-9]{1,20}", c) for c in tokens):
             raise Failed(f"malformed profile row at frame {f}")
         row = dict(zip(FIELDS, map(int, tokens)))
+        # A missing interval can turn a real miss into a sub-12 ms row.
+        # The optional cycle counter and the separate hash probes may be zero.
+        for phase in SPLIT:
+            if row[phase] == 0:
+                raise Failed(f"unmeasured {phase} at frame {f}")
         row["steps_7"] = sum(row[k] for k in SPLIT[1:])
         row["load_plus_seven"] = row["restore"] + row["steps_7"]
-        if (row["frame"] != f or row["changed"] not in (0, 1) or not row["load_plus_seven"]
+        if (row["frame"] != f or row["changed"] not in (0, 1)
                 or max(row.values()) >= 2**64):
             raise Failed(f"invalid timing or sequence at frame {f}")
         rows.append(row)
@@ -100,9 +105,32 @@ def distribution(values, ms=False):
     return result
 
 
+def first_crossing(row):
+    elapsed = 0
+    for phase in SPLIT:
+        elapsed += row[phase]
+        if elapsed >= LIMIT:
+            return phase
+    return "within"
+
+
+def split_budget(rows):
+    # Pair each restore with its seven measured steps. Attribution uses
+    # integer nanoseconds, including for an exact 10x simulation projection.
+    crossings = dict.fromkeys([*SPLIT, "within"], 0)
+    projected_misses = 0
+    for row in rows:
+        crossings[first_crossing(row)] += 1
+        projected_misses += 10 * row["restore"] + row["steps_7"] >= 10 * LIMIT
+    return dict(samples=len(rows), limit_ns=LIMIT, first_crossing=crossings,
+                at_or_over_12=len(rows) - crossings["within"],
+                projected_misses_at_10x_steps=projected_misses)
+
+
 def summarize(source, rows):
     changed = sum(r["changed"] for r in rows)
-    if len(rows) == source["confirmed"] and changed != source["changed_draws"]:
+    # Even a prefix must leave enough rows to reach the original count.
+    if not changed <= source["changed_draws"] <= changed + source["confirmed"] - len(rows):
         raise Failed("different divergent-prediction count from original trial")
     slow = [r for r in rows if r["load_plus_seven"] >= LIMIT]
     def largest(r):
@@ -113,6 +141,8 @@ def summarize(source, rows):
     def detail(r):
         part = largest(r)
         return dict(frame=r["frame"], load_plus_seven_ms=r["load_plus_seven"] / 1e6,
+                    split_ns={key: r[key] for key in SPLIT}, first_crossing=first_crossing(r),
+                    required_savings_ns=max(0, r["load_plus_seven"] - LIMIT + 1),
                     largest_part=part, largest_ms=r[part] / 1e6, thread_cycles=r["thread_cycles"] or None)
     ordered = sorted(rows, key=lambda r: r["load_plus_seven"], reverse=True)
     revision = source["headless"]["revision"]
@@ -122,6 +152,7 @@ def summarize(source, rows):
                 reference_confirmed=source["confirmed"],
                 first_frame=rows[0]["frame"], last_frame=rows[-1]["frame"], depth=DEPTH,
                 confirmed=len(rows), replayed_endpoints=len(rows), changed_draws=changed, differences=0,
+                budget=split_budget(rows),
                 timing_ms={key: distribution((r[key] for r in rows), ms=True)
                            for key in [*FIELDS[1:-2], "steps_7", "load_plus_seven"]},
                 thread_cycles=dict(all=cycles(rows), at_or_over_12ms=cycles(slow),
