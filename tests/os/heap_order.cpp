@@ -3,6 +3,7 @@
 // clang++ -std=c++20 -O2 -Iruntime/ppc tests/os/heap_order.cpp -o heap_order.exe
 // Run with S4_HEAP_INDEX=1 to check indexed selection and restore.
 // Repeat with -DS4_LOCAL_HEAP_TAIL to test bounded reverse insertion.
+#define S4_TEST_HEAP_READS
 #include "../../runtime/os/memory.cpp"
 #include <array>
 #include <cstdio>
@@ -15,7 +16,8 @@ namespace {
 constexpr uint32_t heap = 4096, size = 65536, end = heap + size;
 std::array<uint8_t, end + 64> ram{};
 ppc::Context cpu{};
-unsigned reads;
+unsigned reads, scan_reads;
+uint32_t expected_fallback;
 }
 
 namespace ppc {
@@ -31,8 +33,18 @@ void call(Context&, uint8_t*, uint32_t) { std::abort(); }
 }
 namespace os {
 uint32_t game_data_end() { std::abort(); }
+void count_heap_scan(uint32_t a) {
+    CHECK(a >= heap && a <= end - 4);
+    ++reads;
+    ++scan_reads;
+}
 uint32_t rd32(uint32_t a) {
     ++reads;
+    if (expected_fallback) {
+        CHECK(a == expected_fallback);
+        expected_fallback = 0;
+        return 0x12345678;
+    }
     CHECK(a >= heap && a <= end - 4);
     return ppc::ld32(cpu, ram.data(), a);
 }
@@ -105,6 +117,37 @@ void reset() {
     ram.fill(0xa5);
     CHECK(os::heap_create(cpu, heap, size, 1) == heap);
     check_heap(1, {});
+}
+
+void scan_coverage() {
+    // Big-endian and unaligned loads. A word crossing RAM's end or in a
+    // translated region must use the normal rd32 path with the exact address.
+    ram[heap + 1] = 0x01; ram[heap + 2] = 0x23;
+    ram[heap + 3] = 0x45; ram[heap + 4] = 0x67;
+    CHECK(os::scan_word(heap + 1) == 0x01234567);
+    for (auto at : {ppc::RAM_SIZE - 3, ppc::RAM_SIZE - 2, ppc::RAM_SIZE - 1,
+                    ppc::RAM_SIZE, ppc::MEM1_BASE, ppc::BUCKET_BASE, ppc::LC_BASE, ~0u}) {
+        expected_fallback = at;
+        CHECK(os::scan_word(at) == 0x12345678 && !expected_fallback);
+    }
+    reset();
+    std::vector<uint32_t> holes;
+    for (unsigned i = 0; i < 384; ++i) {
+        holes.push_back(alloc(24));
+        alloc(24);
+    }
+    for (auto it = holes.rbegin(); it != holes.rend(); ++it) release(*it);
+    const auto saved = ram;
+    const bool indexed = os::free_blocks(heap) != nullptr;
+    for (int align : {4, -4}) {
+        ++state::memory_epoch;
+        std::memset(ppc::g_dirty, 0, sizeof ppc::g_dirty);
+        scan_reads = 0;
+        CHECK(!os::heap_alloc(cpu, heap, capacity, align));
+        CHECK(scan_reads == (indexed ? 0u : 2u * (holes.size() + 1)));
+        CHECK(ram == saved);
+        CHECK(std::none_of(ppc::g_dirty, ppc::g_dirty + ppc::PAGE_COUNT, [](auto x) { return x; }));
+    }
 }
 
 void choices() {
@@ -300,6 +343,7 @@ Cost fragmented(unsigned holes) {
 }
 
 int main() {
+    scan_coverage();
     choices();
     shuffled_frees();
     small_gaps();
