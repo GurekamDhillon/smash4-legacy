@@ -106,7 +106,20 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
    assert.match(await page.locator('#crew').innerText(),/44% reported/)
    const points=await page.locator('#crew strong').allTextContents()
    const shown=Number(await page.locator('#meter').getAttribute('aria-valuenow'))
-   assert.equal(shown,Number(points.reduce((n,v)=>n+parseFloat(v),0).toFixed(1)))
+   const precise=await page.locator('#crew .point-precise').allTextContents()
+   assert.equal(precise.length,4)
+   const full=precise.reduce((n,v)=>n+Number(v),0)
+   // Four displayed thousandths can be off by at most .002 in aggregate.
+   assert.ok(shown<=full+.00201 && full<shown+.10201)
+   if(!live){
+     const {teamScore}=await import('./public/team-score.mjs')
+     const {score,fingerprint}=await import('./public/rules.mjs')
+     const data=JSON.parse(fs.readFileSync(path.join(root,'course.json'),'utf8'))
+     const source=score(data,report,await fingerprint(data))
+     const wanted=teamScore(source,signals,report.seimyOriginalPercent)
+     assert.deepEqual(points.map(parseFloat),wanted.people.map(p=>p.points))
+     assert.equal(shown,wanted.percent)
+   }
    console.log('Team score',points,shown)
    const crewFit=async()=>{
     const overlaps=await page.locator('#crew>div').evaluateAll(cards=>cards.flatMap(card=>{
@@ -146,7 +159,9 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     const firstLead=finish.locator('.work-owner a').first()
     const firstCount=Number(await firstLead.locator('b').textContent())
     await firstLead.click()
-    await page.waitForFunction(()=>document.querySelector('#found').textContent.includes('Build now'))
+    // The previous fighter batch contains the same Build now prefix.
+    await page.waitForFunction(n=>document.querySelector('#found').textContent.endsWith(
+      'Build now · '+n+' of '+n+' checks'),firstCount)
     assert.equal(await page.locator('#rows [data-id]').count(),firstCount)
     assert.equal(await page.locator('#rows [data-id]').first().getAttribute('data-id'),await finish.locator('.work-owner a').nth(1).evaluate(a=>new URLSearchParams(a.hash.split('?')[1]).get('check')))
     await page.evaluate(()=>{location.hash='overview'})
@@ -198,6 +213,10 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
 
     await fit()
     await page.locator('#basis').click()
+    const breakdown=await page.locator('[data-score-detail]').innerText()
+    assert.ok(breakdown.includes(shown.toFixed(1)+'%'))
+    for(const name of ['Hero','Seimy','Peace','T26'])assert.ok(breakdown.includes(name))
+    assert.match(breakdown,/points to (90|100)%|remaining checks|Final approval recorded/i)
     assert.match(await page.locator('#body').innerText(),/open or draft/i)
     await page.locator('dialog .close').click()
     await page.evaluate(()=>{

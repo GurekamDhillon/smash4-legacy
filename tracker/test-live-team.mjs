@@ -14,6 +14,18 @@ assert.equal((await read(pullsURL,largePRList)).at(-1).number,36)
 assert.equal(await read('https://raw.githubusercontent.com/test/report',largePRList),null)
 assert.equal(await read(pullsURL,async()=>Response.json('x'.repeat(2000000))),null)
 assert.equal(await read(pullsURL,async()=>new Response('',{status:503})),null)
+// Simulate a longer journal on both branch fallback paths and a pinned build.
+{
+  const base='https://raw.githubusercontent.com/seiiimy/smash4-legacy/'
+  const path='/tracker/public/verified.json'
+  const raw=JSON.stringify(report).padEnd(610000)
+  for(const head of ['a'.repeat(40),'refs/heads/main','refs/heads/hero/full-build']){
+    const url=base+head+path
+    assert.deepEqual(await read(url,async()=>new Response(raw)),report)
+    assert.equal(await read(url,async()=>new Response(raw.padEnd(2000001))),null)
+    assert.equal(await read(url+'.bak',async()=>new Response(raw)),null)
+  }
+}
 const board=score(course,report,await fingerprint(course))
 const baseline=compact(board,44)
 const zero={...baseline,checks:baseline.checks.map(([id,s,k])=>[id,s,k,'pending',null])}

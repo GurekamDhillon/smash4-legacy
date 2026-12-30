@@ -10,6 +10,9 @@ export async function read(url,fetcher=fetch,timeout=8000){
   const r=await fetcher(url,{headers:{'User-Agent':'legacy-course','Accept':'application/json'},cf:{cacheEverything:true,cacheTtlByStatus:{'200-299':ttl,'400-599':-1}},signal:AbortSignal.timeout(timeout)})
   if(!r.ok)return null
   const text=await r.text()
-  if(text.length>(relay||url===pullsURL?2000000:500000))return null
+  // Keep the evidence and timeline budget in sync with Relay's progressAt.
+  // Both immutable heads and branch fallbacks carry the complete history.
+  const report=/^https:\/\/raw\.githubusercontent\.com\/seiiimy\/smash4-legacy\/(?:[a-f0-9]{40}|refs\/heads\/(?:main|hero\/full-build))\/tracker\/public\/verified\.json$/.test(url)
+  if(text.length>(relay||url===pullsURL||report?2000000:500000))return null
   return JSON.parse(text)
 }

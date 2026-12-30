@@ -116,7 +116,7 @@ const run = rows => score(course, { ...empty, results: rows }, digest)
     assert.throws(()=>score(course,{...empty,demoRevision:revision,results:{[other]:record}},digest))
   }
 }
-const complete = { ...empty, results }
+export const complete = { ...empty, results }
 const passed = run(results)
 assert.equal(passed.percent, 100)
 const allDone=teamScore(passed,{},44)

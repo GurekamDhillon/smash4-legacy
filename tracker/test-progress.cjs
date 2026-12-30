@@ -63,6 +63,26 @@ global.fetch=async url=>{
   assert.equal(live.pulls[0].head,sha(3))
   const updated=new Date(Date.parse(date)+1000).toISOString()
   repair={...report,updated}
+  // Full signed synthetic course and a long journal, all in memory.
+  {
+    const {complete}=await import('./test-rules.mjs')
+    const events=Array.from({length:740},(_,i)=>({at:date,id:'handoff-merge',
+      name:'Offline test '+i,note:'x'.repeat(730)}))
+    previous={...complete,updated,events,seimyOriginalPercent:44}
+    assert.ok(JSON.stringify(previous).length>550000)
+    const signed=await refresh()
+    assert.ok(signed.reportOnline)
+    assert.equal(signed.report.events.length,740)
+    assert.equal(signed.percent,100)
+    assert.deepEqual(signed.people.map(p=>p.points),[36,36,13,15])
+    const {['release-approval']:removed,...unsigned}=complete.results
+    assert.ok(removed)
+    previous={...previous,results:unsigned}
+    const pending=await refresh()
+    assert.ok(pending.reportOnline&&pending.percent<100)
+    previous=report
+    console.log('PASS large journal reaches 100 in Pages only with complete signed evidence')
+  }
   const history=[1,2,6,7].map(n=>({id:sha(n),date,title:'Update'}))
   const progress={course:report.course,checkedMain:sha(6),checkedHead:sha(7)}
   relayData={items:[],commits:history,mainHead:sha(6),workingHead:sha(7),progress}
