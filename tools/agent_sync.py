@@ -28,16 +28,24 @@ LIMIT = 4_000_000
 ROLES = {
     "hero": ("Gameplay, rollback, networking, host devices and release",
              "Verify the release through stalled reconnects and profile seven corrections. Own seeded stage restore, replay and compatibility in modes.",
-             "Consume Seimy’s confirmed surfaces and Peace’s presentation models. Keep Vanilla isolated."),
-    "seimy": ("Vulkan renderer, swapchain, visual evidence and pacing",
-              "Rebase #78. Test the shared-page texture change in docs/agents/SEIMY.md and verify restores. Compare CPU and Vulkan through rematch, then measure over 120 distinct FPS on your PC at stock game speed.",
-              "Use Peace’s screen layers and Hero’s restore observer. Leave rollback and the launcher to Hero."),
-    "peace": ("Menus, outfits, settings, accessibility and mode controls",
-              "Test stage selection, friendlies rotation and practice controls through preview, including P2 reconnect and settings persistence.",
-              "Stay in presentation. Give Hero stable IDs for restore and replay. Give Seimy the expected layers."),
-    "t26": ("Independent mode validation and review",
-            "Link any unpublished work first. Otherwise compare Hero’s stage restore outputs on a second platform and report the first mismatch.",
-            "Hero covers mode implementation and Peace covers its controls. Use a [T26] draft with the tested SHA. Avoid parallel implementations."),
+             "Integrate Seimy’s surfaces, presentation models and mode evidence. Cover remaining work outside her queue."),
+    "seimy": ("Graphics, all unfinished Peace presentation and T26 mode checks",
+              "Compare #78 with current main before changing textures. Verify Vulkan rematch and work the transferred checks in docs/agents/SEIMY.md in parallel.",
+              "Use Hero’s restore and replay interfaces. Link both branches and report the first differing frame. Hero owns rollback, launcher and host integration."),
+    "peace": ("Presentation handoff to Seimy",
+              "Preserve and link existing work for Seimy. Hold new implementation until explicitly reassigned.",
+              "Flag any overlapping branch or unpublished changes before edits."),
+    "t26": ("Mode and validation handoff to Seimy",
+            "Link existing work and any second platform results for Seimy. Hold new implementation until explicitly reassigned.",
+            "Preserve original authorship. Flag any overlapping branch or unpublished changes."),
+}
+# Original score groups stay intact. These are work assignments, never
+# evidence of completion, attendance, acceptance or PR authorship.
+TRANSFERRED = {
+    "peace": ("menu-style menu-navigation code-menu portrait-art costume-selection "
+              "te-access te-outfits content-audit").split(),
+    "t26": ("vanilla-direct legacy-direct legal-stages stage-collision stage-camera "
+            "stage-blast-zones te-stages te-friendlies te-training te-replays platform-regression").split(),
 }
 AUTHORS = {"hero88go": "hero", "seiiimy": "seimy", "gurekamdhillon": "peace"}
 # Only these fixed strings can appear as topic names in shared output.
@@ -47,9 +55,10 @@ TOPICS = {
     "gameplay": ("hero", r"gameplay|movement|combat|landing|physics"),
     "tracker": ("hero", r"tracker|relay"),
     "graphics": ("seimy", r"vulkan|renderer|shader|gpu|gx2|swapchain|true color|pacing"),
-    "menus": ("peace", r"menus?|outfits?|costumes?|portraits?|accessibility|remapping|settings|player options"),
+    "menus": ("seimy", r"menus?|outfits?|costumes?|portraits?|accessibility|remapping|settings|player options"),
     "modes": ("hero", r"modes?|replays?|stage restore|cross process|deterministic restore"),
-    "mode controls": ("peace", r"practice|training|friendlies|stage select(?:ion)?|stage controls"),
+    "mode controls": ("seimy", r"practice|training|friendlies|stage select(?:ion)?|stage controls"),
+    "mode checks": ("seimy", r"legal stages?|stage collision|stage camera|blast zones?|platform regression|vanilla direct|legacy direct"),
 }
 TEMPLATE = ("[ROLE] Deliverable | PR and base/head SHA | owned paths | dependency or overlap | "
             "tests and counts | synthetic vs live | blockers | next action and owner")
@@ -247,8 +256,13 @@ def summarize(data, role, review_dir=None):
         active.append(item)
         for area in areas:
             target = TOPICS[area][0]
-            if target != name.split()[0] and role in ("shared", target, name.split()[0]):
+            if target != name.split()[0] and role in ("shared", "hero", target, name.split()[0]):
                 overlaps.append(f"PR #{number} touches {area}. Coordinate with {target} and {name}.")
+        # A returning contributor's branch might not have a recognized topic.
+        # Show it to the receiving agent without changing the reported author.
+        if (name.split()[0] in TRANSFERRED and role in ("shared", "hero", "seimy", name.split()[0])
+                and not any(TOPICS[area][0] == "seimy" for area in areas)):
+            overlaps.append(f"PR #{number} by {name} may overlap the transfer. Check with seimy before editing.")
     merged.sort(key=lambda x: x["merged"] or "", reverse=True)
     branches = {"main": [], "hero/full-build": []}
     seen.clear()
@@ -276,6 +290,7 @@ def summarize(data, role, review_dir=None):
                           latest_merged=next((p["id"] for p in merged if belongs(p)), None),
                           tentative=key == "t26" and any(belongs(p) for p in active + merged))
     return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
+                transfers={key: dict(to="seimy", checks=list(ids)) for key, ids in TRANSFERRED.items()},
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
                 active=active, merged=merged, overlaps=overlaps, commits=branches,
                 relayActivity=activity, handoff=TEMPLATE if role == "shared" else TEMPLATE.replace("ROLE", role.upper()))
@@ -298,6 +313,10 @@ def markdown(result):
         if lane["tentative"]:
             status += " (tag only, identity unconfirmed)"
         lines.append(f"- {key.upper()} · {status} · {lane['next_action']}")
+    lines.append("## Assigned work by original score group")
+    for group, transfer in result["transfers"].items():
+        lines.append(f"- {group.upper()} to {transfer['to'].upper()} · remaining work only · "
+                     + ", ".join(transfer["checks"]))
     lines.append("## Possible overlap")
     lines.extend(result["overlaps"] or ["No matches in this snapshot."])
     for key in ("active", "merged"):

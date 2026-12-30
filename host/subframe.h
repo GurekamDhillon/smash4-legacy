@@ -28,6 +28,14 @@ inline bool crossed(const Values& a, const Values& b) {
     if (a.kind != b.kind || a.buttons != b.buttons) return true;
     for (int i = 0; i < 4; ++i)
         if (band(a.axes[i], i % 2) != band(b.axes[i], i % 2)) return true;
+    // A one-unit correction can change a floor tech (.20), run/brake
+    // (.625), C-stick ledge attack (.6625) or C-stick guard roll (.70).
+    // The latter is horizontal even with the stick already outside the
+    // radial SDI gate. These are notification gates, not input remapping.
+    if ((std::abs(a.axes[0]) >= 20) != (std::abs(b.axes[0]) >= 20) ||
+        (std::abs(a.axes[0]) >= 63) != (std::abs(b.axes[0]) >= 63) ||
+        (a.axes[3] >= 67) != (b.axes[3] >= 67) ||
+        (std::abs(a.axes[2]) >= 70) != (std::abs(b.axes[2]) >= 70)) return true;
     // Keep MU's early +/-66 above. On the hundredth grid +67 clears
     // .6625 for tap jump, and either stick can release below .30 in squat.
     // Monitor both facings for a backward launch at signed tilt <= -.125.
@@ -51,7 +59,9 @@ inline bool crossed(const Values& a, const Values& b) {
             const int fx = std::abs(x) > 28 ? x : 0, fy = std::abs(y) > 28 ? y : 0;
             return fx*fx + fy*fy >= 4900 ? 2 : 1;
         };
-        if (radius(a) != radius(b) || (a.triggers[i] > 30) != (b.triggers[i] > 30)) return true;
+        // Power-shield age starts at .25. Manual L-cancel is strictly above .30.
+        if (radius(a) != radius(b) || (a.triggers[i] >= 25) != (b.triggers[i] >= 25) ||
+            (a.triggers[i] > 30) != (b.triggers[i] > 30)) return true;
     }
     return false;
 }

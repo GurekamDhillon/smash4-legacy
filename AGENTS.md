@@ -1,5 +1,9 @@
 # Smash 4 Legacy team coordination
 
+## Current coverage • 29 December 2026
+
+Use [START](docs/agents/START.md) for ownership. Seimy keeps graphics and takes every remaining Peace and T26 check listed in [SEIMY](docs/agents/SEIMY.md). Hero handles all other work and final integration. Preserve existing branches, credits, approvals and opt-outs. Peace and T26 can link existing work and should hold duplicate implementation unless reassigned.
+
 Read [the standing goal](docs/agents/GOAL.md) with [the team queue](docs/agents/START.md) on each resume. Keep your assignment, test evidence and unresolved dependencies current. Hero coordinates the overall release.
 
 Honor the operator's request first. A request to stop or pause ends the work immediately. Do not sync, resume, schedule follow-ups or message anyone after a stop. An operator who asks to disconnect can disable this checkout with `python tools/agent_sync.py --off`. Do not re-enable it without their request.

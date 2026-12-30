@@ -64,17 +64,18 @@ class AgentSyncTests(unittest.TestCase):
 
     def test_overlap_alias_and_tentative(self):
         self.data["pulls"].extend([
-            dict(self.pr, id=2, user="GurekamDhillon", title="[T26] player options", labels=[{"name": "host"}]),
-            dict(self.pr, id=3, user="unknown", title="[T26] stage restore"),
+            dict(self.pr, id=2, user="GurekamDhillon", title="[T26] player options", labels=[{"name": "host"}], ref="peace/options"),
+            dict(self.pr, id=3, user="unknown", title="[T26] stage restore", ref="t26/restore"),
             dict(self.pr, id=4, user="unknown", title="practice", ref="t26/practice"),
             dict(self.pr, id=5, user="t26", title="draft", ref="other/stages")])
         r = sync.summarize(self.data, "hero")
         self.assertEqual([p["owner"] for p in r["active"]],
                          ["seimy", "peace", "t26 (tentative)", "t26 (tentative)", "unconfirmed"])
-        self.assertEqual(len(r["overlaps"]), 3)
+        self.assertEqual(len(r["overlaps"]), 6)
         self.assertTrue(any("PR #3 touches modes" in line for line in r["overlaps"]))
         peace = sync.summarize(self.data, "peace")
-        self.assertTrue(any("PR #4 touches mode controls" in line for line in peace["overlaps"]))
+        self.assertTrue(any("PR #2 touches menus" in line and "seimy" in line for line in peace["overlaps"]))
+        self.assertTrue(any("PR #4 touches mode controls" in line and "seimy" in line for line in r["overlaps"]))
         self.assertIn("seeded stage restore", r["lanes"]["hero"]["next_action"])
         self.assertIn("second platform", r["lanes"]["t26"]["next_action"])
         self.assertEqual(r["active"][0]["status"], "draft")
@@ -141,12 +142,44 @@ class AgentSyncTests(unittest.TestCase):
             self.assertEqual(sync.detect_role(None)[0], "shared")
             self.assertEqual(sync.detect_role(None)[0], "shared")
 
+    def test_handoff_keeps_original_authors_and_preserves_unknown_branches(self):
+        self.data["pulls"].extend([
+            dict(self.pr, id=15, user="GurekamDhillon", title="menu controls", ref="peace/menu"),
+            dict(self.pr, id=16, user="unknown", title="[T26] checkpoint", ref="t26/test"),
+            dict(self.pr, id=17, user="seiiimy", title="stage collision", ref="seimy/checks"),
+        ])
+        r = sync.summarize(self.data, "seimy")
+        self.assertEqual(r["lanes"]["peace"]["active"], [15])
+        self.assertEqual(r["lanes"]["t26"]["active"], [16])
+        self.assertTrue(r["lanes"]["t26"]["tentative"])
+        self.assertEqual(r["lanes"]["seimy"]["active"], [12,17])
+        self.assertTrue(any("PR #16 by t26 (tentative)" in line for line in r["overlaps"]))
+        self.assertTrue(any("PR #15 touches menus" in line for line in r["overlaps"]))
+        self.assertFalse(any("#17" in line for line in r["overlaps"]))
+        for role in sync.ROLES:
+            self.assertEqual(sync.summarize({}, role)["transfers"], r["transfers"])
+        ids = []
+        for key, size in (("peace", 8), ("t26", 11)):
+            transfer = r["transfers"][key]
+            self.assertEqual(transfer["to"], "seimy")
+            self.assertEqual(len(transfer["checks"]), size)
+            self.assertIn("Hold new implementation", r["lanes"][key]["next_action"])
+            ids.extend(transfer["checks"])
+        self.assertEqual(len(set(ids)), 19)
+        guide = (Path(__file__).resolve().parents[1] / "docs/agents/SEIMY.md").read_text(encoding="utf8")
+        for check in ids:
+            self.assertIn(check, sync.markdown(r))
+            self.assertIn(f"`{check}`", guide)
+
     def test_shared_collision(self):
         self.pr.update(areas=["menus", "graphics", "unknown-private"])
         r = sync.summarize(self.data, "shared")
         self.assertEqual(r["active"][0]["owner"], "seimy")
-        self.assertEqual(len(r["overlaps"]), 1)
-        self.assertIn("peace", r["overlaps"][0])
+        self.assertEqual(r["overlaps"], [])
+        self.pr.update(areas=["menus", "graphics", "host"])
+        changed = sync.summarize(self.data, "shared")
+        self.assertEqual(len(changed["overlaps"]), 1)
+        self.assertIn("hero", changed["overlaps"][0])
         self.assertIn("START.md", sync.markdown(r))
         self.assertNotIn("private", sync.markdown(r))
 

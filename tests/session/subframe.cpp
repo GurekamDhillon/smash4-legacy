@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../host/input_events.h"
 #include "../../game/shield.h"
+#include "../../game/ground_motion.h"
+#include "../../game/ground_evade.h"
+#include "../../game/ledge.h"
+#include "../../game/power_shield.h"
+#include "../../game/tech_contact.h"
 #include "../../net/input_transport.h"
 #include <cstdio>
 #include <cstdlib>
@@ -108,6 +113,91 @@ static void adapter_events() {
     TEST(input.committed(4, wire({3}), true, send));
     TEST(input.arrived(2, 9, 3600, press, send) == Result::Stale);
     TEST(input.latch(5, pad) && !pad.buttons && sent.size() == 4);
+}
+
+// The receiver needs to see a one-step revision, not just the first
+// provisional input. Start each trial from a button edge to arm the
+// two-millisecond throttle, then move only one unit a microsecond later.
+static void combat_edges() {
+    using namespace gameplay;
+    auto check_edge = [](Values a, Values b) {
+        TEST(crossed(a,b) && crossed(b,a));
+        Stream stream;
+        auto before = a;
+        before.buttons = os::PAD_A;
+        TEST(stream.committed(1,1,wire(before)));
+        std::vector<Bytes> sent;
+        auto emit = [&](int target, const Bytes& pad) {
+            TEST(target == 2);
+            sent.push_back(pad);
+            return true;
+        };
+        TEST(stream.observe({1,2,1,100},wire(a),emit) == Result::Sent);
+        TEST(stream.observe({1,2,2,101},wire(b),emit) == Result::Sent);
+        TEST(stream.observe({1,2,3,102},wire(a),emit) == Result::Sent);
+        TEST(sent.size() == 3 && sent[0] == wire(a) && sent[1] == wire(b) && sent[2] == wire(a));
+    };
+    Parameters p{};
+    p.ground_friction = .1f;
+    p.dash_initial_velocity = p.dash_max_velocity = 2;
+    p.dash_accel_mul = .2f;
+    const ground::Snapshot dash{ground::Action::Dash,1,2,1,ground::Check::Run};
+    const ground::Snapshot run{ground::Action::Run,1,2,1,ground::Check::Brake};
+    TEST(ground::valid(p,dash) && ground::valid(p,run));
+    int floor = 0, motion = 0, attack = 0, rolls = 0, triggers = 0;
+    for (int facing : {-1,1}) {
+        for (int x = -100; x < 100; ++x) {
+            auto tech_at = [&](float v) {
+                return tech::decide({0,255,255},{tech::Surface::Floor},facing,v,0).action;
+            };
+            auto move_at = [&](float v) {
+                return std::pair{ground::step(p,dash,1,v,facing).transition,
+                                 ground::step(p,run,1,v,facing).transition};
+            };
+            auto ledge_at = [&](float v) {
+                ledge::Wait wait{10};
+                ledge::Input input{0,facing,false,false,false,false};
+                input.secondary.y = v;
+                return ledge::choose(wait,input)->action;
+            };
+            if (tech_at(x/100.f) != tech_at((x+1)/100.f)) {
+                ++floor;
+                check_edge({3,0,{x}},{3,0,{x+1}});
+            }
+            if (move_at(x/100.f) != move_at((x+1)/100.f)) {
+                ++motion;
+                check_edge({3,0,{x}},{3,0,{x+1}});
+            }
+            if (ledge_at(x/100.f) != ledge_at((x+1)/100.f)) {
+                ++attack;
+                check_edge({3,0,{0,0,0,x}},{3,0,{0,0,0,x+1}});
+            }
+            for (int y = -100; y <= 100; ++y) {
+                auto evade_at = [&](float v) {
+                    return evade::select({evade::Window::Guard},facing,0,0,v,y/100.f);
+                };
+                if (evade_at(x/100.f) != evade_at((x+1)/100.f)) {
+                    ++rolls;
+                    check_edge({3,0,{0,0,x,y}},{3,0,{0,0,x+1,y}});
+                }
+            }
+        }
+    }
+    for (int i = 0; i < 2; ++i) for (int n = 0; n < 100; ++n) {
+        auto age = [](int level) { return shield::next_trigger_age(shield::trigger_inactive,0,level/100.f); };
+        if (age(n) == age(n+1)) continue;
+        Values a{3}, b{3};
+        a.triggers[i] = n;
+        b.triggers[i] = n+1;
+        check_edge(a,b);
+        ++triggers;
+    }
+    TEST(floor == 4 && motion == 4 && attack == 2 && rolls == 680 && triggers == 2);
+    TEST(!crossed({3,0,{18}}, {3,0,{19}}));
+    TEST(!crossed({3,0,{63}}, {3,0,{64}}));
+    TEST(!crossed({3,0,{0,0,68,70}}, {3,0,{0,0,69,70}}));
+    TEST(!crossed({3,0,{}, {25}}, {3,0,{}, {26}}));
+    std::puts("PASS 692 floor tech, run/brake, ledge, guard and trigger decision transitions");
 }
 
 // A normal analog refinement would wait 2 ms after an edge. A change
@@ -227,6 +317,7 @@ int main() {
     stalled_reconnect();
     jump_wire();
     decision_edges();
+    combat_edges();
     adapter_events();
     Stream sender;
     mu_net::InputTransport a, b;

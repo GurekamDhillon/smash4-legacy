@@ -63,6 +63,37 @@ introduced 10 mistakes. These fast-changing scripts include deliberate
 contradictions. Neither these counts nor the shorter partial route establish
 human response time. Keep the immediate default while testing real inputs.
 
+## Measuring provisional changes inside a full-title run
+
+Use a muted headless pair with a known two-seat recording and an independent
+uninterrupted reference. Pass `--compare --overlap-input --gesture-probe` to
+`tests/session/title_pair.py` with the normal recording, image, game,
+frame-count and binary arguments. Review the JSON through
+`tests/session/title_reference.py`. A successful process exit only means the
+comparison ran. Inspect each receiver's `sample_lead.gestures` separately.
+
+In the early arm the worker briefly presses X with positive horizontal tilt,
+reverses direction, then returns to the original recorded input on commit.
+There are three opportunities on each controller. Both preceding and final
+pads must have X released. Only strictly ordered receipts between adjacent
+commits count. The receiver measures the first complete sequence in
+`press_us` and `turn_us` relative to receipt of the target commit. Do not
+interpret those times as device latency or as time saved on the display.
+
+A long loading frame can leave both sample deadlines in the past. Only the
+probe recovers a whole missed interval. The worker polls the session once per
+read on the zero-delay link. Fixed-delay queues stay on their owner thread.
+The ordinary launcher keeps its original clock and polling behavior.
+
+On a 3,360-frame full-title recording the first build recorded zero complete
+sequences at both receivers. With recovery and worker polling the two counts
+were 2 and 3. The first press led commit receipt by 10,495 and 12,297
+microseconds. The corresponding turns led by 3,997 and 6,481 microseconds.
+All four pairs matched the same committed controls, state and output.
+Total replayed frames for the early arm rose from 50 to 65 across both
+clients. This single local comparison changes several things together.
+Repeat in alternating order before drawing performance conclusions.
+
 ## Remaining acceptance
 
 Compare three arms on the same timestamped capture and impairment trace. Use ordinary prediction, timestamped selection with hints off, then selection with hints on. Split early-only correction from final correction. Try coalescing insignificant speculative changes with the next useful update. Never defer an authoritative mismatch. Check ordering across rematches, one-sided opt-out, skew, disconnection, duplicate frames, physical adapter generations, and traffic under noisy sticks. The original 250 optional packets per second was an experimental ceiling to evaluate. Measure packet costs and never throttle commits.

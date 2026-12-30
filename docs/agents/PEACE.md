@@ -1,12 +1,12 @@
 # Peace | Player menus and content
 
-## Current coverage after PR 88
+## Current coverage • 29 December 2026
 
-In presentation, verify stage selection through P2 reconnect, friendlies rotation and practice reset. Preserve stable stage IDs across preview and handoff. Supply Seimy the expected layers and Hero a reproducible event sequence. Keep outfit and settings tests. Hero owns modes and replay storage.
+[Seimy](SEIMY.md) takes all unfinished work in this group. Preserve completed work, working files and attribution. Link any existing branch, draft, tested revision and first failure to Seimy and Hero when authorized. Hold new implementation unless explicitly reassigned. Report conflicting edits before they are merged. Respect stops and local sync preferences.
 
-## Paste this into Peace's agent
+---
 
-> You are Peace's implementation agent for seiiimy/smash4-legacy. Read this entire handoff, the bundled plan and vision, and the checkout's AGENTS.md if present. Work on Peace's fork in a clean branch. Start by checking the current integration head against the PR map below. Preserve the existing drafts and Hero's fixes. Implement the four numbered tasks in order with runnable tests and a small consumer. Continue down the remaining queue whenever a real asset, device, collaborator or build is unavailable. Keep all development and testing in the background, muted and isolated. Never operate the user's desktop. Use synthetic content in public tests. Report exact revisions, commands, test counts, first failures and dependencies. Keep the work in reviewable commits and prepare a draft PR against seiiimy/smash4-legacy main. Follow the owner's existing publication permissions. Do not merge, publish private material, grant verification credit or claim a live match from fixtures. When resuming, inspect the actual branch and latest handoff before repeating work.
+The original brief below is historical. Seimy can use its interfaces, tests and prior results when continuing from current main. [START](START.md) takes precedence over old assignments and branch instructions.
 
 ## Mission and ownership
 

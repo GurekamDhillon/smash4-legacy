@@ -16,6 +16,9 @@ class Archive(unittest.TestCase):
     def test_paths(self):
         seen = set()
         self.assertTrue(arc.select("game/player.h", seen))
+        self.assertTrue(arc.select("tests/gfx/uhd630-psq.cmake", seen))
+        with self.assertRaises(ValueError):
+            arc.select("tests/gfx/local.cmake", seen)
         for path in ("game/Player.h", "game/private/test.cpp", "tools/../game.h",
                      "game/player.h.", "tests/COM7.py", "tests/.env", "tests/inputs.zip",
                      "game/build/a.h", "net/pad.h:trace", "game/lpt5.h", "game/game.rpx"):

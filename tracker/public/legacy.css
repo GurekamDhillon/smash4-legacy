@@ -261,3 +261,25 @@ h1{font-size:clamp(30px,3vw,43px);font-weight:750}
 #bench-list .measured em{color:#64ecd0}
 #bench-list small{margin:0;font-size:13px}
 @media(max-width:700px){#bench-list{grid-template-columns:1fr}.bench-card .action{font-size:13px}}
+
+/* Two current queues above the four historical point groups. */
+#dispatch:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-bottom:7px}
+#dispatch a{--lead:#55edda;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 20px;gap:3px 15px;align-items:center;padding:13px 18px;border-left:5px solid var(--lead);background:linear-gradient(115deg,color-mix(in srgb,var(--lead) 16%,transparent),transparent 74%),#0d1d32;color:#eef7ff;text-decoration:none}
+#dispatch a[data-lead=Seimy]{--lead:#ffab73}
+#dispatch b{font:italic 800 21px/1 var(--wide);text-transform:uppercase;color:var(--lead)}
+#dispatch span,#dispatch a>small{grid-column:1;font:700 13px/1.4 Manrope,sans-serif}
+#dispatch a>small{color:#c0d3eb;font-size:12px;font-weight:600}
+#dispatch strong,#dispatch svg{grid-row:1/4;grid-column:2;color:var(--lead)}
+#dispatch strong{font:italic 800 32px/.96 var(--wide);text-align:right;font-variant-numeric:tabular-nums}
+#dispatch strong small{display:block;font:800 11px/1.5 Manrope,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+#dispatch svg{width:20px;grid-column:3}
+#dispatch a:is(:hover,:focus-visible){outline:2px solid var(--lead);outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.paused) #dispatch svg{transition:transform .16s ease-out}
+  html:not(.paused) #dispatch a:is(:hover,:focus-visible) svg{transform:translateX(4px)}
+}
+@media(max-width:830px){
+  #dispatch:not([hidden]){grid-template-columns:1fr}
+  #dispatch a{padding:12px;gap:3px 8px}
+  #dispatch strong{font-size:26px}
+}

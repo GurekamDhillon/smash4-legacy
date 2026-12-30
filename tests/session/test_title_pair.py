@@ -36,6 +36,38 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_recovered_cadence(self):
+        for delay in pair.DELAYS:
+            early = reports(delay)
+            polls = 0 if delay else 118
+            for peer in early:
+                peer["games"][0].update(
+                    gesture_probe=True, overlap_input=True, early_polls=59, revisions=59,
+                    revised_changes=3, final_changes=3, samples=4, probe_rebases=5,
+                    probe_worker_polls=polls, sample_lead=dict(
+                        earlier=2, same_poll=0, clock_errors=0, max_us=10200,
+                        gestures=0, first_target=0, press_us=0, turn_us=0))
+
+            def validate():
+                pair.validate(early, 60, "headless-title", delay_ms=delay,
+                              overlap=True, gesture=True)
+            validate()
+            g = early[0]["games"][0]
+            for k, v in (("probe_rebases", -1), ("probe_rebases", True),
+                         ("probe_rebases", 2**31), ("probe_worker_polls", False),
+                         ("probe_worker_polls", 118 - polls)):
+                with self.subTest(k=k, v=v, delay=delay), patch.dict(g, {k: v}), self.assertRaises(RuntimeError):
+                    validate()
+            for key in ("probe_rebases", "probe_worker_polls"):
+                del g[key]
+                with self.assertRaises(RuntimeError):
+                    validate()
+        ordinary = reports(0)
+        for r in ordinary:
+            r["games"][0].update(probe_rebases=0, probe_worker_polls=118)
+        with self.assertRaises(RuntimeError):
+            pair.validate(ordinary, 60, "headless-title")
+
     def test_gesture_probe(self):
         import title_reference
         baseline = reports(0, True)

@@ -517,8 +517,15 @@ class Verdict(RepeatedPictures):
         private = self.at / "private"
         for name in ("complete/build/game/build.ninja", "complete/generated/image.bin", "x.wua"):
             self.file("private/" + name, "")
+        # The real launcher records the linked image before starting a run.
+        program = self.at / "headless"
+        image = b"synthetic rematch runner"
+        program.write_bytes(image)
 
         def play(command, cwd, stdout, **given_to_it):
+            self.assertEqual(Path(command[0]), program)
+            self.assertEqual((cwd / "executable.sha256").read_text(encoding="ascii"),
+                             hashlib.sha256(image).hexdigest() + "\n")
             value = lambda name: command[command.index(name) + 1]
             frames, samples = int(value("--frames")), [int(f) for f in value("--pictures").split(",")]
             near = {f - n for f in samples for n in range(3)}
@@ -538,7 +545,7 @@ class Verdict(RepeatedPictures):
             return mock.Mock(returncode=0)
         argv = ["card_check", str(private / "complete"), str(private / "x.wua"), *given]
         with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.object(sys, "argv", argv), mock.patch.object(card_check.Path, "cwd", return_value=self.at), \
-                mock.patch.object(card_check, "build", return_value=self.at / "headless"), mock.patch.object(card_check.subprocess, "run", side_effect=play):
+                mock.patch.object(card_check, "build", return_value=program), mock.patch.object(card_check.subprocess, "run", side_effect=play):
             return card_check.main(), said.getvalue()
 
     def runs(self):
