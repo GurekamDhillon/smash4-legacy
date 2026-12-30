@@ -414,6 +414,18 @@ void written_every_frame() {
   card = other;
 }
 void reuse() {
+  { for (uint32_t i = 0; i < 64; ++i) wr32(IMAGE + i * 4, B);
+    Stage s; s.full(RED);
+    call("GX2Invalidate", {0x40, IMAGE, 16});
+    for (uint32_t i : {0u, 32u}) wr32(IMAGE + i * 4, G);
+    call("GX2Invalidate", {0x40, IMAGE, 16});
+    call("GX2Invalidate", {0x40, IMAGE + 128, 32});
+    call("GX2SetColorBuffer", {SECOND, 0});
+    sampling(IMAGE); textured_full(s);
+    const auto* p = s.screen(SECOND);
+    check(p && p->size() == 64 && std::count(p->begin(), p->end(), G) == 2 &&
+          std::count(p->begin(), p->end(), B) == 14 && std::count(p->begin(), p->end(), R) == 48,
+          "CPU edits replace two cache lines and leave the rendered texture intact"); }
   { Stage s; s.left(RED);                                            // draw into the first, then use it as a texture
     call("GX2Invalidate", {0x12, IMAGE, 256});                       // color and texture caches, not the CPU
     call("GX2ClearColor", {SECOND}, {0, 0, 1, 1});

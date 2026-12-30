@@ -2747,12 +2747,13 @@ private:
         used_ = (used_ + 3) & ~uint64_t(3);
         table[latte::VERTEX_BUFFERS + i] = (uint32_t)used_ - (uint32_t)from;
         auto* out = ring_.data + used_;
-        std::memset(out, 0, to - from);
         used_ += to - from;
         const uint32_t there = from < v.bytes ? uint32_t(v.bytes - from) : 0;
         const auto* p = there ? memory.read(v.address + (uint32_t)from, there, scratch_) : out;
         if (!p) return fail("unmapped vertex element");
         if (there) std::memcpy(out, p, there);
+        // Only the unread tail needs padding. Clear split attributes below.
+        std::memset(out + there, 0, to - from - there);
         for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == i && v.stride >= a.bytes)
           for (uint64_t k = uint64_t(a.offset) + a.bytes > v.bytes ? a.offset : (v.bytes - a.offset - a.bytes) / v.stride * v.stride + v.stride + a.offset; k < v.bytes; k += v.stride)
             if (k + a.bytes > from) std::memset(out + (std::max(k, from) - from), 0, v.bytes - std::max(k, from));

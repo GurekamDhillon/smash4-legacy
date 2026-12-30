@@ -51,6 +51,7 @@ struct ColorSurface {
   std::vector<uint64_t> pixels;
   CardCopy card;
   std::vector<uint64_t> seen;                    // a sum of the game's own bytes for each page, from when we took over
+  std::vector<uint8_t> guest_lines;               // exact snapshot for small, line-aligned targets
   // Not 0: only this much of it, from the upper left corner, was ever drawn. The rest is still in memory, see `whole`.
   uint32_t wide = 0, tall = 0;
   bool sized = false;                            // somebody used it as a picture of exactly that size
@@ -216,8 +217,14 @@ public:
         // Without the processor's bit 6 the game only empties caches of the chip. That changes nothing: it is done
         // between drawing a picture and using it as a texture. Flushing all of memory names no surface.
         if (!(w[0] & 0x40) || !w[1] || w[2] >= 0x40000000) return true;
-        // If the game really wrote over a surface we hold, what it wrote and what it left alone cannot be told apart here.
-        for (const auto& c : colors_) if (c.s.address && touches(w[1], w[2], c.s.address, c.s.bytes()) && !same_bytes(c, w[1], w[2])) {
+        for (auto& c : colors_) if (c.s.address && touches(w[1], w[2], c.s.address, c.s.bytes())) {
+          if (!c.guest_lines.empty()) {
+            const auto* now = ppc::span(c.s.address, c.s.bytes(), false);
+            if (now && !std::memcmp(now, c.guest_lines.data(), c.s.bytes())) continue;
+            // Publish a merged image before dropping the stale render target.
+            // Later texture reads and draws must both see the CPU edits.
+            if (now && store(c, true, now)) { let_go(c); continue; }
+          } else if (same_bytes(c, w[1], w[2])) continue;
           error_ = "the game wrote over a surface that was drawn";
           return reject();
         }
@@ -551,8 +558,18 @@ private:
     return p ? sum(p, uint32_t(until - from)) : 0;
   }
   void look(ColorSurface& c) const {
+    // Bound the extra storage to 8 KiB per slot. Large targets retain
+    // page checks and reject ambiguous writes as before.
+    c.guest_lines.clear();
+    if (c.s.bytes() <= 8192 && !((c.s.address | c.s.bytes()) & 31))
+      if (const auto* p = ppc::span(c.s.address, c.s.bytes(), false)) {
+        c.guest_lines.assign(p, p + c.s.bytes());
+        return;
+      }
+    const uint32_t first = c.s.address >> 12, last = (c.s.address + c.s.bytes() - 1) >> 12;
     c.seen.clear();
-    for (uint32_t page = c.s.address >> 12, last = (c.s.address + c.s.bytes() - 1) >> 12; page <= last; ++page) c.seen.push_back(page_sum(c, page));
+    c.seen.reserve(last - first + 1);
+    for (uint32_t page = first; page <= last; ++page) c.seen.push_back(page_sum(c, page));
   }
   bool same_bytes(const ColorSurface& c, uint32_t at, uint32_t bytes) const {
     const uint32_t first = c.s.address >> 12, from = std::max(at, c.s.address) >> 12, last = uint32_t((std::min<uint64_t>(uint64_t(at) + bytes, uint64_t(c.s.address) + c.s.bytes()) - 1) >> 12);
@@ -619,14 +636,20 @@ private:
   }
   template <typename T> void let_go(T& t) { if (card && t.card.id) card->drop(t.card.id); t = {}; }
   // Puts a color surface back into memory in the console's layout.
-  bool store(Color& c, bool going = false) {
+  bool store(Color& c, bool going = false, const uint8_t* guest = nullptr) {
     if (!c.dirty) return true;
     if (c.wide) {
       const auto l = surface::level({surface::D2, c.wide, c.tall, 1, c.s.format, 0, c.s.mode, false, false}, 0);
       if (c.sized && l.pitch == c.s.pitch && l.height == c.s.rows && l.mode == c.s.mode) c.wide = 0;       // only there to fill the last tiles
       else if (!whole(c)) return false;
     }
-    if (put(c, c.s.address, c.s.bytes(), going)) { c.dirty = false; look(c); return true; }
+    // Eviction drops this slot immediately. Only retained surfaces need
+    // another snapshot to recognize later guest writes.
+    if (!guest && put(c, c.s.address, c.s.bytes(), going)) {
+      c.dirty = false;
+      if (!going) look(c);
+      return true;
+    }
     if (!sync(c, "a color picture used in another form")) return false;
     const aperture::Slice slice = c.s.slice();
     const aperture::Addressing layout(slice);
@@ -641,9 +664,18 @@ private:
       const uint32_t at = layout.offset(x, y);
       for (uint32_t i = 0; i < slice.bytes; ++i) tiled_[at + i] = uint8_t(v >> (8 * i));
     }
+    // As in GpuMemory, a CPU write returns the whole cache line to
+    // the guest. Compare every line since one flush may follow many edits.
+    if (guest) {
+      if (slice.size() != c.guest_lines.size()) return false;
+      for (size_t n = 0; n < slice.size(); n += 32)
+        if (std::memcmp(guest + n, c.guest_lines.data() + n, 32))
+          std::memcpy(tiled_.data() + n, guest + n, 32);
+    }
+    if (!into_memory(c.s.address, tiled_.data(), (uint32_t)slice.size())) return false;
     c.dirty = false;
-    look(c);
-    return into_memory(c.s.address, tiled_.data(), (uint32_t)slice.size());
+    if (!going) look(c);
+    return true;
   }
   // Depth goes back as the chip writes it: 24 bits with the stencil above them, or a float with the stencil in a second word.
   bool store(Depth& d, bool going = false) {
