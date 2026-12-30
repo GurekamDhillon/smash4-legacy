@@ -19,6 +19,13 @@ history and index checks, reconstruct the ZIP from committed objects and
 compare all bytes, including modes, entry order and the commit comment.
 Changing the receipt changes the evidence digest and requires fresh review.
 
+Before writing a ZIP, check the committed GPL, Vulkan, zstd and Smash4PC
+notices against the reviewed text digests in source_archive.py. CRLF and LF
+compare alike. Keep the four notice links in CREDITS.md. Review upstream
+changes before refreshing any digest. The source scan checks common shell
+assignment forms, including Windows batch and PowerShell. It cannot certify
+that every file is suitable to publish.
+
 The source subset excludes `tracker/`, `mod/`, `tools/native-preview/`,
 `tools/check_game/page/`, `AGENTS.md`, `CLAUDE.md` and
 `tools/presentation/recolors.json`. Review permissions, source provenance

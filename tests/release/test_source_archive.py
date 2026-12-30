@@ -37,6 +37,31 @@ class Archive(unittest.TestCase):
                 arc.source(data)
         self.assertEqual(arc.source(b"// ordinary source"), b"// ordinary source")
 
+    def test_assignment_forms(self):
+        for prefix, suffix in ((b"@set ", b""), (b'set "', b'"'), (b"export ", b""),
+                               (b"\xef\xbb\xbf$env:", b""), (b"  $Env:", b"")):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, "account material"):
+                arc.source(prefix + b"GH_TOKEN=" + b"fixture" + suffix)
+        for line in (b"echo $env:GH_TOKEN", b"export GH_TOKEN=$FROM_ENV", b"set FLAG=1"):
+            self.assertEqual(arc.source(line), line)
+
+    def test_reviewed_notice_bytes_and_links(self):
+        root = Path(__file__).resolve().parents[2]
+        credits = (root / "CREDITS.md").read_bytes()
+        self.assertEqual(arc.source(credits, "CREDITS.md"), credits)
+        self.assertEqual(set(arc.NOTICES), {"LICENSE", "third_party/vulkan/LICENSE.txt",
+                                          "third_party/zstd/LICENSE", "tests/oracle/LICENSE-smash4pc.txt"})
+        for name in arc.NOTICES:
+            raw = (root / name).read_bytes().replace(b"\r\n", b"\n")
+            for data in (raw, raw.replace(b"\n", b"\r\n")):
+                self.assertEqual(arc.source(data, name), data)
+            for changed in (raw[:-60], raw + b"extra", raw[:80] + b"?" + raw[81:]):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "changed archived notice"):
+                    arc.source(changed, name)
+            broken = credits.replace(b"](" + name.encode("ascii") + b")", b"](absent)")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "notice link"):
+                arc.source(broken, "CREDITS.md")
+
     def test_notice_boundaries(self):
         original = b"first\n  second\n"
         for good in (original, b"first\r\n  second", original + b"\nextra notice\n"):
