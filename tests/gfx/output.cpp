@@ -261,6 +261,9 @@ void limits() {
       for (uint32_t i = 0; i < p->size(); ++i) ((i / SIDE < SIDE / 2) ? top : bottom) += (*p)[i] == R;
       check(!top && bottom, "nothing from behind shows up above the horizon");
     } }
+  // Only four vertices are read, even when the binding exceeds a ring segment.
+  { Stage s; call("GX2SetAttribBuffer", {0, 128u << 20, 32, VERTS});
+    s.full(GREEN); s.expect(G, G, "small draw from a large vertex allocation"); }
   // A distant projected corner must not discard the visible part of the draw.
   { Stage s; s.strip({{-65536, 1, 0, 1}, {-65536, -1, 0, 1}, {0, 1, 0, 1}, {0, -1, 0, 1}}, RED);
     s.expect(R, K, "left edge beyond the raster guard band"); }
@@ -1563,6 +1566,7 @@ void shared_memory() {
   check(!memory.own(at + 0x10, 0x100) && !memory.own(at, 0x90), "only whole pieces of 256 bytes");
   const uint64_t first = memory.stamp(at, 0x3000);
   check(first == memory.stamp(at, 0x3000), "nothing changed");
+  check(complete(0x800, 0x2000) && sent.empty() && !fetched, "resident range across partial and full pages stays on the card");
   check(complete(0, 0x3000) && sent == std::vector<std::pair<uint32_t, uint32_t>>{{0, 0x800}, {0x2800, 0x800}} && there[0] == 7 && there[0x800] == 50 && !fetched, "the card gets what it lacks, and nothing else");
   check(byte(0x7FF) == 7 && !fetched && byte(0x800) == 50 && fetched == 1 && byte(0x801) == 50 && fetched == 1 && !memory.owns(at + 0x800, 0x100) && memory.owns(at + 0x900, 0x100), "one piece comes back, once");
   check(memory.stamp(at, 0x3000) != first, "and that counts as a change, to be safe");

@@ -30,15 +30,21 @@ inline uint32_t guest(const uint8_t* data) {
 }
 
 // Names the operation, so a report says what to write next. The text outlives every shader.
-inline const char* unsupported(bool three, unsigned op) {
-  using Text = std::array<char, 28>;
+template<bool nonfinite>
+inline const char* operation_error(bool three, unsigned op) {
+  using Text = std::array<char, 40>;
   static const auto names = [] {
     std::array<std::array<Text, 128>, 2> t{};
     for (unsigned k = 0; k < 2; ++k) for (unsigned i = 0; i < 128; ++i)
-      std::snprintf(t[k][i].data(), t[k][i].size(), "unsupported OP%u %u", k + 2, i);
+      std::snprintf(t[k][i].data(), t[k][i].size(), "%s OP%u %u",
+                    nonfinite ? "nonfinite ALU result" : "unsupported", k + 2, i);
     return t;
   }();
-  return op < 128 ? names[three][op].data() : "unsupported ALU operation";
+  if (op < 128) return names[three][op].data();
+  return nonfinite ? "nonfinite ALU result" : "unsupported ALU operation";
+}
+inline const char* unsupported(bool three, unsigned op) {
+  return operation_error<false>(three, op);
 }
 
 struct Output {
@@ -327,7 +333,7 @@ private:
             default: return fail(unsupported(true, op));
           }
           if (p.b >> 31 && !std::isfinite(value)) return fail("float change on an integer");
-          if (op < 24 && !std::isfinite(value)) return fail("nonfinite ALU result");
+          if (op < 24 && !std::isfinite(value)) return fail(operation_error<true>(true, op));
           continue;
         }
         bool decision = false;
@@ -416,7 +422,7 @@ private:
           }
         }
         if (integer_output(op) ? (p.b & 0x60) || p.b >> 31 : op != 25 && !std::isfinite(value))
-          return fail(integer_output(op) ? "float change on an integer" : "nonfinite ALU result");
+          return fail(integer_output(op) ? "float change on an integer" : operation_error<true>(false, op));
       }
       if (reduce && reduction == 82) {
         // The operands are the direction as zzxy and yxzz. Results: t, s, twice the longest part, face.
@@ -425,7 +431,7 @@ private:
         unsigned face;
         Sampler::project(x, y, z, result[1], result[0], result[2], face);
         result[3] = float(face);
-        if (!std::isfinite(result[2])) return fail("nonfinite ALU result");
+        if (!std::isfinite(result[2])) return fail(operation_error<true>(false, reduction));
       } else if (reduce) {
         if (reduce != 4) return fail("incomplete four-part ALU operation");
         const float total = reduction == 83 ? std::max(std::max(result[0], result[1]), std::max(result[2], result[3]))
