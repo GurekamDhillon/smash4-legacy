@@ -1282,6 +1282,13 @@ void missing_buffers() {
     for (uint32_t k = 0; k < 4; ++k) code(66 + k, (k == 1 || k == 2 ? 129u : 128u) | k << 10 | (k == 3) * LAST, WRITE | 25u << 7 | k << 29);
     call("GX2SetPixelUniformBlock", {3, bytes, bytes ? BLOCK : 0});
   };
+  { Stage s; block(32); s.full(GREEN); s.full(GREEN);
+    for (uint32_t i = 0; i < 8; ++i) wr32(BLOCK + 4 * i, 0);
+    s.left(GREEN);
+    s.expect(0, 0xFFFFFFFFu, "in-place uniform edit after two identical submissions"); }
+  { Stage s; s.bridge.keep_going(); block(32); s.full(GREEN);
+    call("GX2SetPixelUniformBlock", {3, 16, BLOCK}); s.left(GREEN);
+    s.expect(R, 0xFFFFFFFFu, "shorter uniform binding must zero the missing tail"); }
   const char* note = "a uniform block that is missing or too short goes on with zeros";
   for (const auto& [bytes, tint] : {std::pair{32u, 0xFFFFFFFFu}, std::pair{16u, R}, std::pair{20u, R}, std::pair{0u, 0u}}) {
     { Stage s; block(bytes); s.full(GREEN);

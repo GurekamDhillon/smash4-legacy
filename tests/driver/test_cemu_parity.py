@@ -224,6 +224,20 @@ class CemuParity(unittest.TestCase):
             self.assertIn("NOT COMPARED", text)
         self.assertEqual(self.run_main(self.at, self.at / "good.png", "--out", self.at / "out")[0], 2)
 
+    def test_native_capture_check(self):
+        args = self.at, "--check-native", "--require-both", "13349"
+        (self.at / "13349-tv.bmp").write_bytes(bmp(scene(200, 120)))
+        self.assertIn("missing native capture", self.run_main(*args)[1])
+        pad = self.at / "13349-gamepad.png"
+        pad.write_bytes(png(scene(200, 120, lambda u, v, c: (10, 10, 10))))
+        self.assertEqual(self.run_main(*args)[0], 2)
+        pad.write_bytes(png(scene(200, 120)))
+        code, text = self.run_main(*args)
+        self.assertEqual(code, 0)
+        self.assertIn("No Cemu comparison performed", text)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_main(*args, "--strict-frames", "--at-least", ".95")
+
     def test_pictures_stay_private(self):
         (self.at / "a.bmp").write_bytes(bmp(scene(200, 120)))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

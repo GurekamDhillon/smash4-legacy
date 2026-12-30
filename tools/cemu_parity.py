@@ -1,5 +1,6 @@
 """Compares pictures of our renderer with screenshots of the same moments in Cemu, and says where on the screen they differ.
 
+  python tools/cemu_parity.py private/native --check-native --require-both 13349 13351
   python tools/cemu_parity.py private/card-check-.../pictures private/cemu
   python tools/cemu_parity.py private/card-check-.../pictures/2940-tv.bmp private/cemu/2940-tv.png
   python tools/cemu_parity.py private/native private/cemu --strict-frames --at-least .95 --require-both 13349 13351
@@ -198,29 +199,29 @@ def told(name, parts, brighter, alike):
     return same / len(parts), lines
 
 
+def capture_index(path, seen):
+    shots = {}
+    entries = sorted(path.iterdir()) if path.is_dir() else [path]
+    for p in entries:
+        if p.suffix.lower() not in (".bmp", ".png"):
+            continue
+        if not p.is_file() or not re.fullmatch(r"(?:0|[1-9][0-9]*)-(?:tv|gamepad)", p.stem):
+            raise Unreadable(f"expected a frame and screen name like 2940-tv.bmp, got {p.name}")
+        if p.stem in shots:
+            raise Unreadable(f"duplicate capture for {p.stem}")
+        stat = p.stat()
+        identity = stat.st_dev, stat.st_ino
+        if identity in seen:
+            raise Unreadable(f"reused capture file for {p.stem}")
+        seen.add(identity)
+        shots[p.stem] = p
+    return shots
+
+
 def strict_pairs(ours, theirs):
     """Require one distinct file per frame, screen and source. Never drop an unmatched frame."""
     seen = set()
-
-    def index(path):
-        shots = {}
-        entries = sorted(path.iterdir()) if path.is_dir() else [path]
-        for p in entries:
-            if p.suffix.lower() not in (".bmp", ".png"):
-                continue
-            if not p.is_file() or not re.fullmatch(r"(?:0|[1-9][0-9]*)-(?:tv|gamepad)", p.stem):
-                raise Unreadable(f"expected a frame and screen name like 2940-tv.bmp, got {p.name}")
-            if p.stem in shots:
-                raise Unreadable(f"duplicate capture for {p.stem}")
-            stat = p.stat()
-            identity = stat.st_dev, stat.st_ino
-            if identity in seen:
-                raise Unreadable(f"reused capture file for {p.stem}")
-            seen.add(identity)
-            shots[p.stem] = p
-        return shots
-
-    a, b = index(ours), index(theirs)
+    a, b = capture_index(ours, seen), capture_index(theirs, seen)
     for shots, source in ((a.keys() - b.keys(), "Cemu"), (b.keys() - a.keys(), "native")):
         if shots:
             raise Unreadable(f"missing {source} capture for {min(shots)}")
@@ -244,19 +245,26 @@ def pairs(ours, theirs, strict=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("ours", type=Path)
-    parser.add_argument("cemu", type=Path)
+    parser.add_argument("cemu", type=Path, nargs="?")
+    parser.add_argument("--check-native", action="store_true",
+                        help="validate native TV and GamePad files only, without comparing against Cemu")
     parser.add_argument("--out", type=Path, default=ROOT / "private/parity")
     parser.add_argument("--strict-frames", action="store_true", help="require complete, distinct, non-flat frame pairs")
     parser.add_argument("--require-both", type=int, nargs="+", metavar="FRAME",
-                        help="require TV and GamePad pairs for each listed frame in strict mode")
+                        help="require TV and GamePad captures for each listed frame")
     parser.add_argument("--at-least", type=float, default=0, metavar="SHARE", help="fail when fewer parts than this look the same, 0 to 1")
     args = parser.parse_args(argv)
+    if args.check_native:
+        if args.cemu or args.strict_frames or args.at_least or not args.require_both:
+            parser.error("--check-native requires --require-both and no comparison inputs")
+    elif not args.cemu:
+        parser.error("provide Cemu captures or use --check-native")
     if not 0 <= args.at_least <= 1:
         parser.error("--at-least must be between 0 and 1")
     if args.strict_frames and not args.at_least:
         parser.error("--strict-frames requires a positive --at-least threshold")
     if args.require_both:
-        if not args.strict_frames:
+        if not (args.strict_frames or args.check_native):
             parser.error("--require-both requires --strict-frames")
         if min(args.require_both) < 0 or len(set(args.require_both)) != len(args.require_both):
             parser.error("--require-both needs distinct nonnegative frame numbers")
@@ -264,6 +272,19 @@ def main(argv=None):
     if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT / "private"):
         parser.error("these pictures come from the game: --out has to be in private/")
     try:
+        if args.check_native:
+            captures = capture_index(args.ours, set())
+            for frame in args.require_both:
+                for screen in ("tv", "gamepad"):
+                    name = f"{frame}-{screen}"
+                    if name not in captures:
+                        raise Unreadable(f"missing native capture for {name}")
+            for name, path in captures.items():
+                pic = small(without_bars(read(path)))
+                if all(max(channel) == min(channel) for channel in pic):
+                    raise Unreadable(f"{name} has a flat image")
+            print(f"CHECKED {len(captures)} native pictures. No Cemu comparison performed.")
+            return 0
         both, alone = pairs(args.ours, args.cemu, args.strict_frames)
         if args.require_both:
             present = {name for name, _, _ in both}

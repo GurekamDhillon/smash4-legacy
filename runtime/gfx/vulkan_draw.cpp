@@ -1153,6 +1153,8 @@ private:
   VkFormat wide_ = VK_FORMAT_UNDEFINED;          // the wider format for numbers with a sign
   std::string name_, text_;
   const char* fault_ = "";
+  struct LastBlock { uint32_t address, bytes, there, offset; };
+  LastBlock last_block_[2][16]{};
   Buffer ring_, back_;                           // back: pictures on their way from the card
   uint64_t ring_size_ = 0, segment_ = 0, used_ = 0, next_id_ = 1, frame_ = 1, draws_ = 0, heap_ = 0, texture_bytes_ = 0;
   uint32_t last_heap_ = 0;
@@ -1279,6 +1281,7 @@ private:
     command_ = batches_[now_].command;
     graphics_binding_ = compute_binding_ = VK_NULL_HANDLE;
     used_ = batches_[now_].begin; sets_used_ = 0;
+    for (auto& stage : last_block_) for (auto& block : stage) block = {};
     batches_[now_].frame = frame_;
     VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -2771,9 +2774,19 @@ private:
         const uint32_t bytes = block_bytes(from.blocks[i], s, i), there = block_there(from.blocks[i], s, i);
         const auto* p = there ? memory.read(from.blocks[i].address, there, scratch_) : nullptr;
         if ((there && !p) || (there < bytes && !assume_)) return fail("uniform block missing or too short");
+        // The current batch owns its ring range until submission. A guest
+        // address alone cannot identify a block: games update it in place.
+        auto& last = last_block_[stage][i];
+        auto& index = table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i];
+        if (last.offset && last.address == from.blocks[i].address && last.bytes == bytes &&
+            last.there == there && (!there || !std::memcmp(p, ring_.data + last.offset, there))) {
+          index = last.offset / 4;
+          continue;
+        }
         const uint32_t before[] = {0, bytes / 4};
         place(before, sizeof before, 16);
-        table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i] = (uint32_t)used_ / 4;
+        last = {from.blocks[i].address, bytes, there, uint32_t(used_)};
+        index = last.offset / 4;
         if (there) std::memcpy(ring_.data + used_, p, there);
         std::memset(ring_.data + used_ + there, 0, bytes - there);
         used_ += bytes;
