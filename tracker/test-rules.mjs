@@ -86,6 +86,35 @@ function record({ id, kind }) {
 }
 const results = Object.fromEntries(criteria.map(c => [c.id, record(c)]))
 const run = rows => score(course, { ...empty, results: rows }, digest)
+// Synthetic demonstrations are only used to exercise the scoring boundary.
+{
+  const id='wavedash-left'
+  const runs=['a','b'].map(v=>({revision,check:id,observed:true,frames:120,receipt:v.repeat(64)}))
+  const demo={check:id,scope:'full-title',profile:'legacy',proofRevision:previous,completeBase:true,
+    implemented:true,failures:0,observed:'Left slide after the first eligible dodge.',
+    remaining:'Compare slide distance across the full roster.',runs}
+  const row={state:'active',milestone:'demonstrated',at,revision,environment:'target',kind:'reference',
+    review:'Fixture reviewer',proof:'docs/evidence/'+id+'.md',demo,note:'Synthetic in-memory record for scoring tests only.'}
+  const check=(record,demoRevision=revision)=>score(course,{...empty,demoRevision,results:{[id]:record}},digest)
+  const board=check(row)
+  assert.equal(board.percent,0)
+  assert.equal(board.totals.active,1)
+  assert.throws(()=>check(row,previous))
+  assert.throws(()=>run({[id]:row}))
+  for(const patch of [{review:''},{kind:'match'},{environment:'simulation'},{proof:'wrong.md'},
+                      {milestone:'partial'},{state:'pass'},{demo:null}])assert.throws(()=>check({...row,...patch}))
+  for(const patch of [{scope:'fixture'},{check:'live-rollback'},{profile:'vanilla'},{proofRevision:0},
+      {completeBase:false},{implemented:false},{failures:1},{remaining:''},{observed:''},
+      {runs:[runs[0],runs[0]]},{runs:[]},...['observed','check','frames','receipt','revision'].map(field=>
+      ({runs:[runs[0],{...runs[1],[field]:null}]}))]){
+    assert.throws(()=>check({...row,demo:{...demo,...patch}}))
+  }
+  for(const other of ['rollback-budget','pilot-approval','live-crossplay','motion-harness','windows']){
+    const record={...row,proof:'docs/evidence/'+other+'.md',kind:criteria.find(c=>c.id===other).kind,
+      demo:{...demo,check:other,runs:runs.map(r=>({...r,check:other}))}}
+    assert.throws(()=>score(course,{...empty,demoRevision:revision,results:{[other]:record}},digest))
+  }
+}
 const complete = { ...empty, results }
 const passed = run(results)
 assert.equal(passed.percent, 100)

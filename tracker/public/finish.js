@@ -1,6 +1,5 @@
-import {titles,coveragePercent} from './finish.mjs'
+import {titles} from './finish.mjs'
 const panes=['build','blocked','verify','approval']
-const levels=['pass','partial','integration','earlier']
 const route=(key,lead='')=>'#tests?work='+key+(lead?'&amp;lead='+lead:'')
 const focus={
   'legacy-match':'Connect live fighter state',
@@ -14,17 +13,7 @@ export function renderFinish(root,plan,checks,escape,icon){
   const names=new Map(checks.map(c=>[c.id,c.name]))
   const selected=root.querySelector('[aria-pressed="true"]')?.dataset.work
   const current=selected||panes.find(k=>bins[k].length)||'build'
-  const share=coveragePercent(bins.covered.length,total)
-  const html=`<div class="reach">
-    <a class="reach-title" id="coverage-link" href="${route('covered')}"><span>Integration coverage ${icon('arrow')}</span>
-      <strong>${share}<small>%</small></strong>
-      <span>${bins.covered.length} of ${total} · Includes simulations</span></a>
-    <div class="reach-stats">
-      <p>Coverage includes passed checks, partial game tests and integrated simulations. A simulation can still need work in a live match. Only passed checks count toward verification.</p>
-      <div class="reach-rail" aria-hidden="true">${levels.map(k=>`<i class="reach-${k}" style="flex:${bins[k].length}"></i>`).join('')}</div>
-      <div class="reach-levels">${levels.map(k=>`<a class="reach-${k}" href="${route(k)}"><b>${bins[k].length}</b> ${titles[k]}</a>`).join('')}</div>
-    </div></div>
-    <div class="work-line"><h2>Remaining work</h2><span>${total-bins.pass.length} open · Grouped by next action</span></div>
+  const html=`<div class="work-line"><h2>Remaining work</h2><span>${total-bins.pass.length} open · Grouped by next action</span></div>
     <div class="work-steps" role="group" aria-label="Choose the next action">${panes.map(k=>`<button data-work="${k}" aria-controls="work-next"><span>${escape(titles[k])}</span><strong>${bins[k].length}</strong></button>`).join('')}</div>
     <div id="work-next" aria-live="polite"></div>`
   const content=panes.map(k=>{
