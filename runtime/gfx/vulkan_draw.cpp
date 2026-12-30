@@ -2329,9 +2329,10 @@ private:
           if (latte::Sampler::kind_of(t) == latte::Sampler::STACK) kinds = kinds * 3 + (!(t[5] >> 4 & 0x1FFF) && (t[5] >> 17 & 0x1FFF) == (t[1] >> 13 & 0x1FFF));
         }
     }
+    const auto coverage = latte::Translator::coverage(packet.bindings.alpha_to_mask, fixed_coverage_);
     if (stage) {
       const char* why;
-      const uint32_t more[] = {wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask, uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_, inverse_alpha_};
+      const uint32_t more[] = {wanted, alpha, uint32_t(coverage), uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_, inverse_alpha_};
       key = mix(key, more, sizeof more);
     }
     else {
@@ -2347,7 +2348,7 @@ private:
       latte::Translator t(packet, stage);
       t.assume = assume_; t.coarse = coarse_; t.inverse_alpha = inverse_alpha_; t.points = !stage && !strides && packet.draw.shape == POINTS;
       if (strides) s.from = t.stream(*strides);
-      else if (stage) s.from = t.pixel(inputs, wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask);
+      else if (stage) s.from = t.pixel(inputs, wanted, alpha, coverage);
       else { t.join(inputs); s.from = t.vertex(half); }
       compile(s);
     }

@@ -41,7 +41,7 @@ std::array<State,2*end> saved;
 int restores, steps, captures;
 bool paired;
 enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached,
-                   ChangedDuringRead, MissingCallbacks, UnannouncedReplacement };
+                   ChangedDuringRead, MissingCallbacks, UnannouncedReplacement, MigratedHandles };
 struct Bridge;
 Bridge* renderer;
 struct Bridge {
@@ -175,6 +175,26 @@ void check_owner_tables() {
         rows[i]->event.new_stock=false;
         rows[1-i]->event.new_stock=true;
         CHECK(bind_fighters(seats,next,rows,*prior));
+        // A simultaneous KO can remove the other actor, but its old handle
+        // cannot name this player on the very next tick, even for a mirror.
+        auto single=next;
+        single[1-i].reset();
+        auto only=rows;
+        only[i].reset();
+        CHECK(bind_fighters(seats,single,only,*prior));
+        single[i]->handle=(*prior)[1-i]->handle;
+        only[1-i]->key=*single[i];
+        CHECK(!bind_fighters(seats,single,only,*prior));
+        // Reusing a slot with a distinct generation does name a new actor.
+        single[i]->handle+=0x20000u;
+        only[1-i]->key=*single[i];
+        CHECK(bind_fighters(seats,single,only,*prior));
+        auto corrupt=*prior;
+        corrupt[i]->fighter.entry=seats[1-i].entry;
+        CHECK(!bind_fighters(seats,single,only,corrupt));
+        corrupt=*prior;
+        corrupt[i]->handle=corrupt[1-i]->handle;
+        CHECK(!bind_fighters(seats,single,only,corrupt));
         rows[1-i]->event.new_stock=false;
         (*prior)[i].reset();
         CHECK(bind_fighters(seats,next,rows,*prior));
@@ -286,8 +306,11 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         const host::FighterSeats seats{{{6,0},{2,0}}};
         auto owners = [&](int n) {
             const bool changed = fault==Fault::UnannouncedReplacement && restores && n>=2;
-            return host::FighterOwners{host::FighterKey{seats[0], n<10 && !changed ? 0u : 8u},
-                                       host::FighterKey{seats[1], 2u}};
+            host::FighterOwners keys{host::FighterKey{seats[0], n<10 && !changed ? 0u : 8u},
+                                     host::FighterKey{seats[1], 2u}};
+            if (fault==Fault::MigratedHandles && restores && n==2)
+                std::swap(keys[0]->handle,keys[1]->handle);
+            return keys;
         };
         gameplay::RuntimeAdapter actor;
         host::LandingFeedback feedback(actor,*m);
@@ -367,11 +390,16 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 auto row=current(n)[entry==2];
                 return host::FighterEntry{row->fighter.entry,row->handle};
             };
-            auto actor_at = [&](int n, uint32_t handle) { return current(n)[handle==2]; };
+            auto actor_at = [&](int n, uint32_t handle) {
+                auto keys=current(n);
+                return keys[keys[0]->handle!=handle];
+            };
             auto collect = [&](int n, const driver::Pads& input) -> std::optional<host::FighterCallbacks> {
                 auto e=read(n,input);
                 if (fault==Fault::MissingCallbacks && steps==7) return {};
                 e[0].new_stock=n==10;
+                if (fault==Fault::MigratedHandles && restores && n==2)
+                    e[0].new_stock=e[1].new_stock=true;
                 e[1].landing.reset();
                 host::FighterCallbacks rows{};
                 auto keys=owners(n);
@@ -431,9 +459,10 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
         const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
-        if (fault==Fault::UnannouncedReplacement) {
-            // Both tables and the callback agree on the new identity. Only
-            // comparing against the corrected predecessor exposes the gap.
+        if (fault==Fault::UnannouncedReplacement || fault==Fault::MigratedHandles) {
+            // Both tables and the callbacks agree on the new identities.
+            // Only comparing against the corrected predecessor exposes
+            // unannounced replacement or a swap masquerading as respawns.
             CHECK(!advance(&pad));
             CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
             CHECK(restores==1 && steps==8 && callbacks==8 && reads==9);
@@ -557,6 +586,7 @@ int main() {
             run(seat,p,false,false,Fault::ChangedDuringRead,true,true);
             run(seat,p,false,false,Fault::MissingCallbacks,true,true);
             run(seat,p,false,false,Fault::UnannouncedReplacement,true,true);
+            run(seat,p,false,false,Fault::MigratedHandles,true,true);
             run(seat,p,false,true,Fault::Carry,true,true);
             run(seat,p,false,true,Fault::Carry,true,true,true);
         }

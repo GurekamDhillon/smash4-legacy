@@ -229,6 +229,7 @@ public:
     }
     // An empty tag is a guest: nothing is read or saved for them. A tag is on one port at a time.
     bool set_tag(int port, const std::string& tag) {
+        if (tag == SHARED_RULES_NAME) return false;
         for (int i = 0; i < PORTS; ++i) if (i != port && !tag.empty() && ports[i].tag == tag) return false;
         return change(port, [&](Port& p) {
             if (p.tag == tag) return true;

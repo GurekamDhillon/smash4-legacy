@@ -4,6 +4,7 @@
 #include "menu.h"
 #include <algorithm>
 #include <bit>
+#include <map>
 #include <optional>
 #include <sstream>
 
@@ -45,6 +46,15 @@ class OptionsMenu {
     OptionStore* store = nullptr;                              // null unless a Legacy session is open
     std::array<Set, PORTS + 1> sets{};
     std::array<Cursor, PORTS> cursors{};
+    std::map<std::string, Values> pending; // unsaved settings of players who left
+
+    static bool valid_names(const std::array<std::string, PORTS>& names) {
+        for (int i = 0; i < PORTS; ++i) {
+            if (names[i] == SHARED_RULES_NAME) return false;
+            for (int j = 0; j < i; ++j) if (!names[i].empty() && names[i] == names[j]) return false;
+        }
+        return true;
+    }
 
     static bool belongs(int set, int row) { return (row >= RULES) == (set == SHARED); }
     static Values standard() {
@@ -128,20 +138,40 @@ public:
     // a guest, who starts from the standard settings and saves nothing. "rules" holds the shared page.
     bool open(OptionStore& source, const std::array<std::string, PORTS>& names, Profile profile = Profile::Legacy) {
         if (profile != Profile::Legacy && profile != Profile::Vanilla) return false;
-        for (int i = 0; i < PORTS; ++i) {
-            if (names[i] == "rules") return false;
-            for (int j = 0; j < i; ++j) if (!names[i].empty() && names[i] == names[j]) return false;
-        }
+        if (!valid_names(names)) return false;
         OptionsMenu next;
         if (profile == Profile::Legacy) {
             next.store = &source;
             for (int i = 0; i <= SHARED; ++i) {
                 auto& set = next.sets[i];
-                set.name = i == SHARED ? "rules" : names[i];
+                set.name = i == SHARED ? SHARED_RULES_NAME : names[i];
                 if (!set.name.empty()) set.values = read(i, source.load(set.name));
             }
         }
         *this = std::move(next);
+        return true;
+    }
+    // Switch both seats together. A seat swap must see the old pair intact,
+    // and an unsuccessful save must survive a detour through guest play.
+    bool bind_players(const std::array<std::string, PORTS>& names) {
+        if (!store || !valid_names(names)) return false;
+        auto next = sets;
+        for (int i = 0; i < PORTS; ++i) {
+            const auto& name = names[i];
+            const auto& old = sets[i];
+            if (old.name == name) continue;
+            if (old.changed && !old.name.empty() && std::find(names.begin(), names.end(), old.name) == names.end())
+                pending[old.name] = old.values;
+            cursors[i] = {};
+            next[i] = {name, standard()};
+            if (name.empty()) continue;
+            const auto active = std::find_if(sets.begin(), sets.begin() + PORTS,
+                [&](const Set& s) { return s.name == name; });
+            if (active != sets.begin() + PORTS) next[i] = *active;
+            else if (auto saved = pending.extract(name)) next[i] = {name, saved.mapped(), true};
+            else next[i].values = read(i, store->load(name));
+        }
+        sets = std::move(next);
         return true;
     }
     // Each player moves an own cursor. Leaving saves what changed. If two change a rule at once, the later port's stays.
@@ -161,7 +191,11 @@ public:
             if (set.changed && (set.name.empty() || store->save(set.name, write(i, set.values)))) set.changed = false;
             all &= !set.changed;
         }
-        return all;
+        for (auto it = pending.begin(); it != pending.end();) {
+            if (store->save(it->first, write(0, it->second))) it = pending.erase(it);
+            else ++it;
+        }
+        return all && pending.empty();
     }
     OptionView view(int port) const {
         if (!store || port < 0 || port >= PORTS) return {};
