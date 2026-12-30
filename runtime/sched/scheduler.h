@@ -64,7 +64,8 @@ uint8_t* host_stack_top(int index);
 Ran run(uint64_t until);                      // runs threads until the counted time reaches `until`
 
 // ---- from a game thread or the host ----
-// A new thread starts suspended, as on the console. Returns false when all slots are taken.
+// A new thread starts suspended. Returns false on an invalid or duplicate
+// handle, exhaustion of slots or failure to commit the host stack.
 bool create(uint32_t handle, uint32_t entry, uint32_t r3, uint32_t r4, uint32_t stack_top, int priority, uint32_t affinity);
 Thread* find(uint32_t handle);
 uint32_t resume(uint32_t handle);             // both return the count from before

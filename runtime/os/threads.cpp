@@ -35,7 +35,7 @@ bool make_thread(Context& c, uint32_t t, uint32_t entry, uint32_t argc, uint32_t
     sched::detach(t);
   }
   fill(c, t, 0, T_SIZE);
-  if (!sched::create(t, native(start), argc, argv, stack, priority, attr & 7)) stop(c, "too many threads");
+  if (!sched::create(t, native(start), argc, argv, stack, priority, attr & 7)) stop(c, "cannot allocate thread or stack");
   if (attr & 8) sched::detach(t);
   wr32(t + T_TAG, 0x74487244);
   wr8(c, t + T_STATE, 1); wr8(c, t + T_ATTR, attr);

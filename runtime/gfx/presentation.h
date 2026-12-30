@@ -71,6 +71,25 @@ public:
   Spread apart() const { return Spread::of(apart_); }
   Spread acquire() const { return Spread::of(acquire_); }
   Spread hand() const { return Spread::of(hand_); }
+  // Compare only gaps between distinct accepted pictures against a display
+  // target. Repeats and retries cannot conceal an empty slot. This measures
+  // host submissions, never physical scanout or the guest simulation rate.
+  struct Cadence {
+    uint64_t intervals = 0, missing = 0, longest_gap = 0;
+    bool complete = false;
+  };
+  Cadence cadence(unsigned hz) const {
+    Cadence result;
+    if (!hz || hz > 1000 || apart_.empty()) return result;
+    result.intervals = apart_.size();
+    result.complete = result.intervals == shown() - 1;
+    for (double ms : apart_) {
+      const auto empty = uint64_t(std::max(0., ms * hz / 1000 - .5));
+      result.missing += empty;
+      result.longest_gap = std::max(result.longest_gap, empty);
+    }
+    return result;
+  }
   std::string report() const {
     uint64_t all = 0;
     for (const auto n : outcomes_) all += n;
@@ -79,7 +98,15 @@ public:
     std::snprintf(t, sizeof t, "PRESENT %llu shown, %llu shown again, %llu skipped, %llu older than the last, %llu while hidden, %llu without room, %llu lost to a changed window, %llu failed\n"
                   "PRESENT %llu ticks of %.2f ms without a new picture, at most %llu late pictures in a row",
                   n(shown()), n(outcomes_[Again]), n(skipped_), n(outcomes_[Backwards]), n(outcomes_[Hidden]), n(outcomes_[Busy]), n(outcomes_[Out_of_date]), n(outcomes_[Failed]), n(missed_), tick, n(longest_streak_));
-    return std::string(t) + "\nPRESENT between pictures: " + apart().text() + "\nPRESENT waiting for a place: " + acquire().text() + "\nPRESENT handing over: " + hand().text();
+    auto text = std::string(t) + "\nPRESENT between pictures: " + apart().text() + "\nPRESENT waiting for a place: " + acquire().text() + "\nPRESENT handing over: " + hand().text();
+    for (unsigned hz : {120u, 144u, 240u}) {
+      const auto c = cadence(hz);
+      if (!c.intervals) break;
+      std::snprintf(t, sizeof t, "\nPRESENT host gaps against %u Hz target: %llu intervals%s, %llu estimated empty slots, longest gap %llu empty slots",
+                    hz, n(c.intervals), c.complete ? "" : " (sample only)", n(c.missing), n(c.longest_gap));
+      text += t;
+    }
+    return text;
   }
 
 private:

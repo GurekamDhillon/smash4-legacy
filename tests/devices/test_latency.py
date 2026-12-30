@@ -56,6 +56,32 @@ class Capture(unittest.TestCase):
             with self.assertRaises(ValueError):
                 latency.compare(self.mu, self.s4)
 
+    def test_refresh(self):
+        self.write(self.mu, "s4")
+        self.mu.write_text(self.mu.read_text().replace("120000,", "59940,").replace(",s4,", ",low,"))
+        self.write(self.s4, "s4", offset=2100)
+        r = latency.refresh(self.mu, self.s4)
+        self.assertEqual(r["refresh_mHz"], [59940, 120000])
+        self.assertEqual(r["slower"], ["p50", "p95", "worst"])
+        self.assertEqual(r["delta_us"]["p95"], 2100)
+        self.assertFalse(r["device_accepted"])
+        self.write(self.s4, "s4", offset=-5)
+        self.s4.write_text(self.s4.read_text().replace("120000,", "240000,"))
+        self.assertFalse(latency.refresh(self.mu, self.s4)["slower"])
+        with self.assertRaises(ValueError):
+            latency.refresh(self.s4, self.mu)
+        with self.assertRaises(ValueError):
+            latency.refresh(self.mu, self.mu)
+        original = self.s4.read_text()
+        for old, new in [("b"*40, "d"*40), (",s4,", ",low,"), (",P,", ",X,"),
+                         (",C,", ",X,"), (",D,", ",X,"), ("jump", "jab"), ("240000,", "90000,")]:
+            self.s4.write_text(original.replace(old, new))
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                latency.refresh(self.mu, self.s4)
+        self.write(self.s4, "s4", count=39)
+        with self.assertRaises(ValueError):
+            latency.refresh(self.mu, self.s4)
+
 
 if __name__ == "__main__":
     unittest.main()

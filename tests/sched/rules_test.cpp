@@ -7,6 +7,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <utility>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 using namespace sched;
 static char trace[4096];                           // what happened, in order
@@ -16,14 +21,14 @@ static int failures, checks;
 static void expect(const char* what, bool ok) { ++checks; if (!ok) { ++failures; printf("FAILED %s   [%s]\n", what, trace); } }
 static void expect_trace(const char* what, const char* wanted) { expect(what, !strcmp(trace, wanted)); }
 
-constexpr uint32_t CODE = 0x02000000, OBJ = 0x10000000, HANDLE = 0x10010000;
+constexpr uint32_t CODE = 0x02000000, OBJ = 0x10000000, FIRST_HANDLE = 0x10010000;
 static uint32_t next_code, next_thread;
 using Body = void (*)(uint32_t arg);
 static Body bodies[64];
 template <int N> static void stub(ppc::Context& c, uint8_t*) { bodies[N](c.r[3]); }
 template <int... N> static ppc::Fn stub_at(int i, std::integer_sequence<int, N...>) { static const ppc::Fn f[] = {stub<N>...}; return f[i]; }
 static uint32_t thread(Body body, uint32_t arg, int priority, uint32_t affinity, bool start = true) {
-  const uint32_t i = next_code++, at = CODE + i * 4, h = HANDLE + next_thread++ * 0x800;
+  const uint32_t i = next_code++, at = CODE + i * 4, h = FIRST_HANDLE + next_thread++ * 0x800;
   bodies[i] = body;
   ppc::set_function(at, stub_at((int)i, std::make_integer_sequence<int, 64>()));
   if (!create(h, at, arg, 0, 0x20000000 + next_thread * 0x10000, priority, affinity)) { puts("no thread"); exit(1); }
@@ -37,8 +42,54 @@ static void begin() {
 constexpr uint64_t MS = TICKS_PER_SECOND / 1000;
 static uint32_t other;
 
+#ifdef _WIN32
+// Check actual mappings rather than relying on a count from the allocator.
+static bool stack_layout(int live) {
+  SYSTEM_INFO info{};
+  GetSystemInfo(&info);
+  auto* base = host_stack_top(0) - HOST_STACK;
+  for (int i = 0; i < MAX_THREADS; ++i) {
+    auto* bottom = host_stack_top(i) - HOST_STACK;
+    MEMORY_BASIC_INFORMATION guard{}, usable{};
+    if (bottom != base + i * HOST_STACK ||
+        !VirtualQuery(bottom, &guard, sizeof guard) || guard.AllocationBase != base ||
+        guard.State != MEM_RESERVE ||
+        !VirtualQuery(bottom + info.dwPageSize, &usable, sizeof usable) ||
+        usable.AllocationBase != base) return false;
+    if (i < live) {
+      if (usable.State != MEM_COMMIT || usable.Protect != PAGE_READWRITE ||
+          usable.BaseAddress != bottom + info.dwPageSize ||
+          usable.RegionSize != HOST_STACK - info.dwPageSize) return false;
+    } else if (usable.State != MEM_RESERVE) return false;
+  }
+  return true;
+}
+#endif
+
 int main() {
   begin();
+#ifdef _WIN32
+  expect("stack slots start reserved", stack_layout(0));
+#endif
+  thread([](uint32_t) { sleep(4 * MS); say('a'); }, 0, 10, 1);
+  run(MS);
+  state::save(1);
+  auto* bottom = host_stack_top(0) - HOST_STACK;
+  auto second = thread([](uint32_t) { sleep(2 * MS); say('b'); }, 0, 10, 1);
+  run(2 * MS);
+  state::save(2);
+  run(6 * MS);
+  expect("restore with both slots", state::load(2));
+  run(6 * MS);
+  expect("restore before second creation", state::load(1) && !find(second));
+  thread([](uint32_t) { sleep(MS); say('c'); }, 0, 10, 1);
+  run(6 * MS);
+  expect_trace("replay and reuse second slot", "babaca");
+  begin();
+  expect("stack address stable across restart", bottom == host_stack_top(0) - HOST_STACK);
+#ifdef _WIN32
+  expect("restart retains committed slots and guards", stack_layout(2));
+#endif
   thread([](uint32_t) { say('c'); }, 0, 20, 1); thread([](uint32_t) { say('a'); }, 0, 5, 1); thread([](uint32_t) { say('b'); }, 0, 5, 1);
   run(MS); expect_trace("important first, then first come", "abc");
 
@@ -158,6 +209,9 @@ int main() {
   begin();
   for (int i = 0; i < 60; ++i) thread([](uint32_t) { sleep(10); say('.'); }, 0, 10, 7);
   run(MS); expect("sixty threads all finish", trace_n == 60);
+#ifdef _WIN32
+  expect("sixty committed stacks, remaining slots reserved", stack_layout(60));
+#endif
 
   printf("%d checks, %d failed\n%s\n", checks, failures, failures ? "FAILED" : "PASS");
   return failures != 0;
