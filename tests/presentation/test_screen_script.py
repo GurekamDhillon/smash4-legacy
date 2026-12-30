@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise the screen helper with synthetic files and no window."""
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -57,7 +58,7 @@ class Preview(unittest.TestCase):
         self.assertNotIn("Running", back)
         self.assertFalse(self.profile.exists())
 
-    def test_practice_from_title(self):
+    def stage_folder(self):
         stages = self.listing.parent / "stages"
         legal = stages / "arena" / "legal"
         legal.mkdir(parents=True)
@@ -66,6 +67,32 @@ class Preview(unittest.TestCase):
                             ("camera", ["camera"] * 4), ("blast", ["blast"] * 4)):
             rows = [f"00000000 {part} {i}" for i, part in enumerate(parts)]
             (legal / (name + ".txt")).write_bytes(("s4-geometry-1\n" + "\n".join(rows) + "\n").encode())
+        return stages
+
+    def test_rotation_and_score(self):
+        stages = self.stage_folder()
+        shutil.copytree(stages / "arena", stages / "plaza")
+        first = "a a a,a plus a win1"
+        rematch = first + " .,a win2"
+        series = rematch + " a tie"
+        self.assertEqual(self.labels(first + " a", stages=stages), self.labels("a a a,a", stages=stages))
+        rotation = "--rotation round-robin "
+        second = self.labels(rotation + rematch, stages=stages)
+        self.assertIn("plaza", second)
+        self.assertIn("P2 wins", second)
+        self.assertEqual(self.labels(rotation + rematch + " .,b", stages=stages),
+                         self.labels("a a a,a", stages=stages))
+        third = self.labels(rotation + series, stages=stages)
+        self.assertIn("arena", third)
+        self.assertEqual(third.count("Wins: 1"), 2)
+        self.assertIn("Ties: 1", third)
+        same = self.labels("--rotation same " + rematch, stages=stages)
+        self.assertIn("arena", same)
+        random = "--rotation random " + series
+        self.assertEqual(self.labels(random, stages=stages), self.labels(random, stages=stages))
+
+    def test_practice_from_title(self):
+        stages = self.stage_folder()
         launch = "a down a a,a plus a"
         self.assertIn("> P1 damage", self.labels(launch, stages=stages))
         self.assertEqual(self.labels(launch + " b", stages=stages), self.labels("a down a a,a", stages=stages))
