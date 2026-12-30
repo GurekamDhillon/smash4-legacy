@@ -6,6 +6,7 @@
 #include "../../game/ledge.h"
 #include "../../game/power_shield.h"
 #include "../../game/tech_contact.h"
+#include "../../game/techniques.h"
 #include "../../net/input_transport.h"
 #include <cstdio>
 #include <cstdlib>
@@ -113,6 +114,65 @@ static void adapter_events() {
     TEST(input.committed(4, wire({3}), true, send));
     TEST(input.arrived(2, 9, 3600, press, send) == Result::Stale);
     TEST(input.latch(5, pad) && !pad.buttons && sent.size() == 4);
+}
+
+// Fresh downward dodge with the stick crossing centre in either direction.
+static void dodge_revisions() {
+    using namespace gameplay;
+    Rules rules{};
+    rules.air_dodge_speed = 3.1f;
+    rules.air_dodge_landing_lag = 10.f;
+    int cases = 0;
+    for (auto origin : {DodgeOrigin::JumpTakeoff, DodgeOrigin::Airborne})
+    for (auto button : {os::PAD_L, os::PAD_R, os::PAD_ZR})
+    for (int y = -100; y <= -25; ++y) {
+        auto land = [&](int x) {
+            AirDodgeSlide slide;
+            TEST(slide.begin(rules,origin,true,true,x / 100.f,y / 100.f));
+            return slide.contact(rules,DodgeContact::LandFloor);
+        };
+        TEST(land(0).kind == DodgeLanding::Special);
+        TEST(land(1).kind == (origin == DodgeOrigin::JumpTakeoff ? DodgeLanding::Wavedash
+                                                               : DodgeLanding::Waveland));
+        TEST(land(1).ground_speed > 0 && land(-1).ground_speed < 0);
+        Stream stream;
+        const auto prior = wire({3,0,{0,y}});
+        TEST(stream.committed(1,1,prior));
+        mu_net::InputTransport local, remote;
+        local.reset(16683);
+        remote.reset(16683);
+        remote.set_accept_samples(true);
+        using Packet = std::vector<uint8_t>;
+        Packet ack, packet, previous;
+        TEST(local.commit(1, prior.data()));
+        local.build_commit(1, packet);
+        TEST(remote.on_message(packet.data(), packet.size(), 1, ack));
+        uint64_t serial = 0;
+        Bytes sent{};
+        auto emit = [&](int n, const Bytes& pad) {
+            TEST(n == 2);
+            sent = pad;
+            local.build_sample(n, pad.data(), packet);
+            return !packet.empty();
+        };
+        for (int x : {0,1,-1,0,-1,1,0}) {
+            const auto pad = wire({3,button,{x,y}});
+            ++serial;
+            TEST(stream.observe({1,2,serial,serial},pad,emit) == Result::Sent);
+            TEST(sent == pad);
+            TEST(remote.on_message(packet.data(), packet.size(), serial*2, ack));
+            if (!previous.empty())
+                TEST(remote.on_message(previous.data(), previous.size(), serial*2+1, ack));
+            const auto* best = remote.samples().best(2, 1);
+            TEST(best && !std::memcmp(best->pad, pad.data(), size));
+            TEST(remote.remote_latest() == 1);
+            previous = packet;
+        }
+        TEST(stream.committed(1,2,sent));
+        TEST(stream.observe({1,3,8,8},wire({3,button,{1,y}}),emit) == Result::Quiet);
+        ++cases;
+    }
+    std::printf("PASS %d downward dodge revisions and held-button noise checks\n", cases);
 }
 
 // The receiver needs to see a one-step revision, not just the first
@@ -318,6 +378,7 @@ int main() {
     jump_wire();
     decision_edges();
     combat_edges();
+    dodge_revisions();
     adapter_events();
     Stream sender;
     mu_net::InputTransport a, b;

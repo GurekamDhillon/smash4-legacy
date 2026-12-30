@@ -80,15 +80,18 @@ OPS = {**HITS, **BODY_FLAGS, SPECIFY: ("Throw_Specifier", 18), APPLY: ("Throw_Ap
        MODEL: ("Model_Changer", moves.LINEAR[MODEL]),
        NODE: ("ATK_REFERENCE_NODE", moves.LINEAR[NODE]),
        moves.SET[0]: ("Bit_Variable_Set", 2), CLEAR: ("Remove_All_Hitboxes", 1),
+       moves.DELETE_HITBOX: ("Delete_Hitbox", moves.LINEAR[moves.DELETE_HITBOX]),
        moves.END: ("Script_End", 1)}
 ANCHORS = ("Attack11", "AttackDash", "AttackLw3", "AttackLw4", "CatchAttack",
            "DownAttackU", "DownAttackD", "CliffAttackQuick", "SlipAttack", "ThrowB", "ThrowHi", "ThrowLw")
 
 
-def linear(data, *, terminal_momentum=None):
+def linear(data, *, terminal_momentum=None, selective=False):
     """Return intervals, names and throw application ticks for a complete linear body."""
     pos, tick, active = 0, 1, None
     intervals, names, applications = [], [], []
+    slots = set()
+    multipart = deleted = False
     while pos + 4 <= len(data):
         op, = struct.unpack_from(">I", data, pos)
         # Optional, independently labeled trailer for the directional throws.
@@ -119,15 +122,33 @@ def linear(data, *, terminal_momentum=None):
                 return None
             applications.append(tick)
         elif op in HITS:
+            slot, part = struct.unpack_from(">II", data, pos+4)
+            slots.add(slot)
+            multipart |= part != 0
             if active is None:
                 active = tick
+        elif op == moves.DELETE_HITBOX:
+            # Only extend an existing interval while another declared ID
+            # survives. A replacement reuses a slot. Never assume compaction,
+            # part selection, or a deletion that terminates the interval.
+            # Per-ID geometry consumers must explicitly handle the event.
+            if not selective:
+                return None
+            slot, = struct.unpack_from(">I", data, pos+4)
+            if active is None or slot not in slots or len(slots) < 2 or multipart:
+                return None
+            slots.remove(slot)
+            deleted = True
         elif op == CLEAR:
             if active is None or tick <= active:
                 return None
+            slots.clear()
             intervals.append((active, tick))
             active = None
         elif op == moves.END:
             if pos+4 != len(data) or active is not None or not (intervals or applications):
+                return None
+            if deleted and multipart:
                 return None
             return intervals, names, applications
         pos += 4*size
@@ -273,6 +294,7 @@ def verify_reference(dump, folder, binary, game, params, ids, commands, status):
                "different body revision")
     reports = ab.load_reports(folder/"reports")
     moves.aerial_body.verify(commands, reports[ab.COMMANDS], ab.BODY+"/game.bin", moves.LINEAR)
+    moves.verify_delete_reference(commands, reports[ab.COMMANDS])
     verify_model_channels(dump, folder, reports)
     ticks = json.loads(ab.read(folder/"reports/source-ticks.json", 12 << 20), object_pairs_hook=ab.unique)
     key = zlib.crc32(b"attackairlw")
@@ -449,7 +471,7 @@ def fighter(dump, actor, evidence=None, reference=None):
                     name = f"fit{actor}bodymain{ACTIONS[label]}{label}.omo".encode("ascii")
                     other["clip_frames"][label], = frames[name]
                     other["field_2"][label], = struct.unpack_from("b", params, 18+12*ids.index(key))
-                    decoded = linear(commands[key])
+                    decoded = linear(commands[key], selective=True)
                     if decoded and decoded[0]:
                         windows[label] = decoded[0]
                     if decoded and decoded[2] and label.startswith("throw"):

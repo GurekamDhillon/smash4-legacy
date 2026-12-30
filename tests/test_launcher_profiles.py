@@ -92,6 +92,29 @@ class LauncherTests(unittest.TestCase):
             self.assertFalse(profile.directory.exists())
         run.assert_not_called()
 
+    @patch.object(client, "run")
+    def test_bad_update_media_stops_before_profile_writes(self, run):
+        import hashlib
+        from test_base_readiness import preflight, PROGRAM, title
+        dump = self.store / "selected-dump"
+        base = title(dump / "private-base", "base", 16)
+        update = title(dump / "private-patch", "update", 304)
+        movie = preflight.STARTUP_MEDIA[0]
+        (base / movie).write_bytes(b"base media")
+        (update / movie).parent.mkdir(parents=True)
+        (update / movie).write_bytes(b"")
+        with patch.object(preflight.check_smash4_dump, "KNOWN", hashlib.sha1(PROGRAM).hexdigest()):
+            for profile in (self.stock, self.legacy):
+                with self.assertRaises(Unavailable) as error:
+                    profile.boot(dump, self.store)
+                message = str(error.exception)
+                self.assertIn("Repair the US v304 update", message)
+                self.assertIn(movie, message)
+                self.assertNotIn("private-patch", message)
+                self.assertNotIn(str(self.store), message)
+                self.assertFalse(profile.directory.exists())
+        run.assert_not_called()
+
     def test_native_saves_and_no_overlays(self):
         target = self.store / "build/game" / ("headless" + client.EXT)
         target.parent.mkdir(parents=True)

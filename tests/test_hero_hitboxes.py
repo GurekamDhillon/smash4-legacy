@@ -72,6 +72,23 @@ class Hitboxes(unittest.TestCase):
         self.assertFalse(hb.decode(hit+timer(3)+CLEAR+word(123)+END))
         self.assertEqual(len(hb.decode(hit+timer(3)+CLEAR+END)), 2)
 
+    def test_remove_one_id_then_reuse_it(self):
+        first, other, fresh = command(ID=0), command(ID=2), command(ID=2, Damage=4)
+        remove = word(G.moves.DELETE_HITBOX) + word(2)
+        events = hb.decode(first + other + timer(2) + remove + timer(3) + fresh + timer(4) + CLEAR + END)
+        self.assertEqual(events[2], (2, "Delete_Hitbox", 2))
+        survivor = dict(hb.operands(first), kind="Hitbox", created_tick=1)
+        removed = dict(hb.operands(other), kind="Hitbox", created_tick=1)
+        replacement = dict(hb.operands(fresh), kind="Hitbox", created_tick=3)
+        ticks = [dict(t=n, hitboxes=boxes) for n, boxes in enumerate(
+            ([survivor, removed], [survivor], [survivor, replacement], []), 1)]
+        self.assertEqual(hb.compare(events, ticks), (5, 120))
+        for wrong in ([], [removed], [survivor, removed]):
+            ticks[1]["hitboxes"] = wrong
+            with self.assertRaises(ValueError):
+                hb.compare(events, ticks)
+        self.assertFalse(hb.decode(other + timer(2) + remove + timer(3) + CLEAR + END))
+
     def test_replacement_and_false_reference(self):
         first, last = command(), command(Damage=2.25)
         events = hb.decode(first + timer(2) + last + timer(3) + CLEAR + END)

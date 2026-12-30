@@ -157,6 +157,32 @@ CLEAR = words(ground.CLEAR)
 
 
 class TestLinear(unittest.TestCase):
+    def test_selective_delete_needs_a_surviving_single_part_id(self):
+        def hit(slot, part=0):
+            return words(0xB738EABD, slot, part, *([ground.moves.DELETE_HITBOX]*22))
+
+        def remove(slot):
+            return words(ground.moves.DELETE_HITBOX, slot)
+
+        start = timer(ground.ABS, 4)
+        wait = timer(ground.WAIT, 2)
+        close = wait + CLEAR
+        burst = hit(0) + hit(1) + hit(2) + wait + hit(1) + remove(2) + remove(1)
+        body = start + burst + close + wait + hit(0) + close + END
+        self.assertIsNone(ground.linear(body))
+        result = ground.linear(body, selective=True)
+        self.assertEqual(result[0], [(4, 8), (10, 12)])
+        self.assertEqual(result[1].count("Delete_Hitbox"), 2)
+        self.assertFalse(result[2])
+        for bad in (remove(0), hit(0) + remove(0), hit(0) + hit(0) + remove(0),
+                    burst + remove(2), burst + remove(0), burst + remove(3),
+                    hit(0, 1) + hit(1) + remove(1), burst + hit(1, 1),
+                    hit(3) + close + hit(0) + remove(0)):
+            with self.subTest(size=len(bad)):
+                self.assertIsNone(ground.linear(start + bad + close + END, selective=True))
+        self.assertIsNone(ground.linear(start + burst[:-4], selective=True))
+        self.assertIsNone(ground.linear(start + burst + END, selective=True))
+
     def test_collision_and_weight_operands_never_delimit_or_extend_an_interval(self):
         # Opcode-shaped operands must not change clocks or emit throw events.
         bone = words(0xF13BFE8D, ground.WAIT, ground.APPLY)

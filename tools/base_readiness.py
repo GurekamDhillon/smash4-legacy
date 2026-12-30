@@ -219,6 +219,10 @@ def inspect(game, archives=None):
     gaps = [name for name in ARCHIVES if not _has(loose, name)]
     shadowed = ["content/" + name for name in ARCHIVES
                 if _layer_entry(selected["update"], "content/" + name) is False]
+    # Missing localized media may fall through to the base. A malformed
+    # update entry or ancestor wins the mount instead and hides that fallback.
+    upper_media = {path: _layer_entry(selected["update"], path) for path in STARTUP_MEDIA}
+    shadowed.extend(path for path, state in upper_media.items() if state is False)
     for path in shadowed:
         issues.append("Invalid update entry masks " + path)
     # A probe mounts the update directory alone. The four loose files may
@@ -236,8 +240,7 @@ def inspect(game, archives=None):
                  if name not in gaps and "content/" + name in missing_base]
     unchecked = [p for p in missing_base if p != "content/" and p not in available]
     media = {}
-    for path in STARTUP_MEDIA:
-        upper = _layer_entry(selected["update"], path)
+    for path, upper in upper_media.items():
         media[path] = "update" if upper else "missing"
         if upper is None and _has(base, path):
             media[path] = "base"
@@ -267,6 +270,8 @@ def guidance(report):
     if report["route"] == "layout_candidate":
         return "US base layout and update v304 found. Content and gameplay still need verification."
     lines = []
+    if any(issue.startswith("Invalid update entry masks ") for issue in report["issues"]):
+        lines.append("Repair the US v304 update in its own folder. Leave the original game unchanged.")
     for key in ("base", "update", "dlc"):
         row = titles[key]
         if row["matching_titles"] == 1:

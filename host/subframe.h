@@ -71,6 +71,7 @@ class Stream {
     int target_ = 0;
     uint64_t last_id_ = 0, last_us_ = 0, sent_us_ = 0;
     Values known_{};
+    uint32_t committed_buttons_ = 0;
     bool edge_ = false;
     unsigned small_ = 0;
 public:
@@ -83,6 +84,7 @@ public:
         game_ = game;
         target_ = frame + 1;
         known_ = value;
+        committed_buttons_ = value.buttons;
         edge_ = false;
         small_ = 0;
         return true;
@@ -98,7 +100,14 @@ public:
         if (known_ == next) return Result::Quiet;
         // Edges, including releases and returns through neutral, never wait
         // for an analog timer. Small in-zone changes get a bounded cadence.
-        const bool edge = crossed(known_, next);
+        // A fresh dodge aimed down can change from special landing to
+        // wavedash/waveland at X = +/-1, or reverse the slide. A remapped
+        // dodge can use any button. Once committed, a held button must not
+        // turn centre noise into an unthrottled stream.
+        const auto sign = [](int x) { return (x > 0) - (x < 0); };
+        const bool dodge = (next.buttons & ~committed_buttons_) && next.axes[1] <= -25 &&
+                           sign(known_.axes[0]) != sign(next.axes[0]);
+        const bool edge = crossed(known_, next) || dodge;
         if (!edge) {
             bool moved = false;
             for (int i = 0; i < 4; ++i)
