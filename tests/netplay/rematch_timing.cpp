@@ -78,6 +78,69 @@ void authoritative_timing() {
     CHECK(receive(a,newer,230000).empty() && a.ping_us() == 30000);
     CHECK(receive(a,older,260000).empty() && a.peer_ack() == 3 && a.ping_us() == 30000);
 }
+
+// One receiver clock. A recovered pad arrives with its containing COMMIT,
+// not a simulation interval before the newest pad in the packet.
+void late_read(uint64_t origin, int base) {
+    InputTransport tx, rx;
+    constexpr int tick = 16683;
+    tx.reset(tick,base);
+    rx.reset(tick,base);
+    host::pad_wire::Bytes pad{};
+    auto next = [&](int frame) {
+        Packet p;
+        CHECK(tx.commit(frame,pad.data()));
+        tx.build_commit(origin + tick*frame,p);
+        return p;
+    };
+    auto check = [&](int frame, uint64_t elapsed, int64_t expected) {
+        int64_t lead = -123456789;
+        CHECK(rx.remote_early_us(frame,origin+elapsed,&lead) && lead == expected);
+    };
+    int64_t ignored = 0;
+    CHECK(!rx.remote_early_us(1,origin,&ignored));
+    const auto first = next(1);
+    const auto lost = next(2);
+    const auto burst = next(3);
+    receive(rx,first,origin+20000);
+    receive(rx,burst,origin+100000);
+    check(2,100100,100);
+    check(3,100100,100);
+    check(1,100100,80100);
+    check(4,100100,100-tick);
+    receive(rx,lost,origin+102000);
+    receive(rx,burst,origin+103000);
+    check(2,103100,3100);
+    CHECK(!rx.remote_early_us(2,origin+99000,&ignored));
+    // Force ring reuse. Old receipts cannot inherit the new one's time.
+    constexpr int newest = 3 + kRollbackHorizon + kMaxInputDelay + 1;
+    for (int n = 4; n <= newest; ++n)
+        receive(rx,next(n),origin+100000+n*tick);
+    const uint64_t now = origin+100000+newest*tick;
+    CHECK(!rx.remote_early_us(3,now,&ignored));
+    CHECK(rx.remote_early_us(4,now,&ignored) && ignored == (newest-4)*tick);
+    CHECK(rx.remote_early_us(newest,now,&ignored) && ignored == 0);
+    rx.reset(tick,base+kGameFrameSpan);
+    receive(rx,burst,now);
+    CHECK(!rx.remote_early_us(2,now,&ignored));
+    tx.reset(tick,base+kGameFrameSpan);
+    CHECK(tx.commit(1,pad.data()));
+    Packet zero;
+    tx.build_commit(0,zero);
+    receive(rx,zero,0);
+    CHECK(rx.remote_early_us(1,100,&ignored) && ignored == 100);
+    CHECK(!rx.remote_early_us(1,UINT64_MAX,&ignored));
+    CHECK(!rx.remote_early_us(0,100,&ignored));
+    CHECK(!rx.remote_early_us(kGameFrameSpan,100,&ignored));
+    CHECK(!rx.remote_early_us(1,100,nullptr));
+    // Seeing a packet that doesn't cover the gap is not a pad receipt.
+    for (int n = 2; n <= kMaxCommitHistory+2; ++n) CHECK(tx.commit(n,pad.data()));
+    Packet gap;
+    tx.build_commit(3000000,gap);
+    CHECK(receive(rx,gap,3001000).empty() && rx.stats().gaps == 1);
+    CHECK(rx.remote_early_us(1,3001100,&ignored) && ignored == 3001100);
+    CHECK(rx.remote_early_us(2,3001100,&ignored) && ignored == 3001100-tick);
+}
 }
 
 int main() {
@@ -85,5 +148,8 @@ int main() {
     rematch(mu_net::kGameFrameSpan);
     order_and_wrap();
     authoritative_timing();
+    late_read(0,0);
+    late_read((uint64_t(1)<<32)-50000,kGameFrameSpan);
+    std::puts("PASS late-read time through jitter, recovered bursts, clock wrap and rematch reset");
     std::puts("PASS reconnect, rematch, duplicate, reordered and expired replies, clock wrap and ACK priority");
 }

@@ -1,4 +1,4 @@
-"""Relink graphics tests with current GX2 and, for card tests, Vulkan sources using Windows fixture objects.
+"""Relink graphics tests with current graphics and memory sources using Windows fixture objects.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
@@ -38,6 +38,15 @@ def main():
         exe = Path(folder) / "aperture.exe"
         source = ["tests/gfx/latte.cpp"] if args.shader else [
             "tests/gfx/output.cpp" if args.output or args.card else "tests/gfx/shaders.cpp" if args.shaders else "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
+        # Older engine objects lack MEM1 write tracking or driver digest
+        # sinks. Mixing them with current inline observers can give a false
+        # cross-page invalidation failure.
+        if args.output or args.card or args.draws or args.shaders:
+            current = ["runtime/ppc/dispatch.cpp", "runtime/state/save.cpp",
+                       "runtime/driver/driver.cpp"]
+            replaced = {Path(name).name + ".obj" for name in current}
+            objects = [obj for obj in objects if obj.name not in replaced]
+            source.extend(current)
         # Relink the renderer under test too. A prebuilt fixture can predate
         # changes in vulkan_draw.cpp or any of its shader headers.
         if args.card or args.shaders:

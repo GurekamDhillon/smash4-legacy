@@ -34,11 +34,24 @@ COMMANDS = "source-acmd-updated-commands.json"
 
 
 @dataclass(frozen=True)
+class DamageProbe:
+    """Physical script coordinates only. No assignment of damage to a survivor."""
+    word: int
+    slot: int
+    remaining: int
+    set_request: int
+    change_request: int
+    clear_request: int
+
+
+@dataclass(frozen=True)
 class Pair:
     side: Aerial
     attack: int
     landing: int
     landing_script: bool
+    script_digest: str | None = None
+    damage_probe: DamageProbe | None = None
 
 
 @dataclass(frozen=True)
@@ -48,14 +61,23 @@ class Bindings:
     script_packages: int
     parameter_files: int
     shared_names: int
+    actor: str = ACTOR
 
     def match_body(self, actor, table_digest, attack, landing):
         """Compare two reported body indices. This cannot detect a landing."""
-        if (actor != ACTOR or table_digest != self.table_digest or
+        if (actor != self.actor or table_digest != self.table_digest or
                 type(attack) is not int or type(landing) is not int):
             return None
         return next((p.side for p in self.pairs
                      if p.attack == attack and p.landing == landing), None)
+
+    def match_damage_write(self, actor, table_digest, attack, landing, script_digest, word):
+        """Locate a disputed body instruction in a trace. This cannot establish its effect."""
+        side = self.match_body(actor, table_digest, attack, landing)
+        if side is None or type(word) is not int or type(script_digest) is not str:
+            return None
+        return next((p.damage_probe for p in self.pairs if p.side == side and p.damage_probe and
+                     p.script_digest == script_digest and p.damage_probe.word == word), None)
 
 
 def require(valid, reason):

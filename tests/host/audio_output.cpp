@@ -28,8 +28,59 @@ void digest(sound::Device d, const int16_t* samples) {
     ++digest_calls;
 }
 
+// A play window replaces the driver's digest sink with a speaker callback.
+// That callback must hear only the replacement frame, never predictions or
+// the same audio again during a pause redraw.
+int heard, observed;
+int16_t first;
+void speaker(sound::Device d, const int16_t* block) {
+    CHECK(d == sound::TV);
+    first = block[0];
+    ++heard;
+}
+
+void window_handoff() {
+    sound::driver_digest = [](sound::Device, const int16_t*) { ++observed; };
+    sound::sink = speaker;
+    {
+        host::ConfirmedAudio audio;
+        CHECK(audio.install());
+        auto emit = [](int16_t value) {
+            int16_t block[2 * sound::PAIRS]{value};
+            sound::sink(sound::TV, block);
+        };
+        CHECK(audio.begin(1));
+        emit(10);
+        CHECK(audio.finish() && !heard);
+        CHECK(audio.begin(1));
+        emit(20);
+        CHECK(audio.finish() && !heard);
+        CHECK(audio.publish(1, speaker) && heard == 1 && first == 20);
+        CHECK(audio.discard_step([&] { emit(20); return true; }) && heard == 1);
+        CHECK(!audio.publish(1, speaker));
+        CHECK(audio.begin(2));
+        emit(30);
+        CHECK(audio.finish() && audio.begin(2) && audio.finish());
+        CHECK(audio.publish(2, speaker) && heard == 1);
+        CHECK(observed == 4);
+    }
+    CHECK(sound::sink == speaker);
+    {
+        host::ConfirmedAudio audio;
+        CHECK(audio.install());
+        CHECK(audio.begin(1));
+        int16_t block[2 * sound::PAIRS]{40};
+        sound::sink(sound::TV, block);
+        CHECK(audio.finish());
+        sound::sink = speaker;
+        CHECK(!audio.publish(1, speaker) && heard == 1 && observed == 5);
+    }
+    CHECK(sound::sink == speaker);
+    sound::sink = sound::driver_digest = nullptr;
+}
+
 void rebuild() {
-    sound::sink = digest;
+    sound::sink = sound::driver_digest = digest;
     {
         host::ConfirmedAudio audio;
         int16_t samples[2 * sound::PAIRS]{};
@@ -73,7 +124,7 @@ void rebuild() {
         CHECK(!audio.begin(4) && !audio.discard_step(unexpected) && !calls);
     }
     CHECK(sound::sink == digest);
-    sound::sink = nullptr;
+    sound::sink = sound::driver_digest = nullptr;
 }
 
 struct Endpoint {
@@ -101,6 +152,7 @@ struct Endpoint {
 }
 
 int main() {
+    window_handoff();
     rebuild();
     host::PcmPipe<> queue;
     host::ConfirmedAudio confirmed;

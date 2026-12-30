@@ -330,14 +330,21 @@ history is restored after the event read, so modifier selection depends only
 on immutable session rules. The feedback reader checks the requested frame
 before collecting a new snapshot.
 
-For an ordinary airborne cardinal release with steering disabled, the
-resolver may supply `air_release` with its independently resolved knockback
-and axis. Supply the matching pre-DI velocity on the release. Set
-`continue_launch` on each later airborne tick including hitlag. Replace
+For ordinary airborne releases, supply the independently resolved knockback
+in `air_release` and the matching pre-DI velocity. The four cardinal tags
+keep their exact scalar behavior and require steering disabled. Choose
+`AirLaunch::Axis::Directional` for a resolved vector, including an eligible
+steered launch. The victim reaction supplies the final direction once.
+Each unfrozen step recomputes its angle and subtracts 0.051 along it,
+clearing both components when speed is strictly less than 0.051. See
+the ordinary airborne x204 branch in fighter.c and ftCo_8008E5A4 in
+ftCo_Damage.c. This uses host floating-point math. Cross-platform and
+console equivalence need independent measurements.
+
+Set `continue_launch` on later airborne ticks including hitlag. Replace
 the launch component with `decayed_launch` when present. A final zero
-clears it. Leave gravity and self-motion separate. Omit the flag on exit,
-ground contact or interruption. This path does not handle diagonal, steered
-or special launches.
+clears it. Keep gravity and self-motion separate. Omit on exit, ground
+contact, armor, overlapping hits, special launches or interruption.
 
 The host tests cover both seats, corrected hit chains, stock isolation and
 launch expiry. The Amsah test supplies floor contact one tick after release.

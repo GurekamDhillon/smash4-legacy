@@ -38,7 +38,10 @@ a reversal during the analog throttle interval.
 
 Give a PcmPipe to std::ref as the playback callback. It routes one device,
 TV by default. A second pipe can handle the GamePad. ConfirmedAudio owns the
-driver sound callback during play. A missed device deadline yields silence.
+driver sound callback during play. Only the driver's reversible digest sees
+predicted samples and pause redraws. A previously installed speaker callback
+is restored on teardown. Pass it as the playback callback for confirmed
+frames if using that same device. A missed device deadline yields silence.
 A full pipe drops one complete 144-pair block. Track dropped() and silenced()
 for delivery problems. Clear only after producer and consumer stop.
 

@@ -20,7 +20,52 @@ static bool same(Velocity a, Velocity b) {
     return bits(a.x) == bits(b.x) && bits(a.y) == bits(b.y);
 }
 
+static void directional() {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    auto launch = [](float kb, Velocity v) {
+        return AirLaunch::from_release(legacy, rules, kb, Axis::Directional, v);
+    };
+    CHECK(!AirLaunch::start(legacy, rules, 100.f, Axis::Directional));
+    CHECK(!AirLaunch::from_release(Profile::Vanilla, rules, 100, Axis::Directional, {2.4f,1.8f}));
+    CHECK(!AirLaunch::from_release(legacy, rules, 100, Axis::Directional, {3,0}, Velocity{3,1}));
+    CHECK(!launch(0, {1.e-20f,0}) && !launch(100, {}));
+    CHECK(!launch(100, {nan,1}) && !launch(100, {2,-inf}));
+    CHECK(!launch(100, {3,3}) && !launch(100, {3.0001f,0}));
+    CHECK(!launch(20000000.f, {600000,0}));
+    for (float kb : {-1.f, nan, inf}) CHECK(!launch(kb, {}));
+    for (int x : {-1,1}) for (int y : {-1,1}) {
+        auto state = launch(100, {x*2.4f, y*1.8f}).value();
+        for (int i = 0; i <= 60; ++i) {
+            const auto current = state.velocity();
+            // Analytic 3:4:5 trajectory, independent of the polar update.
+            const double speed = std::max(0., 3. - i*.051);
+            CHECK(std::abs(current.x - x*.8*speed) < 1.e-5);
+            CHECK(std::abs(current.y - y*.6*speed) < 1.e-5);
+            if (!speed) CHECK(same(current, {}));
+            state.tick(true);
+            CHECK(same(current, state.velocity()));
+            state.tick(false);
+        }
+    }
+    for (float kb : {0.f, std::nextafter(1.7f,0.f), 1.7f, std::nextafter(1.7f,inf)}) {
+        float speed = kb * rules.launch_speed_per_knockback;
+        auto state = launch(kb, {0,speed}).value();
+        state.tick(false);
+        if (speed < .051f) CHECK(same(state.velocity(), {}));
+        else {
+            // Equality still subtracts the projected component. Some
+            // libraries leave a small horizontal remainder at pi/2.
+            CHECK(state.velocity().x == -.051f*std::cos(std::atan2(speed,0.f)));
+            CHECK(state.velocity().y == speed-.051f);
+        }
+        state.tick(false);
+        CHECK(same(state.velocity(), {}));
+    }
+}
+
 int main() {
+    directional();
     constexpr float inf = std::numeric_limits<float>::infinity();
     CHECK(!AirLaunch::start(Profile::Vanilla, rules, 100.f, Axis::Up));
     CHECK(!AirLaunch::start(static_cast<Profile>(2), rules, 100.f, Axis::Up));
@@ -79,5 +124,5 @@ int main() {
         if (i == 22) CHECK(replay.velocity().y < 0.f && replay.velocity().x == 0.f);
     }
     CHECK(same(replay.velocity(), {}));
-    std::puts("PASS neutral airborne launch decay, profile isolation, restore and replay");
+    std::puts("PASS directional and neutral airborne launch decay, profile isolation, restore and replay");
 }

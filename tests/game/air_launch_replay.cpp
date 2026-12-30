@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Resolved synthetic cardinal releases. No guest action IDs or stage data.
+// Resolved synthetic airborne releases. No guest action IDs or stage data.
 #include "../../game/runtime_adapter.h"
 #include <cstdio>
 #include <cstdlib>
@@ -183,13 +183,119 @@ void run(int port, Axis direction, int dx, int dy) {
         CHECK(!f.launch && !f.decayed_launch && !f.impact && !f.hitstun_ticks);
     }
 }
+
+void directional(int port, int sign, bool steer) {
+    MatchSetup setup{};
+    setup.rules = {.03f, .4f, .051f, 60, 3, .9f, 10};
+    for (auto& p : setup.players) p.flick = .7f;
+    mu_net::SessionDescriptor session{};
+    session.profile = Profile::Legacy;
+    RuntimeAdapter host;
+    CHECK(host.start(session,setup));
+    driver::Pads pads{{{os::PadKind::GameCube},{os::PadKind::Pro}}};
+    Events events{};
+    events[1-port].present = true;
+    Effects fx{};
+    auto& e = events[port];
+    auto& pad = pads.player[port];
+    const auto& f = fx[port];
+    auto step = [&] {
+        CHECK(host.tick(host.frame(),pads,events,fx));
+        CHECK(!fx[1-port].decayed_launch && !fx[1-port].launch);
+    };
+    e.present = true;
+    e.damage = DamageTick::Impact;
+    e.resolved_knockback = 100;
+    step();
+    const auto at = host.frame();
+    FighterEvents release{}, air{};
+    release.present = air.present = true;
+    release.damage = DamageTick::Release;
+    release.velocity = {2.4f,1.8f};
+    release.air_release = FighterEvents::AirRelease{100,Axis::Directional};
+    release.can_steer = steer;
+    air.continue_launch = true;
+
+    // Predict no steering. Replace the release and its six descendants.
+    e = release;
+    step();
+    CHECK(f.launch == release.velocity);
+    e = air;
+    for (int i = 0; i < 6; ++i) step();
+    pad.left_x = -.6f*sign;
+    pad.left_y = .8f*sign;
+    Controls pushed{};
+    pushed.push(pads);
+    auto refuse = [&](FighterEvents bad) {
+        e = bad;
+        CHECK(!host.corrected(int(at+1),pushed,events,fx));
+        CHECK(host.frame() == at+7 && host.can_restore(at) && !f.launch && !f.decayed_launch);
+    };
+    e = release; e.velocity.x = std::numeric_limits<float>::infinity(); refuse(e);
+    e = release; e.velocity.y = std::numeric_limits<float>::quiet_NaN(); refuse(e);
+    e = release; e.velocity = {3,1}; refuse(e);
+    e = release; e.velocity = {}; refuse(e);
+    e = release; e.hitlag = true; refuse(e);
+    e = release; e.contact = DodgeContact::LandFloor; refuse(e);
+    e = release; e.special = SpecialPhase::After; refuse(e);
+    e = release; e.air_release->knockback = 5; refuse(e);
+
+    // Full perpendicular input rotates the pre-DI unit vector once by
+    // +/-18 degrees. No steering uses that same incoming vector unchanged.
+    constexpr double c18 = .9510565162951536, s18 = .30901699437494745;
+    const double x = steer ? .8*c18 - sign*.6*s18 : .8;
+    const double y = steer ? .6*c18 + sign*.8*s18 : .6;
+    auto compare = [&](V actual, double speed) {
+        CHECK(std::abs(actual.x - x*speed) < 1.e-5 && std::abs(actual.y - y*speed) < 1.e-5);
+    };
+    e = release;
+    CHECK(host.corrected(int(at+1),pushed,events,fx));
+    CHECK(f.launch && !f.decayed_launch);
+    const auto chosen = *f.launch;
+    compare(chosen,3);
+    e = air;
+    std::array<V,7> trace{};
+    const auto start = host.frame();
+    for (int pass : {0,1}) {
+        if (pass) CHECK(host.restore(start));
+        V last = chosen;
+        int live = 0;
+        for (int i = 0; i < 7; ++i) {
+            e.hitlag = i==0 || i==3;
+            // Subsequent pad changes cannot steer again.
+            pad.left_x = pass ? 1.f : -1.f;
+            pad.left_y = 0;
+            step();
+            CHECK(!f.launch && f.decayed_launch);
+            if (e.hitlag) CHECK(*f.decayed_launch == last);
+            else ++live;
+            compare(*f.decayed_launch,3.-.051*live);
+            CHECK(f.hitstun_ticks == 40-live);
+            last = *f.decayed_launch;
+            if (pass) CHECK(last == trace[i]);
+            else trace[i] = last;
+        }
+    }
+    for (int i = 5; i < 59; ++i) step();
+    CHECK(f.decayed_launch == V{});
+    step();
+    CHECK(!f.decayed_launch);
+    session.profile = Profile::Vanilla;
+    CHECK(host.start(session));
+    e = {}; e.present = true; e.damage = DamageTick::Impact;
+    for (auto tick : {e,release,air}) {
+        e = tick; step();
+        CHECK(!f.launch && !f.decayed_launch && !f.impact);
+    }
+}
 }
 int main() {
     for (int p : {0,1}) {
+        for (int sign : {-1,1}) for (bool steer : {false,true}) directional(p,sign,steer);
         run(p,Axis::Right,1,0);
         run(p,Axis::Left,-1,0);
         run(p,Axis::Up,0,1);
         run(p,Axis::Down,0,-1);
     }
-    std::puts("PASS two-seat cardinal launches, seven-step correction, expiry, refusal and Vanilla");
+    std::puts("PASS two-seat directional DI and cardinal launches, seven-step correction, expiry, refusal and Vanilla");
 }

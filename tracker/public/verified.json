@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T03:12:08.245Z",
+  "updated": "2026-12-30T03:39:59.302Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1171,10 +1171,10 @@
     },
     "audio-output": {
       "state": "active",
-      "at": "2026-12-27T07:37:39.065Z",
-      "note": "A simulated render client received 2,882,880 ordered stereo pairs over 3,600 corrected frames through the confirmed audio buffer, PCM queue and Windows service. This test used no audio hardware. Title playback, physical output and drift remain unverified.",
+      "at": "2026-12-30T03:39:59.302Z",
+      "note": "A pre-installed output listener could receive speculative PCM. The regression failed before the fix. The memory-backed service passed 3,600 corrected frames and 2,882,880 ordered stereo pairs. No hardware or drift result.",
       "proof": "tests/host/audio_output.cpp",
-      "revision": "4ffa290cde261b85827728f08bff846c1db2f7fd",
+      "revision": "95953577b27714e6ef6f70666f0e9a09c08c37b5",
       "milestone": "integration"
     },
     "air-dodge": {
@@ -1187,10 +1187,10 @@
     },
     "launch-decay": {
       "state": "active",
-      "at": "2026-12-28T08:40:44.788Z",
-      "note": "Both players now retain an existing hit across a controller swap, freeze disconnect and corrected release. A newly held stick cannot create a spurious SDI tap. A missing fighter, interruption or new stock still cancels the reaction. The real fighter binding remains open.",
+      "at": "2026-12-30T03:39:59.302Z",
+      "note": "Both seats preserved the post-DI direction through freeze, expiry and seven-step corrections. The hit suite passed 48 synthetic chains and 32 seven-tick restores. Live fighter callbacks and cross-platform rounding still need verification.",
       "proof": "tests/game/air_launch_replay.cpp",
-      "revision": "a325e1aab512ad3f08f0c482bc11f7543df07141",
+      "revision": "c598e8d4eb289758b04ac6c7b9e9c3a965eeb888",
       "milestone": "integration"
     },
     "wavedash-left": {
@@ -1869,11 +1869,11 @@
     },
     "training-slots": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "tests/rollback/training_contract.cpp",
+      "at": "2026-12-30T03:39:59.302Z",
+      "revision": "67563db3b85c2e55cc3909c7e37d2b3401ed3b99",
+      "proof": "tests/presentation/practice.cpp",
       "milestone": "integration",
-      "note": "The synthetic driver restored distinct branches at the same frame, checked held controls and landing feedback, recovered after termination and cleared old slots after restart. Verify damage and position on the full title."
+      "note": "The training tape now includes changes at the last frame and handles branches at the same frame. All 2,483 practice checks passed in ten groups, including checkpoint fallback, failed edits and restart. The preview stays independent. Real position and damage checks remain open."
     },
     "training-tech": {
       "state": "active",
@@ -5829,6 +5829,102 @@
       "source": "e81fb6b497853867856e78186ad5d9201b4f6019",
       "name": "Seimy · Added checks for P2 returning with a held button",
       "note": "The scripted menu case reconnects a Pro or GameCube controller with one of four held buttons. It checks both outfit choices and the alternate stage on return. Physical controller behavior still needs confirmation."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "te-training",
+      "author": "Seimy",
+      "source": "33655a55b45e03338567061d97cb5d3972d7a4b2",
+      "name": "Seimy · Connected offline practice to the preview",
+      "note": "The standalone UI exercised both seats and persisted settings across separate Windows processes. The preview runs without a game driver. Live practice controls and overlays still need testing."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "training-slots",
+      "author": "Hero",
+      "source": "67563db3b85c2e55cc3909c7e37d2b3401ed3b99",
+      "name": "Hero · Replayed ordered damage and shield edits after a load",
+      "note": "The training tape now includes changes at the last frame and handles branches at the same frame. All 2,483 practice checks passed in ten groups, including checkpoint fallback, failed edits and restart. The preview stays independent. Real position and damage checks remain open."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "te-friendlies",
+      "author": "Seimy",
+      "source": "bd93dff6d4e4e65eeee42b5f34f2689660b0fc63",
+      "name": "Seimy · Checked rotation and rematch exits",
+      "note": "The five Windows preview tests passed, including a two-match scripted rotation. The combined menu and host programs passed 1,978 and 7,260 checks. A live game with physical controllers still needs to complete this sequence."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "audio-output",
+      "author": "Hero",
+      "source": "95953577b27714e6ef6f70666f0e9a09c08c37b5",
+      "name": "Hero · Isolated predicted audio from the playback listener",
+      "note": "A pre-installed output listener could receive speculative PCM. The regression failed before the fix. The memory-backed service passed 3,600 corrected frames and 2,882,880 ordered stereo pairs. No hardware or drift result."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "launch-decay",
+      "author": "Hero",
+      "source": "c598e8d4eb289758b04ac6c7b9e9c3a965eeb888",
+      "name": "Hero · Integrated diagonal and steered airborne launches",
+      "note": "Both seats preserved the post-DI direction through freeze, expiry and seven-step corrections. The hit suite passed 48 synthetic chains and 32 seven-tick restores. Live fighter callbacks and cross-platform rounding still need verification."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "rewind-output",
+      "author": "Hero",
+      "source": "29a74b8eb0d0b3efa3cdd0253ba4ca8b82a5470b",
+      "name": "Hero · Prevented hidden draws reaching a second renderer",
+      "note": "Rollback now refuses to attach over an independent renderer. All 1,352 synthetic draw checks and the graphics restore suite passed. The standalone observer can still forward packets. Physical presentation and live rollback remain open."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "e43d70a3e58e45b19bfc164a5dd1d1948e349b8c",
+      "name": "Seimy · Clipped extreme triangles and narrowed Vulkan upload reservations",
+      "note": "The CPU renderer clips distant corners before projection. Vulkan now uses the active vertex ranges for synchronization, reservation and upload. The performance effect on a physical card is unmeasured."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "simulated-loss",
+      "author": "Hero",
+      "source": "d94daa286f20700ad98c30b7055653d2fd40774a",
+      "name": "Hero · Corrected input lead after a dropped packet",
+      "note": "The old timing estimate credited recovered pads with 16,683 extra microseconds per newer pad in the test. The new arrival history passed the failing case, wrap, duplicate, stale receipt, clock and rematch checks. Five synthetic programs passed. The protocol is unchanged."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "0af72431ed3d53c65fb3b9fc8b5dbef120e452bc",
+      "name": "Hero · Matched 290 attack and landing pairs across 58 fighters",
+      "note": "The installed base and update matched 290 aerial identities, including 42 dedicated landing scripts. Two back aerials request damage for a removed hitbox. The lookup records both requests and leaves their effects unknown. All 76 incomplete scripts remain open. The 71 related tests passed."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · All four transfer variants missed the replay deadline",
+      "note": "The historical engine ran four instrumented variants at eight checkpoints with four samples each. All 128 restore-plus-seven measurements missed 12 ms. Medians ranged from 113.55 to 125.38 ms under variable load. Packed loads won 16 of 32 paired comparisons and packed stores won 17. No default changed. This screen is separate from the 10,000-window test."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "vulkan-output",
+      "author": "Hero",
+      "source": "72c0ccc6855bd00fa1a3fcd05218e9ef0644c7f4",
+      "name": "Hero · Fixed a false cross-page failure in the graphics test",
+      "note": "The graphics test reused compiled memory routines that predated write tracking. Rebuilding current dispatch, save and driver sources with the same fixture fixed the one failing MEM1 check. All 2,418 CPU output checks and 1,352 draw bridge checks passed. No physical card was used."
+    },
+    {
+      "at": "2026-12-30T03:39:59.302Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "99ae29308e2581b49092aeea63b998729c383931",
+      "name": "Seimy · Reduced duplicate checks for resident graphics pages",
+      "note": "Full resident pages skip repeated piece scans after CPU writes settle. The CPU shader diagnostic now identifies the failed operation when reporting nonfinite results. Performance on a physical card still needs measurement."
     }
   ]
 }

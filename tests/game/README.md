@@ -8,7 +8,9 @@ or establish move inventory completeness independently of its input plan.
 ## Smoke tests
 
 The combat suite includes synthetic tests for air drift on both seats,
-neutral cardinal launch decay and isolated rage and fresh move modifiers.
+cardinal and directional launch decay and isolated rage and fresh move modifiers.
+Directional tests use supplied 3:4:5 velocities, perpendicular DI and a
+seven-tick correction. They do not verify the in-game launch resolver.
 Add `--drift-disc PATH` to a run with `--sources ROSTER MOVES STATS` to
 compare horizontal acceleration and velocity against the owner's local
 NTSC 1.02 Melee disc data. The independent speed limit is missing from

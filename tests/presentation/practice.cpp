@@ -12,15 +12,25 @@ bool shield[2] = {};       // a switch in the host, so no restore turns it off
 std::map<uint64_t, State> kept;
 driver::Pads last;
 uint64_t steps = 0;
+bool fail_start = false, fail_step = false;
+struct Write {
+    uint64_t frame;
+    int port, value;
+    bool shield;
+    bool operator==(const Write&) const = default;
+};
+std::vector<Write> writes;
 }
 namespace driver {
-bool start(const char*, const os::Options&) { toy::now = {}; toy::kept.clear(); return true; }
+bool start(const char*, const os::Options&) { toy::now = {}; toy::kept.clear(); return !toy::fail_start; }
 Step step(const Pads& pads) {
+    if (toy::fail_step) return Step::Ended;
     auto& s = toy::now;
     toy::last = pads;
     ++toy::steps;
     ++s.frame;
     for (int i = 0; i < PLAYERS; ++i) s.sum = s.sum * 31 + pads.player[i].buttons + uint64_t(s.percent[i]) * 7 + toy::shield[i];
+    for (int i = 0; i < PLAYERS; ++i) if (pads.player[i].buttons & os::PAD_Y) ++s.percent[i];
     return Step::Done;
 }
 uint64_t frame() { return toy::now.frame; }
@@ -38,8 +48,12 @@ namespace {
 struct Host final : PracticeHost {
     int calls = 0;
     bool camera = false, shows[8] = {};
-    void percent(int port, int v) override { ++calls; CHECK(port == 0 || port == 1); toy::now.percent[port & 1] = v; }
-    void endless_shield(int port, bool on) override { ++calls; CHECK(port == 0 || port == 1); toy::shield[port & 1] = on; }
+    void percent(int port, int v) override { ++calls; CHECK(port == 0 || port == 1); toy::now.percent[port & 1] = v;
+        toy::writes.push_back({driver::frame(), port, v, false});
+    }
+    void endless_shield(int port, bool on) override { ++calls; CHECK(port == 0 || port == 1); toy::shield[port & 1] = on;
+        toy::writes.push_back({driver::frame(), port, on, true});
+    }
     void lock_camera(bool on) override { ++calls; camera = on; }
     void show(Show what, bool on) override { ++calls; CHECK(what >= Show::Status && what <= Show::Rate); shows[int(what) & 7] = on; }
     bool clean() const { for (bool s : shows) if (s) return false; return !camera && !toy::shield[0] && !toy::shield[1]; }
@@ -225,13 +239,20 @@ void slots_after_a_change() {
         const auto saved = driver::hashes();
         r.go(what);
         r.press(0, PAD_RIGHT);
-        CHECK(!r.practice.save(1) && r.practice.load(1) == Loaded::Missing && r.practice.value(what) == 1);
+        CHECK(r.practice.save(1));
+        const int calls = r.host.calls;
+        CHECK(r.practice.load(3) == Loaded::Missing && r.practice.value(what) == 1 && r.host.calls == calls);
         CHECK(what[0] == 'p' || toy::shield[what[7] - '1']);       // a missing slot leaves it on
         for (int i = 0; i < 40; ++i) CHECK(r.frame(PAD_B) == Step::Played);
         // The slot from before still replays, with the shield off, and saving works again.
         CHECK(r.practice.load(0) == Loaded::Replayed && driver::hashes() == saved && !toy::shield[0] && !toy::shield[1]);
         CHECK(r.practice.value("percent_1") == 0 && r.practice.value("percent_2") == 0);
-        CHECK(r.practice.value("shield_1") == 0 && r.practice.value("shield_2") == 0 && r.practice.save(1) && r.frame() == Step::Played);
+        CHECK(r.practice.value("shield_1") == 0 && r.practice.value("shield_2") == 0 && r.practice.save(2) && r.frame() == Step::Played);
+        CHECK(r.practice.load(1) == Loaded::Replayed && r.practice.value(what) == 1);
+        if (what[0] == 'p') CHECK(toy::now.percent[what[8] - '1'] == 1);
+        else CHECK(toy::shield[what[7] - '1']);
+        r.practice.close();
+        CHECK(r.host.clean());
     }
     for (int port : {0, 1}) {
         Room quick;
@@ -242,14 +263,94 @@ void slots_after_a_change() {
         CHECK(quick.practice.value("percent_1") == 0 && quick.practice.value("percent_2") == 0);
         CHECK(quick.press(port, PAD_RIGHT) == Event::Preview && toy::now.percent[port] == 1);
     }
-    // Why: Training alone would lose the session here.
+}
+
+void ordered_edits() {
     Room r;
-    r.go("percent_1");
+    CHECK(!r.training.percent(r.host, -1, 0) && !r.training.endless_shield(r.host, 2, true));
+    CHECK(!r.training.percent(r.host, 0, -1) && !r.training.percent(r.host, 1, 1000));
+    CHECK(r.frame(PAD_PLUS) == Step::Frozen && r.practice.save(0));
+    toy::writes.clear();
     r.press(0, PAD_R);
-    r.frame(PAD_A);
-    CHECK(r.training.save(0));
-    for (int i = 0; i < 40; ++i) r.frame(PAD_B);
-    CHECK(r.practice.load(0) == Loaded::Failed && r.frame() == Step::Failed);
+    r.go("shield_2"); r.press(0, PAD_RIGHT);
+    r.go("percent_1"); r.press(0, PAD_R);
+    CHECK(r.practice.save(1) && driver::frame() == 0);
+    const auto writes = toy::writes;
+    CHECK(writes.size() == 3);
+    // Two different frame-zero slots have identical hashes. The second
+    // capture replaced the first. Only a replay can restore the old one.
+    CHECK(r.practice.load(0) == Loaded::Replayed && !toy::now.percent[0] && !toy::shield[1]);
+    toy::writes.clear();
+    CHECK(r.practice.load(1) == Loaded::Replayed && toy::writes == writes);
+    CHECK(toy::now.percent[0] == 20 && toy::shield[1] && r.practice.frozen());
+    CHECK(r.frame(PAD_ZR | PAD_Y) == Step::Played && r.practice.save(2));
+    const auto saved = driver::hashes();
+    r.go("shield_2"); r.press(1, PAD_LEFT);
+    r.go("percent_1"); r.press(0, PAD_R);
+    // Host switches survive a guest restore. Sync the shield but do not
+    // overwrite the guest's 21 damage with the menu's last choice of 20.
+    CHECK(r.practice.load(2) == Loaded::Checkpoint && toy::shield[1] && toy::now.percent[0] == 21);
+    CHECK(r.practice.value("percent_1") == 20 && driver::hashes() == saved);
+    CHECK(r.training.load(2) == Loaded::Failed && r.practice.save(2)); // no host
+    CHECK(r.frame() == Step::Frozen && r.frame(PAD_PLUS) == Step::Played);
+    r.go("shield_2"); r.press(1, PAD_LEFT);
+    r.go("percent_2"); r.press(1, PAD_R);
+    CHECK(r.practice.save(3));
+    auto expected = writes;
+    expected.push_back({2, 1, 0, true});
+    expected.push_back({2, 1, 10, false});
+    for (int n = 0; n < 40; ++n) CHECK(r.frame(PAD_B) == Step::Played);
+    toy::writes.clear();
+    CHECK(r.practice.load(3) == Loaded::Replayed && toy::writes == expected);
+    CHECK(driver::frame() == 2 && toy::now.percent[0] == 21 && toy::now.percent[1] == 10 && !toy::shield[1]);
+    CHECK(r.practice.load(2) == Loaded::Replayed && driver::hashes() == saved);
+    CHECK(r.frame(PAD_X) == Step::Played && r.practice.save(0));
+    CHECK(r.practice.load(3) == Loaded::Replayed && !toy::shield[1] && toy::now.percent[1] == 10);
+    CHECK(r.practice.load(0) == Loaded::Replayed && toy::shield[1] && !toy::now.percent[1]);
+    r.practice.close();
+    CHECK(r.host.clean());
+}
+
+void edit_failures() {
+    Room r;
+    r.go("shield_1"); r.press(0, PAD_RIGHT);
+    CHECK(r.frame() == Step::Played && r.practice.save(0));
+    for (int i = 0; i < 40; ++i) CHECK(r.frame(PAD_B) == Step::Played);
+    for (bool boot : {false, true}) {
+        toy::fail_start = boot;
+        toy::fail_step = !boot;
+        CHECK(r.practice.load(0) == Loaded::Failed && !toy::shield[0] && !r.practice.value("shield_1"));
+        CHECK(!r.practice.save(0) && r.frame() == Step::Failed && r.press(0, PAD_RIGHT) == Event::None);
+        toy::fail_start = toy::fail_step = false;
+        CHECK(r.practice.load(0) == Loaded::Replayed && toy::shield[0]);
+    }
+    toy::fail_step = true;
+    CHECK(r.frame() == Step::Failed);
+    r.practice.close();
+    toy::fail_step = false;
+    CHECK(r.host.clean() && !r.training.state.shield[0]);
+    CHECK(r.training.start("new") && r.practice.open(r.training, r.host, false));
+    CHECK(r.practice.load(0) == Loaded::Missing && !r.practice.value("shield_1") && r.frame() == Step::Played);
+}
+void preview_isolation() {
+    Room r(false);
+    const auto steps = toy::steps;
+    const auto calls = r.host.calls;
+    CHECK(!r.practice.open_preview(true, Profile::Legacy));
+    CHECK(!r.practice.open_preview(false, Profile::Vanilla));
+    CHECK(r.practice.open_preview(false, Profile::Legacy));
+    CHECK(r.press(1, PAD_R) == Event::Preview && r.practice.value("percent_1") == 10);
+    r.go("shield_2");
+    CHECK(r.press(0, PAD_RIGHT) == Event::Preview && r.practice.value("shield_2") == 1);
+    CHECK(!r.practice.save(0) && r.practice.load(0) == Loaded::Missing);
+    CHECK(r.frame() == Step::Closed && toy::steps == steps && r.host.calls == calls);
+    CHECK(r.practice.open(r.training, r.host, false));
+    CHECK(!r.practice.value("percent_1") && !r.practice.value("shield_2"));
+    CHECK(r.press(1, PAD_RIGHT) == Event::Preview && toy::now.percent[0] == 1);
+    CHECK(r.practice.save(0));
+    CHECK(r.practice.open_preview(false, Profile::Legacy));
+    CHECK(!r.practice.value("percent_1") && r.practice.load(0) == Loaded::Missing);
+    CHECK(r.practice.open(r.training, r.host, false) && r.practice.value("percent_1") == 1);
 }
 void competitive_and_vanilla() {
     for (int kind = 0; kind < 3; ++kind) {
@@ -274,6 +375,7 @@ void competitive_and_vanilla() {
 } // namespace
 
 int main() {
-    return run_cases("practice", {{"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
-        {"saved positions after a change", slots_after_a_change}, {"competitive and Vanilla", competitive_and_vanilla}});
+    return run_cases("practice", {{"preview isolation", preview_isolation}, {"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
+        {"saved positions after a change", slots_after_a_change}, {"ordered edits", ordered_edits},
+        {"failed edited replay", edit_failures}, {"competitive and Vanilla", competitive_and_vanilla}});
 }

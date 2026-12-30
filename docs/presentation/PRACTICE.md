@@ -18,14 +18,17 @@ inputs, hitboxes, collision, ledges, camera limits, trails and frame rate.
 
 - **A step is one frame**, with everything else that is held. The game never sees that Start or that Z.
 - **A competitive or Vanilla session** cannot open practice. Opening one, or `close()`, turns off everything that was on.
-- **Saved positions.** `Training` replays pads alone. After a changed percent or shield it could not get back to the same
-  position and would lose the session. So `save` returns false until the drill restarts or an earlier slot is loaded.
+- **Saved positions.** Each offline slot retains percent and endless-shield edits in order alongside the pad tape.
+  A replay applies them before their frame, including edits made while frozen after the last step. A checkpoint restores
+  damage from guest memory and resynchronizes host shield switches. The percent row shows the last manual value.
+  Use Practice::load for edited slots so the host callbacks are available. A missing slot leaves the drill untouched.
 
 ## Host hook needed
 
 | Needed | Call |
 |---|---|
 | Practice starts | `practice.open(training, host, competitive, descriptor.profile)` after `Training::start` |
+| Standalone menu preview | `practice.open_preview(competitive, profile)` changes menu labels only. It cannot step, save or load a drill. |
 | Every display frame | `practice.frame(pads, tech_now)` in place of `Training::step`. `Frozen` means show the last picture again |
 | Draw the menu | Include `game/presentation/practice_screen.h` and draw `presentation::practice_screen(practice)` only when the practice menu is visible. It uses the normal 1456 by 819 menu coordinates and returns no sprites for closed controls. |
 | The menu is open | `practice.tick(menu_pads.read(pads))` instead |
@@ -33,7 +36,10 @@ inputs, hitboxes, collision, ledges, camera limits, trails and frame rate.
 
 `PracticeHost` has the four things only the guest or the renderer can do: `percent`, `endless_shield`, `lock_camera` and `show`.
 
-**For Hero:** if `Training` kept percent and shield changes on its tape next to the pads, saving would work after them too.
+PracticeHost supplies the guest edits through gameplay::TrainingHost. These callbacks are synchronous and must
+apply the edits during replay as well as during play. Close practice before starting another drill or switching modes.
+The saved-position tests use a synthetic driver. A failed reboot or replay disables shields and leaves the slots
+available for another load.
 
 Still open, in the game: every row of the menu, and that a frame step moves exactly one game frame.
 

@@ -10,14 +10,6 @@
 
 using namespace presentation;
 namespace {
-// Preview the controls without touching a running game or a controller.
-struct PreviewHost final : PracticeHost {
-    void percent(int, int) override {}
-    void endless_shield(int, bool) override {}
-    void lock_camera(bool) override {}
-    void show(Show, bool) override {}
-};
-
 // The stages screen.py put in a folder: <stage>/picture.nut and <stage>/legal/, and stages.txt with the
 // names. Replays are kept in memory.
 struct Content final : StageCatalog, ReplayStore {
@@ -62,14 +54,12 @@ int main(int count, char** words) {
     if (!menus.open({fighters, content, options, content}, setup)) return std::fputs("The outfit list cannot be used.\n", stderr), 1;
     const std::pair<const char*, uint32_t> buttons[] = {{".", 0}, {"a", os::PAD_A}, {"b", os::PAD_B}, {"x", os::PAD_X}, {"y", os::PAD_Y},
         {"l", os::PAD_L}, {"r", os::PAD_R}, {"left", os::PAD_LEFT}, {"right", os::PAD_RIGHT}, {"up", os::PAD_UP}, {"down", os::PAD_DOWN}, {"plus", os::PAD_PLUS}};
-    gameplay::Training training{};
-    PreviewHost host;
     Practice practice;
     MenuPads controls;
     const auto begin_practice = [&](const driver::Pads& pads) {
         controls = {};
         controls.read(pads);
-        practice.open(training, host, setup.competitive, setup.profile);
+        practice.open_preview(setup.competitive, setup.profile);
     };
     const auto frame = [&](const driver::Pads& pads) {
         if (practice.opened()) {

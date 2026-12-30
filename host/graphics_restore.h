@@ -27,9 +27,13 @@ class GraphicsRestore {
     std::size_t count = 0;
     uint64_t carried = 0;
     bool failed = false, full = false, watching = false, claimed = false;
+    bool attached_for_replay() const {
+        if constexpr (requires { bridge.rollback_attached(); }) return bridge.rollback_attached();
+        else return bridge.attached();
+    }
     bool bridge_failed() const {
         if constexpr (requires { bridge.attached(); }) {
-            if (claimed && !bridge.attached()) return true;
+            if (claimed && !attached_for_replay()) return true;
         }
         return bridge.stream_error() || bridge.render_error();
     }
@@ -56,7 +60,7 @@ public:
     GraphicsRestore& operator=(const GraphicsRestore&) = delete;
 
     bool claim() {
-        if (claimed || !history.empty() || !bridge.attached() || needs_redraw()) return false;
+        if (claimed || !history.empty() || !attached_for_replay() || needs_redraw()) return false;
         claimed = true;
         return true;
     }
