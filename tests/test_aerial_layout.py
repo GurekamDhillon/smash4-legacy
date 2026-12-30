@@ -17,6 +17,54 @@ def words(*values):
 class LayoutTests(unittest.TestCase):
     sizes = {**m.LINEAR, a.NODE: 6, a.MII: 1, a.START: 3}
 
+    def test_external_calls_have_exact_reference_operands(self):
+        sizes = {**self.sizes, a.CALL: 2}
+        scripts, labels = {}, []
+        for source, target in a.CALL_ANCHORS.items():
+            scripts[source] = words(a.CALL, target, m.END)
+            scripts[target] = words(m.REMOVE_ALL, m.END)
+            labels.append(dict(file=m.bindings.BODY+"/game.bin", hash=source,
+                               commands=[f"External_Subroutine(Unknown=0x{target:X})", "Script_End()"]))
+        a.verify_calls(scripts, labels, sizes)
+        for changed in (labels[:-1], labels+labels, [*labels[:-1], dict(labels[-1], file="other")]):
+            with self.assertRaises(ValueError):
+                a.verify_calls(scripts, changed, sizes)
+        scripts[source] = words(a.CALL, target+1, m.END)
+        with self.assertRaises(ValueError):
+            a.verify_calls(scripts, labels, sizes)
+
+    def test_calls_do_not_upgrade_unresolved_traces(self):
+        sizes = {**self.sizes, a.CALL: 2}
+        hit = words(0xB738EABD, a.CALL, 9, *m.CLEAR, *([0]*20))
+        leaf = hit*2 + words(m.WAIT, 0x3F800000, m.REMOVE_ALL, m.END)
+        caller = words(m.ABS, 0x40800000, *m.SET, a.CALL, 3, a.CALL, 3, *m.CLEAR, m.END)
+        result = a.call_evidence(caller, {3: leaf}, sizes)
+        self.assertEqual([s["word"] for s in result["sites"]], [4, 6])
+        self.assertEqual(result["hypothetical_commands"],
+                         [dict(command="set", timer=4), dict(command="clear", timer=6)])
+        self.assertFalse(result["runtime_verified"])
+        self.assertIsNone(a.call_evidence(leaf, {}, sizes))
+        self.assertIsNone(m.flag13_commands(caller))
+        self.assertNotIn(a.CALL, m.LINEAR)
+
+    def test_call_missing_nested_or_opaque_blocks_the_entire_model(self):
+        sizes = {**self.sizes, a.CALL: 2}
+        caller = words(a.CALL, 3, *m.SET, a.CALL, 4, *m.CLEAR, m.END)
+        bones = words(0xF13BFE8D, 4, 2)*8 + words(m.END)
+        for unknown in (None, caller, words(*m.SET, m.END), words(a.MII, m.END)):
+            scripts = {4: bones}
+            if unknown:
+                scripts[3] = unknown
+            result = a.call_evidence(caller, scripts, sizes)
+            self.assertIsNone(result["hypothetical_commands"])
+            self.assertEqual(len(result["sites"]), 2)
+            self.assertEqual(result["sites"][-1]["leaf"], "bone_modes")
+        for bad in (bones[:-4], bones*2, words(m.END)*1025):
+            with self.assertRaises(ValueError):
+                a.call_evidence(caller, {3: bad}, sizes)
+        with self.assertRaises(ValueError):
+            a.call_evidence(words(a.CALL, 3)*17+words(m.END), {}, sizes)
+
     def test_table_requires_revision_and_bijection(self):
         widths = {**self.sizes, m.SET_LOOP: 2, m.GOTO: 2}
         widths.update({k: 0 for k in range(a.COUNT-len(widths))})

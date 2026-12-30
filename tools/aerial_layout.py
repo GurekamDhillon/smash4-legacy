@@ -18,6 +18,8 @@ TABLE_OFFSET = 46_604_228
 COUNT = 584
 TABLE_SHA = "14dc1dd8f048811fb00c79bea14674b15606ccc7fd0b3d5aac0dafe350b929e8"
 NODE, REF, MII, START = 0xA1B6E607, 0xAC811479, 0x5143DD2A, 0x15F0023E
+CALL = 0xFA1BC28A
+CALL_ANCHORS = {0x06690ABA: 0x7EFCFF98, 0x14B86FF8: 0x36783DB2}
 KNOWN = set(moves.LINEAR) | {moves.SET_LOOP, moves.GOTO}
 FAMILIES = {NODE: "six_words", MII: "one_word", START: "three_words"}
 
@@ -50,6 +52,70 @@ def walk(body, sizes):
         offset = end
     need(rows and rows[-1][0] == moves.END, "no terminator")
     return rows
+
+
+def verify_calls(scripts, labels, sizes):
+    """Two whole, independently named ZSS calls with local game.bin targets."""
+    need(sizes.get(CALL) == 2, "unexpected call width")
+    for source, target in CALL_ANCHORS.items():
+        path = moves.bindings.BODY + "/game.bin"
+        rows = [r["commands"] for r in labels if r["file"] == path and r["hash"] == source]
+        need(rows == [[f"External_Subroutine(Unknown=0x{target:X})", "Script_End()"]]
+             and scripts.get(source) == struct.pack(">III", CALL, target, moves.END)
+             and target in scripts and len(walk(scripts[target], sizes)) > 1,
+             "unverified external subroutine")
+
+
+def call_evidence(body, scripts, sizes):
+    """Model a single level of local dispatch, without approving execution.
+
+    A key match in the same directory doesn't prove which table is selected
+    at runtime. Keep the original unresolved trace and never add CALL to LINEAR.
+    """
+    seq = walk(body, sizes)
+    if not any(op == CALL for op, _ in seq):
+        return None
+    result = dict(sites=[], hypothetical_commands=None, runtime_verified=False)
+    expanded = bytearray()
+    pos = 0
+    complete = all(op == CALL or op in moves.LINEAR and op not in (moves.DURATION, moves.CHANGE_DAMAGE)
+                   for op, _ in seq)
+    for op, args in seq:
+        end = pos + 4*(1+len(args))
+        if op != CALL:
+            chunk = body[pos:end]
+        else:
+            need(len(args) == 1, "unexpected call operands")
+            target = scripts.get(args[0])
+            site = dict(word=pos//4, key=f"{args[0]:08x}", local=target is not None)
+            result["sites"].append(site)
+            need(len(result["sites"]) <= 16, "excessive call expansion")
+            if target is None:
+                complete = False
+                pos = end
+                continue
+            need(0 < len(target) <= 4096, "excessive call expansion")
+            nested = walk(target, sizes)
+            site["instructions"] = len(nested)-1
+            # No nested control flow, duration changes, flag writes, absolute
+            # timers or cross-call slot assumptions. Only two leaf shapes.
+            ops = [k for k, _ in nested[:-1]]
+            if ops == [0xF13BFE8D]*8:
+                site["leaf"] = "bone_modes"
+            elif (ops == [0xB738EABD]*2 + [moves.WAIT, moves.REMOVE_ALL]
+                  and nested[2][1] == (0x3F800000,)):
+                site["leaf"] = "hitboxes_wait_remove"
+            else:
+                complete = False
+                pos = end
+                continue
+            chunk = target[:-4]
+        need(len(expanded) + len(chunk) <= 65536, "excessive call expansion")
+        expanded.extend(chunk)
+        pos = end
+    if complete:
+        result["hypothetical_commands"] = moves.flag13_commands(expanded)
+    return result
 
 
 def anchors(sizes, archive, labels):
