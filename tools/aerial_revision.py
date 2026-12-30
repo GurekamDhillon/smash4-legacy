@@ -45,7 +45,7 @@ class Original(Dump):
         return archive, start, end
 
 
-def actions(view, actor):
+def actions(view, actor, *, sizes=None):
     body = f"fighter/{actor}/script/animcmd/body/"
 
     def read(path):
@@ -72,6 +72,11 @@ def actions(view, actor):
                       landing=moves.signature(land) if land is not None else "absent")
         if trace:
             checks["incomplete"] = trace
+        if sizes is not None and events is None:
+            from aerial_layout import call_evidence
+            calls = call_evidence(script, scripts, sizes)
+            if calls:
+                checks["local_call_model"] = calls
         if loops:
             checks["counted_loops"] = loops
         if durations:
@@ -141,9 +146,10 @@ def audit(base, update, ref, image=None):
 
     layout = None
     if image is not None:
-        from aerial_layout import Layout
+        from aerial_layout import Layout, verify_calls
         from aerial_markers import MarkerAudit
         layout = Layout(image, ref, original, current, labels)
+        verify_calls(commands, labels, layout.sizes)
         markers = MarkerAudit(current, layout.sizes)
     rows = []
     for actor in moves.roster.outfits.NAMES:
@@ -151,8 +157,9 @@ def audit(base, update, ref, image=None):
         need(current.package(path)[0].is_relative_to(current.patch), "not an independent update script")
         dlc = actor in moves.roster.DLC
         need((path not in original.files) == dlc, "unexpected base roster")
-        old = None if dlc else actions(original, actor)
-        new = actions(current, actor)
+        sizes = layout.sizes if layout else None
+        old = None if dlc else actions(original, actor, sizes=sizes)
+        new = actions(current, actor, sizes=sizes)
         for side in moves.SIDES:
             previous = None if dlc else old[side]
             row = compare(previous, new[side])
@@ -176,6 +183,15 @@ def audit(base, update, ref, image=None):
         need(markers.counts["bodies"] == layout.counts["incomplete_bodies"]
              == summary["command_coverage"]["incomplete"], "scope drift")
         layout.report["marker_evidence"] = markers.report
+        callers = [r for r in rows if "local_call_model" in r["update"]]
+        models = [r["update"]["local_call_model"] for r in callers]
+        sites = [s for m in models for s in m["sites"]]
+        layout.report["local_calls"] = dict(
+            bodies=len(callers), sites=len(sites), local_keys=sum(s["local"] for s in sites),
+            supported_sites=sum("leaf" in s for s in sites),
+            hypothetical_traces=sum(m["hypothetical_commands"] is not None for m in models),
+            same_base_model=sum(r.get("base", {}).get("local_call_model") == r["update"]["local_call_model"]
+                                for r in callers), runtime_verified=False)
         summary["physical_layout"] = layout.report
     return dict(summary=summary, actions=rows)
 

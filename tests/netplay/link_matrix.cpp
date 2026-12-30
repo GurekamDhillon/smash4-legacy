@@ -457,7 +457,7 @@ void outcomes(bool match, bool repeat) {
     CHECK(c.replayed == 1 + int(match));
 }
 
-void toggle_samples(int slot) {
+void toggle_samples(int slot, bool reordered, bool already_committed) {
     Side side(slot);
     auto& rx = side.link;
     mu_net::InputTransport tx;
@@ -511,7 +511,7 @@ void toggle_samples(int slot) {
     CHECK(side.tick() && side.guest.published == 2 && rx.samples().judged() == 0);
     CHECK(rx.remote_pad(2,pad.data()) && pad == input(2,remote));
     constexpr int resume = 2 + mu_net::kRollbackHorizon + mu_net::kMaxInputDelay + 2;
-    for (int n = 3; n < resume; ++n) {
+    for (int n = 3; n < resume - 1; ++n) {
         commit(n);
         side.commit(n);
         CHECK(side.tick() && side.guest.published == n);
@@ -519,6 +519,24 @@ void toggle_samples(int slot) {
     Packet history;
     rx.build_commit(++now,history);
     CHECK(tx.on_message(history.data(), history.size(), ++now, reply));
+    // The first eligible target can retreat by one while both datagrams
+    // are in flight. Never use the excluded pad, but honor its revision.
+    const auto superseded = sample(resume,true);
+    const auto retreat = sample(resume - 1);
+    if (already_committed) commit(resume - 1);
+    if (!reordered) {
+        receive(superseded);
+        CHECK(rx.samples().best(resume,resume-1));
+    }
+    receive(retreat);
+    receive(superseded); // delayed first delivery or duplicate
+    CHECK(rx.samples().entries().empty() && rx.samples().judged() == 0);
+    if (!already_committed) commit(resume - 1);
+    side.commit(resume - 1);
+    CHECK(side.tick() && side.guest.published == resume - 1);
+    receive(sample(resume));
+    receive(retreat); // old retreat must not clear this fresh revision
+    CHECK(rx.samples().best(resume,resume-1));
     auto legacy = sample(resume);
     CHECK(!legacy.empty());
     std::fill(legacy.begin()+15,legacy.end(),0);
@@ -607,7 +625,9 @@ int main() {
         for (bool repeat : {false,true}) outcomes(early,repeat);
     }
     history_exhausted();
-    for (int slot : {0,1}) toggle_samples(slot);
+    for (int slot : {0,1})
+        for (bool reordered : {false,true})
+            for (bool committed : {false,true}) toggle_samples(slot,reordered,committed);
     for (int delay = mu_net::kMinInputDelay; delay <= mu_net::kMaxInputDelay; ++delay)
         for (bool legacy : {false,true}) unseen_samples(delay,legacy);
     std::puts("PASS unseen delayed reports, both formats, all supported delays and rematch");

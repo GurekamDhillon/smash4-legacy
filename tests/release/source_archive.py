@@ -22,8 +22,15 @@ import test_no_game_files as audit
 
 TOP = {"README.md", "CREDITS.md", "LICENSE", "CMakeLists.txt", "Smash4Legacy.pyw",
        ".gitignore", ".gitattributes"}
-REQUIRED = TOP | {"third_party/vulkan/LICENSE.txt", "third_party/zstd/LICENSE",
-                  "tests/oracle/LICENSE-smash4pc.txt"}
+# Reviewed Git texts. A different license or a change to an upstream
+# notice needs fresh review before updating the corresponding digest.
+NOTICES = {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "third_party/vulkan/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "third_party/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+    "tests/oracle/LICENSE-smash4pc.txt": "3b3d03cea2d1aa6bd1450c2a10d598c2f6b09482eb6434dbf6cf42f86bf17127",
+}
+REQUIRED = TOP.union(NOTICES)
 DOCUMENTS = {"CREDITS.md", "LICENSE"}
 TREES = {"game", "host", "launcher", "net", "recomp", "runtime", "sourceport",
          "tests", "third_party", "tools", "docs"}
@@ -58,12 +65,19 @@ def select(name, seen):
     return True
 
 
-def source(data):
+def source(data, name=None):
     if len(data) > audit.MAX_BYTES or b"\0" in data or audit.derived(data):
         raise ValueError("binary or derived input")
     data.decode("utf8")
-    if re.search(rb"(?im)^\s*(?:-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|"
-                 rb"(?:GH_TOKEN|GITHUB_TOKEN|DISCORD_TOKEN|CLOUDFLARE_API_TOKEN)\s*=\s*[^\s$]+)", data):
+    # Check the bytes selected from Git before creating the ZIP. A
+    # nonempty fragment can still retain the license name and copyright.
+    if name in NOTICES and hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest() != NOTICES[name]:
+        raise ValueError("changed archived notice: " + name)
+    if name == "CREDITS.md" and any(b"](" + p.encode("ascii") + b")" not in data for p in NOTICES):
+        raise ValueError("missing archived notice link")
+    if re.search(rb"(?im)^[ \t]*(?:\xef\xbb\xbf)?[ \t]*(?:-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|"
+                 rb'(?:@?set[ \t]+"?|export[ \t]+|\$env:)?'
+                 rb"(?:GH_TOKEN|GITHUB_TOKEN|DISCORD_TOKEN|CLOUDFLARE_API_TOKEN)[ \t]*=[ \t]*[^\s$]+)", data):
         raise ValueError("unreviewed account material")
     return data
 
@@ -84,7 +98,7 @@ def entries(revision):
                 name = raw.decode("utf8")
                 if select(name, seen):
                     data = audit.read_object(proc, oid, kind, name)
-                    yield name, int(mode, 8), source(data)
+                    yield name, int(mode, 8), source(data, name)
             proc.stdin.close()
             if proc.wait():
                 raise ValueError("Git object read failed")

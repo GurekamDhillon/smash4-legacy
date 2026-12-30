@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T02:37:33.139Z",
+  "updated": "2026-12-30T03:12:08.245Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -673,11 +673,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-30T02:37:33.139Z",
-      "revision": "be472dabe285685272ebbfcc52456d1cfe370e2f",
+      "at": "2026-12-30T03:09:13.277Z",
+      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
       "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Seimy reports 191 matching state rows and 28 of 28 sampled RGB pairs in two cold-cache runs with experimental alpha coverage. Warm-up omissions and a CPU versus Vulkan discrepancy remain at frame 13351. This option stays off by default."
+      "note": "With optional coverage on be472da, both runs agreed on 1,351 states and 42 nonblank RGB pairs across rematch. Each issued 406,503 draws. CPU parity at frame 13351 and physical presentation remain open."
     },
     "main-menu": {
       "state": "active",
@@ -888,11 +888,11 @@
     },
     "repeat-match": {
       "state": "active",
-      "at": "2026-12-29T14:56:52.136Z",
-      "revision": "2611fb990e562eeb6754c0a77133c4024cd1926d",
-      "proof": "runtime/driver/headless.cpp",
+      "at": "2026-12-30T03:09:13.277Z",
+      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Independent runs from boot produced identical logs over frames 3132 through 13137. Two reviews checked both screens at six points from 2:58.38 to 0:11.63. The logged interval excludes boot and the results screen."
+      "note": "Seimy reports two independent headless runs on 13e6a35 with identical state, draw and audio logs through frame 14600. Default coverage differed on 8 of 32 screen pairs, first at frame 13430. The strict image check failed."
     },
     "rewind-match": {
       "at": "2026-12-29T15:15:54.059Z",
@@ -1040,12 +1040,12 @@
       "note": "300 frames matched across Windows processes with atomic file creation, retry, conflict and damage checks. Confirmed pads matched after network rewinds. Live gameplay playback remains open."
     },
     "menu-navigation": {
-      "at": "2026-12-28T02:48:37.954Z",
-      "note": "Peace’s #26 and #27 ran through the combined Windows host. Empty stage selection now returns a prompt. Real controller navigation still needs review.",
+      "at": "2026-12-30T03:09:13.277Z",
+      "note": "After fixing the test path, all 13 presentation programs passed with 26,410 checks in the 12 counted suites. Dump, roster and inventory tests passed 14, 15 and 7 cases. Physical P2 reconnect and in-game portrait matching remain open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
-      "proof": "tests/presentation/menus.cpp"
+      "revision": "a34c5907a76a8aa73fb55311e9a81bc77bb9596d",
+      "proof": "tests/presentation/windows-review.md"
     },
     "portrait-art": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -1861,11 +1861,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-30T02:37:33.139Z",
-      "revision": "f437c560efb6f24e806513c355bf1d235b822b65",
+      "at": "2026-12-30T03:09:13.277Z",
+      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
       "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Seimy measured 59.66 FPS across three headless windows at third resolution. 984 of 1,720 frames met the budget. The rematch averaged 55.16 FPS. Sustained 60 FPS and distinct high-refresh presentation remain open."
+      "note": "Three headless runs at one-third resolution averaged 44.75, 50.14 and 47.59 FPS. Respectively 1,383, 1,320 and 1,368 of 1,720 frames ran late. The second fixed run spent a median 11.36 ms in simulation and 7.22 ms drawing in rematch."
     },
     "training-slots": {
       "state": "active",
@@ -1924,10 +1924,10 @@
       "note": "Windows x64 linked both host targets with the optimized generated code. A preceding partial-data run reached frame 12,100 on Windows. Physical controls, audio, complete match and release packaging remain open."
     },
     "distribution-privacy": {
-      "at": "2026-12-29T05:42:00.793Z",
-      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
+      "at": "2026-12-30T03:09:13.277Z",
+      "revision": "05ca97ee263e6d8ba0618800c1400fca2ac5cc75",
       "proof": "tests/release/source_archive.py",
-      "note": "Verified the same 615 files and 7,330,309 bytes twice. The audit now rebuilds the source subset from the current commit and rejects a stale or changed receipt. 34 privacy and 34 release tests passed. Final distribution and human review remain open.",
+      "note": "The source subset reproduced at 7,847,105 bytes. Truncated notices, broken credits links and five shell assignment forms now fail review. History checks covered 625 commits and 2,807 distinct blobs. All 56 release tests passed. Final distribution and artwork review remain open.",
       "state": "active",
       "milestone": "integration"
     },
@@ -5749,6 +5749,86 @@
       "source": "5a377ddd8657e3b2d103fe4c624d5adf7ef83d78",
       "name": "Hero · Restored all six rematch verdict tests",
       "note": "The mocked launcher now supplies a test executable and verifies the recorded fingerprint independently. All six affected cases passed. Actual presentation remains open."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "repeat-match",
+      "author": "Seimy",
+      "source": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "name": "Seimy · 14,601 states matched from boot through rematch",
+      "note": "Seimy reports two independent headless runs on 13e6a35 with identical state, draw and audio logs through frame 14600. Default coverage differed on 8 of 32 screen pairs, first at frame 13430. The strict image check failed."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "name": "Seimy · Extended coverage matched 42 screen pairs",
+      "note": "With optional coverage on be472da, both runs agreed on 1,351 states and 42 nonblank RGB pairs across rematch. Each issued 406,503 draws. CPU parity at frame 13351 and physical presentation remain open."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "name": "Seimy · Three render runs still missed 60 FPS",
+      "note": "Three headless runs at one-third resolution averaged 44.75, 50.14 and 47.59 FPS. Respectively 1,383, 1,320 and 1,368 of 1,720 frames ran late. The second fixed run spent a median 11.36 ms in simulation and 7.22 ms drawing in rematch."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "menu-navigation",
+      "author": "Seimy",
+      "source": "a34c5907a76a8aa73fb55311e9a81bc77bb9596d",
+      "name": "Seimy · Windows portrait checks now resolve TEMP aliases",
+      "note": "After fixing the test path, all 13 presentation programs passed with 26,410 checks in the 12 counted suites. Dump, roster and inventory tests passed 14, 15 and 7 cases. Physical P2 reconnect and in-game portrait matching remain open."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "te-replays",
+      "author": "Seimy",
+      "source": "a34c5907a76a8aa73fb55311e9a81bc77bb9596d",
+      "name": "Seimy · Rechecked modes and replay on Windows",
+      "note": "The mode suite exercised 300 two-seat replay frames and 64 draws per seed for three seeds across reversal and restart. Synthetic inputs only. Stage parity, live saving and independent peers still need tests."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "early-input-off",
+      "author": "Hero",
+      "source": "a2574a86dbfc14fc70918a7518f88acab2eb5df0",
+      "name": "Hero · Fixed a stale press after resuming early inputs",
+      "note": "A revised release could leave a predicted press active when its target moved back into the excluded window. The regression reproduced before the fix. Eight combinations of receiver, order and commit timing now pass in memory, alongside all 56 subframe cases and 36 late-hint comparisons."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "debd685113e9496d0175e677d3ae541cbdcf5984",
+      "name": "Hero · Located six aerial script calls",
+      "note": "All six calls across three aerials matched local keys. Five calls fit the bounded model. One conditional and runtime dispatch remain unverified. The audit covered 290 current and 255 base actions. All 27 aerial tests passed. The 76 incomplete actions stay open."
+    },
+    {
+      "at": "2026-12-30T03:09:13.277Z",
+      "id": "distribution-privacy",
+      "author": "Hero",
+      "source": "05ca97ee263e6d8ba0618800c1400fca2ac5cc75",
+      "name": "Hero · Verified the 660-file source archive twice",
+      "note": "The source subset reproduced at 7,847,105 bytes. Truncated notices, broken credits links and five shell assignment forms now fail review. History checks covered 625 commits and 2,807 distinct blobs. All 56 release tests passed. Final distribution and artwork review remain open."
+    },
+    {
+      "at": "2026-12-30T03:12:08.245Z",
+      "id": "build-reuse",
+      "author": "Hero",
+      "source": "a76c56a6babb8570184432c09cfb35d8d40bed4b",
+      "name": "Hero · Isolated timing experiments from normal builds",
+      "note": "The build wrapper now resets the paired-transfer diagnostic in three configuration paths. All nine wrapper checks passed. This prevents a stale option from changing future comparisons. No timing gain has been credited."
+    },
+    {
+      "at": "2026-12-30T03:12:08.245Z",
+      "id": "menu-navigation",
+      "author": "Seimy",
+      "source": "e81fb6b497853867856e78186ad5d9201b4f6019",
+      "name": "Seimy · Added checks for P2 returning with a held button",
+      "note": "The scripted menu case reconnects a Pro or GameCube controller with one of four held buttons. It checks both outfit choices and the alternate stage on return. Physical controller behavior still needs confirmation."
     }
   ]
 }
