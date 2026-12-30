@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T03:39:59.302Z",
+  "updated": "2026-12-30T03:53:22.113Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -673,11 +673,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-30T03:09:13.277Z",
-      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "at": "2026-12-30T03:53:22.113Z",
+      "revision": "06413b006faa14ec41002064a9efa5cf5af80715",
       "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "With optional coverage on be472da, both runs agreed on 1,351 states and 42 nonblank RGB pairs across rematch. Each issued 406,503 draws. CPU parity at frame 13351 and physical presentation remain open."
+      "note": "The reciprocal fix restored draw 39. A repeat matched the final state with one difference across 190 comparisons. Draw 205 still differed on an intermediate surface. The report records 103 shader, 2,423 CPU output and 7,567 Vulkan checks. Final screen parity remains open."
     },
     "main-menu": {
       "state": "active",
@@ -1861,11 +1861,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-30T03:09:13.277Z",
-      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
+      "at": "2026-12-30T03:53:22.113Z",
+      "revision": "06413b006faa14ec41002064a9efa5cf5af80715",
       "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Three headless runs at one-third resolution averaged 44.75, 50.14 and 47.59 FPS. Respectively 1,383, 1,320 and 1,368 of 1,720 frames ran late. The second fixed run spent a median 11.36 ms in simulation and 7.22 ms drawing in rematch."
+      "note": "Seimy measured 44.94 and 45.77 FPS overall with fixed coverage and one-third resolution. Rematch averaged 45.14 and 39.37 FPS. Both runs issued 380,071 draws with matching end state. In the second, 600 of 601 rematch frames exceeded 16.67 ms. Neither proves a speedup."
     },
     "training-slots": {
       "state": "active",
@@ -5925,6 +5925,38 @@
       "source": "99ae29308e2581b49092aeea63b998729c383931",
       "name": "Seimy · Reduced duplicate checks for resident graphics pages",
       "note": "Full resident pages skip repeated piece scans after CPU writes settle. The CPU shader diagnostic now identifies the failed operation when reporting nonfinite results. Performance on a physical card still needs measurement."
+    },
+    {
+      "at": "2026-12-30T03:53:22.113Z",
+      "id": "rewind-output",
+      "author": "Hero",
+      "source": "33521208e0e20bdf5993152b1efa2360098e2cef",
+      "name": "Hero · Connected rollback to the offscreen CPU renderer",
+      "note": "Both scripted peers matched the independent 60-frame reference in normal and stressed runs. Stress required a seven-frame rewind with at least six hidden steps. The fixture issues swaps without TV pixels. The real-title path requires a fresh confirmed TV image on both peers. No display or hardware claims."
+    },
+    {
+      "at": "2026-12-30T03:53:22.113Z",
+      "id": "simulated-delay",
+      "author": "Hero",
+      "source": "33521208e0e20bdf5993152b1efa2360098e2cef",
+      "name": "Hero · Compared early and full-tick input at four delays",
+      "note": "Two synthetic clients confirmed their inputs in each test. Full-tick versus early replay totals were 15 vs 1 at zero delay, 105 vs 86 at 40 ms, 187 vs 174 at 80 ms and 234 vs 216 at 120 ms. One run per condition. These are replay counts on this machine, not latency measurements."
+    },
+    {
+      "at": "2026-12-30T03:53:22.113Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "06413b006faa14ec41002064a9efa5cf5af80715",
+      "name": "Seimy · UHD 630 still fell short of 60 FPS in rematch",
+      "note": "Seimy measured 44.94 and 45.77 FPS overall with fixed coverage and one-third resolution. Rematch averaged 45.14 and 39.37 FPS. Both runs issued 380,071 draws with matching end state. In the second, 600 of 601 rematch frames exceeded 16.67 ms. Neither proves a speedup."
+    },
+    {
+      "at": "2026-12-30T03:53:22.113Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "06413b006faa14ec41002064a9efa5cf5af80715",
+      "name": "Seimy · Narrowed the CPU comparison to one draw at frame 13349",
+      "note": "The reciprocal fix restored draw 39. A repeat matched the final state with one difference across 190 comparisons. Draw 205 still differed on an intermediate surface. The report records 103 shader, 2,423 CPU output and 7,567 Vulkan checks. Final screen parity remains open."
     }
   ]
 }
