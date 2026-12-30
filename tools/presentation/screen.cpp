@@ -6,6 +6,7 @@
 #include "../../game/presentation/practice_screen.h"
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 using namespace presentation;
 namespace {
@@ -49,6 +50,15 @@ int main(int count, char** words) {
     SessionSetup setup;
     setup.build = "preview";
     setup.names = {words[4], words[5]};
+    int first = 6;
+    if (first < count && std::string_view(words[first]) == "--rotation") {
+        if (++first == count) return std::fputs("Missing rotation.\n", stderr), 2;
+        const std::string_view mode = words[first++];
+        if (mode == "same") setup.friendlies.rotation = Rotation::Same;
+        else if (mode == "random") setup.friendlies.rotation = Rotation::Random;
+        else if (mode == "round-robin") setup.friendlies.rotation = Rotation::RoundRobin;
+        else if (mode != "off") return std::fputs("Unknown rotation.\n", stderr), 2;
+    }
     if (!menus.open({fighters, content, options, content}, setup)) return std::fputs("The outfit list cannot be used.\n", stderr), 1;
     const std::pair<const char*, uint32_t> buttons[] = {{".", 0}, {"a", os::PAD_A}, {"b", os::PAD_B}, {"x", os::PAD_X}, {"y", os::PAD_Y},
         {"l", os::PAD_L}, {"r", os::PAD_R}, {"left", os::PAD_LEFT}, {"right", os::PAD_RIGHT}, {"up", os::PAD_UP}, {"down", os::PAD_DOWN}, {"plus", os::PAD_PLUS}};
@@ -78,9 +88,9 @@ int main(int count, char** words) {
         frame(pads);
     };
     tap(0, 0);
-    for (int i = 6; i < count; ++i) {
+    for (int i = first; i < count; ++i) {
         const std::string word = words[i];
-        if (i == 6 && word == "practice") {
+        if (i == first && word == "practice") {
             tap(os::PAD_A, 0);
             tap(os::PAD_DOWN, 0);
             begin_practice(driver::Pads{{{os::PadKind::GameCube}, {os::PadKind::Pro}}});
