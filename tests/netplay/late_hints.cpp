@@ -320,6 +320,14 @@ int main() {
             for (bool enabled : {false,true}) retreat_and_recover(slot,policy,enabled);
         single_unit(slot,.11f,0,.01f,0,false);
         single_unit(slot,.12f,0,.01f,0,true);
+        for (int sign : {-1,1}) {
+            single_unit(slot,sign*.18f,0,sign*.01f,0,false);
+            single_unit(slot,sign*.19f,0,sign*.01f,0,true);
+            single_unit(slot,sign*.20f,0,-sign*.01f,0,true);
+            single_unit(slot,sign*.62f,0,sign*.01f,0,true);
+            single_unit(slot,sign*.63f,0,-sign*.01f,0,true);
+            single_unit(slot,sign*.63f,0,sign*.01f,0,false);
+        }
         single_unit(slot,-.13f,0,.01f,0,true);
         single_unit(slot,0,.30f,0,-.01f,true);
         single_unit(slot,0,.66f,0,.01f,true);

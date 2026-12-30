@@ -3,10 +3,32 @@
 #pragma once
 #include "../host/driver_pad.h"
 #include "../host/gc_report.h"
+#include <chrono>
 #include <span>
 
 namespace launcher::io {
 enum class Phase { Early, Revised, Commit };
+
+// Use the absolute 60000/1001 cadence. Only the scripted gesture probe may
+// recover a whole missed window. Its timeout and packet clock never move.
+class InputCadence {
+    using Time = std::chrono::steady_clock::time_point;
+    Time origin;
+    static constexpr auto phase(int tick) {
+        return std::chrono::microseconds(tick * 1001000LL / 60);
+    }
+public:
+    int rebases = 0;
+    explicit InputCadence(Time start) : origin(start) {}
+    Time deadline(int tick) const { return origin + phase(tick + 1); }
+    Time recover(int tick, Time now) {
+        if (now >= deadline(tick)) {
+            origin = now - phase(tick);
+            ++rebases;
+        }
+        return deadline(tick);
+    }
+};
 
 struct InputProvider {
     virtual ~InputProvider() = default;

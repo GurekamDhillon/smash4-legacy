@@ -329,6 +329,14 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                   "early prediction without a received sample")
         if "sample_lead" in game:
             validate_sample_lead(game, script=not gesture)
+        # Older probes predate window recovery. If present, both peers
+        # must report both counters. Fixed-delay links use the owner thread.
+        if "probe_rebases" in game or "probe_worker_polls" in game:
+            check(gesture and type(game.get("probe_rebases")) is int and
+                  0 <= game["probe_rebases"] < 2**31 and
+                  type(game.get("probe_worker_polls")) is int and
+                  game["probe_worker_polls"] == (0 if delay_ms else 2 * (frames - 1)),
+                  "invalid gesture cadence counters")
         if gesture:
             lead = game.get("sample_lead")
             check(lead is not None and lead["gestures"] <= changes, "missing or excessive gesture evidence")
@@ -337,6 +345,8 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                 targets = [frames - stride*i + 1 for i in (3, 2, 1)]
                 check(lead["first_target"] in targets[:4-lead["gestures"]], "unscheduled gesture")
         games.append(game)
+    check(("probe_rebases" in games[0]) == ("probe_rebases" in games[1]),
+          "inconsistent gesture cadence coverage across peers")
     check(("sample_lead" in games[0]) == ("sample_lead" in games[1]),
           "inconsistent sample lead coverage across peers")
     check(("depth7_windows" in games[0]) == ("depth7_windows" in games[1]),

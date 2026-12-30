@@ -37,7 +37,7 @@ Step step(const Pads& pads) {
 }
 
 namespace {
-enum Case { Normal, Disabled, Reordered, Batched, SameCommit, Held, Disconnected, Noise, ClockBack, Late, Toggle, Legacy };
+enum Case { Normal, Disabled, Reordered, Batched, SameCommit, Held, AlreadyHeld, SamePrevious, Disconnected, Noise, ClockBack, Late, Toggle, Legacy };
 struct Probe : launcher::io::InputProvider {
     Case mode;
     int sign;
@@ -47,6 +47,7 @@ struct Probe : launcher::io::InputProvider {
     }
     bool sample(int frame, Phase phase, os::Pad& pad) override {
         pad = {os::PadKind::Pro};
+        if (frame == 0 && mode == AlreadyHeld) pad.buttons = os::PAD_A;
         if (frame == 1) {
             if (phase == Phase::Commit) pad = released();
             else {
@@ -100,7 +101,7 @@ void run(int slot, Case mode, int sign) {
     };
     auto local = wire({os::PadKind::GameCube});
     CHECK(rx.commit(1, local.data()));
-    receive(commit(1, 1000), 1000);
+    receive(commit(1, 1000), mode == SamePrevious ? 7000 : 1000);
     tick();
     CHECK(rx.commit(2, local.data()));
     os::Pad press, turn;
@@ -148,6 +149,22 @@ void run(int slot, Case mode, int sign) {
 }
 }
 int main() {
+    {
+        using namespace std::chrono_literals;
+        const auto start = std::chrono::steady_clock::time_point{} + 1s;
+        launcher::io::InputCadence c(start);
+        CHECK(c.deadline(0) == start + 16683us);
+        CHECK(c.deadline(59) == start + 1001000us);
+        // A short hiccup must not drift the schedule or discard catch-up.
+        CHECK(c.recover(0, start + 16682us) == start + 16683us && !c.rebases);
+        const auto late = start + 3s;
+        CHECK(c.recover(1, late) == late + 16683us && c.rebases == 1);
+        CHECK(c.recover(2, late + 16683us) == late + 33367us && c.rebases == 1);
+        CHECK(c.deadline(60) == late + 1001000us);
+        const auto exact = c.deadline(61);
+        CHECK(c.recover(61, exact) == exact + 16683us && c.rebases == 2);
+        CHECK(c.deadline(120) == exact + 1001000us);
+    }
     for (int size : {16, 60, 240, 241, 3360, 65535}) {
         std::vector<os::Pad> pads(size, os::Pad{os::PadKind::Pro, os::PAD_A, .25f});
         launcher::io::GestureInput input(pads);
@@ -173,7 +190,7 @@ int main() {
     }
     CHECK(!launcher::io::GestureInput({}).valid());
     for (int slot : {0,1}) for (int sign : {-1,1})
-        for (auto mode : {Normal,Disabled,Reordered,Batched,SameCommit,Held,Disconnected,Noise,ClockBack,Late,Toggle,Legacy})
+        for (auto mode : {Normal,Disabled,Reordered,Batched,SameCommit,Held,AlreadyHeld,SamePrevious,Disconnected,Noise,ClockBack,Late,Toggle,Legacy})
             run(slot, mode, sign);
-    std::puts("PASS 48 in-memory sample/commit cases, prediction revisions, confirmed release and rematch reset.");
+    std::puts("PASS 56 in-memory sample/commit cases, prediction revisions, confirmed release and rematch reset.");
 }

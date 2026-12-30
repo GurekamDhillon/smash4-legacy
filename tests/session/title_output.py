@@ -203,6 +203,15 @@ def run(bins, tmp):
             # Poll timing is host-dependent. A zero count is a valid negative,
             # never proof that a changed hint beat its final commit.
             leads = [r["games"][0]["sample_lead"]["gestures"] for r in changing]
+            check(all(type(r["games"][0].get("probe_rebases")) is int and
+                      r["games"][0]["probe_rebases"] >= 0 for r in changing),
+                  "missing gesture cadence report")
+            check(all(r["games"][0].get("probe_worker_polls") == 2 * (FRAMES - 1)
+                      for r in changing), "incorrect receiver poll count")
+            check(all("probe_worker_polls" not in r["games"][0] and
+                      "probe_rebases" not in r["games"][0]
+                      for r in [*overlapped, *result["baseline"]]),
+                  "ordinary input timing must stay independent of the probe")
             print("PASS provisional changes preserved confirmed output, gestures", leads,
                   "gameplay_accepted=0")
     early_pair = None

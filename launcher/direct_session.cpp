@@ -351,6 +351,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
         const auto timeout = start + 30s + std::chrono::milliseconds(100 * frames);
         auto next = start;
         int ticks = 0;
+        io::InputCadence cadence(start);
         uint64_t serial = 0;
         auto stamp = [&] {
             return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
@@ -360,12 +361,25 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             // Provisional traffic is optional. Loss cannot block a real commit.
             return result != host::subframe::Result::Invalid && result != host::subframe::Result::Stale;
         };
+#ifdef S4_DIRECT_TITLE
+        uint64_t worker_polls = 0;
+#endif
         auto report = [&](int target, bool revised) {
+#ifdef S4_DIRECT_TITLE
+            // Driver exchange snapshots input before simulation. Let the
+            // existing worker service the receiver once per read while a
+            // slow advance would otherwise batch the peer's revisions.
+            // Only loopback with the ordinary link, never a custom queue.
+            if (gesture_probe && overlap_input && !stress && !delay_ms) {
+                session.tick();
+                ++worker_polls;
+            }
+#endif
             os::Pad pad{};
             return sampler.poll(target, revised ? io::Phase::Revised : io::Phase::Early, pad) &&
                    submit_hint(pad);
         };
-        // A worker may touch only the device event path during advance().
+        // The worker may touch the device event path and the locked session only.
         // Its destructor joins before report, sampler or match can go away.
         host::EarlyCapture capture_worker;
         if (overlap_input && !capture_worker.start(report))
@@ -390,7 +404,12 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
             if (overlap_input && xinput_port >= 0 && !commit && n > 0 && n < frames &&
                 (!sampler.refresh_stalled(n, pad) || !submit_hint(pad)))
                 return fail(6, "Could not refresh a stalled controller sample.");
-            const auto deadline = start + std::chrono::microseconds((ticks + 1) * 1001000LL / 60);
+            auto deadline = cadence.deadline(ticks);
+#ifdef S4_DIRECT_TITLE
+            // A loading spike can put both reads behind us before arm().
+            // Rebase the diagnostic only after the whole window was missed.
+            if (gesture_probe) deadline = cadence.recover(ticks, Clock::now());
+#endif
             // Hand the sampler and serial to the worker only after latch.
             // The device buffers hints while the prediction window is full.
             if (overlap_input && commit && n + 1 < frames &&
@@ -522,7 +541,10 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
               << ",\"revisions\":" << sampler.revisions << ",\"revised_changes\":" << sampler.revised_changes
               << ",\"final_changes\":" << sampler.final_changes
 #ifdef S4_DIRECT_TITLE
-              << ",\"gesture_probe\":" << (gesture_probe ? "true" : "false")
+              << ",\"gesture_probe\":" << (gesture_probe ? "true" : "false");
+        if (gesture_probe) reply << ",\"probe_rebases\":" << cadence.rebases
+                                 << ",\"probe_worker_polls\":" << worker_polls;
+        reply
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
               << ",\"early_inputs\":" << (full_ticks ? "false" : "true")
               << ",\"delay_ms\":" << delay_ms << ",\"delayed_queued\":" << delay.queued()
