@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T04:16:59.468Z",
+  "updated": "2026-12-30T04:26:00.097Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2419,6 +2419,14 @@
       "proof": "tests/release/platform_fixture.py",
       "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit.",
       "milestone": "fixture"
+    },
+    "clean-install": {
+      "state": "active",
+      "milestone": "fixture",
+      "at": "2026-12-30T04:26:00.097Z",
+      "revision": "70155735ec891bc30bd844f2e8628733128ee597",
+      "note": "Twelve command-line startup checks distinguished missing game data from an extracted US installation without a native build. Six settings, save and report files survived the update byte for byte. Changing Vanilla settings left Legacy intact. These profiles use test saves. First native launch, an actual match and real save compatibility remain open.",
+      "proof": "tests/release/profile_upgrade.py"
     }
   },
   "events": [
@@ -6013,6 +6021,22 @@
       "source": "38661551e7c9cd6e8e3c34de43de8a3a2ba9bff7",
       "name": "Hero · Forwarded last-moment changes to slide direction",
       "note": "A new downward dodge now forwards even a one-unit stick change across center. All 456 scripted cases passed for takeoff and airborne dodges, including late duplicates at the receiving transport. Once the button committed, center noise stayed quiet. Physical pads, live contacts and wide-area play are still open."
+    },
+    {
+      "at": "2026-12-30T04:26:00.097Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "70155735ec891bc30bd844f2e8628733128ee597",
+      "name": "Hero · Rehearsed a clean launcher installation and a two-profile upgrade",
+      "note": "Twelve command-line startup checks distinguished missing game data from an extracted US installation without a native build. Six settings, save and report files survived the update byte for byte. Changing Vanilla settings left Legacy intact. These profiles use test saves. First native launch, an actual match and real save compatibility remain open."
+    },
+    {
+      "at": "2026-12-30T04:26:00.097Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Prepared a replay speed comparison for a frequently used loop",
+      "note": "Using the historical PR 122 build as the control, a private source comparison checked 256 cases over 1,152 iterations including 144 fallbacks. It caught a deliberately incorrect index. Floating-point arithmetic, native behavior and timing still require measurement. The portable default is unchanged."
     }
   ]
 }
