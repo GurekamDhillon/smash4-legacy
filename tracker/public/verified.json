@@ -6799,7 +6799,7 @@
       "id": "main-menu",
       "author": "Hero",
       "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
-      "name": "Hero · Checked menu focus and layers both controller slots",
+      "name": "Hero · Checked menu focus and layers from both controller slots",
       "note": "1,460 new host checks drove simulated inputs from both controller slots through the title and main menu. Cursor, button bounds, selected hints, competition restrictions, conflicting input and return were checked against the presentation draw list. Original and revised Cemu captures still needed."
     }
   ]
