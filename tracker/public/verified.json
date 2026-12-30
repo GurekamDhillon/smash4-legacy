@@ -6034,9 +6034,9 @@
       "at": "2026-12-30T04:26:00.097Z",
       "id": "rollback-budget",
       "author": "Hero",
-      "source": "70155735ec891bc30bd844f2e8628733128ee597",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "name": "Hero · Prepared a replay speed comparison for a frequently used loop",
-      "note": "The private source comparison checked 256 cases over 1,152 iterations including 144 fallbacks. It caught a deliberately incorrect index. Floating-point arithmetic, native behavior and timing still require measurement. The portable default is unchanged."
+      "note": "Using the historical PR 122 build as the control, a private source comparison checked 256 cases over 1,152 iterations including 144 fallbacks. It caught a deliberately incorrect index. Floating-point arithmetic, native behavior and timing still require measurement. The portable default is unchanged."
     }
   ]
 }
