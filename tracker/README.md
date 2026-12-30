@@ -1,5 +1,12 @@
 # Smash 4 Legacy tracker
 
+The overview separates the weighted team estimate, integration coverage and passed checks.
+Coverage counts each passed check or active check at the integration or partial milestone once.
+Open work has one next action per check. Build and connect comes first, blockers stay visible,
+then validation and sign-off follow. A simulated result can still require live implementation.
+Use [build work](https://smash4-legacy.pages.dev/#tests?work=build) or filter by lead with
+`&lead=Hero` or `&lead=Seimy`. Queue order never changes weights, evidence or approval rules.
+
 [Public progress](https://smash4-legacy.pages.dev/) · [Major blockers](https://smash4-legacy.pages.dev/#blockers) · [DI lab](https://smash4-legacy.pages.dev/#defense) · [Test list](https://smash4-legacy.pages.dev/#tests)
 
 Use a current Node.js with npm. From this folder run `npm install`, `npm run build` and `npm test`. The build bundles Three.js and copies its license. The animated track loads near the viewport. Reduced motion and machines without WebGL get keyboard-accessible checkpoint links. A manual pause persists across visits.

@@ -602,6 +602,15 @@ class FastBuild(unittest.TestCase):
             expected = dict(cfg, S4_BOOT_BUILD="OFF", S4_CHECK_RETURNS="OFF")
             write(dest, expected)
             self.assertEqual(card_check.optimized(source, fast), dest)
+            for folder, normal in ((source, cfg), (dest, expected)):
+                with self.subTest(heap_cache=folder):
+                    write(folder, dict(normal, S4_LOCAL_HEAP_TAIL="ON"))
+                    with self.assertRaisesRegex(SystemExit, "S4_LOCAL_HEAP_TAIL"):
+                        card_check.optimized(source, fast)
+                    with self.assertRaisesRegex(SystemExit, "S4_LOCAL_HEAP_TAIL"):
+                        card_check.build(folder, parent / "card-src")
+                    write(folder, dict(normal, S4_LOCAL_HEAP_TAIL="OFF"))
+                    self.assertEqual(card_check.optimized(source, fast), dest)
             for key in expected:
                 with self.subTest(key):
                     write(dest, dict(expected, **{key: "different"}))
@@ -613,6 +622,7 @@ class FastBuild(unittest.TestCase):
             run.assert_not_called()
 
             def configure(command, **kwargs):
+                self.assertIn("-DS4_LOCAL_HEAP_TAIL=OFF", command)
                 self.assertIn("-DS4_CHECK_RETURNS=OFF", command)
                 self.assertIn("-DS4_BOOT_BUILD=OFF", command)
                 write(Path(command[command.index("-B")+1]), expected)

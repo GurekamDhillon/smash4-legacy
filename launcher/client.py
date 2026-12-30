@@ -251,6 +251,10 @@ class Profile:
         elif Path(game).suffix.lower() != ".wua":
             raise Unavailable("Choose an extracted title folder or WUA.")
         target = native / "build/game" / ("headless" + EXT)
+        # --full-route-build --peer-deps puts the same offline runner under
+        # driver/. Keep the standalone target authoritative when present.
+        if not target.exists() and not target.is_symlink():
+            target = native / "build/peers/driver" / target.name
         image = native / "generated/image.bin"
         if not target.is_file() or not image.is_file():
             raise Unavailable("Build the native startup target with tools/build_game.py first.")

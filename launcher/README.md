@@ -20,6 +20,36 @@ saved settings. Switching profiles reloads the last saved values.
 cmake --build build/session --target session_trial headless s4_direct s4_direct_session s4_session_io_test --parallel 1
 ```
 
+## Local startup and renderer checks
+
+From the repository root, use the same complete US title for the build and
+each check. Replace `<game>` with a WUA or the parent of the extracted base
+and v304 update. The first command builds the standalone runner. The next
+two check 60 frames of startup with separate saves.
+
+```text
+python tools/build_game.py --folder private/full --game "<game>" --build-only
+python -m launcher.client --profile legacy --boot-check "<game>"
+python -m launcher.client --profile vanilla --boot-check "<game>"
+```
+
+The launcher prefers `private/full/build/game/headless` (with `.exe` on Windows).
+If absent, it accepts `private/full/build/peers/driver/headless` from
+`--full-route-build --peer-deps`. Both use `private/full/generated/image.bin`.
+After a startup failure, inspect the selected build before retrying.
+
+For a scripted renderer check, run `python tools/card_check.py private/full "<game>"`.
+For interactive play, run `python tools/play.py private/full "<game>"` yourself.
+Both scripts require the standalone build and also accept a text file with
+the game path on its first line, relative to the working directory.
+On Windows use an x64 Visual Studio developer shell. Optional `--fast`
+builds optimized objects separately in `private/fast`.
+
+Reserve `S4_LOCAL_HEAP_TAIL=ON` for isolated replay experiments.
+Managed builds reset this option to OFF in the selected build directory.
+The renderer scripts reject an enabled source or optimized cache. Preserve
+experimental builds separately before rebuilding in the normal location.
+
 ## Check local Vanilla files for 4Glory
 
 Run this offline check with the parent of the extracted USA title folders.

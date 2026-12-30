@@ -2,6 +2,9 @@
 
     python tools/card_check.py private/complete "<your .wua>"
 
+An extracted US base and update v304 parent folder also works. A text file
+may name either input on its first line, relative to the current directory.
+
 Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. Brings it up to date,
 plays GamePad-Pro.txt once and lists what was drawn, what was left out and why. Pictures and logs stay in private/card-check-*. The game itself must play exactly as before: give an
 earlier frames.txt with --before to check that.
@@ -252,13 +255,36 @@ def text(path):
     return data.decode("utf-16" if data[:2] == b"\xff\xfe" else "utf8", errors="replace")
 
 
+def game_path(parser, game):
+    """Resolve before the driver switches working directories."""
+    if game is None:
+        parser.error("choose a .wua or an extracted US title parent")
+    try:
+        if game.suffix.lower() == ".txt" and game.is_file():
+            lines = text(game).splitlines()
+            name = lines[0].strip().lstrip("\ufeff").strip() if lines else ""
+            if not name:
+                parser.error("the first line must name a .wua or extracted US title parent")
+            game = Path(name)
+        if game.is_dir():
+            from base_readiness import guidance, inspect
+            report = inspect(game)
+            if report["route"] != "layout_candidate":
+                parser.error(guidance(report))
+        elif game.suffix.lower() != ".wua" or not game.is_file():
+            parser.error("the .wua or extracted US title parent was not found")
+        return game.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        parser.error("cannot read the selected game path")
+
+
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 
 
 def configuration(folder):
     """Read the toolchain and settings that determine the Release build."""
     keys = {"CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "S4_GENERATED",
-            "S4_REVISION", "S4_SOURCE_SLOTS", "S4_BOOT_BUILD", "S4_CHECK_RETURNS",
+            "S4_REVISION", "S4_SOURCE_SLOTS", "S4_BOOT_BUILD", "S4_CHECK_RETURNS", "S4_LOCAL_HEAP_TAIL",
             "CMAKE_HOME_DIRECTORY", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE", "CMAKE_CACHEFILE_DIR"}
     keys.update(f"CMAKE_{kind}_FLAGS{suffix}" for kind in ("C", "CXX", "EXE_LINKER") for suffix in ("", "_RELEASE"))
     values = {}
@@ -272,6 +298,10 @@ def configuration(folder):
             if found[1] in values:
                 sys.exit(f"Duplicate CMake setting {found[1]}")
             values[found[1]] = found[2]
+    # Caches created before the local heap experiment lack this option.
+    # Never reuse an opted-in build or carry the experiment into --fast.
+    if values.setdefault("S4_LOCAL_HEAP_TAIL", "OFF") != "OFF":
+        sys.exit("S4_LOCAL_HEAP_TAIL must be OFF. Preserve the experimental build and use a clean cache.")
     if values.keys() != keys or any(not v for k, v in values.items() if "_FLAGS" not in k):
         sys.exit("Incomplete CMake build identity")
     if (values["CMAKE_BUILD_TYPE"] != "Release" or values["CMAKE_GENERATOR"] != "Ninja"
@@ -676,11 +706,7 @@ def main():
     if not args.fixture:
         if not work.is_relative_to(private):
             parser.error("the build folder must be inside private/")
-        game = args.game.resolve() if args.game else None
-        if game and game.suffix.lower() == ".txt" and game.is_file():
-            game = Path(text(game).splitlines()[0].strip().lstrip("\ufeff"))
-        if not game or game.suffix.lower() != ".wua" or not game.is_file():
-            parser.error("the .wua was not found")
+        game = game_path(parser, args.game)
     if args.same_light_as and not evidence.read_windows(args.same_light_as):
         parser.error("--same-light-as needs the folder of a run with windows: it has no usable windows.txt")
     if not (folder / "build.ninja").is_file() or not image.is_file():

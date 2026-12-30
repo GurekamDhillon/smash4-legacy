@@ -142,6 +142,34 @@ class LauncherTests(unittest.TestCase):
                 self.assertFalse(profile.directory.exists())
         run.assert_not_called()
 
+    @patch.object(client, "run", side_effect=Unavailable("stopped before launch"))
+    def test_peer_build_fallback_and_standalone_priority(self, run):
+        name = "headless" + client.EXT
+        game = self.store / "sample.wua"
+        image = self.store / "generated/image.bin"
+        standalone = self.store / "build/game" / name
+        peer = self.store / "build/peers/driver" / name
+        for path in (peer, image):
+            path.parent.mkdir(parents=True)
+            path.touch()
+        game.touch()
+        for expected in (peer, standalone):
+            if expected == standalone:
+                standalone.parent.mkdir(parents=True)
+                standalone.touch()
+            for profile in (self.stock, self.legacy):
+                with self.assertRaisesRegex(Unavailable, "stopped before launch"):
+                    profile.boot(game, self.store)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[0], expected.resolve())
+                self.assertEqual(cmd[cmd.index("--image")+1], image.resolve())
+                self.assertEqual(cmd[cmd.index("--profile")+1], profile.mode)
+        image.unlink()
+        run.reset_mock()
+        with self.assertRaisesRegex(Unavailable, "Build the native startup"):
+            self.stock.boot(game, self.store)
+        run.assert_not_called()
+
     def test_native_saves_and_no_overlays(self):
         target = self.store / "build/game" / ("headless" + client.EXT)
         target.parent.mkdir(parents=True)
