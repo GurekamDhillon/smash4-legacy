@@ -139,9 +139,9 @@ class ReplayAudit(Folder):
             for screen in ("tv", "gamepad"):
                 picture(self.at / root / "pictures" / f"2-{screen}.bmp")
 
-    def compare(self):
+    def compare(self, window=None):
         with contextlib.redirect_stdout(io.StringIO()):
-            return audit_replay.audit(self.at / "one", self.at / "two", [2])
+            return audit_replay.audit(self.at / "one", self.at / "two", [2], window)
 
     def test_separate_rgb_and_state(self):
         self.assertEqual(self.compare(), 0)
@@ -160,9 +160,32 @@ class ReplayAudit(Folder):
         with self.assertRaisesRegex(ValueError, "missing"):
             self.compare()
 
+    def test_binary_identity_and_exit(self):
+        binary = self.at / "program"
+        binary.write_bytes(b"abc")
+        digest = card_check.executable_digest(binary)
+        self.assertEqual(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        for side in ("one", "two"):
+            self.file(side + "/executable.sha256", digest)
+            self.file(side + "/exit-code.txt", "0")
+        self.assertEqual(self.compare(), 0)
+        self.file("two/exit-code.txt", "1")
+        with self.assertRaisesRegex(ValueError, "exit"):
+            self.compare()
+        self.file("two/exit-code.txt", "0")
+        self.file("two/executable.sha256", "0" * 64)
+        with self.assertRaisesRegex(ValueError, "fingerprints"):
+            self.compare()
+        (self.at / "two/executable.sha256").unlink()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.compare()
+
     def test_same_suffix_does_not_prove_boot(self):
         for side in ("one", "two"):
             self.file(side + "/frames.txt", log(3, first=1, header=self.header))
+        self.assertEqual(self.compare((1, 2)), 0)
+        with self.assertRaises(ValueError):
+            self.compare((1, 3))
         with self.assertRaises(ValueError):
             self.compare()
 

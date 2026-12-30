@@ -85,3 +85,32 @@ The largest channel delta across all samples was eight. No surface ID
 was recorded. These sparse runs do not demonstrate continuous Vulkan
 output, Cemu parity or sustained frame rate. Next capture the surface
 history around 13250-13430 before assigning the difference to a shader.
+
+### Continuous rematch follow-up
+
+Two new independent headless runs used the same local fast executable,
+the input script above, no saves, tick zero, third-size rendering, wide
+blending, scene clears off and a warm cache. Both exited successfully.
+The executable still reports the generated build revision cd69310.
+The recorded revision does not identify subsequent renderer rebuilds.
+Future card_check runs record a private executable SHA-256 and exit
+code. The audit rejects partial, inconsistent or failed process records.
+The direct launches here predate those records.
+
+Both simulated from boot to 14600, warmed up drawing from 13190,
+and logged every state from 13250 through 14600. All 1351 states
+agreed with each other and the corresponding historical rows.
+Each run executed 406503/406503 draws with zero reported approximations.
+All 28 requested pictures per run were nonblank. Capturing and hashing
+perturb timings, so these runs give no FPS verdict.
+
+```text
+python -B tools/audit_replay.py RUN_A RUN_B --window 13250 14600 --samples 13250 13300 13350 13400 13430 13460 13540 13650 13775 13955 14065 14175 14400 14600
+```
+
+Exit 2. RGB differed in 22/28 pairs. Both outputs matched at 13350
+and differed at 13400 (TV max channel delta 5, GamePad 3). The
+largest changed area was 0.064403% on GamePad at 13430. The largest
+channel delta was 69 on TV at 13540. Instrument 13351-13400 for
+surface identity and compare strict rendering before attributing the
+cause. The two experiments differ in sampling and build settings.

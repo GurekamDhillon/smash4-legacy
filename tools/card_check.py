@@ -73,6 +73,7 @@ instead of 512 KiB, in a private copy of scheduler.cpp. The normal program keeps
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -341,6 +342,15 @@ def build(folder, out, jobs=2, target="headless"):
     if code:
         sys.exit("the build failed. The end of its log:\n" + "\n".join(text(out / "build-log.txt").splitlines()[-15:]))
     return folder / (target + "-card" + end)
+
+
+def executable_digest(program):
+    # CMake can retain the original generated-code revision after a runtime rebuild.
+    digest = hashlib.sha256()
+    with Path(program).open("rb") as binary:
+        for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def span(value):
@@ -717,11 +727,13 @@ def main():
         print("Diagnostic only. Signed scene history is being cleared.")
     if not args.fixture:
         command += ["--game", str(game)]
+    (out / "executable.sha256").write_text(executable_digest(program) + "\n", encoding="ascii")
     print(f"Playing {args.frames} frames in the background. Results: {out.name}", flush=True)
     started = time.monotonic()
     with (out / "console.txt").open("wb") as log:
         code = subprocess.run(command, cwd=out, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=QUIET, env=environment).returncode
     seconds = time.monotonic() - started
+    (out / "exit-code.txt").write_text(str(code) + "\n", encoding="ascii")
     console = text(out / "console.txt").splitlines()
     for line in console:
         if line.startswith(("drawing on", "COMPILED BEFORE:", "PICTURE", "DIFFER", "  texture ", "SCENE CLEARS ")):
