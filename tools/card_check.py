@@ -668,7 +668,8 @@ def arguments(argv=None):
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES},{AT_THE_END}" if args.rematch_result
                          else f"{STAGE_SAMPLES},{MATCH_SAMPLES},{REMATCH_SAMPLES}" if args.rematch else MATCH_SAMPLES if args.timed_match else SHOWN)
     known = [ROOT / "tools/native-preview" / name for name in ("GamePad-Pro.txt", "control-no-first-plus.txt")]
-    args.script_is_known = not args.script or any(args.script.is_file() and args.script.read_bytes() == k.read_bytes() for k in known)
+    args.script_is_known = not args.script or any(k.is_file() and args.script.is_file() and
+                                                  args.script.read_bytes() == k.read_bytes() for k in known)
     if args.third_scene and args.where == "cpu":
         parser.error("--third-scene requires Vulkan")
     if args.half_scene and args.where == "cpu":
@@ -707,6 +708,13 @@ def main():
         if not work.is_relative_to(private):
             parser.error("the build folder must be inside private/")
         game = game_path(parser, args.game)
+    script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
+    if not script.is_file():
+        if args.script:
+            parser.error("the input file provided with --script was not found")
+        if args.timed_match or args.rematch_short_untried:
+            parser.error("this route needs tools/native-preview/GamePad-Pro.txt from the development checkout")
+        parser.error("no bundled replay in this installation. Provide --script with your local input file")
     if args.same_light_as and not evidence.read_windows(args.same_light_as):
         parser.error("--same-light-as needs the folder of a run with windows: it has no usable windows.txt")
     if not (folder / "build.ninja").is_file() or not image.is_file():
@@ -719,7 +727,6 @@ def main():
     else:
         program = build(folder, work / "card-src", args.jobs)
     out = Path(tempfile.mkdtemp(prefix="card-check-", dir=private))
-    script = args.script or ROOT / "tools/native-preview/GamePad-Pro.txt"
     if args.timed_match:                                   # --light-check has those of --rematch-result, however early it ends
         script = out / "extended.txt"
         script.write_text(timed_inputs(args.rematch, args.rematch_result or args.light_check), encoding="utf8")

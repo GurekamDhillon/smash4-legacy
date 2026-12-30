@@ -5,6 +5,30 @@ the generated synthetic guest. Keep the plan, scripts, captures and results
 in an ignored private directory. A passing comparison cannot grant approval
 or establish move inventory completeness independently of its input plan.
 
+## Attack timing, geometry and corrected hits
+
+From the checkout root, use local base and update folders plus the independent
+reference directory containing reports/source-ticks.json. Keep the inputs private.
+
+```text
+clang++ -std=c++20 -O1 -ffp-contract=off -I runtime/ppc tests/game/attack_stream.cpp -o private/stream.exe
+python -B tests/game/attack_stream.py --game BASE --update UPDATE --reference REFERENCE --runner private/stream.exe
+python -B tests/game/fixed_host.py --compiler clang++
+```
+
+The stream check replays resolved single-path commands, including replacements
+and selective removals. At each tick it compares active slots and 30 synthetic
+overlap probes per volume against an independent distance calculation. The
+host adapter replays the first eligible integer-damage hit on either seat with
+changed contact across seven ticks. Damage reactions use a supplied knockback.
+Bone translations, spherical hurt volumes and contact eligibility are scripted.
+Recovery, first actionable frames, dynamic script branches, live bone poses and
+actual hurtbox contacts need separate game captures.
+
+The fixed-contact peer check compares the production input path and resimulation
+with a direct run and a scalar reference. Its guest clock, contact and movement
+integration are scripted. Neither test measures real-match speed.
+
 ## Recheck both seats against the roster trace
 
 After exporting the CSV with `roster_trace.py`, run the scalar reference

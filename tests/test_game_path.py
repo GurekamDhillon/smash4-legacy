@@ -66,6 +66,31 @@ class GamePath(unittest.TestCase):
             self.assertIn("0005000010144F00", err.getvalue())
             self.assertNotIn(str(self.root), err.getvalue())
 
+    def test_source_archive_without_preview_controls(self):
+        folder = self.work / "build/game"
+        folder.mkdir(parents=True)
+        (folder / "build.ninja").touch()
+        image = self.work / "generated/image.bin"
+        image.parent.mkdir()
+        image.touch()
+        base = ["test", str(self.work), str(self.wua)]
+        local = self.temp / "custom inputs.txt"
+        with patch.object(card_check, "ROOT", self.temp), patch.object(Path, "cwd", return_value=self.temp), \
+                patch.object(card_check, "build", side_effect=InterruptedError) as build:
+            for options, message in (([], "no bundled replay"), (["--timed-match"], "GamePad-Pro.txt"),
+                                     (["--script", str(local)], "was not found")):
+                error = io.StringIO()
+                with patch.object(sys, "argv", base + options), redirect_stderr(error), self.assertRaises(SystemExit):
+                    card_check.main()
+                self.assertIn(message, error.getvalue())
+                build.assert_not_called()
+            local.write_text("s4 input script 1\n0 1 gamecube none 0 0 0 0 0 0\n")
+            options = base + ["--script", str(local)]
+            self.assertFalse(card_check.arguments(options[1:])[1].script_is_known)
+            with patch.object(sys, "argv", options), self.assertRaises(InterruptedError):
+                card_check.main()
+            build.assert_called_once()
+
     def test_both_commands_receive_absolute_game_path(self):
         title(self.root / "base", "base", 16)
         title(self.root / "update", "update", 304)
