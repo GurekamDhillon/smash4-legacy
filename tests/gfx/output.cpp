@@ -282,6 +282,31 @@ void one_texel() {
   Stage s;
   for (uint32_t i = 0; i < 64; ++i) wr32(PAPER + i * 4, ppc::swapped(R));
   sampling(PAPER, 0x1A, 2); textured_full(s); s.expect(R, R, "a texture of one color");
+  // Unrelated writes on the same page must not hide a subsequent texel
+  // write. Keep all three draws before the next swap.
+  auto probe = [&](uint32_t color, unsigned expected) {
+    for (uint32_t i = 0; i < 2; ++i) {
+      wr32(PAPER + 512 + i * 4, color + i);
+      textured_full(s);
+    }
+    wr32(PAPER + 5 * 4, ppc::swapped(color));
+    textured_full(s);
+    unsigned green = 0;
+    const auto* pixels = s.screen();
+    if (pixels) for (auto x : *pixels) green += same(x, ppc::swapped(G));
+    check(pixels && green == expected, "unannounced small texture change after two same-page writes");
+  };
+  state::forget();
+  state::save(13);
+  const auto red = s.bridge.moment();
+  probe(G, 1);
+  check(state::load(13), "restore before unannounced texture change");
+  s.bridge.back_to(red);
+  textured_full(s);
+  s.expect(R, R, "restored small texture is red on the first draw");
+  state::forget();
+  probe(G, 1);
+  probe(R, 0);
   for (const uint32_t at : {0u, 5u, 18u, 40u, 63u}) {
     wr32(PAPER + at * 4, ppc::swapped(G)); call("GX2Invalidate", {0x42, PAPER, 256}); textured_full(s);
     unsigned green = 0;
@@ -2864,8 +2889,15 @@ void accounts() {
     auto pad = [] { call("GX2CopyColorBufferToScanBuffer", {COLOR, 4}); };
     auto end = [&] { watch.after(f++, s.bridge, card, {}); };
     s.full(RED); tv(); pad(); s.bridge.submit(swap, 1); end();        // 0: both
+    const auto* tv_source = s.bridge.surfaces().screen_source(1);
+    const auto* pad_source = s.bridge.surfaces().screen_source(4);
+    check(tv_source && pad_source && tv_source->base() == IMAGE && *tv_source == *pad_source,
+          "both screen sources survive readback");
+    check(!s.bridge.surfaces().screen_source(2), "unknown screen has no source");
     end();                                                            // 1: the game shows nothing new
     tv(); s.bridge.submit(swap, 1); end();                            // 2: the same picture, and only for the TV
+    check(s.bridge.surfaces().screen_source(1) && !s.bridge.surfaces().screen_source(4),
+          "a TV-only swap drops the previous GamePad source");
     s.full(GREEN); tv(); s.bridge.submit(swap, 1); s.full(BLUE); tv(); pad(); s.bridge.submit(swap, 1); end();   // 3: two, one is lost
     s.bridge.submit(swap, 1); end();                                  // 4: a swap without a picture
     s.full({0, 0, 0, 1}); tv(); pad(); s.bridge.submit(swap, 1); end();                                         // 5: black

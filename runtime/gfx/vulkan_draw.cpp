@@ -2132,13 +2132,17 @@ private:
     struct Quiet { VulkanDraw& v; ~Quiet() { if (v.chip) v.chip->reason = nullptr; } } quiet{*this};
     auto& known = known_[name];
     known.used = frame_;
-    if (known.sure && known.frame != frame_) {
-      const unsigned which = frame_ & 15;
+    // A single 256-byte tile fits entirely in part zero. The other 15
+    // checks read nothing, and a guest store can happen between two draws
+    // without an invalidate or a swap. Check that tile on every reuse.
+    const bool one_tile = known.count == 1 && known.bytes[0] <= 256;
+    if (known.sure && (one_tile || known.frame != frame_)) {
+      const unsigned which = one_tile ? 0 : frame_ & 15;
       uint64_t part = which;
       for (unsigned m = 0; m < s.count_; ++m) {
         if (!s.fetch(m, memory)) return fail(s.fault);
         part = part_of(part, s.levels_[m].bytes, known.bytes[m], which);
-        count_.looked += known.bytes[m] / 16;
+        count_.looked += one_tile ? known.bytes[m] : known.bytes[m] / 16;
       }
       known.sure = part == known.parts[which];
       known.frame = frame_;

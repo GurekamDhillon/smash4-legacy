@@ -95,6 +95,12 @@ public:
     const auto& row = watch_.rows().at(frame);
     for (const uint32_t screen : {1u, 4u}) {
       const auto* image = bridge_->presented(screen);
+      if (image && std::getenv("S4_TRACE_SCANOUT")) {
+        if (const auto* src = bridge_->surfaces().screen_source(screen))
+          std::fprintf(stderr, "SCANOUT %llu %s source=%08x pitch=%u rows=%u mode=%u format=%x\n",
+                       (unsigned long long)frame, screen == 1 ? "TV" : "GamePad",
+                       src->base(), src->pitch, src->rows, src->mode, src->format);
+      }
       const bool fresh = row.screen[screen == 4].state != RunWatch::Old;
       const std::string name = "pictures/" + std::to_string(frame) + (screen == 1 ? "-tv.bmp" : "-gamepad.bmp");
       size_t lit = 0;

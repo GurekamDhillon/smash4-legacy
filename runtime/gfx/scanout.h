@@ -320,6 +320,13 @@ public:
     }
     return out.image.rgba.empty() ? nullptr : &out.image;
   }
+  // Capture the guest source when submitted. Reading the snapshot back can
+  // release its card handle, and the guest can already have reused the target.
+  const Surface* screen_source(uint32_t target) const {
+    if (!valid_ || (target != 1 && target != 4)) return nullptr;
+    const auto& shown = front_[target == 4];
+    return shown.card || !shown.image.rgba.empty() ? &shown.source : nullptr;
+  }
   // The finished picture as the card has it, for Card::present. 0: there is none, or not on the card.
   uint64_t on_card(uint32_t target) const { return valid_ && (target == 1 || target == 4) ? front_[target == 4].card : 0; }
   uint64_t swaps() const { return swaps_; }
@@ -483,7 +490,7 @@ private:
     for (auto& d : depths_) d.other |= d.address && d.address == address;
   }
   static constexpr size_t colors = color_surfaces, depths = depth_surfaces;
-  struct Shown { Image image; uint64_t card = 0; };                    // card: it is still there, under this number
+  struct Shown { Image image; uint64_t card = 0; Surface source{}; };                    // card: it is still there, under this number
   std::array<Color, colors> colors_{};
   std::array<Depth, depths> depths_{};
   std::array<Stream, 4> streams_{};
@@ -1122,6 +1129,7 @@ private:
     // before the next swap. Never return row or tile padding as pixels.
     auto& shown = pending_[target == 4];
     forget(shown);
+    shown.source = s;
     auto& out = shown.image;
     out.width = w[1]; out.height = w[2];
     if (auto* c = held(s)) { carried_ += c->other; c->lasting |= c->frame != swaps_; if (!whole(*c, w[1], w[2])) return false; }
