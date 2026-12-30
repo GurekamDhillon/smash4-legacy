@@ -183,3 +183,60 @@ the comparator threshold. Earlier omissions can affect this target.
 The figure does not describe the final screen. CPU and Vulkan parity
 is still open. CPU output checks passed 2419/2419 with the experiment,
 Vulkan passed 7563/7563 enabled and 7560/7560 disabled.
+
+## Review request for repeat-match on 13e6a35
+
+Two independent headless processes used the same optimized Windows x64
+binary, unchanged private USA base and update, no save folder, tick zero,
+GamePad on slot 1 and Pro on slot 2. Both reported release revision
+13e6a35022503c5a43ed43a79e907292e051f047, exited with code zero
+and logged zero missing system functions. The private executable
+fingerprints matched. The recomputed input ID matched both headers.
+
+All 14601 consecutive rows (0-14600 inclusive) agreed on picture count,
+memory, threads, drawing and audio. The complete logs were byte-identical.
+There was no first simulation mismatch. Both runs requested 14320
+pictures. The route covers boot, combat, time, results, reselection
+and rematch. This supersedes the shorter interval for review.
+Both runs used third-size rendering with wide blending, no scene
+clears, default alpha coverage and sparse graphics. Each issued
+10656/10656 draws. All 32 image pairs were nonblank. Eight pairs
+differed in RGB, first at 13430. The strict audit returned 2 for the
+images after verifying the entire state sequence.
+
+```text
+python -B tools/audit_replay.py RUN_A RUN_B --strict --samples 2490 2940 3050 3700 5500 8500 10580 11480 11800 12600 12980 13351 13430 13540 13763 14600
+```
+
+### Extended fixed-coverage runs
+
+A separate pair with the experimental coverage implementation in
+be472da drew continuously from 13250 to 14600 after 60 warm-up frames.
+It executed 406503/406503 draws per run. The strict audit returned 0.
+All 1351 state rows and 42 sampled nonblank RGB pairs matched.
+This verifies consistency between runs on this machine. The CPU
+intermediate target discrepancy, Cemu comparison and physical
+presentation remain open. The default renderer and tracker rules
+are unchanged.
+
+```text
+python -B tools/audit_replay.py RUN_A RUN_B --strict --window 13250 14600 --samples 13350 13351 13356 13361 13366 13371 13376 13381 13386 13391 13396 13400 13430 13540 13650 13775 13955 14065 14175 14400 14600
+```
+
+### Follow-up frame times
+
+Same executable and input route in all three sequential runs. Warm
+pipeline file, no pictures requested, third-size rendering, 60 frames
+of warm-up per window, no scene clears. Each final state at 13763
+matched the reference. The table uses frames 2673-3190, 5400-6000 and
+13163-13763. Late means more than 1000/60 ms.
+
+| Coverage | Early FPS | Later FPS | Rematch FPS | Overall FPS | Late / 1720 | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed A | 49.59 | 44.49 | 41.51 | 44.75 | 1383 | 37.14 |
+| Fixed B | 48.63 | 51.14 | 50.50 | 50.14 | 1320 | 29.21 |
+| Native | 44.10 | 48.50 | 50.06 | 47.59 | 1368 | 32.18 |
+
+No stable 60 FPS result. Fixed B spent a median 11.36 ms in the game
+and 7.22 ms drawing during rematch. The variation between repeats
+precludes a speed claim. These headless runs exclude display latency.
