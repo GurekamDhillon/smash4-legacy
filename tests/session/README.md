@@ -185,6 +185,36 @@ The boundary is supplied by the reviewer. It cannot detect the scene.
 The summaries exclude the following forward step, keep null ranks for
 empty groups and leave older receipts without a range breakdown.
 
+### CPU rendering during rollback
+
+The optional CPU peer attaches the draw bridge after the existing boot.
+The match owns graphics checkpoints and restores. Hidden steps follow
+state, and a carried surface may need a separate redraw. Timing and CPU
+peers refuse each other. Both CPU targets accept only local scripted
+loopback, open no display and play no audio.
+
+With the synthetic fixture, build `s4_title_cpu_test`, `s4_title_output_test`
+and `headless`. Run `python tests/session/title_cpu.py --bin-dir build/session`.
+The driver fixture emits swaps without pixels. The check compares each
+peer with an independent forward run, requires a seven-frame correction
+under stress and rejects any claim of a TV image.
+
+With the pinned title configuration, build `s4_direct_title_cpu`. Choose
+a recording whose last frame has a TV swap. Use the same private inputs
+and isolated environment as the title pair test.
+
+```text
+python tests/session/title_cpu.py --bin-dir build/title --game TITLE --image IMAGE --recording RECORDING --frames N
+```
+
+Add `--stress` to require a full-depth rewind. The last confirmed frame
+must have a fresh swap and actual rendered draws. Both peers must agree
+on TV size and pixel digest. Missing or approximate draws fail the run.
+This checks the final image only. It does not establish continuous
+presentation, physical playback or the timing budget.
+
+### Scripted output regression
+
 For a synthetic regression use the fixture configuration below, build
 `s4_title_output_test` and `headless`, then run
 `python tests/session/title_output.py --bin-dir build/session`. This target

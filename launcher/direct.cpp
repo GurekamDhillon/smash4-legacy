@@ -139,7 +139,7 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_TITLE
     if (sim.overlap_input && sim.full_ticks) return false;
     if (sim.gesture_probe && (!sim.overlap_input || native || !sim.script || sim.stress)) return false;
-#ifdef S4_TITLE_OUTPUT_TEST
+#if defined(S4_TITLE_OUTPUT_TEST) || defined(S4_TITLE_CPU)
     if (!opts.loopback || native) return false;
 #endif
     if (delay_set && (!opts.loopback || (sim.delay_ms && sim.stress))) return false;
@@ -316,7 +316,10 @@ int run(Options& opts) {
 int main(int argc, char** argv) {
     Options opts;
     if (!parse_args(argc, argv, opts)) {
-#ifdef S4_DIRECT_TITLE
+#ifdef S4_TITLE_CPU
+        std::fputs("CPU rollback diagnostic: use tests/session/title_cpu.py with this build. "
+                   "Vanilla, scripted loopback only. No window or playback.\n", stderr);
+#elif defined(S4_DIRECT_TITLE)
         std::fputs("Usage: s4_direct_title --session --game TITLE --image FILE (--script LOCAL"
 #ifdef _WIN32
                    "|--xinput-port 1..4"
