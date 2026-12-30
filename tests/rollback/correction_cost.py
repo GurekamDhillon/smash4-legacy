@@ -282,8 +282,32 @@ def ranked_ms(times):
                 p99=rank(99), max=rank(100), at_or_over_12=sum(x >= LIMIT_NS for x in ordered))
 
 
+def _hot_frames(step_rows):
+    """Rank responsive corrections by recurring cost, keeping overlapping starts separate."""
+    require(step_rows, "hot frames require a seven-step profile")
+    grouped = {}
+    for (start, port, _), wall, cycles, _, restore, changed in step_rows:
+        if changed:
+            grouped.setdefault(start, []).append((port, wall, cycles, restore + sum(wall)))
+    frames = []
+    for start, trials in grouped.items():
+        mid = (len(trials)-1)//2
+        ports = sorted({row[0] for row in trials})
+        for i in range(7):
+            times = sorted(row[1][i] for row in trials)
+            counters = sorted(row[2][i] for row in trials)
+            # Pair the step with its own correction. A zero cycle reading
+            # means we cannot rank this step across all responsive samples.
+            frames.append(dict(start=start, step=i+1, frame=start+i, samples=len(trials),
+                               ports=ports, wall_p50_ns=times[mid],
+                               thread_cycles_p50=counters[mid] if counters[0] else None,
+                               misses_avoided_if_free=sum(total-wall[i] < LIMIT_NS <= total
+                                                          for _, wall, _, total in trials)))
+    return sorted(frames, key=lambda row: (-row["wall_p50_ns"], row["start"], row["step"]))
+
+
 def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False,
-                  straight_reference=False):
+                  straight_reference=False, hot_frames=False):
     """Check six complete diagnostics, preserving their independent predictions and warmups."""
     require(windows == 3 and first >= 0 and stride >= 23 and first + 2*stride + 8 <= 100000000
             and 1 <= repeats <= 1000 and 6*repeats <= 10000, "invalid match sweep range")
@@ -342,6 +366,8 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
     summary["phase_ms"] = {key: ranked_ms(values) for key, values in phases.items()}
     if step_rows:
         _add_profile(summary, step_rows)
+    if hot_frames:
+        summary["hot_frames"] = _hot_frames(step_rows)
     if slice_ns:
         summary["slice_wall_percent"] = round(100*slice_ns/sum(phases["steps"]),2)
     if straight_reference:
@@ -393,6 +419,8 @@ if __name__ == "__main__":
     import json
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__)
     parser.add_argument("--match-sweep", action="store_true", help="check all six match sweep windows")
+    parser.add_argument("--hot-frames", action="store_true",
+                        help="rank responsive steps by median wall time in a profiled match sweep")
     parser.add_argument("--straight-reference", action="store_true",
                         help="same-revision sweep with verify.py's two straight traces and receipt")
     parser.add_argument("--allow-cross-revision", action="store_true",
@@ -408,6 +436,10 @@ if __name__ == "__main__":
             parser.error("--straight-reference requires a same-revision --match-sweep")
         reference = verified_straight(args.reference) if args.straight_reference else args.reference.read_text().splitlines()
         options = {"straight_reference":True} if args.straight_reference else {}
+        if args.hot_frames:
+            if not args.match_sweep:
+                parser.error("--hot-frames requires --match-sweep")
+            options["hot_frames"] = True
         print(json.dumps(reader(args.log.read_text().splitlines(), reference,
                                 args.first, args.windows, args.stride, args.repeats,
                                 allow_cross_revision=args.allow_cross_revision, **options)))

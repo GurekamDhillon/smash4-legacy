@@ -63,7 +63,9 @@ reader selection and bindings.
 Call `inputs.capture(calibration, 2)` once per read on the device thread.
 The call feeds both seats from one snapshot. A clean timeout leaves the
 original timestamp intact. Expired reports and hot reconnects force a
-neutral commit. Handle invalid calibration, reader loss or rejected samples
+neutral commit. Reopening a reader also releases both bound seats on the
+next capture, even when the old handle returns and the first read times out.
+Handle invalid calibration, reader loss or rejected samples
 before continuing. No transfer runs inside a sampler.
 
 Feed each selected provider to a `launcher::io::Sampler` for raw menu
@@ -89,6 +91,10 @@ clang++ -std=c++20 -Wall -Wextra -Werror -O2 -ffp-contract=off -fno-strict-alias
 if ($LASTEXITCODE) { throw "Injected USB adapter test build failed" }
 & .\build\usb-check\usb_contract.exe
 if ($LASTEXITCODE) { throw "Injected USB adapter test failed" }
+clang++ -std=c++20 -Wall -Wextra -Werror -Iruntime/ppc "-I$usb" tests/host/gc_reconnect.cpp -o build/usb-check/gc_reconnect.exe
+if ($LASTEXITCODE) { throw "GameCube reconnect fixture failed to build" }
+& .\build\usb-check\gc_reconnect.exe
+if ($LASTEXITCODE) { throw "GameCube reconnect fixture failed" }
 dumpbin /dependents build/usb-check/usb_contract.exe
 ~~~
 

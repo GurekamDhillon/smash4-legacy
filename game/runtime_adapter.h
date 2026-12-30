@@ -151,6 +151,7 @@ class RuntimeAdapter {
         std::array<influence::Reaction,driver::PLAYERS> reactions{};
         std::array<std::optional<AirLaunch>,driver::PLAYERS> launches{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
+        std::array<std::optional<FighterEvents::JumpSource>,driver::PLAYERS> squat_source{};
         uint64_t frame = 0; // completed driver frames, zero before the first tick
         uint64_t presentation = 0; // local image identity, excluded from match checks
         Controls controls{};
@@ -163,7 +164,7 @@ class RuntimeAdapter {
     bool started = false, legacy = false;
     uint64_t issued = 0; // never rewind or reuse a discarded picture's identity
 
-    bool valid(int port, const FighterEvents& e, const os::Pad& p) const {
+    bool valid(int port, const FighterEvents& e, const os::Pad& p, const State& before) const {
         if (!e.present) return true;
         if (!defense_input::valid(e.defense)) return false;
         const bool resolving = e.defense.contact || e.defense.guard != defense_input::GuardCheck::None;
@@ -239,6 +240,10 @@ class RuntimeAdapter {
             const auto& cfg = setup.players[port];
             const auto& s = cfg.stats;
             const auto& q = *e.squat;
+            // A continuing jump cannot switch release controls. Check the
+            // state at the corrected tick, not the discarded prediction.
+            const auto& source = before.squat_source[port];
+            if (!e.new_stock && q.frame > 0 && source && *source != q.source) return false;
             if (e.fall || q.source < Source::Buttons || q.source > Source::CStick ||
                 (q.source == Source::Buttons && !cfg.jump_buttons) ||
                 !(q.frame >= 0 && std::isfinite(q.frame)) ||
@@ -402,6 +407,9 @@ class RuntimeAdapter {
             }
         } else if (e.dodge == DodgeTick::Interrupt) f.dodge.interrupt();
         auto& hop = state.short_hop[i];
+        auto& source = state.squat_source[i];
+        if (e.squat) source = e.squat->source;
+        else source.reset();
         if (!e.squat || e.squat->frame == 0) hop = false;
         if (!busy && e.squat && e.special == SpecialPhase::Outside) {
             // KneeBend_Anim runs before IASA. Releasing on takeoff is too
@@ -410,11 +418,14 @@ class RuntimeAdapter {
             const auto& q = *e.squat;
             if (q.animation_done || q.frame >= cfg.stats.jump_startup_time) {
                 out.takeoff = {Jump::takeoff(cfg.stats,e.speed,main.x,hop),hop,main.x * e.facing <= -.125f};
+                hop = false;
+                source.reset();
             } else if (q.frame == 0) {
                 if (q.source == Source::Buttons) c.buttons[i].consume_live(edges & cfg.jump_buttons);
             } else if (e.eligible_press && (e.cancel == Cancel::JumpGrab || e.cancel == Cancel::JumpUpSmash) &&
                        allow(c.switches,*e.cancel,e.state_age) && c.buttons[i].take(e.eligible_press,out.press)) {
                 hop = false;
+                source.reset();
             } else {
                 hop |= q.source == Source::Buttons ? !(pad.buttons & cfg.jump_buttons) :
                        (q.source == Source::MainStick ? main.y : pad.right_y) < .3f;
@@ -519,7 +530,7 @@ class RuntimeAdapter {
         if (!started || n != state.frame || n == UINT64_MAX || issued == UINT64_MAX) return false;
         if (legacy) {
             for (int i = 0; i < driver::PLAYERS; ++i)
-                if (!valid(i, event[i], pads.player[i])) return false;
+                if (!valid(i, event[i], pads.player[i], state)) return false;
         }
         history[n % history.size()] = state;
         ++state.frame;
@@ -540,6 +551,7 @@ class RuntimeAdapter {
                 state.reactions[i].reset();
                 state.launches[i].reset();
                 state.short_hop[i] = false;
+                state.squat_source[i].reset();
             } else if (reset) {
                 state.reactions[i].rebind(p.kind == os::PadKind::None ? crouch::Stick{} :
                                           crouch::Stick{p.left_x, p.left_y});
@@ -659,12 +671,14 @@ public:
             expected.glide_toss != supplied.glide_toss || expected.teeter_cancel != supplied.teeter_cancel ||
             expected.taunt_cancel != supplied.taunt_cancel) return false;
         const uint64_t at = uint64_t(n - 1);
+        if (at != frame() && !can_restore(at)) return false;
+        const auto& before = at == frame() ? state : *history[at % history.size()];
         driver::Pads pads{};
         for (int i = 0; i < driver::PLAYERS; ++i) {
             if (pushed.buttons[i].frames() != state.controls.buttons[i].frames() ||
                 pushed.l_cancel[i].manual() != state.controls.l_cancel[i].manual()) return false;
             pads.player[i] = pushed.buttons[i].live();
-            if (!valid(i, event[i], pads.player[i])) return false;
+            if (!valid(i, event[i], pads.player[i], before)) return false;
         }
         if (at != frame() && !restore(at)) return false;
         return process(at,pads,event,out,&pushed);

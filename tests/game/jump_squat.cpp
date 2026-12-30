@@ -9,7 +9,7 @@ namespace {
 using namespace gameplay;
 using Source = FighterEvents::JumpSource;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"failure at %d\n",__LINE__); std::exit(1); } } while (0)
-unsigned launches, corrected;
+unsigned launches, corrected, source_checks;
 
 void exercise(const Parameters& p, int port) {
     MatchSetup config{};
@@ -81,6 +81,55 @@ void exercise(const Parameters& p, int port) {
     CHECK(out[port].takeoff && !out[port].takeoff->short_hop);
     ++corrected;
 
+    // Rewind across a different jump. A callback for the discarded jump
+    // must not change which control releases the one at the checkpoint.
+    for (auto source : {Source::Buttons,Source::MainStick,Source::CStick}) {
+        const auto other = source == Source::Buttons ? Source::MainStick : Source::Buttons;
+        CHECK(a.start(session,config));
+        auto hold = [&](Source input) {
+            pad.buttons = input == Source::Buttons ? uint32_t(os::PAD_Y) : 0;
+            pad.left_y = input == Source::MainStick ? 1.f : 0.f;
+            pad.right_y = input == Source::CStick ? 1.f : 0.f;
+        };
+        hold(source);
+        e.squat = {source,0,false};
+        CHECK(!tick());
+        Controls start{};
+        start.push(pads);
+        e.squat->frame = float(last-1);
+        e.squat->source = other;
+        CHECK(!a.tick(1,pads,events,out) && a.frame()==1 && !out[port].takeoff);
+        e.squat->source = source;
+        CHECK(!tick());
+        e.squat->frame = float(last);
+        launch = tick();
+        CHECK(launch && !launch->short_hop);
+        hold(other);
+        e.squat = {other,0,false};
+        CHECK(!tick());
+        const auto before = a.picture();
+        auto stale = start;
+        stale.push(pads);
+        e.squat->frame = float(last-1);
+        CHECK(!a.corrected(2,stale,events,out));
+        CHECK(a.frame()==4 && a.picture().id==before.id && a.can_restore(3) && !out[port].takeoff);
+        for (bool release : {true,false}) {
+            auto inputs = start;
+            hold(release ? other : source);
+            inputs.push(pads);
+            e.squat = {source,float(last-1),false};
+            CHECK(a.corrected(2,inputs,events,out) && !out[port].takeoff);
+            hold(release ? source : other); // too late to change the choice
+            inputs.push(pads);
+            e.squat->frame = float(last);
+            CHECK(a.corrected(3,inputs,events,out));
+            const auto& corrected_jump = out[port].takeoff;
+            CHECK(corrected_jump && corrected_jump->short_hop==release && !out[1-port].takeoff);
+            CHECK(corrected_jump->velocity.vy==(release ? p.hop_v_initial_velocity : p.jump_v_initial_velocity));
+        }
+        ++source_checks;
+    }
+
     session.cancel_switches = 1;
     session.action_buffer[port] = 3;
     CHECK(a.start(session,config));
@@ -149,5 +198,6 @@ int main(int argc, char** argv) {
         p.hop_v_initial_velocity = 2;
         for (int port : {0,1}) exercise(p,port);
     }
-    std::printf("PASS %u jump squat traces, %u corrections, gameplay_accepted=0\n",launches,corrected);
+    std::printf("PASS %u jump squat traces, %u corrections, %u source checks, gameplay_accepted=0\n",
+                launches,corrected,source_checks);
 }

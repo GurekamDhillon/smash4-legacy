@@ -351,6 +351,11 @@ struct RollbackSession::Impl {
   }
   bool begin_next(uint64_t now_us) {
     if (series.next != NextGame::Agreed || state != SessionState::Ended || !link) return false;
+    // A peer can leave between the results poll and the host starting the
+    // rematch. Drain that exit against the finished game, before clearing
+    // its transcript or advancing the game index.
+    tick(now_us);
+    if (series.next != NextGame::Agreed || state != SessionState::Ended || !link) return false;
     desc = series.next_desc;
     digest = series.next_digest;
     ++series.game;

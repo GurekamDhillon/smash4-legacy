@@ -14,6 +14,7 @@ class Inputs {
     ControllerInput seats[driver::PLAYERS];
     unsigned ports[driver::PLAYERS] = {unbound, unbound};
     uint64_t serial = 0;
+    uint64_t generation = 0;
     bool started = false;
 public:
     explicit Inputs(Reader<Api>& source, ControllerInput::Clock clock = ControllerInput::now_us)
@@ -33,6 +34,19 @@ public:
     // waiting for a USB transfer. A clean timeout must not renew the timestamp.
     Result capture(const Calibration& cal, unsigned timeout_ms = 2) {
         if (ports[0] == unbound && ports[1] == unbound) return Result::InvalidArgument;
+        // The owner may close and reopen the adapter between two captures.
+        // Latch a release before waiting for a possibly identical report or
+        // a timeout. Repeated reads in the same session never create edges.
+        if (started && generation != reader.generation()) {
+            const auto stamp = now();
+            ++serial;
+            bool accepted = true;
+            for (unsigned i = 0; i < driver::PLAYERS; ++i)
+                if (ports[i] != unbound && !seats[i].disconnect(ports[i],serial,stamp))
+                    accepted = false;
+            if (!accepted) return Result::RejectedSample;
+        }
+        generation = reader.generation();
         started = true;
         Snapshot data;
         const auto result = reader.read(cal, data, timeout_ms);

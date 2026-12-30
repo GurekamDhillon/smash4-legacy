@@ -41,7 +41,7 @@ std::array<State,2*end> saved;
 int restores, steps, captures;
 bool paired;
 enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached,
-                   ChangedDuringRead, MissingCallbacks };
+                   ChangedDuringRead, MissingCallbacks, UnannouncedReplacement };
 struct Bridge;
 Bridge* renderer;
 struct Bridge {
@@ -160,6 +160,25 @@ void check_owner_tables() {
         CHECK((*found)[0]==actors[1] && (*found)[1]==actors[0]);
     }
     const auto saved=actors;
+    // Two consecutive live owners in the same seat. A reset on the wrong
+    // callback cannot authorize a replacement, even in a same-kind match.
+    for (size_t i : {0,1}) {
+        auto prior=resolve();
+        CHECK(prior);
+        auto next=*prior;
+        ++next[i]->handle;
+        FighterCallbacks rows{};
+        for (size_t j : {0,1}) rows[1-j].emplace(*next[j],gameplay::FighterEvents{}).event.present=true;
+        CHECK(!bind_fighters(seats,next,rows,*prior));
+        rows[i]->event.new_stock=true;
+        CHECK(!bind_fighters(seats,next,rows,*prior));
+        rows[i]->event.new_stock=false;
+        rows[1-i]->event.new_stock=true;
+        CHECK(bind_fighters(seats,next,rows,*prior));
+        rows[1-i]->event.new_stock=false;
+        (*prior)[i].reset();
+        CHECK(bind_fighters(seats,next,rows,*prior));
+    }
     ++actors[1]->handle; // same table slot with a different generation
     CHECK(!resolve());
     actors=saved;
@@ -266,7 +285,8 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         // Same-kind match. Handles change on respawn and revert on restore.
         const host::FighterSeats seats{{{6,0},{2,0}}};
         auto owners = [&](int n) {
-            return host::FighterOwners{host::FighterKey{seats[0], n<10 ? 0u : 8u},
+            const bool changed = fault==Fault::UnannouncedReplacement && restores && n>=2;
+            return host::FighterOwners{host::FighterKey{seats[0], n<10 && !changed ? 0u : 8u},
                                        host::FighterKey{seats[1], 2u}};
         };
         gameplay::RuntimeAdapter actor;
@@ -411,6 +431,15 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
         const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
+        if (fault==Fault::UnannouncedReplacement) {
+            // Both tables and the callback agree on the new identity. Only
+            // comparing against the corrected predecessor exposes the gap.
+            CHECK(!advance(&pad));
+            CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
+            CHECK(restores==1 && steps==8 && callbacks==8 && reads==9);
+            CHECK(resolutions==18 && actor.frame()==1);
+            return;
+        }
         if (fault==Fault::ChangedDuringRead || fault==Fault::MissingCallbacks) {
             // On the first corrected frame the original keys still match
             // the returned callbacks. Only a fresh lookup detects recycling.
@@ -527,6 +556,7 @@ int main() {
             run(seat,p,false,false,Fault::None,true,true);
             run(seat,p,false,false,Fault::ChangedDuringRead,true,true);
             run(seat,p,false,false,Fault::MissingCallbacks,true,true);
+            run(seat,p,false,false,Fault::UnannouncedReplacement,true,true);
             run(seat,p,false,true,Fault::Carry,true,true);
             run(seat,p,false,true,Fault::Carry,true,true,true);
         }

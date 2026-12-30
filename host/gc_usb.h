@@ -74,6 +74,7 @@ template<class Api = Libusb>
 class Reader {
     Api api;
     libusb_device_handle* handle = nullptr;
+    uint64_t session = 0;
     int number = -1;
     detail::Endpoints pair{};
     Result failed(Result reason, int rc) {
@@ -87,6 +88,8 @@ public:
     Reader& operator=(const Reader&) = delete;
     ~Reader() { close(); }
     bool ready() const { return handle != nullptr; }
+    // Device thread only. A successful reopen may reuse the same handle.
+    uint64_t generation() const { return session; }
     int close() {
         if (!handle) return 0;
         const int rc = api.release(handle, number);
@@ -131,6 +134,7 @@ public:
         int count = 0;
         rc = api.transfer(handle, pair.out, &command, 1, &count, 50);
         if (rc || count != 1) return failed(Result::Start, rc);
+        ++session;
         return Result::Ok;
     }
 
