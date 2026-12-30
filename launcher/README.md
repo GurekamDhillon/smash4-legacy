@@ -38,7 +38,11 @@ If absent, it accepts `private/full/build/peers/driver/headless` from
 `--full-route-build --peer-deps`. Both use `private/full/generated/image.bin`.
 After a startup failure, inspect the selected build before retrying.
 
-For a scripted renderer check, run `python tools/card_check.py private/full "<game>"`.
+For a scripted renderer check from the development checkout, run
+`python tools/card_check.py private/full "<game>"`. The source review ZIP excludes
+the preview controls. In that installation add `--script "<input file>"`
+to supply your own local replay. A custom script cannot establish that
+the standard match route displayed correctly.
 For interactive play, run `python tools/play.py private/full "<game>"` yourself.
 Both scripts require the standalone build and also accept a text file with
 the game path on its first line, relative to the working directory.

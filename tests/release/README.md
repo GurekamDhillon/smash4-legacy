@@ -14,6 +14,21 @@ This exercises the command-line launcher. The installed native candidate,
 first match, device checks and real save compatibility still require separate
 evidence. Compare the reported candidate hash with the source audit receipt.
 
+## First-run simulation
+
+From the same trusted checkout, run
+`python -B tests/release/first_run.py "<US title parent>"`.
+Compare the reported candidate hash with the upgrade rehearsal.
+The test installs the committed source in a temporary folder, exercises
+both Save actions, then reloads each profile in a fresh interpreter. A
+separate Python process checks the startup arguments, working directory
+and idle inputs for both runner layouts. The launcher must accept four
+complete synthetic logs and reject four truncations and four process
+failures. Settings and sample saves must survive every attempt.
+
+The test changes the executable only inside the temporary test process.
+It never starts the native runner, draws a window or proves a real match.
+
 ## Local source review
 
 Use a full checkout with the candidate commit at HEAD. In PowerShell, run

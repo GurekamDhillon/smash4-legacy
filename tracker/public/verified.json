@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T09:10:25.201Z",
+  "updated": "2026-12-30T09:31:05.398Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1563,19 +1563,19 @@
     },
     "fighter-mii-gunner": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Mii Gunner source review found seven movement keys and five aerial and landing pairs. Ten assembled Mii sources passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T09:31:05.398Z",
+      "note": "Mii Gunner linked ten assembled kits to the outfit menu. Across three modular fighters the catalog confirmed 60 selections and 60 reversed reloads, rejecting 120 bad IDs and 360 incomplete choices. Both ports replayed five scripted landings. Dynamic command timing, live outfits and gameplay still need checks.",
+      "proof": "tests/host/mii_kits.py",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "milestone": "integration"
     },
     "fighter-mii-swordfighter": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Mii Swordfighter source review found seven movement keys and five aerial and landing pairs. Ten assembled Mii sources passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T09:31:05.398Z",
+      "note": "Mii Swordfighter linked ten assembled kits to the outfit menu. Across three modular fighters the catalog confirmed 60 selections and 60 reversed reloads, rejecting 120 bad IDs and 360 incomplete choices. Both ports replayed five scripted landings. Dynamic command timing, live outfits and gameplay still need checks.",
+      "proof": "tests/host/mii_kits.py",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "milestone": "integration"
     },
     "fighter-villager": {
       "state": "active",
@@ -2106,11 +2106,11 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-30T04:16:59.468Z",
-      "note": "644 of 1,034 linked ground actions now have attack or throw events. All previous intervals and 174 throw applications were preserved. Ten motion links and 74 zero fields still require review. Actual in-game timing remains open.",
-      "revision": "9b192f7b5f76f9d730ca993ffebe934018c22229",
-      "proof": "tools/hero_ground.py",
-      "milestone": "fixture"
+      "at": "2026-12-30T09:31:05.398Z",
+      "note": "Replayed 546 decoded ground scripts across 10,458 ticks. The host timeline matched every interval including 14 selective removals. Both seats replayed selected hits across seven ticks. Recovery, dynamic branches, first actionable frames and live motion timing still need captures.",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "proof": "tests/game/attack_stream.py",
+      "milestone": "integration"
     },
     "grab-throw": {
       "state": "active",
@@ -2130,11 +2130,11 @@
     },
     "hitboxes": {
       "state": "active",
-      "at": "2026-12-30T04:16:59.468Z",
-      "note": "747 active intervals across 546 scripts. Mounted content yielded 1,231 hitbox commands and 14 selective removals. All 1,629 checks passed on 12 independently labeled scripts. Unresolved collision geometry and live contacts still need validation.",
-      "revision": "9b192f7b5f76f9d730ca993ffebe934018c22229",
-      "proof": "tools/hero_hitboxes.py",
-      "milestone": "fixture"
+      "at": "2026-12-30T09:31:05.398Z",
+      "note": "The active slot resolver and independent distance calculation agreed on 26,934 overlaps across 30 synthetic probes per active volume. Twelve labeled scripts passed 1,629 source comparisons. The host replayed predicted misses and corrected hits. Live bone poses and actual hurtbox contacts remain unverified.",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "proof": "tests/game/attack_stream.cpp",
+      "milestone": "integration"
     },
     "damage-angles": {
       "state": "active",
@@ -2306,11 +2306,11 @@
     },
     "fixed-hit": {
       "state": "active",
-      "at": "2026-12-28T07:39:39.903Z",
-      "note": "Added synthetic comparisons for one shared attack and pre-contact setup, start damage, first contact and movement at launch. Reject early, duplicate or inert hits. The exporter still needs paired reference and game captures.",
-      "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
-      "proof": "tests/game/test_motion.py",
-      "milestone": "fixture"
+      "at": "2026-12-30T09:31:05.398Z",
+      "note": "The peer and direct host matched an independent scalar reference on 5,760 frames, including 672 corrected frames across both seats, three damage levels and four directions. All 14 negative controls were rejected. Contact and guest timing are scripted. Paired game captures remain open.",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "proof": "tests/game/fixed_host.py",
+      "milestone": "integration"
     },
     "amsah-tech": {
       "state": "active",
@@ -2422,11 +2422,11 @@
     },
     "clean-install": {
       "state": "active",
-      "milestone": "fixture",
-      "at": "2026-12-30T04:26:00.097Z",
-      "revision": "70155735ec891bc30bd844f2e8628733128ee597",
-      "note": "Twelve command-line startup checks distinguished missing game data from an extracted US installation without a native build. Six settings, save and report files survived the update byte for byte. Changing Vanilla settings left Legacy intact. These profiles use test saves. First native launch, an actual match and real save compatibility remain open.",
-      "proof": "tests/release/profile_upgrade.py"
+      "milestone": "integration",
+      "at": "2026-12-30T09:31:05.398Z",
+      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "note": "The source package completed four scripted starts and rejected four truncated traces and four process failures. Both layouts and profiles preserved settings and save files. Custom replays now work without the missing bundled input. The runner is simulated. Native boot, saves and match checks remain open.",
+      "proof": "tests/release/first_run.py"
     }
   },
   "events": [
@@ -6093,6 +6093,54 @@
       "source": "79f48da9d31b38de946933dfa3e22c4d5d23bc24",
       "name": "Hero · Added extracted game support to both launch tools",
       "note": "The play and renderer checks now accept a validated base and update folder. The launcher can also find the peer build runner. The installed layout was accepted and 117 regression tests passed. A fresh install and full match still need verification."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "fighter-mii-gunner",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Checked Mii Gunner on both ports",
+      "note": "Mii Gunner linked ten assembled kits to the outfit menu. Across three modular fighters the catalog confirmed 60 selections and 60 reversed reloads, rejecting 120 bad IDs and 360 incomplete choices. Both ports replayed five scripted landings. Dynamic command timing, live outfits and gameplay still need checks."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "fighter-mii-swordfighter",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Checked Mii Swordfighter on both ports",
+      "note": "Mii Swordfighter linked ten assembled kits to the outfit menu. Across three modular fighters the catalog confirmed 60 selections and 60 reversed reloads, rejecting 120 bad IDs and 360 incomplete choices. Both ports replayed five scripted landings. Dynamic command timing, live outfits and gameplay still need checks."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Replayed 747 active intervals in the host",
+      "note": "Replayed 546 decoded ground scripts across 10,458 ticks. The host timeline matched every interval including 14 selective removals. Both seats replayed selected hits across seven ticks. Recovery, dynamic branches, first actionable frames and live motion timing still need captures."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Compared 122,490 collision probes",
+      "note": "The active slot resolver and independent distance calculation agreed on 26,934 overlaps across 30 synthetic probes per active volume. Twelve labeled scripts passed 1,629 source comparisons. The host replayed predicted misses and corrected hits. Live bone poses and actual hurtbox contacts remain unverified."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "fixed-hit",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Verified fixed-hit rollback across 96 scripted cases",
+      "note": "The peer and direct host matched an independent scalar reference on 5,760 frames, including 672 corrected frames across both seats, three damage levels and four directions. All 14 negative controls were rejected. Contact and guest timing are scripted. Paired game captures remain open."
+    },
+    {
+      "at": "2026-12-30T09:31:05.398Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
+      "name": "Hero · Exercised both installed launcher profiles",
+      "note": "The source package completed four scripted starts and rejected four truncated traces and four process failures. Both layouts and profiles preserved settings and save files. Custom replays now work without the missing bundled input. The runner is simulated. Native boot, saves and match checks remain open."
     }
   ]
 }
