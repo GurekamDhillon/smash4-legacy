@@ -119,8 +119,13 @@ if(S4_GENERATED)
   endif()
 
   set(fiber "${CMAKE_CURRENT_BINARY_DIR}/fiber_switch${CMAKE_CXX_OUTPUT_EXTENSION}")
+  # A custom command bypasses CMake's usual Clang target selection.
+  set(fiber_target "")
+  if(CMAKE_CXX_COMPILER_TARGET)
+    set(fiber_target "--target=${CMAKE_CXX_COMPILER_TARGET}")
+  endif()
   add_custom_command(OUTPUT "${fiber}"
-    COMMAND "${CMAKE_CXX_COMPILER}" -c "${rt}/sched/fiber_switch.S" -o "${fiber}"
+    COMMAND "${CMAKE_CXX_COMPILER}" ${fiber_target} -c "${rt}/sched/fiber_switch.S" -o "${fiber}"
     DEPENDS "${rt}/sched/fiber_switch.S" VERBATIM)
   file(GLOB engine CONFIGURE_DEPENDS "${rt}/os/*.cpp" "${rt}/sched/*.cpp" "${rt}/state/*.cpp" "${rt}/platform/*.cpp"
     "${rt}/ppc/*.cpp" "${rt}/gfx/*.cpp" "${rt}/files/disk.cpp")

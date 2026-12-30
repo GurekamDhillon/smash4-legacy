@@ -9,6 +9,18 @@ const current=teamScore(b,{},r.seimyOriginalPercent)
 assert.deepEqual(Object.values(current.assignments).flat().sort(),b.checks.map(x=>x.id).sort())
 for(const [owner,id] of Object.entries({Hero:'rollback-budget',Seimy:'vulkan-output',Peace:'menu-navigation',T26:'legal-stages'}))
   assert.ok(current.assignments[owner].includes(id))
+// Two owners with sub-tenth fractions must contribute their combined value.
+const example=structuredClone(b)
+for(const row of example.checks)row.state='pending'
+for(const id of ['te-training','te-friendlies','portrait-art']) {
+  const row=example.checks.find(x=>x.id===id)
+  row.state='active'
+  row.evidence={milestone:'partial'}
+}
+const fractions=teamScore(example)
+assert.deepEqual(fractions.people.map(p=>p.points),[0,0,1.6,4.9])
+assert.equal(fractions.percent,6.6)
+assert.equal(teamScore(example,{},44).percent,28.6)
 const original=structuredClone(current)
 const lanes=queues(b.checks,current.assignments)
 assert.deepEqual(current,original)

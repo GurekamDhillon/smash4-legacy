@@ -131,7 +131,7 @@ Step step(const Pads& pads) {
 
 namespace {
 void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=false,Fault fault=Fault::None,
-         bool events=false) {
+         bool events=false, bool keyed=false, bool recycled=false) {
     paired = graphics;
     Wire wires[2];
     RollbackSession sessions[2];
@@ -200,7 +200,13 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             s4net::DriverPeer other(seat, origin);
             CHECK(!other.bind_graphics(pair));
         }
-        int shown=0, audio=0, callbacks=0, reads=0;
+        int shown=0, audio=0, callbacks=0, reads=0, resolutions=0;
+        // Same-kind match. Handles change on respawn and revert on restore.
+        const host::FighterSeats seats{{{6,0},{2,0}}};
+        auto owners = [&](int n) {
+            return host::FighterOwners{host::FighterKey{seats[0], n<10 ? 0u : 8u},
+                                       host::FighterKey{seats[1], 2u}};
+        };
         gameplay::RuntimeAdapter actor;
         host::LandingFeedback feedback(actor,*m);
         if (events) {
@@ -266,7 +272,38 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                       old_head - s4net::horizon + (phase - 1)));
                 ++marks;
             };
-            bool ok = m->advance_with_events(pad,observe,play,feedback,read,apply,mark);
+            auto resolve = [&](int n) {
+                ++resolutions;
+                auto keys=owners(n);
+                if (recycled && steps==30) ++keys[0]->handle;
+                return keys;
+            };
+            auto collect = [&](int n, const driver::Pads& input) {
+                auto e=read(n,input);
+                e[0].new_stock=n==10;
+                e[1].landing.reset();
+                host::FighterCallbacks rows{};
+                auto keys=owners(n);
+                for (int i : {0,1}) rows[i^(reads&1)]=host::FighterCallback{*keys[i],e[i]};
+                return rows;
+            };
+            auto write = [&](int n, const gameplay::Controls& c, const host::FighterOwners& keys,
+                             const gameplay::Effects& effects, uint32_t& digest) {
+                CHECK(keys==owners(n) && !effects[1].landing_lag);
+                return apply(n,c,effects,digest);
+            };
+            bool ok;
+            if (keyed) {
+                auto wrong=seats;
+                if (callbacks) {
+                    std::swap(wrong[0],wrong[1]);
+                    CHECK(!m->advance_with_events(pad,observe,play,feedback,read,apply,mark));
+                    CHECK(!m->advance(pad,observe,play,actions));
+                } else wrong[0].kind=58;
+                CHECK(!m->advance_with_fighters(pad,observe,play,feedback,wrong,resolve,collect,write,mark));
+                ok=m->advance_with_fighters(pad,observe,play,feedback,seats,resolve,collect,write,mark);
+                if (ok) CHECK(resolutions==callbacks);
+            } else ok=m->advance_with_events(pad,observe,play,feedback,read,apply,mark);
             if (ok) CHECK(marks == (m->counts().replayed - replayed == s4net::horizon
                                      ? s4net::horizon + 2 : 0));
             return ok;
@@ -361,6 +398,11 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             auto last=sample(seat,16);
             const bool ok=advance(&last);
             CHECK(restores==3 && !bridge.hidden && bridge.followed==14);
+            if (recycled) {
+                CHECK(!ok && !m->can_sample() && reads==30 && callbacks==30 && resolutions==31);
+                CHECK(shown==8 && audio==8 && m->confirmed()==8 && steps==30);
+                return;
+            }
             if (fault==Fault::Carry) {
                 CHECK(ok && shown==16 && audio==16 && m->confirmed()==16);
                 if (events) CHECK(marks == 9);
@@ -396,6 +438,11 @@ int main() {
         if (p==GameplayProfile::Legacy)
             for (auto fault : {Fault::Restore,Fault::Hidden,Fault::Submit,Fault::Carry})
                 run(seat,p,false,true,fault,true);
+        if (p==GameplayProfile::Legacy) {
+            run(seat,p,false,false,Fault::None,true,true);
+            run(seat,p,false,true,Fault::Carry,true,true);
+            run(seat,p,false,true,Fault::Carry,true,true,true);
+        }
     }
     std::puts("PASS synthetic checkpoint 3000, both seats and profiles, rematches, hidden draws, carried predecessor, desync and failure quarantine");
 }

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T11:04:16.450Z",
+  "updated": "2026-12-30T11:41:13.360Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2467,6 +2467,36 @@
       "proof": "tests/release/platform_fixture.py",
       "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
       "milestone": "fixture"
+    },
+    "cemu-parity": {
+      "state": "active",
+      "at": "2026-12-30T11:41:13.360Z",
+      "note": "The comparison tool passed 13 synthetic tests. Strict mode requires distinct, matching frame and screen captures and rejects flat or damaged images. Paired native and Cemu match captures and visual review remain open.",
+      "proof": "tests/driver/test_cemu_parity.py",
+      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "milestone": "fixture"
+    },
+    "dlc-load": {
+      "state": "active",
+      "at": "2026-12-30T11:41:13.360Z",
+      "note": "The extracted filesystem kept base and update reads intact without the add-on folder. On the installed set, 735 base files and 948 updates mounted. All 123 add-on markers stayed separate. The runtime still lists zero add-on titles. Fighter and stage selection and full matches remain open.",
+      "proof": "tests/release/test_mount_provenance.py",
+      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "milestone": "fixture"
+    },
+    "macos": {
+      "state": "active",
+      "at": "2026-12-30T11:41:13.360Z",
+      "note": "Clang built the macOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested.",
+      "proof": "tests/release/test_apple_fiber.py",
+      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e"
+    },
+    "ios": {
+      "state": "active",
+      "at": "2026-12-30T11:41:13.360Z",
+      "note": "Clang built the iOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested.",
+      "proof": "tests/release/test_apple_fiber.py",
+      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e"
     }
   },
   "events": [
@@ -6309,6 +6339,86 @@
       "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
       "name": "Hero · Compare Windows and Linux frames using the same source",
       "note": "Windows and Linux x86-64 ran the same synthetic guest at 940ce9c with Clang 23 and 20. Eight fresh runs covered neutral and exchanged inputs. All 1,200 repeat comparisons and 600 cross-system frames agreed. Full private regressions, real title runs and the other platforms remain open."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Route fighter actions by entry and current actor",
+      "note": "The simulated two-player host passed 1,678 trials with 3,356 seven-frame rewinds. All 58 fighters had a same-kind matchup. Reordered callbacks preserved all 168,480 existing scalar reference rows. Live fighter actions are still unverified."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "defense-rollback",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Reject recycled actors on redraw",
+      "note": "Checkpoint and landing feedback tests passed for both seat orders. The simulated match restored the owner table across respawns and stopped before applying a stale effect to a replacement actor. Two live clients are still required."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Check two native optimization candidates",
+      "note": "The private arithmetic prototype matched 663 loop comparisons and 8,192 arithmetic inputs. The transfer prototype passed 12,191 comparisons. These are isolated correctness results. They do not establish a faster match."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Cross-check the playable fighter catalog",
+      "note": "The local 58-kind table matched installed menu labels, attribute rows and motion data. Selecting by menu order would misidentify 13 fighters. The observer reader rejected inconsistent identities in synthetic tests. Live control mapping remains open."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "cemu-parity",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Validate matching frame and screen pairs",
+      "note": "The comparison tool passed 13 synthetic tests. Strict mode requires distinct, matching frame and screen captures and rejects flat or damaged images. Paired native and Cemu match captures and visual review remain open."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "dlc-load",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Check base and patch behavior with add-ons absent",
+      "note": "The extracted filesystem kept base and update reads intact without the add-on folder. On the installed set, 735 base files and 948 updates mounted. All 123 add-on markers stayed separate. The runtime still lists zero add-on titles. Fighter and stage selection and full matches remain open."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Preserve fractional team progress",
+      "note": "The team total now adds full values before rounding down once. On the prior report this corrects 80.5 to 80.7 with no new work. All original weights and approval gates remain in force. A synthetic complete report reached 100 only with final approval."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "macos",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Build the macOS ARM64 context switch",
+      "note": "Clang built the macOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "ios",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Build the iOS ARM64 context switch",
+      "note": "Clang built the iOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested."
+    },
+    {
+      "at": "2026-12-30T11:41:13.360Z",
+      "id": "platform-regression",
+      "author": "Hero",
+      "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
+      "name": "Hero · Separate desktop and device traces",
+      "note": "Eight compiler targets and 32 synthetic release audit tests passed. A macOS log can no longer stand in for an iOS device run, even when all frame hashes match."
     }
   ]
 }

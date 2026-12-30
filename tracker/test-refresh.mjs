@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {startRefresh,feedState} from './public/refresh.mjs'
+import {startRefresh,feedState,scoreModel,checkScoreModel} from './public/refresh.mjs'
 import {pullsURL,read} from './upstream.mjs'
 
 const url=new URL(pullsURL)
@@ -15,6 +15,31 @@ const feeds={branchOnline:true,mainOnline:true,reportOnline:true,prOnline:true,r
 assert.equal(feedState(feeds),'Live')
 for(const key of Object.keys(feeds))assert.equal(feedState({...feeds,[key]:false}),'Partial')
 assert.equal(feedState({}),'Offline')
+
+const saved=new Map(),routes=[]
+const href='https://local.invalid/?view=team#tests?owner=Hero&work=build'
+const tab=()=>({
+  sessionStorage:{getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)},
+  location:{href,reload(){routes.push(this.href)}}
+})
+assert.equal(checkScoreModel(scoreModel,tab()),'current')
+for(const invalid of [undefined,null,0,-1,'2',{},1.5])assert.equal(checkScoreModel(invalid,tab()),'stale')
+assert.equal(checkScoreModel(scoreModel+1,tab()),'reloading')
+assert.equal(checkScoreModel(scoreModel+1,tab()),'stale','new document still has stale modules')
+assert.equal(checkScoreModel(scoreModel,tab()),'current')
+assert.equal(checkScoreModel(scoreModel+2,tab()),'reloading')
+assert.equal(checkScoreModel(scoreModel+1,tab()),'stale','alternating deployments must not loop')
+assert.deepEqual(routes,[href,href])
+const denied=()=>{throw Error('denied')}
+for(const target of [
+  {get sessionStorage(){return denied()}},
+  {sessionStorage:{getItem:()=>null,setItem:denied}},
+  {sessionStorage:{getItem:()=>null,setItem(){}}},
+  {...tab(),location:{reload:denied}}
+])assert.equal(checkScoreModel(scoreModel+3,target),'stale')
+assert.equal(checkScoreModel(scoreModel+3,tab()),'stale','throwing reload still consumes the attempt')
+assert.equal(routes.length,2)
+console.log('PASS scoring model agreement, bounded same-route reload and blocked recovery')
 
 const doc=Object.assign(new EventTarget(),{hidden:false})
 const win=new EventTarget(),timers=new Map()

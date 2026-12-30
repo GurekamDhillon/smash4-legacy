@@ -1,6 +1,7 @@
 // Offline contract tests against the real course. Every result below is
 // synthetic, stays in memory and is never read by the public tracker.
 import assert from 'node:assert/strict'
+import {teamScore} from './public/team-score.mjs'
 import course from './public/course.json' with { type: 'json' }
 import { fingerprint, score, gloryRelease } from './public/rules.mjs'
 
@@ -118,6 +119,11 @@ const run = rows => score(course, { ...empty, results: rows }, digest)
 const complete = { ...empty, results }
 const passed = run(results)
 assert.equal(passed.percent, 100)
+const allDone=teamScore(passed,{},44)
+assert.equal(allDone.percent,100)
+assert.deepEqual(allDone.people.map(p=>p.points),[36,36,13,15])
+assert.ok(teamScore(run(Object.fromEntries(Object.entries(results).filter(([id])=>id!==finish))),{},44).percent<100)
+console.log('PASS one fully reviewed test revision reaches 100 percent only with final sign-off')
 assert.equal(passed.totals.pass, 282)
 assert.deepEqual(passed.checks.map(c => c.id), ids)
 assert.ok(passed.checks.every(c => c.evidence.revision === revision))

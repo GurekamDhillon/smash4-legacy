@@ -3,6 +3,7 @@ import {score,fingerprint,gloryRelease} from '../../public/rules.mjs'
 import {compact,evaluate} from '../../live-team.mjs'
 import {timelineCommits} from '../../branch-activity.mjs'
 import {readBuild} from '../../public/build-status.mjs'
+import {scoreModel} from '../../public/refresh.mjs'
 // Fixed upstreams. No local record, member identity or unpublished branch leaves this endpoint.
 import {snapshots} from './team.js'
 import course from '../../public/course.json'
@@ -156,7 +157,7 @@ export async function onRequestGet({env}){
   const reportOnline=[hero,main].every(b=>b.newer!==false&&valid.has(b.newer?b.resultAtHead:b.result))
   const archive=await history
   return Response.json({glory,buildStatus,pulls:archive.length?publicPulls([...pulls,...archive]):pulls,
-    relayActivity:relaySummary(rows),report,commits,...totals,
+    relayActivity:relaySummary(rows),report,commits,...totals,scoreModel,
     checkedAt:Date.now(),heads,reportOnline,mainOnline:!!heads.main,
     feedRecovered:relay?.recovered===true,relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}

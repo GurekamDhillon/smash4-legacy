@@ -13,6 +13,7 @@ const plan=JSON.parse(fs.readFileSync(path.join(root,'course.json')))
 const total=plan.stages.flatMap(s=>s.checks).length
 const expected=Object.values(report.results).filter(r=>r.state==='pass').length
 ;(async()=>{
+ const {scoreModel}=await import('./public/refresh.mjs')
  fs.mkdirSync(out,{recursive:true})
  const browser=await chromium.launch({headless:true,...process.platform==='win32'?{channel:'msedge'}:{},args:['--mute-audio','--disable-background-networking','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-first-run']})
  try{
@@ -58,7 +59,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
      ticks++
      const date=new Date(buildAt).toISOString()
      const pulls=scoreOnly?[26,27,32].map(id=>({pr:true,id,date,mergedAt:date,merged:true,user:'GurekamDhillon',ref:'test/screens',base:'main',title:'Test receipt '+id})):[]
-     return route.fulfill({headers:{'x-fixture-tick':String(ticks)},json:{report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls,prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
+     return route.fulfill({headers:{'x-fixture-tick':String(ticks)},json:{scoreModel,report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls,prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
     }
     if(scoreOnly&&url.pathname==='/verified.json')return route.fulfill({json:older})
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
@@ -224,6 +225,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     assert.equal(+(Number(kept)+Number(recent)).toFixed(1),actual)
     const crew=await page.locator('#crew>div').evaluateAll(cards=>cards.map(c=>({
       total:parseFloat(c.querySelector('strong').innerText),
+      raw:Number(c.querySelector('.point-precise').textContent),
       split:c.querySelector('.point-split')?.innerText
     })))
     assert.ok(crew.some(c=>c.split))
@@ -231,7 +233,9 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
       const [,base,bonus]=c.split.match(/([\d.]+) retained · \+([\d.]+) from activity/i)
       assert.equal(+(Number(base)+Number(bonus)).toFixed(1),c.total)
     }
-    assert.equal(Math.min(99.9,+crew.reduce((sum,c)=>sum+c.total,0).toFixed(1)),actual)
+    // Point breakdown shows three decimals, so four cards can differ by 0.002.
+    const exact=crew.reduce((sum,c)=>sum+c.raw,0)
+    assert.ok(actual<=exact+.00201 && exact<actual+.10201)
     assert.deepEqual(failures,[])
     await page.close()
     console.log('PASS local score animation and crew layout',w)

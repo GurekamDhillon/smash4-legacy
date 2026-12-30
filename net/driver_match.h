@@ -7,6 +7,7 @@
 #include "../host/confirmed_audio.h"
 #include "../host/input_events.h"
 #include "../host/landing_feedback.h"
+#include "../host/fighter_binding.h"
 #include "../game/controls.h"
 #include <optional>
 
@@ -45,12 +46,14 @@ class DriverMatch {
         int number = -1;
         gameplay::Controls state{};
         std::optional<gameplay::Effects> effects;
+        std::optional<host::FighterOwners> owners;
     };
     // A correction can replay seven frames and add one new frame. Retain
     // two more control states for a redraw starting at their predecessor.
     // Vanilla hands the canonical pads straight to the stock guest. No Legacy
     // edge tracking, automatic landing reduction or gameplay callbacks run.
     std::optional<std::array<ControlFrame, horizon + 3>> controls;
+    std::optional<host::FighterSeats> bound_seats;
     uint32_t last_check = 0;
     std::array<uint32_t, horizon + 1> confirmed_checks{};
     int submitted = 0, advertised = 0;
@@ -178,6 +181,7 @@ public:
     template<class Observe, class Play, class Actions, class Hitlag, class Mark = std::nullptr_t>
     bool advance(const os::Pad* pad, Observe observe, Play play, Actions actions, Hitlag hitlag,
                  Mark mark = nullptr) {
+        if (bound_seats) return false;
         auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
                            uint32_t& digest, ControlFrame& saved, bool rebuilding) {
             if (rebuilding && saved.effects) return false;
@@ -197,7 +201,7 @@ public:
     bool advance_with_events(const os::Pad* pad, Observe observe, Play play,
                              host::LandingFeedback<DriverMatch>& feedback, Read read, Apply apply,
                              Mark mark = nullptr) {
-        if (!controls || !feedback.belongs_to(*this)) return false;
+        if (bound_seats || !controls || !feedback.belongs_to(*this)) return false;
         auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
                            uint32_t& digest, ControlFrame& saved, bool rebuilding) {
             // Reapply the original guest writes without reading fresh events,
@@ -212,6 +216,44 @@ public:
             return feedback.prepare(n, pads, state, read, remember, digest);
         };
         return advance_prepared(pad, observe, play, prepare, mark);
+    }
+
+    // Legacy resolver callbacks can visit fighters in either order. Resolve
+    // returns optional<FighterOwners> in absolute seat order. Read returns
+    // optional<FighterCallbacks> in visit order. Apply consumes seat-ordered
+    // effects and the exact keys to write, including on a carried redraw.
+    template<class Observe, class Play, class Resolve, class Read, class Apply, class Mark = std::nullptr_t>
+    bool advance_with_fighters(const os::Pad* pad, Observe observe, Play play,
+                               host::LandingFeedback<DriverMatch>& feedback,
+                               const host::FighterSeats& seats, Resolve resolve, Read read,
+                               Apply apply, Mark mark = nullptr) {
+        if (!controls || !feedback.belongs_to(*this) || !host::valid_owners(seats,{})) return false;
+        if (bound_seats ? *bound_seats!=seats : submitted!=0) return false;
+        auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
+                           uint32_t& digest, ControlFrame& saved, bool rebuilding) {
+            const std::optional<host::FighterOwners> current = resolve(n);
+            if (!current || !host::valid_owners(seats,*current)) return false;
+            // Never target a recycled actor or re-read action events on redraw.
+            if (rebuilding) return saved.effects && saved.owners==current &&
+                apply(n, std::as_const(saved.state), *current, std::as_const(*saved.effects), digest);
+            auto ordered = [&](int frame, const driver::Pads& input) -> std::optional<gameplay::Events> {
+                const std::optional<host::FighterCallbacks> rows = read(frame,input);
+                if (!rows) return {};
+                auto bound = host::bind_fighters(seats,*current,*rows);
+                if (!bound) return {};
+                return bound->events;
+            };
+            auto remember = [&](int frame, const gameplay::Controls& pushed,
+                                const gameplay::Effects& effects, uint32_t& result) {
+                saved.owners = current;
+                saved.effects = effects;
+                return apply(frame,pushed,*current,effects,result);
+            };
+            return feedback.prepare(n,pads,state,ordered,remember,digest);
+        };
+        if (!advance_prepared(pad,observe,play,prepare,mark)) return false;
+        bound_seats = seats;
+        return true;
     }
 
 private:
