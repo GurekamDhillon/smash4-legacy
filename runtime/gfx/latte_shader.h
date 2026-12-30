@@ -30,21 +30,24 @@ inline uint32_t guest(const uint8_t* data) {
 }
 
 // Names the operation, so a report says what to write next. The text outlives every shader.
-template<bool nonfinite>
+enum class AluError { Unsupported, Result, Input };
+template<AluError error>
 inline const char* operation_error(bool three, unsigned op) {
   using Text = std::array<char, 40>;
   static const auto names = [] {
     std::array<std::array<Text, 128>, 2> t{};
     for (unsigned k = 0; k < 2; ++k) for (unsigned i = 0; i < 128; ++i)
       std::snprintf(t[k][i].data(), t[k][i].size(), "%s OP%u %u",
-                    nonfinite ? "nonfinite ALU result" : "unsupported", k + 2, i);
+                    error == AluError::Input ? "nonfinite ALU input" :
+                    error == AluError::Result ? "nonfinite ALU result" : "unsupported", k + 2, i);
     return t;
   }();
   if (op < 128) return names[three][op].data();
-  return nonfinite ? "nonfinite ALU result" : "unsupported ALU operation";
+  if (error == AluError::Input) return "nonfinite ALU input";
+  return error == AluError::Result ? "nonfinite ALU result" : "unsupported ALU operation";
 }
 inline const char* unsupported(bool three, unsigned op) {
-  return operation_error<false>(three, op);
+  return operation_error<AluError::Unsupported>(three, op);
 }
 
 struct Output {
@@ -305,8 +308,19 @@ private:
         // Which inputs are plain words: all of an integer operation's, and those a move or a choice passes on.
         const bool integers = three ? op >= 28 : integer_input(op);
         const bool passes_a = integers || (!three && op == 25), passes_b = integers || (three && op >= 24);
-        if (absent(a) || absent(b) || (!passes_a && !std::isfinite(a)) || (!passes_b && !std::isfinite(b)))
-          return fail(why_ ? why_ : "invalid ALU input or unbound uniform");
+        // Min, max and comparisons can turn an IEEE infinity back into a
+        // finite value. NaNs and missing operands must still be rejected.
+        const bool ordered = !three && ((op >= 3 && op <= 6) || (op >= 8 && op <= 15) || (op >= 32 && op <= 35));
+        // Match Translator::times for non-IEEE MUL, MULADD and DOT4.
+        const bool legacy_mul = three ? op >= 16 && op < 20 : op == 1 || op == 80;
+        const bool zero_product = legacy_mul && (a == 0.f || b == 0.f);
+        // Infinity can pass through floating point arithmetic, but not
+        // through address calculations, integer conversions or NaN results.
+        const bool arithmetic = three ? op >= 16 && op <= 23 : op <= 2 || op == 102;
+        auto invalid = [&](float x) { return !std::isfinite(x) && !((ordered || zero_product || arithmetic) && std::isinf(x)); };
+        auto product = [&] { return zero_product ? 0.f : a * b; };
+        if (absent(a) || absent(b)) return fail(why_ ? why_ : "missing ALU operand or unbound uniform");
+        if ((!passes_a && invalid(a)) || (!passes_b && invalid(b))) return fail(operation_error<AluError::Input>(three, op));
         const bool alone = !three && one_input(op);
         const unsigned changed = (p.a & (1u << 12)) | (alone ? 0 : p.a & (1u << 25)) |
                                  (three ? p.b & (1u << 12) : p.b & (alone ? 1 : 3));
@@ -321,9 +335,10 @@ private:
         if (three) {
           const float c = operand(clause, p, p.b, false, i, end);
           constexpr float after[] = {1, 2, 4, 0.5f};
-          if (absent(c) || (op < 24 && !std::isfinite(c))) return fail(why_ ? why_ : "invalid ALU input or unbound uniform");
+          if (absent(c)) return fail(why_ ? why_ : "missing ALU operand or unbound uniform");
+          if (op < 24 && invalid(c)) return fail(operation_error<AluError::Input>(true, op));
           switch (op) {
-            case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: value = (a * b + c) * after[op & 3]; break;
+            case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: value = (product() + c) * after[op & 3]; break;
             case 24: value = a == 0 ? b : c; break;
             case 25: value = a > 0 ? b : c; break;
             case 26: value = a >= 0 ? b : c; break;
@@ -332,14 +347,16 @@ private:
             case 30: value = ia >= 0 ? b : c; break;
             default: return fail(unsupported(true, op));
           }
-          if (p.b >> 31 && !std::isfinite(value)) return fail("float change on an integer");
-          if (op < 24 && !std::isfinite(value)) return fail(operation_error<true>(true, op));
+          if (op >= 24 && p.b >> 31 && !std::isfinite(value)) return fail("float change on an integer");
+          if (op < 24 && !std::isfinite(value) &&
+              !(std::isinf(value) && (std::isinf(a) || std::isinf(b) || std::isinf(c))))
+            return fail(operation_error<AluError::Result>(true, op));
           continue;
         }
         bool decision = false;
         switch (op) {
           case 0: value = a + b; break;
-          case 1: case 2: value = a * b; break;
+          case 1: case 2: value = product(); break;
           case 3: case 5: value = std::max(a, b); break;
           case 4: case 6: value = std::min(a, b); break;
           case 8: case 9: case 10: case 11: value = compare(op - 8, a, b); break;
@@ -383,7 +400,7 @@ private:
           case 62: case 63: value = truth(compare(op - 61, ua, ub)); break;
           case 80: case 81: case 82: case 83:
             if (unit[j] == 4 || (reduce && reduction != op)) return fail("mixed four-part ALU operation");
-            value = op >= 82 ? a : a * b; reduction = op; ++reduce; break;
+            value = op >= 82 ? a : product(); reduction = op; ++reduce; break;
           case 97: value = std::exp2(a); break;
           case 98: value = limited(std::log2(a), most); break;
           case 99: value = std::log2(a); break;
@@ -421,8 +438,11 @@ private:
             next_state = decision ? State::Active : State::Inactive;
           }
         }
-        if (integer_output(op) ? (p.b & 0x60) || p.b >> 31 : op != 25 && !std::isfinite(value))
-          return fail(integer_output(op) ? "float change on an integer" : operation_error<true>(false, op));
+        // RECIP_IEEE matches the Vulkan division. Keep signed infinity
+        // until saturation or a later instruction consumes the register.
+        const bool reciprocal_inf = arithmetic && std::isinf(value) && (op == 102 || std::isinf(a) || std::isinf(b));
+        if (integer_output(op) ? (p.b & 0x60) || p.b >> 31 : op != 25 && !reciprocal_inf && !std::isfinite(value))
+          return fail(integer_output(op) ? "float change on an integer" : operation_error<AluError::Result>(false, op));
       }
       if (reduce && reduction == 82) {
         // The operands are the direction as zzxy and yxzz. Results: t, s, twice the longest part, face.
@@ -431,7 +451,7 @@ private:
         unsigned face;
         Sampler::project(x, y, z, result[1], result[0], result[2], face);
         result[3] = float(face);
-        if (!std::isfinite(result[2])) return fail(operation_error<true>(false, reduction));
+        if (!std::isfinite(result[2])) return fail(operation_error<AluError::Result>(false, reduction));
       } else if (reduce) {
         if (reduce != 4) return fail("incomplete four-part ALU operation");
         const float total = reduction == 83 ? std::max(std::max(result[0], result[1]), std::max(result[2], result[3]))
