@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One synthetic driver, two real sessions over a socket-free message queue.
 #include "../../net/driver_match.h"
+#include "../../host/fighter_kinetics.h"
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -131,6 +133,55 @@ Step step(const Pads& pads) {
 }
 
 namespace {
+void check_kinetics() {
+    host::FighterCallback cb{{{0,11},0},{}};
+    cb.event.present=true;
+    cb.event.fall={{-1,2,true}};
+    cb.event.velocity={7,-9};
+    host::KineticSample s{cb.key,5,false,0x87};
+    s.component[7]={16777216.f,-16777216.f};
+    s.component[2]={-16777216.f,16777216.f};
+    s.component[1]={.375f,-.25f};
+    s.component[0]={10,1}; // external movement
+    s.component[3]={std::numeric_limits<float>::infinity(),0}; // disabled
+    CHECK(s.sum(s.enabled) && s.sum(s.enabled)->x==10.375f);
+    CHECK(bind_self_motion(cb,5,s,0x86));
+    auto intact=[&]{
+        return cb.event.speed==.375f && cb.event.fall->vertical==-.25f &&
+            cb.event.fall->tilt_age==2 && cb.event.fall->fast &&
+            cb.event.velocity.x==7 && cb.event.velocity.y==-9;
+    };
+    CHECK(intact());
+    CHECK(!bind_self_motion(cb,5,s,std::nullopt) && intact());
+    CHECK(!bind_self_motion(cb,0,{},0));
+    auto other=s;
+    other.owner.fighter.entry=1;
+    CHECK(!bind_self_motion(cb,5,other,1) && intact());
+    for (unsigned mask=0; mask<256; ++mask) {
+        host::KineticSample all{cb.key,5,false,255};
+        for (unsigned i=0; i<8; ++i) all.component[i]={float(1u<<i),-float(1u<<i)};
+        const auto v=all.sum(uint8_t(mask));
+        CHECK(v && v->x==float(mask) && v->y==-float(mask));
+    }
+    CHECK(!bind_self_motion(cb,4,s,1) && !bind_self_motion(cb,5,s,8));
+    s.owner.handle=1;
+    CHECK(!bind_self_motion(cb,5,s,1));
+    s.owner=cb.key;
+    s.enabled|=8;
+    CHECK(!bind_self_motion(cb,5,s,8));
+    s.component[3].y=s.component[2].y=std::numeric_limits<float>::max();
+    s.component[3].x=1;
+    CHECK(!bind_self_motion(cb,5,s,12) && intact());
+    s.suppressed=true;
+    CHECK(!bind_self_motion(cb,5,s,0) && intact());
+    s.enabled=0;
+    CHECK(bind_self_motion(cb,5,s,0) && cb.event.speed==0 && cb.event.fall->vertical==0);
+    cb.event.fall.reset();
+    CHECK(bind_self_motion(cb,5,s,0) && !cb.event.fall);
+    cb.event.present=false;
+    CHECK(!bind_self_motion(cb,5,s,0));
+}
+
 void check_owner_tables() {
     using namespace host;
     FighterSeats seats{{{7,0},{0,0}}};
@@ -403,7 +454,16 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 e[1].landing.reset();
                 host::FighterCallbacks rows{};
                 auto keys=owners(n);
-                for (int i : {0,1}) rows[i^(reads&1)]=host::FighterCallback{*keys[i],e[i]};
+                for (int i : {0,1}) {
+                    auto& cb=rows[i^(reads&1)].emplace(*keys[i],e[i]);
+                    host::KineticSample sample{*keys[i],n,false,3};
+                    // Re-sample the current simulation pass, even when a
+                    // correction has the same frame and fighter identity.
+                    const float speed=(i ? -1.f : 1.f)*(n+(input.player[i].buttons ? .5f : .25f));
+                    sample.component[0]={speed,0};
+                    sample.component[1]={8,0};
+                    CHECK(bind_self_motion(cb,n,sample,1) && cb.event.speed==speed);
+                }
                 return rows;
             };
             auto write = [&](int n, const gameplay::Controls& c, const host::FighterOwners& keys,
@@ -570,6 +630,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
 }
 }
 int main() {
+    check_kinetics();
     check_owner_tables();
     for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {
         run(seat,p,true);

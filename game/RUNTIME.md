@@ -7,6 +7,19 @@ state is polled.
 
 ## Input and effects
 
+When the movement resolver exposes individual kinetic contributions,
+use [bind_self_motion](../host/fighter_kinetics.h) during callback
+collection. Read the current frame and full actor key from the same
+restored world on each pass. The resolver chooses the enabled slots
+that represent self motion before acceleration. Reject the batch on
+failure. Never reuse a previous prediction's sample after a rewind,
+even when its frame and actor key match.
+
+The helper updates horizontal speed and the vertical input to an
+existing fall event. It leaves pre-DI velocity and action eligibility
+alone. See the [walk observation](../docs/evidence/walk-traction.md)
+for replay coverage and limits.
+
 Start one adapter per match or rematch. Supply the agreed
 `mu_net::SessionDescriptor`. Legacy also needs a `MatchSetup` with imported
 `Rules`, both players' `Parameters`, calibrated flick and neutral gates, and
