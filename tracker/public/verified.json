@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T11:41:13.360Z",
+  "updated": "2026-12-30T12:01:35.570Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6419,6 +6419,22 @@
       "source": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
       "name": "Hero · Separate desktop and device traces",
       "note": "Eight compiler targets and 32 synthetic release audit tests passed. A macOS log can no longer stand in for an iOS device run, even when all frame hashes match."
+    },
+    {
+      "at": "2026-12-30T12:01:35.570Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "b1d2c918916aba97828d8fd939adfcf68c4edb8a",
+      "name": "Hero · Show the full team total before rounding",
+      "note": "The score explanation shows the four contributions and the gap to the next milestone. Queue transitions and automatic refresh passed at 320, 390, 800 and 1440 pixels. No score weights changed."
+    },
+    {
+      "at": "2026-12-30T12:01:35.570Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "b1d2c918916aba97828d8fd939adfcf68c4edb8a",
+      "name": "Hero · Keep longer evidence histories in sync",
+      "note": "A synthetic 602,853-character report previously failed on both sites. After the reader change, both accepted it. The Pages endpoint with 740 synthetic events reached 100% only with all 282 checks and final approval. No test results were copied into the live score."
     }
   ]
 }
