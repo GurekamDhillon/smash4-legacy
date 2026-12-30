@@ -160,6 +160,30 @@ void disconnect_on_stage_select() {
         CHECK(p.end() == Go::Moved && p.menus.place() == Place::Results);
     }
 }
+void reconnect_with_held_buttons() {
+    for (const auto kind : {PadKind::Pro, PadKind::GameCube}) for (uint32_t held : {PAD_PLUS, PAD_B, PAD_X, PAD_A}) {
+        Player p;
+        CHECK(p.go(1, PAD_A, Place::Main) && p.go(1, PAD_A, Place::Fighters));
+        CHECK(p.press(1, PAD_RIGHT) == Go::Moved && p.press(1, PAD_X) == Go::Moved);
+        CHECK(p.tap(PAD_A, PAD_A) == Go::Moved);
+        const auto picks = p.menus.game().players;
+        CHECK(p.go(1, PAD_PLUS, Place::Stages));
+        CHECK(p.press(1, PAD_RIGHT) == Go::Moved && p.press(1, PAD_X) == Go::Moved);
+        const auto stage = p.menus.stage_screen().view();
+        CHECK(stage == StagePick{"harbor", "alt1", "alt"});
+        p.held.player[1].kind = PadKind::None;
+        CHECK(p.go(0, PAD_A, Place::Fighters));
+        CHECK(!p.menus.can_continue());
+        p.held.player[1].kind = kind;
+        CHECK(p.press(1, held) == Go::Stay);
+        CHECK(p.menus.place() == Place::Fighters && p.menus.can_continue());
+        CHECK(p.menus.game().players == picks);
+        CHECK(p.go(1, PAD_PLUS, Place::Stages));
+        CHECK(p.menus.stage_screen().view() == stage);
+        CHECK(p.press(1, PAD_A) == Go::Game);
+        CHECK(p.menus.game().players == picks && p.menus.game().stage == stage);
+    }
+}
 void nothing_to_offer() {
     Player p;
     for (auto& s : p.content.list) s.offer = Offer::Disabled;
@@ -226,5 +250,5 @@ void vanilla_bypass() {
 int main() {
     return run_cases("menu", {{"title to play and back", there_and_back}, {"friendlies and competition", friendlies_and_competition}, {"practice", practice},
         {"options and replays", options_and_replays}, {"nothing to offer", nothing_to_offer},
-        {"unplug during stage select", disconnect_on_stage_select}, {"random walk", random_walk}, {"Vanilla bypass", vanilla_bypass}});
+        {"unplug during stage select", disconnect_on_stage_select}, {"held P2 reconnect and stage alternate", reconnect_with_held_buttons}, {"random walk", random_walk}, {"Vanilla bypass", vanilla_bypass}});
 }
