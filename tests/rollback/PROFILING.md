@@ -4,8 +4,9 @@
 
 Use separate build folders with `-DS4_LOCAL_HEAP_TAIL=OFF` (default)
 and `-DS4_LOCAL_HEAP_TAIL=ON`. The latter records `-heap-tail` in
-the revision. It probes up to 16 links from the high end of the free
-list before falling back to the original scan. Run `tests/os/heap_order.cpp`
+the revision. Both check the final free extent and its predecessor
+directly in guest memory. The optional path probes up to 15 additional
+links before falling back to the forward scan. Run `tests/os/heap_order.cpp`
 both ways first. High-address clusters can cost extra reads.
 Compare the same title, inputs and seven-step windows in alternating
 order, check all state hashes and compare timing tails. A reduction

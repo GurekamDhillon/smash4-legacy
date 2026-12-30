@@ -1,6 +1,8 @@
 # Fantastic Four • start or resume a shift
 
-## Current coverage • 29 December 2026
+## Current coverage • 30 December 2026
+
+The check-in shows the first outstanding ID and count in each build queue, followed by validation, approval and blocked tasks. Use `--format json` for the complete lists under `current`. A completed transfer drops from the next live check-in. If a report is unavailable or incomplete, the original assignments remain visible for reference. Check the live board before repeating work.
 
 [Seimy](SEIMY.md) retains graphics and takes all unfinished Peace and T26 work. [Hero](HERO.md) owns everything else and final integration. The four score groups stay at 36/36/13/15 and the original authors keep their credit. A work assignment alone earns no points. Respect conflicting instructions on each developer’s own machine.
 

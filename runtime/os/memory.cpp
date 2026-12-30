@@ -120,8 +120,12 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
     insert_free(heap, start, end, {last, 0});
     return;
   }
-  if (last && last == end) {
-    insert_free(heap, start, end, {rd32(last + 8), last});
+  // A live allocation can separate this block from the final free extent.
+  // Its predecessor still bounds the insertion gap. Read that link straight
+  // from the restored list, without building or retaining a host index.
+  const uint32_t penultimate = last ? rd32(last + 8) : 0;
+  if (last && last >= end && penultimate < start) {
+    insert_free(heap, start, end, {penultimate, last});
     return;
   }
   uint32_t before = 0, b = rd32(heap + H_FREE);
@@ -129,9 +133,9 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
   // Address distance predicts which end is closer on a fragmented heap.
   // Limit the reverse walk in case the holes cluster at high addresses.
   // Read both links from guest memory, so restores need no cached state.
-  if (b && b < start && start < last && last - start < start - b) {
-    uint32_t next = last;
-    for (unsigned i = 0; i < 16; ++i) {
+  if (b && b < start && start < penultimate && last - start < start - b) {
+    uint32_t next = penultimate;
+    for (unsigned i = 1; i < 16; ++i) {
       const uint32_t prev = rd32(next + 8);
       if (!prev || prev == start) break;
       if (prev < start) {

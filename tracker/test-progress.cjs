@@ -61,6 +61,12 @@ global.fetch=async url=>{
   assert.deepEqual(live.heads,{main:sha(1),hero:sha(2)})
   assert.ok(live.reportOnline&&live.mainOnline&&live.feedOnline&&live.branchOnline&&live.prOnline)
   assert.equal(live.pulls[0].head,sha(3))
+  const {groups,later,passed}=live.workPlan
+  const all=[...Object.values(groups),...Object.values(later.Hero),...Object.values(later.Seimy),passed].flat()
+  assert.equal(live.workPlan.updated,live.report.updated)
+  assert.equal(all.length,new Set(all).size)
+  assert.deepEqual(all.sort(),require('./public/course.json').stages.flatMap(s=>s.checks.map(c=>c.id)).sort())
+  assert(!all.includes('private'))
   const updated=new Date(Date.parse(date)+1000).toISOString()
   repair={...report,updated}
   // Full signed synthetic course and a long journal, all in memory.
@@ -74,12 +80,15 @@ global.fetch=async url=>{
     assert.ok(signed.reportOnline)
     assert.equal(signed.report.events.length,740)
     assert.equal(signed.percent,100)
+    assert.equal(signed.workPlan.passed.length,all.length)
+    assert.equal(Object.values(signed.workPlan.groups).flat().length,0)
     assert.deepEqual(signed.people.map(p=>p.points),[36,36,13,15])
     const {['release-approval']:removed,...unsigned}=complete.results
     assert.ok(removed)
     previous={...previous,results:unsigned}
     const pending=await refresh()
     assert.ok(pending.reportOnline&&pending.percent<100)
+    assert.deepEqual(pending.workPlan.later.Hero.approval,['release-approval'])
     previous=report
     console.log('PASS large journal reaches 100 in Pages only with complete signed evidence')
   }
@@ -91,6 +100,7 @@ global.fetch=async url=>{
   assert.deepEqual(ahead.heads,{main:sha(6),hero:sha(2)})
   assert.equal(ahead.report.updated,updated)
   assert.equal(ahead.reportOnline,false) // Hero ancestry lost during dedup
+  assert.equal(ahead.workPlan,null)
   assert.equal(reads.length,3)
   relayData.workingHead=progress.checkedHead=sha(6)
   reads=[]
@@ -106,6 +116,7 @@ global.fetch=async url=>{
   repair={...repair,events:null}
   const damaged=await refresh()
   assert.equal(damaged.reportOnline,false)
+  assert.equal(damaged.workPlan,null)
   assert.equal(damaged.report.updated,date)
   repair={...report,updated}
   for(const delta of [{stale:true},{commits:history.slice(2)},{progress:{...progress,course:'foreign'}},

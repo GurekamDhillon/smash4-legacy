@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -157,6 +158,7 @@ class Schedules(unittest.TestCase):
                 self.assertEqual([int(r[0]) for r in rows], list(range(0,36,3+i)))
                 self.assertTrue(all(int(r[1]) == i+1 for r in rows))
 
+    @patch.dict(os.environ, S4_HEAP_INDEX="0")
     def test_matrix(self):
         expected = [None]*36
         paths = ["left", "right"]
@@ -176,10 +178,20 @@ class Schedules(unittest.TestCase):
                             tv_blocks=200,gamepad_blocks=200)
                        for d in reversed(scheduler.totals)]
             return dict(early=early, differences=0, peers=results, held_two_extra_ticks=0,
+                        heap_index=kwargs["env"].get("S4_HEAP_INDEX") == "1",
                         loopback_datagrams=receipts)
         with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
             runs, comparisons = cp.matrix(paths, expected, None, None, [])
         self.assertEqual((len(runs),len(comparisons)), (12,6))
+        with patch.object(cp,"match",side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
+            indexed, _ = cp.matrix(paths, expected, None, None, [], env={"S4_HEAP_INDEX": "1"})
+        self.assertTrue(all(run["heap_index"] is True for run in indexed))
+        with self.assertRaisesRegex(cp.Failed, "heap_index"):
+            cp.verify_pair([runs[0], indexed[1]], 36)
+        for marker in ({}, {"heap_index": 0}):
+            arm = {k:v for k,v in runs[1].items() if k != "heap_index"}
+            with self.assertRaisesRegex(cp.Failed, "heap_index"):
+                cp.verify_pair([runs[0], {**arm, **marker}], 36)
         policy=[]
         with patch.object(cp,"match",side_effect=fake) as call, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cp.matrix(paths,expected,None,None,[],policy=policy),(runs,comparisons))
@@ -202,11 +214,14 @@ class Schedules(unittest.TestCase):
         self.assertEqual(len(policy),6)
         self.assertTrue(all(d["coalesced_minus_immediate"]["replayed"]==0 for d in policy))
         self.assertTrue(all(c["on_minus_off"]["replayed"] == -2 for c in comparisons))
-        report = dict(complete=True, task10_accepted=False, origin=3000, frames=36,
+        report = dict(complete=True, task10_accepted=False, origin=3000, frames=36, heap_index=False,
                       scope="partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay",
                       late_stick="immediate", reference={"revision":"a"*40,"from":"2999","frames":"3036",
                                                        "script":"private","build":"private"},
                       runs=runs, comparisons=comparisons)
+        for extra in (dict(heap_index=True, runs=indexed), dict(heap_index=0), dict(runs=indexed)):
+            with self.assertRaisesRegex(cp.Failed, "heap_index"):
+                cp.progress_note({**report, **extra})
         for extra in (dict(old_drift_comparison=strict), dict(stick_comparison=policy),
                       dict(late_stick="coalesce-old-drift"), dict(runs=[runs[0],strict[0]["run"],*runs[2:]])):
             with self.assertRaises(cp.Failed):
@@ -281,10 +296,13 @@ class Schedules(unittest.TestCase):
             sock.send.return_value = 1
             sock.recv.return_value = b"\x10"
             with patch.object(peers.socket,"socket",return_value=sock), \
-                    patch.object(peers.subprocess,"Popen",side_effect=[peer(0),peer(1)]), \
+                    patch.object(peers.subprocess,"Popen",side_effect=[peer(0),peer(1)]) as launched, \
                     patch.object(peers.threading,"Timer"):
                 schedule = cp.Schedule((0,0))
-                result = peers.match(["a","b"],rows,0,False,False,scheduler=schedule)
+                env = {"S4_HEAP_INDEX": "1"}
+                result = peers.match(["a","b"],rows,0,False,False,scheduler=schedule,env=env)
+                self.assertEqual([call.kwargs["env"] for call in launched.call_args_list], [env, env])
+                self.assertIs(result["heap_index"], True)
                 self.assertEqual([d["delivered_commits"] for d in schedule.totals], [2,2])
                 return result
         for p in trial()["peers"]:

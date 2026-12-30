@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 from peers import EXT, POLICIES, match, policy_args
-from verify import Failed, read_trace
+from verify import Failed, benchmark_environment, read_trace
 
 DELAYS = (0, 40, 80, 120)
 SCENARIOS = [(ms, ms) for ms in DELAYS] + [(40, 120), (120, 40)]
@@ -139,6 +139,8 @@ def verify_timing(peer):
 def verify_pair(runs, frames):
     if len(runs) != 2 or runs[0]["early"] is not False or runs[1]["early"] is not True:
         raise Failed("expected OFF and ON runs")
+    if type(runs[0].get("heap_index")) is not bool or runs[1].get("heap_index") is not runs[0]["heap_index"]:
+        raise Failed("missing or mixed heap_index settings between checkpoint arms")
     if any(runs[0][key] != runs[1][key] for key in ("one_way_ms", "scheduled_ticks", "control_schedule")):
         raise Failed("authoritative packet bytes or schedule changed between arms")
     for run in runs:
@@ -184,7 +186,9 @@ def verify_pair(runs, frames):
 
 
 def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None, policy=None,
-           time_corrections=False, old_drift=False):
+           time_corrections=False, old_drift=False, env=None):
+    if env is None:
+        env = benchmark_environment(diagnostic=True)
     if old_drift and policy is None:
         raise Failed("old-drift comparison needs its own result arm")
     switch = "--coalesce-old-drift" if old_drift else "--coalesce-late-stick"
@@ -197,7 +201,9 @@ def matrix(paths, expected, bins, image, checkpoint, *, initial=None, save=None,
             options = [*checkpoint, switch] if arm == 2 else checkpoint
             run = match(paths, expected, min(delays), early, False, bins=bins, image=image,
                         checkpoint=options, scheduler=schedule, initial=initial,
-                        time_corrections=time_corrections)
+                        time_corrections=time_corrections, env=env)
+            if run.get("heap_index") is not (env.get("S4_HEAP_INDEX") == "1"):
+                raise Failed("checkpoint heap_index disagrees with reference")
             schedule.validate(early, len(expected))
             run.pop("held_two_extra_ticks")  # specific to peers.py's original injector
             run.update(one_way_ms=delays, scheduled_ticks=schedule.ticks, faults=schedule.impaired,
@@ -265,6 +271,8 @@ def split(folder, route, origin, frames):
 
 def progress_note(report):
     """Summarize only the paired partial-title diagnostic. No log strings leave the host."""
+    if report.get("heap_index") is not False:
+        raise Failed("progress requires a default heap_index checkpoint receipt")
     if (report.get("complete") is not True or report.get("task10_accepted") is not False or
             report.get("scope") != "partial-title checkpoint diagnostic, Python UDP loopback relay, simulated delay" or
             report.get("late_stick") != "immediate" or
@@ -282,6 +290,8 @@ def progress_note(report):
     for i, delays in enumerate(SCENARIOS):
         pair = runs[2*i:2*i+2]
         for run in pair:
+            if run.get("heap_index") is not False:
+                raise Failed("unqualified heap_index in baseline matrix")
             if run.get("late_stick", "immediate") != "immediate":
                 raise Failed("experimental policy in baseline matrix")
             schedule = Schedule(delays)
@@ -391,6 +401,9 @@ def main():
             for i in range(1, len(SCENARIOS) + 1))):
         ap.error("use a new report path without existing partial receipts")
     partial = bool(args.partial_archives)
+    # Private diagnostics may use the experimental heap. Progress must
+    # come from the default allocator, including the reference process.
+    env = benchmark_environment(diagnostic=not args.record_progress)
     if args.record_progress:
         root = Path(__file__).resolve().parents[2]
         ledger = root / "tracker/public/verified.json"
@@ -414,7 +427,7 @@ def main():
             cmd.extend(["--probe-update-only", "--probe-base-files", args.partial_archives])
         if args.stick_flag:
             checkpoint.append(args.stick_flag)
-        subprocess.run(cmd, check=True, timeout=900, stdin=subprocess.DEVNULL,
+        subprocess.run(cmd, check=True, timeout=900, stdin=subprocess.DEVNULL, env=env,
                        creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
                        if sys.platform == "win32" else 0)
         meta, rows = read_trace(log, args.origin - 1, end, 0, partial=partial)
@@ -427,6 +440,7 @@ def main():
         cases = [] if args.matrix else [(ms, not args.no_early, False) for ms in args.ms]
         scope = "partial-title" if partial else ("external" if args.game else "synthetic")
         header = {"scope": scope + " checkpoint diagnostic, Python UDP loopback relay, simulated delay",
+                  "heap_index": env.get("S4_HEAP_INDEX") == "1",
                   "late_stick": POLICIES.get(args.stick_flag, "immediate"),
                   "task10_accepted": False, "reference": meta, "checkpoint": rows[0],
                   "origin": args.origin, "frames": args.frames}
@@ -441,12 +455,12 @@ def main():
                     json.dump(dict(header, complete=False, runs=checked, comparisons=deltas), out, indent=2)
             runs, comparisons = matrix(paths, expected, args.bins, args.image, checkpoint,
                                        initial=initial, save=snapshot, policy=policy, old_drift=args.compare_old_drift,
-                                       time_corrections=args.time_corrections)
+                                       time_corrections=args.time_corrections, env=env)
         if args.compare:
             cases.extend([(80, False, False), (80, True, True)])
         for ms, early, faults in cases:
             run = match(paths, expected, ms, early, faults, bins=args.bins, image=args.image,
-                        checkpoint=checkpoint, initial=initial, time_corrections=args.time_corrections)
+                        checkpoint=checkpoint, initial=initial, time_corrections=args.time_corrections, env=env)
             if args.time_corrections:
                 for peer in run["peers"]:
                     verify_timing(peer)

@@ -1,5 +1,7 @@
 import {publicPulls,relaySummary} from '../../public/pulls.mjs'
 import {score,fingerprint,gloryRelease} from '../../public/rules.mjs'
+import {teamScore} from '../../public/team-score.mjs'
+import {finishPlan} from '../../public/finish.mjs'
 import {compact,evaluate} from '../../live-team.mjs'
 import {timelineCommits} from '../../branch-activity.mjs'
 import {readBuild} from '../../public/build-status.mjs'
@@ -156,8 +158,18 @@ export async function onRequestGet({env}){
   const heads={main:main.head,hero:hero.head}
   const reportOnline=[hero,main].every(b=>b.newer!==false&&valid.has(b.newer?b.resultAtHead:b.result))
   const archive=await history
+  // Use the same validated checks, owners and priority order as the dashboard.
+  // Agents must not retire tasks using raw report claims or activity counts.
+  const {assignments}=teamScore(board,{},report.seimyOriginalPercent)
+  const {bins,groups,leads}=finishPlan(board.checks,assignments)
+  const workPlan=reportOnline?{
+    updated:report.updated,groups,passed:bins.pass,
+    later:Object.fromEntries(['Hero','Seimy'].map(name=>[name,Object.fromEntries(
+      ['verify','approval','blocked'].map(k=>[k,bins[k].filter(id=>leads.get(id)===name)])
+    )]))
+  }:null
   return Response.json({glory,buildStatus,pulls:archive.length?publicPulls([...pulls,...archive]):pulls,
-    relayActivity:relaySummary(rows),report,commits,...totals,scoreModel,
+    relayActivity:relaySummary(rows),report,workPlan,commits,...totals,scoreModel,
     checkedAt:Date.now(),heads,reportOnline,mainOnline:!!heads.main,
     feedRecovered:relay?.recovered===true,relay:rows!==null,branchOnline:!!heads.hero,feedOnline,prOnline:Array.isArray(livePulls)||feedOnline},{
     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}

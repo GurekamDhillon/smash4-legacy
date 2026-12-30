@@ -30,7 +30,7 @@ ROLES = {
              "Bind fighter actions, contacts and damage to each seat. Profile all seven correction steps separately. Own seeded stage restore, replay and compatibility in modes.",
              "Integrate Seimy’s surfaces, presentation models and mode evidence. Cover remaining work outside her queue."),
     "seimy": ("Graphics, all unfinished Peace presentation and T26 mode checks",
-              "Fix Vulkan rematch rendering. Compare #78 with current main before changing textures. Connect menus, outfits and modes in parallel using docs/agents/SEIMY.md.",
+              "Use the current rendering, menu and mode queues in docs/agents/SEIMY.md. Keep the fixed-coverage replay as a control. Check default coverage separately.",
               "Use Hero’s restore and replay interfaces. Link both branches and report the first differing frame. Hero owns rollback, launcher and host integration."),
     "peace": ("Presentation handoff to Seimy",
               "Preserve and link existing work for Seimy. Hold new implementation until explicitly reassigned.",
@@ -223,6 +223,43 @@ def review_notice(directory, number, sha):
         return False
 
 
+BUILD = {"hero": ("fighters", "rollback", "ports"), "seimy": ("render", "menus", "modes")}
+LATER = ("verify", "approval", "blocked")
+
+
+def current_plan(data):
+    """Accept a complete partition of the local course. Never render remote instructions."""
+    plan, report = data.get("workPlan"), data.get("report")
+    if (data.get("reportOnline") is not True or not isinstance(plan, dict)
+            or not isinstance(report, dict) or not stamp(plan.get("updated"))
+            or plan["updated"] != report.get("updated")):
+        return None
+    try:
+        path = Path(__file__).resolve().parents[1] / "tracker/public/course.json"
+        ids = {c["id"] for stage in json.loads(path.read_text(encoding="utf8"))["stages"]
+               for c in stage["checks"]}
+        groups, later = plan["groups"], plan["later"]
+        if (not isinstance(groups, dict) or groups.keys() != set(sum(BUILD.values(), ()))
+                or not isinstance(later, dict) or later.keys() != {"Hero", "Seimy"}
+                or not all(isinstance(d, dict) and d.keys() == set(LATER) for d in later.values())):
+            return None
+        parts = [plan["passed"], *groups.values(), *later["Hero"].values(), *later["Seimy"].values()]
+        if any(not isinstance(part, list) for part in parts):
+            return None
+        rows = [key for part in parts for key in part]
+        if len(rows) != len(ids) or set(rows) != ids:
+            return None
+        done = set(plan["passed"])
+        if any(report["results"][k]["state"] != "pass" for k in done):
+            return None
+        for owner, batch in (("peace", "menus"), ("t26", "modes")):
+            if set(TRANSFERRED[owner]) - done - set(groups[batch]).union(*later["Seimy"].values()):
+                return None
+        return dict(groups=groups, later=later, passed=done)
+    except (OSError, TypeError, KeyError, ValueError):
+        return None
+
+
 def summarize(data, role, review_dir=None):
     if role == "shared":
         assignment = "Shared overview. No individual role selected."
@@ -289,13 +326,29 @@ def summarize(data, role, review_dir=None):
                           active=[p["id"] for p in active if belongs(p)],
                           latest_merged=next((p["id"] for p in merged if belongs(p)), None),
                           tentative=key == "t26" and any(belongs(p) for p in active + merged))
-    leads = {"hero": ("Hero", ("fighters", "rollback", "ports")),
-             "seimy": ("Seimy", ("render", "menus", "modes"))}
-    work = {batch: f"https://smash4-legacy.pages.dev/#tests?work=build&lead={lead}&batch={batch}"
-            for actor, (lead, batches) in leads.items() if role in (actor, "shared") for batch in batches}
+    plan = current_plan(data)
+    passed = plan["passed"] if plan else set()
+    work = {batch: f"https://smash4-legacy.pages.dev/#tests?work=build&lead={actor.title()}&batch={batch}"
+            for actor, batches in BUILD.items() if role in (actor, "shared") for batch in batches
+            if not plan or plan["groups"][batch]}
+    current = {}
+    if plan:
+        for actor, batches in BUILD.items():
+            counts = {b: plan["groups"][b] for b in batches}
+            pending = plan["later"][actor.title()]
+            current[actor] = dict(build=counts, **pending)
+            focus = [f"{k} ({len(ids)}) {ids[0]}" for k, ids in counts.items() if ids]
+            next_step = " / ".join(focus) or "No build tasks left."
+            for k, ids in pending.items():
+                if ids:
+                    next_step += f" | {k} ({len(ids)}) {ids[0]}"
+            lanes[actor]["next_action"] = next_step
+            if role == actor:
+                action = next_step
     return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
-                build_queues=work,
-                transfers={key: dict(to="seimy", checks=list(ids)) for key, ids in TRANSFERRED.items()},
+                build_queues=work, current=current,
+                transfers={key: dict(to="seimy", checks=[k for k in ids if k not in passed])
+                           for key, ids in TRANSFERRED.items()},
                 sources={key: data.get(key) is True for key in ("prOnline", "branchOnline", "feedOnline", "relay")},
                 active=active, merged=merged, overlaps=overlaps, commits=branches,
                 relayActivity=activity, handoff=TEMPLATE if role == "shared" else TEMPLATE.replace("ROLE", role.upper()))
@@ -319,10 +372,12 @@ def markdown(result):
         if lane["tentative"]:
             status += " (tag only, identity unconfirmed)"
         lines.append(f"- {key.upper()} · {status} · {lane['next_action']}")
+    if not result["current"]:
+        lines.append("Live assignments unavailable. Check the tracker before repeating handoff tasks.")
     lines.append("## Assigned work by original score group")
     for group, transfer in result["transfers"].items():
         lines.append(f"- {group.upper()} to {transfer['to'].upper()} · remaining work only · "
-                     + ", ".join(transfer["checks"]))
+                     + (", ".join(transfer["checks"]) or "none remaining"))
     lines.append("## Possible overlap")
     lines.extend(result["overlaps"] or ["No matches in this snapshot."])
     for key in ("active", "merged"):

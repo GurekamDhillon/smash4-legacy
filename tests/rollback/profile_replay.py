@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-from verify import DEPTH, FIXTURE, PROBE_START, Failed, compare, read_trace, validate_timings
+from verify import DEPTH, FIXTURE, PROBE_START, Failed, benchmark_environment, compare, read_trace, validate_timings
 
 SPLIT = ["restore", *(f"step_{i + 1}" for i in range(DEPTH))]
 FIELDS = ["frame", "capture", "predict_7", "predict_hash", *SPLIT, "replay_hash",
@@ -117,6 +117,7 @@ def summarize(source, rows):
     ordered = sorted(rows, key=lambda r: r["load_plus_seven"], reverse=True)
     revision = source["headless"]["revision"]
     return dict(scope=source["scope"], kind="instrumented diagnostic", task7_accepted=False,
+                heap_index=source["heap_index"],
                 reference_revision=revision if re.fullmatch("[a-fA-F0-9]{7,64}", revision) else None,
                 reference_confirmed=source["confirmed"],
                 first_frame=rows[0]["frame"], last_frame=rows[-1]["frame"], depth=DEPTH,
@@ -135,6 +136,9 @@ def run(args):
     if partial and not args.archive:
         raise Failed("partial title profiling requires --archive with the update parent")
     source, n, data = baseline(trial, args.frames, partial=partial)
+    env = benchmark_environment(diagnostic=source["scope"] == "synthetic" or source.get("diagnostic") == DIAGNOSTIC)
+    if source.get("heap_index") is not (env.get("S4_HEAP_INDEX") == "1"):
+        raise Failed("heap_index missing or inconsistent. Re-run verify.py with the same S4_HEAP_INDEX setting.")
     if source["scope"] == "synthetic":
         if any((args.bin_dir, args.image, args.archive)):
             raise Failed("external inputs require an external trial")
@@ -155,7 +159,7 @@ def run(args):
         command.extend(["--probe-base-files", args.probe_base_files])
     if args.report and args.report.exists():
         raise Failed("choose a fresh report path")
-    child = subprocess.run(command, input=data, capture_output=True, timeout=args.timeout)
+    child = subprocess.run(command, input=data, capture_output=True, timeout=args.timeout, env=env)
     if child.returncode:
         match = re.search(rb"(?m)^FAIL frame=[0-9]+ phase=profile field=[a-z-]+\r?$", child.stderr)
         reason = " " + match.group().decode("ascii").strip() if match else ""

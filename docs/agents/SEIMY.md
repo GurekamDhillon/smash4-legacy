@@ -1,6 +1,19 @@
 # Seimy | Rendering, presentation and modes
 
-## Current coverage • 29 December 2026
+## Current coverage • 30 December 2026
+
+Start with `python tools/agent_sync.py --role seimy`. Its three queues share the tracker's verified results. Keep each change on its own branch. If a machine is busy, pick the first unblocked queue. No handoff or acknowledgement is required.
+
+### After the native replay on 91ee5f1
+
+The [reviewed replay](../../tests/gfx/repeat-match-91ee5f1.md) already passed for fixed coverage with native-size sampled frames. Preserve that control. Skip repeating it unless a change affects the result.
+
+* **Default rendering.** Compare the two coverage settings with everything else pinned. Check both screens around 13349, 13351 and 13430. Record the first divergent draw and attachment. Keep the older eight mismatches visible until default coverage is verified. Do not merge draft #78 wholesale.
+* **Speed.** Profile the 1920×1088 format 92 render passes and tile transfers identified in [the GPU report](../../tests/gfx/heap-and-register-review.md). Compare the same continuous route and report p95 and deadline misses alongside distinct frames presented. Keep heap indexing off for the control. Hero owns the restore cost comparison.
+* **Menus.** Finish [save and discard](../../tests/driver/save-restart-review.md) in the actual title using a fresh test profile. Change one setting per seat, exit, reload, discard a different edit, and reload again. Check both seats. Leave existing saves untouched.
+* **Modes.** While hardware is occupied, check the stage ID carried from selection through rematch, spawn, camera, ledge and blast-zone behavior. Give Hero the first mismatching frame, seed and stage ID if a shared replay or restore service diverges.
+
+For each result, link a short report from your commit or PR with the exact tested revision, setup, counts, first mismatch and remaining limits. Hero reviews it and owns shared integration. No raw title files, private inputs or captures belong in the feed.
 
 Keep rendering and take **all unfinished Peace and T26 work**. Hero owns the rest, including the host, rollback, replay and compatibility services. Use separate branches for graphics, presentation and modes. Check current main and active diffs first. Preserve existing authorship and link any unpublished work before editing the same paths. A blocked GPU or missing second PC should leave the other work moving.
 
