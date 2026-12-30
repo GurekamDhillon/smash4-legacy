@@ -10,7 +10,7 @@ const pr={number:55,updated_at:date,created_at:date,user:{login:'GurekamDhillon'
   title:'Menu updates',head:{sha:sha(3),ref:'peace/update'},base:{ref:'main'},state:'open'}
 const env={STATUS:{get:async()=>null}}
 let relayData={items:[],commits:[]},stale=false,repair,reads=[],previous=report
-let outage=false,missingReport=false
+let outage=false,missingReport=false,retry=null,retries=0
 let archive=null,archiveReads=0
 let checks=0,checked=null
 global.fetch=async url=>{
@@ -33,6 +33,11 @@ global.fetch=async url=>{
     if(u.pathname.includes(sha(6)))return Response.json(repair)
     if(missingReport&&u.pathname.includes(sha(2)))return Response.json({...report,events:null})
     return Response.json(previous)
+  }
+  if(u.hostname==='relay-duo.pages.dev'&&u.searchParams.get('retry')==='1'){
+    retries++
+    if(u.searchParams.has('check'))throw Error('retry forced a refresh')
+    return retry?Response.json(retry):new Response(null,{status:503})
   }
   if(u.hostname==='relay-duo.pages.dev'&&!outage){
     if(u.searchParams.get('check')==='1'){
@@ -148,7 +153,35 @@ global.fetch=async url=>{
   pr.updated_at=date
   console.log('PASS bounded Relay PR evidence refresh, throttle, failed, stale, older and mismatched retries')
   assert.equal(archiveReads,0)
+  assert.equal(retries,0)
+  const beforeRetry=await refresh()
+  const good={...relayData,schema:3,time:Date.now(),mainHead:sha(1),workingHead:sha(2),
+    progress:{...progress,checkedMain:sha(1),checkedHead:sha(2)}}
   outage=true
+  retry={data:good,stale:false}
+  const recovered=await refresh()
+  assert.equal(retries,1)
+  assert.equal(archiveReads,0)
+  assert.ok(recovered.feedOnline&&recovered.feedRecovered)
+  assert.deepEqual(recovered.signals,beforeRetry.signals)
+  assert.deepEqual(recovered.people,beforeRetry.people)
+  assert.deepEqual(recovered.heads,beforeRetry.heads)
+  assert.ok(!recovered.pulls[0].files)
+  const badRetries=[{data:good,stale:true},...[{schema:2},{time:Date.now()-421000},{time:Date.now()+60000},
+      {commits:[]},{items:null},{progress:{...good.progress,course:'foreign'}},
+      {progress:{...good.progress,checkedMain:sha(6)}},{workingHead:sha(9)}
+    ].map(delta=>({stale:false,data:{...good,...delta}}))]
+  for(const bad of badRetries){
+    retry=bad
+    const partial=await refresh()
+    assert.ok(!partial.feedRecovered&&!partial.feedOnline)
+    assert.notDeepEqual(partial.signals,beforeRetry.signals)
+  }
+  assert.equal(retries,1+badRetries.length)
+  assert.equal(archiveReads,badRetries.length)
+  archiveReads=0
+  retry=null
+  console.log('PASS transient Relay read recovery, same evidence, stale or inconsistent replacement rejected')
   missingReport=true
   commits.main=sha(4)
   pr.head.sha=sha(5)
