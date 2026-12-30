@@ -58,7 +58,11 @@ initial two-tick design from plan section 9.
 Use the imported `Rules` and an eligible airborne action with a fresh L/R
 press. Pass the already filtered stick to `AirDodgeSlide::begin`. Both
 absolute axis values below 0.25 give a stationary dodge. Otherwise the
-stick angle sets velocity at the imported speed. Normal physics calls
+stick angle sets velocity at the imported speed. For an exact cardinal
+direction the unused axis stays at positive zero, including through decay
+and landing. This keeps signed zero on a local stick and a zero from a
+network sample equivalent. Diagonal inputs use the angle calculation
+even for a small nonzero axis. Normal physics calls
 `decay` once per simulation tick. For a script overriding that branch,
 pass the resulting velocity to `replace_velocity` instead.
 

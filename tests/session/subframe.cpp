@@ -116,6 +116,39 @@ static void adapter_events() {
     TEST(input.latch(5, pad) && !pad.buttons && sent.size() == 4);
 }
 
+// During the button's first tick a one-step revision can introduce or
+// remove the transverse velocity. Once held, the same noise stays quiet.
+static void cardinal_revisions() {
+    int cases = 0;
+    for (int along : {0,1}) for (int sign : {-1,1}) for (int n=24; n<=100; ++n) {
+        Stream stream;
+        Values value{3};
+        value.axes[along]=sign*n;
+        TEST(stream.committed(1,1,wire(value)));
+        value.buttons=os::PAD_R;
+        int sent=0;
+        auto emit=[&](int target, const Bytes& pad) {
+            TEST(target==2 && pad==wire(value));
+            ++sent;
+            return true;
+        };
+        TEST(stream.observe({1,2,1,1},wire(value),emit)==Result::Sent);
+        uint64_t serial=1;
+        for (int across : {1,0,-1,1,-1,0}) {
+            value.axes[1-along]=across;
+            ++serial;
+            TEST(stream.observe({1,2,serial,serial},wire(value),emit)==
+                 (n>=25 ? Result::Sent : Result::Quiet));
+        }
+        TEST(sent==(n>=25 ? 7 : 1));
+        TEST(stream.committed(1,2,wire(value)));
+        value.axes[1-along]=1;
+        TEST(stream.observe({1,3,8,8},wire(value),emit)==Result::Quiet);
+        ++cases;
+    }
+    std::printf("PASS %d cardinal dodge and neutral revisions\n",cases);
+}
+
 // Fresh downward dodge with the stick crossing centre in either direction.
 static void dodge_revisions() {
     using namespace gameplay;
@@ -378,6 +411,7 @@ int main() {
     jump_wire();
     decision_edges();
     combat_edges();
+    cardinal_revisions();
     dodge_revisions();
     adapter_events();
     Stream sender;

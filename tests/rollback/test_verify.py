@@ -17,6 +17,47 @@ import repeat_title
 import verify
 
 
+class HeapQualificationTests(unittest.TestCase):
+    def test_experimental_heap_prevents_external_launch(self):
+        args = argparse.Namespace(start=20, frames=10000, image="unused", preview_probe=False)
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, S4_HEAP_INDEX="1"), \
+                patch.object(verify.subprocess, "run") as launch:
+            args.evidence = Path(td) / "evidence"
+            with self.assertRaisesRegex(verify.Failed, "S4_HEAP_INDEX=1"):
+                verify.run(args, args.evidence)
+            launch.assert_not_called()
+            self.assertFalse(args.evidence.exists())
+
+    def test_synthetic_receipt_records_heap_mode_used_by_all_children(self):
+        output = ("confirmed=1 depth=7 endpoints=1 predicted=7 divergent_draws=1 differences=0\n"
+                  "load_plus_seven_ms n=1 p50=1.0 p95=1.0 p99=1.0 max=1.0 at_or_over_12=0")
+        args = argparse.Namespace(start=32, frames=1, ticks=0, timeout=5, image=None, archive=None,
+                                  preview_probe=False, probe_base_files=None, bin_dir=None, script=None)
+        for flag in ("0", "1"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as td, \
+                    patch.dict(os.environ, S4_HEAP_INDEX=flag), patch("builtins.print"), \
+                    patch.object(verify.platform, "platform", return_value="test"), \
+                    patch.object(verify, "read_trace", return_value=(dict.fromkeys(verify.HEADERS, "x"), [])), \
+                    patch.object(verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)) as launch:
+                args.evidence = Path(td) / "evidence"
+                verify.run(args, args.evidence)
+                self.assertEqual([call.kwargs["env"]["S4_HEAP_INDEX"] for call in launch.call_args_list], [flag] * 3)
+                report = json.loads((args.evidence / "result.json").read_text("utf-8"))
+                self.assertIs(report["heap_index"], flag == "1")
+                self.assertIs(report["task7_accepted"], False)
+
+    def test_heap_flag_matches_runtime_and_diagnostic_isolation(self):
+        with patch.dict(os.environ):
+            os.environ.pop("S4_HEAP_INDEX", None)
+            clean = verify.benchmark_environment()
+            for flag in ("0", "01", "10", "true", "1 "):
+                os.environ["S4_HEAP_INDEX"] = flag
+                self.assertEqual(verify.benchmark_environment()["S4_HEAP_INDEX"], flag)
+            os.environ["S4_HEAP_INDEX"] = "1"
+            self.assertNotIn("S4_HEAP_INDEX", clean)
+            self.assertEqual(verify.benchmark_environment(diagnostic=True)["S4_HEAP_INDEX"], "1")
+
+
 class PreviewTests(unittest.TestCase):
     rows = ["s4 input script 1", "0 1 gamepad none 0 0 0 0 0 0", "0 2 pro none 0 0 0 0 0 0",
             "3190 1 gamepad plus 0 0 0 0 0 0"]

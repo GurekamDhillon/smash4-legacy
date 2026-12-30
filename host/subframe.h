@@ -53,14 +53,22 @@ inline bool crossed(const Values& a, const Values& b) {
         // magnitude after zeroing each component through .28. For example,
         // (.69,.20) and (.70,.20) both clear the raw radius but only the
         // second clears the filtered one. Never modify the actual wire pad.
-        auto radius = [i](const Values& v) {
+        auto damage_band = [i](const Values& v) {
             const int x = v.axes[i*2], y = v.axes[i*2+1];
-            if (x*x + y*y < 4900) return 0;
+            const int radius2 = x*x + y*y;
+            if (radius2 < 4900) return 0;
+            // Above unit radius the damage stick is projected before
+            // applying .28 = 7/25. (99,29) -> (100,29) drops Y even
+            // though both raw axes stay in their previous bands.
+            if (radius2 > 10000) {
+                if (std::abs(x) > 28 && 625*x*x <= 49*radius2) return 3;
+                if (std::abs(y) > 28 && 625*y*y <= 49*radius2) return 4;
+            }
             const int fx = std::abs(x) > 28 ? x : 0, fy = std::abs(y) > 28 ? y : 0;
             return fx*fx + fy*fy >= 4900 ? 2 : 1;
         };
         // Power-shield age starts at .25. Manual L-cancel is strictly above .30.
-        if (radius(a) != radius(b) || (a.triggers[i] >= 25) != (b.triggers[i] >= 25) ||
+        if (damage_band(a) != damage_band(b) || (a.triggers[i] >= 25) != (b.triggers[i] >= 25) ||
             (a.triggers[i] > 30) != (b.triggers[i] > 30)) return true;
     }
     return false;
@@ -100,13 +108,13 @@ public:
         if (known_ == next) return Result::Quiet;
         // Edges, including releases and returns through neutral, never wait
         // for an analog timer. Small in-zone changes get a bounded cadence.
-        // A fresh dodge aimed down can change from special landing to
-        // wavedash/waveland at X = +/-1, or reverse the slide. A remapped
-        // dodge can use any button. Once committed, a held button must not
-        // turn centre noise into an unthrottled stream.
+        // A one-unit change on either transverse axis can turn a fresh
+        // cardinal dodge into a diagonal one or reverse a slide. Any button
+        // can be remapped. Held buttons still use the regular noise filter.
         const auto sign = [](int x) { return (x > 0) - (x < 0); };
-        const bool dodge = (next.buttons & ~committed_buttons_) && next.axes[1] <= -25 &&
-                           sign(known_.axes[0]) != sign(next.axes[0]);
+        const bool dodge = (next.buttons & ~committed_buttons_) &&
+            ((std::abs(next.axes[1]) >= 25 && sign(known_.axes[0]) != sign(next.axes[0])) ||
+             (std::abs(next.axes[0]) >= 25 && sign(known_.axes[1]) != sign(next.axes[1])));
         const bool edge = crossed(known_, next) || dodge;
         if (!edge) {
             bool moved = false;

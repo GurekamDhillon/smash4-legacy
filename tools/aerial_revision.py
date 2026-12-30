@@ -194,6 +194,8 @@ def audit(base, update, ref, image=None):
         from aerial_markers import MarkerAudit
         layout = Layout(image, ref, original, current, labels)
         verify_calls(commands, labels, layout.sizes)
+        from aerial_branches import flag_paths, verify_branches
+        verify_branches(current, labels, layout.sizes)
         markers = MarkerAudit(current, layout.sizes)
     rows = []
     for actor in moves.roster.outfits.NAMES:
@@ -215,6 +217,10 @@ def audit(base, update, ref, image=None):
                     row["motion_clips"]["base"] = before[side]
                 if row["update"]["commands"] is None:
                     row["marker_evidence"] = markers.add(actor, side, previous, new[side])
+                    if actor == "reflet":
+                        branch = flag_paths(new[side][0], sizes)
+                        if branch:
+                            row["conditional_paths"] = branch
             rows.append(dict(actor=actor, side=side, **row))
     shared = [r for r in rows if "base" in r]
     need(len(rows) == 290 and len(shared) == 255, "incomplete aerial coverage")
@@ -248,6 +254,10 @@ def audit(base, update, ref, image=None):
             hypothetical_traces=sum(m["hypothetical_commands"] is not None for m in models),
             same_base_model=sum(r.get("base", {}).get("local_call_model") == r["update"]["local_call_model"]
                                 for r in callers), runtime_verified=False)
+        branched = [r["conditional_paths"] for r in rows if "conditional_paths" in r]
+        layout.report["conditional_paths"] = dict(
+            bodies=len(branched), paths=sum(b["paths"] for b in branched),
+            common_flags=sum(bool(b["common_commands"]) for b in branched), runtime_verified=False)
         summary["physical_layout"] = layout.report
     return dict(summary=summary, actions=rows)
 

@@ -36,6 +36,32 @@ inline bool valid_owners(const FighterSeats& seats, const FighterOwners& owners)
     return true;
 }
 
+// The entry table and the actor registry must agree before collecting events.
+// No entry row means the read failed. Only a matching row with an explicitly
+// absent handle denotes a stock gap. Zero is a live handle.
+struct FighterEntry {
+    uint32_t entry=8; // an uninitialized row cannot confirm absence at entry 0
+    std::optional<uint32_t> handle;
+};
+
+// Both readers must query the same restored simulation frame. The registry
+// returns its own full generation-bearing key, not the key used to look it up.
+template<class EntryAt, class ActorAt>
+inline std::optional<FighterOwners> resolve_fighter_owners(
+        const FighterSeats& seats, EntryAt entry_at, ActorAt actor_at) {
+    if (!valid_owners(seats,{})) return {};
+    FighterOwners owners{};
+    for (size_t i=0; i<seats.size(); ++i) {
+        const std::optional<FighterEntry> row=entry_at(seats[i].entry);
+        if (!row || row->entry!=seats[i].entry) return {};
+        if (!row->handle) continue;
+        owners[i]=actor_at(*row->handle);
+        if (!owners[i] || owners[i]->handle!=*row->handle) return {};
+    }
+    if (!valid_owners(seats,owners)) return {};
+    return owners;
+}
+
 struct FighterRouting {
     gameplay::Events events{};
     std::array<std::optional<size_t>,driver::PLAYERS> seat_for_callback{};

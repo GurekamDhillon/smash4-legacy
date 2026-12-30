@@ -182,8 +182,24 @@ static void slides() {
     CHECK(state.begin(rules, From::Airborne, true, true, .24f, -.24f));
     CHECK(state.x() == 0.f && state.y() == 0.f);
     CHECK(state.contact(rules, Touch::LandFloor).kind == Land::Special);
-    CHECK(state.begin(rules, From::Airborne, true, true, 0, -1));
-    CHECK(state.contact(rules, Touch::LandFloor).kind == Land::Special);
+    // An exact axis must stay exact, including a signed zero from a
+    // mirrored local stick or a neutral axis decoded from the wire.
+    for (float zero : {0.f,-0.f}) for (float sign : {-1.f,1.f}) {
+        CHECK(state.begin(rules, From::Airborne, true, true, zero, sign*.25f));
+        CHECK(state.x() == 0.f && !std::signbit(state.x()));
+        CHECK(state.y() == sign*rules.air_dodge_speed);
+        state.decay(rules);
+        const auto vertical = state.contact(rules, Touch::LandFloor);
+        CHECK(vertical.kind == Land::Special && vertical.ground_speed == 0.f);
+        CHECK(state.begin(rules, From::JumpTakeoff, true, true, sign, zero));
+        CHECK(state.y() == 0.f && !std::signbit(state.y()));
+        CHECK(state.x() == sign*rules.air_dodge_speed);
+        CHECK(state.contact(rules, Touch::LandPlatform).kind == Land::Wavedash);
+        // Nothing outside an exact cardinal may snap to the axis.
+        CHECK(state.begin(rules, From::Airborne, true, true, sign*.001f, -1.f));
+        CHECK(state.x()*sign > 0.f && state.y() < 0.f);
+        CHECK(state.contact(rules, Touch::LandFloor).kind == Land::Waveland);
+    }
     CHECK(state.begin(rules, From::Airborne, true, true, .25f, 0));
     CHECK(near(state.x(), 3.1f));
     state.replace_velocity(-1.125f, -.6f);

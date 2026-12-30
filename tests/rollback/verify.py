@@ -10,6 +10,7 @@ import argparse
 from contextlib import nullcontext
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -34,6 +35,14 @@ TIMING = re.compile(r"load_plus_seven_ms n=(\d+) p50=(\d+\.\d+) p95=(\d+\.\d+) p
 
 class Failed(Exception):
     pass
+
+
+def benchmark_environment(*, diagnostic=False):
+    """Snapshot the exact child environment. The runtime opts in only on literal 1."""
+    env = os.environ.copy()
+    if env.get("S4_HEAP_INDEX") == "1" and not diagnostic:
+        raise Failed("S4_HEAP_INDEX=1 is experimental. Unset it before running a rollback benchmark.")
+    return env
 
 
 def preview_records(script):
@@ -173,6 +182,9 @@ def parse_trial(output, n):
 def run(args, folder):
     end = args.start + args.frames + DEPTH - 1
     synthetic = args.image is None
+    env = benchmark_environment(diagnostic=synthetic or args.preview_probe)
+    if getattr(args, "evidence", None):
+        folder.mkdir(parents=True, exist_ok=False)
     image = args.image or FIXTURE / "gen/image.bin"
     binary = args.bin_dir or FIXTURE / "out"
     ext = ".exe" if sys.platform == "win32" else ""
@@ -205,7 +217,7 @@ def run(args, folder):
     def launch(label, command):
         print(f"Running {label}", file=sys.stderr, flush=True)
         with (folder / (label + ".log")).open("w", encoding="utf-8") as err:
-            result = subprocess.run(command, stderr=err, stdout=subprocess.PIPE,
+            result = subprocess.run(command, stderr=err, stdout=subprocess.PIPE, env=env,
                                     text=True, timeout=args.timeout, check=False)
         if result.returncode:
             # Only surface structured diagnostics. The external program's own
@@ -231,6 +243,7 @@ def run(args, folder):
     output = launch("rollback", [binary / ("rollback_trial" + ext), image, script, traces[0], *trial_files])
     scope = "synthetic" if synthetic else "external-unverified"
     report = {"scope": "partial-title-diagnostic" if partial else scope,
+              "heap_index": env.get("S4_HEAP_INDEX") == "1",
               "archive_supplied": bool(args.archive), "task7_accepted": False,
               "platform": platform.platform(), "headless": meta,
               "straight_processes": 2, "straight_rows_each": end - args.start,
@@ -277,8 +290,6 @@ def main():
     if args.archive and not args.image:
         parser.error("external archive requires an external image")
     try:
-        if args.evidence:
-            args.evidence.mkdir(parents=True, exist_ok=False)
         with (nullcontext(args.evidence) if args.evidence else tempfile.TemporaryDirectory()) as folder:
             run(args, Path(folder))
     except (Failed, OSError, ValueError, subprocess.SubprocessError) as exc:

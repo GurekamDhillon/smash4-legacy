@@ -130,6 +130,67 @@ Step step(const Pads& pads) {
 }
 
 namespace {
+void check_owner_tables() {
+    using namespace host;
+    FighterSeats seats{{{7,0},{0,0}}};
+    std::optional<FighterEntry> rows[2] = {FighterEntry{0,0}, FighterEntry{7,0x10001}};
+    FighterOwners actors{};
+    unsigned entries=0,lookups=0;
+    auto resolve=[&] {
+        entries=lookups=0;
+        return resolve_fighter_owners(seats,[&](uint32_t entry) {
+            ++entries;
+            CHECK(entry==0 || entry==7);
+            return rows[entry==7];
+        },[&](uint32_t handle) {
+            ++lookups;
+            CHECK(handle==0 || handle==0x10001);
+            return actors[handle!=0];
+        });
+    };
+    // The registry is in the opposite order to player seats. Include all
+    // mirrors and both zero and nonzero handles, even for fighter kind zero.
+    for (unsigned a=0;a<58;++a) for (unsigned b=0;b<58;++b) {
+        seats[0].kind=a;
+        seats[1].kind=b;
+        actors={FighterKey{seats[1],0},FighterKey{seats[0],0x10001}};
+        const auto found=resolve();
+        CHECK(found && entries==2 && lookups==2);
+        CHECK((*found)[0]==actors[1] && (*found)[1]==actors[0]);
+    }
+    const auto saved=actors;
+    ++actors[1]->handle; // same table slot with a different generation
+    CHECK(!resolve());
+    actors=saved;
+    actors[1]->fighter.entry=0;
+    CHECK(!resolve());
+    actors=saved;
+    actors[0]->fighter.kind=0;
+    CHECK(!resolve());
+    actors=saved;
+    actors[0].reset();
+    CHECK(!resolve()); // entry still points at an unavailable actor
+    rows[0].reset();
+    CHECK(!resolve()); // no entry read
+    rows[0]=FighterEntry{};
+    CHECK(!resolve());
+    rows[0]=FighterEntry{7,std::nullopt};
+    CHECK(!resolve()); // another entry's stock gap
+    rows[0]=FighterEntry{0,std::nullopt};
+    const auto gap=resolve();
+    CHECK(gap && lookups==1 && (*gap)[0]==actors[1] && !(*gap)[1]);
+    rows[1]->handle.reset();
+    CHECK(resolve()==FighterOwners{} && lookups==0);
+    seats[1].entry=7;
+    CHECK(!resolve() && entries==0);
+    seats[1].entry=8;
+    CHECK(!resolve() && entries==0);
+    seats[1].entry=0;
+    seats[1].kind=58;
+    CHECK(!resolve() && entries==0);
+    std::puts("PASS synthetic owner resolution for 3364 ordered fighter pairs, generation checks and stock gaps");
+}
+
 void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=false,Fault fault=Fault::None,
          bool events=false, bool keyed=false, bool recycled=false) {
     paired = graphics;
@@ -276,7 +337,12 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 ++resolutions;
                 auto keys=owners(n);
                 if (recycled && steps==30) ++keys[0]->handle;
-                return keys;
+                return host::resolve_fighter_owners(seats,[&](uint32_t entry) {
+                    const auto& row=keys[entry==2];
+                    return host::FighterEntry{row->fighter.entry,row->handle};
+                },[&](uint32_t handle) {
+                    return keys[handle==2];
+                });
             };
             auto collect = [&](int n, const driver::Pads& input) {
                 auto e=read(n,input);
@@ -428,6 +494,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
 }
 }
 int main() {
+    check_owner_tables();
     for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {
         run(seat,p,true);
         run(seat,p);
