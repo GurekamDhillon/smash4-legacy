@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T23:25:13.353Z",
+  "updated": "2026-12-30T23:38:05.349Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2158,11 +2158,11 @@
     },
     "walk-traction": {
       "state": "active",
-      "at": "2026-12-28T04:36:37.389Z",
-      "note": "The adapter now checks acceleration and braking on both ports, including surface-dependent traction and excess speed. Passed 1,288 scripted checks and 46 corrections using 23 Melee parameter rows. Slope projection, action changes, position and live parity remain open.",
-      "revision": "9b6f06ca43b0c241fd44975170db7a29f8f1b3df",
-      "proof": "tests/game/ground_motion.cpp",
-      "milestone": "integration"
+      "at": "2026-12-30T23:38:05.349Z",
+      "note": "Compared both seats with neutral controls at frame 3253. At 0.67 stick magnitude both entered slow walk and accelerated. All 28 horizontal steps matched. Seven planted errors rejected. This title sample does not cover release, top speed, a Legacy override or reference parity.",
+      "proof": "docs/evidence/walk-traction.md",
+      "revision": "ae84e547a67165d4797f44d1131cc5e4f60789bb",
+      "milestone": "partial"
     },
     "special-moves": {
       "state": "active",
@@ -6849,6 +6849,22 @@
       "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
       "name": "Hero · Verified the same seats start the next match",
       "note": "Vanilla title reselection carried both players into a fresh match on a different stage, with reset damage and an advancing clock. Random appeared before the stick moved. Final selection, direct Legacy rematch, rotation, results skip and replay retention through rejoin remain unverified."
+    },
+    {
+      "at": "2026-12-30T23:38:05.349Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "ae84e547a67165d4797f44d1131cc5e4f60789bb",
+      "name": "Hero · Matched the host velocity sums against 640 captured samples",
+      "note": "Replayed both axes through the host reader, including 104 nonzero vectors. All 256 subsets and wrong-frame and wrong-owner failures passed synthetic checks. Live self-motion classification remains open."
+    },
+    {
+      "at": "2026-12-30T23:38:05.349Z",
+      "id": "walk-traction",
+      "author": "Hero",
+      "source": "ae84e547a67165d4797f44d1131cc5e4f60789bb",
+      "name": "Hero · Verified both players starting to walk in a match",
+      "note": "Compared both seats with neutral controls at frame 3253. At 0.67 stick magnitude both entered slow walk and accelerated. All 28 horizontal steps matched. Seven planted errors rejected. This title sample does not cover release, top speed, a Legacy override or reference parity."
     }
   ]
 }
