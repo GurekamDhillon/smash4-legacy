@@ -3,7 +3,8 @@
 python -B tools/aerial_revision.py --game BASE --update UPDATE --reference ZSS_FINISH
 Optionally add --report private/air-revisions.json for per-action findings.
 Add --image IMAGE to verify physical instruction widths against the linked
-original and update labels. Unresolved paths retain their physical flag
+original and update labels and bind secondary aerial clips in both revisions.
+Unresolved paths retain their physical flag
 operands and differences from the current clip length and signed field.
 These observations cannot establish execution, elapsed frames or gameplay.
 An absent clear in both versions is still a review, never a pass.
@@ -45,7 +46,43 @@ class Original(Dump):
         return archive, start, end
 
 
-def actions(view, actor, *, sizes=None):
+def clip_links(actor, frames, ids, params, scripts, sizes):
+    """Bind phases by their own motion IDs. Never splice their clocks or scripts."""
+    from aerial_layout import walk
+    prefix = ("fit" + actor + "bodymainc05").encode("ascii")
+    primary = {kind + "air" + side for kind in ("attack", "landing") for side in moves.SIDES}
+    # A missing phase must not silently reduce coverage. These names are
+    # motion identities, not claims about which paths the engine selects.
+    secondary = {
+        "rockman": ("attackairnstart", "attackairnend"),
+        "bayonetta": ("attackairf2", "attackairf3", "landingairf2", "landingairf3",
+                      "attackairnhold", "attackairhihold"),
+    }.get(actor, ())
+    labels = {name[len(prefix):-4].decode("ascii") for name in frames
+              if name.startswith((prefix + b"attackair", prefix + b"landingair"))
+              and name.endswith(b".omo")}
+    need(labels == primary.union(secondary), "missing or unclassified aerial motion")
+    result = {side: {} for side in moves.SIDES}
+    seen = set()
+    for label in sorted(labels):
+        clip = frames[prefix + label.encode("ascii") + b".omo"]
+        need(len(clip) == 1 and type(clip[0]) is int and clip[0] > 0, "invalid or ambiguous aerial clip")
+        key = zlib.crc32(label.encode("ascii"))
+        need(ids.count(key) == 1 and key not in seen, "missing or ambiguous aerial identity")
+        seen.add(key)
+        index = ids.index(key)
+        field, = struct.unpack_from("b", params, 18 + 12*index)
+        script = scripts.get(key)
+        if script is not None:
+            walk(script, sizes)
+        parent, = [p for p in primary if label.startswith(p)]
+        result[parent.split("air")[1]][label] = dict(
+            motion_index=index, clip_frames=clip[0], field_2=field,
+            game_script=script is not None, secondary=label in secondary)
+    return result
+
+
+def actions(view, actor, *, sizes=None, clips=None):
     body = f"fighter/{actor}/script/animcmd/body/"
 
     def read(path):
@@ -58,6 +95,13 @@ def actions(view, actor, *, sizes=None):
     need(moves.roster.aligned_params(params, motion), "misaligned signed fields")
     ids = [k for k, in struct.iter_unpack(">I", motion)]
     scripts = moves.scripts(read(body+"game.bin"))
+    if clips is not None:
+        path = f"fighter/{actor}/motion/body/main.pac"
+        _, stored, full, _ = view.files[path]
+        need(0 < stored <= 24 << 20 and 0 < full <= 24 << 20, "bad motion pack size")
+        frames = {}
+        moves.animation_names(view.read(path), frame_counts=frames)
+        clips.update(clip_links(actor, frames, ids, params, scripts, sizes))
     result = {}
     for side in moves.SIDES:
         attack, landing = [zlib.crc32((name+"air"+side).encode("ascii")) for name in ("attack", "landing")]
@@ -158,13 +202,17 @@ def audit(base, update, ref, image=None):
         dlc = actor in moves.roster.DLC
         need((path not in original.files) == dlc, "unexpected base roster")
         sizes = layout.sizes if layout else None
-        old = None if dlc else actions(original, actor, sizes=sizes)
-        new = actions(current, actor, sizes=sizes)
+        before, after = ({}, {}) if layout else (None, None)
+        old = None if dlc else actions(original, actor, sizes=sizes, clips=before)
+        new = actions(current, actor, sizes=sizes, clips=after)
         for side in moves.SIDES:
             previous = None if dlc else old[side]
             row = compare(previous, new[side])
             if layout:
                 layout.add(actor, previous, new[side])
+                row["motion_clips"] = dict(update=after[side])
+                if not dlc:
+                    row["motion_clips"]["base"] = before[side]
                 if row["update"]["commands"] is None:
                     row["marker_evidence"] = markers.add(actor, side, previous, new[side])
             rows.append(dict(actor=actor, side=side, **row))
@@ -180,6 +228,14 @@ def audit(base, update, ref, image=None):
                    review_landing_unchanged=sum(r["same_landing"] for r in review),
                    command_coverage=command_coverage(rows), gameplay_accepted=False)
     if layout:
+        for revision in ("base", "update"):
+            links = [v for r in rows for v in r["motion_clips"].get(revision, {}).values()]
+            extra = [v for v in links if v["secondary"]]
+            layout.report[revision+"_clips"] = dict(
+                canonical=len(links)-len(extra), secondary=len(extra),
+                secondary_with_script=sum(v["game_script"] for v in extra),
+                secondary_zero_fields=sum(v["field_2"] == 0 for v in extra),
+                runtime_verified=False)
         need(markers.counts["bodies"] == layout.counts["incomplete_bodies"]
              == summary["command_coverage"]["incomplete"], "scope drift")
         layout.report["marker_evidence"] = markers.report

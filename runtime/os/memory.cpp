@@ -67,6 +67,23 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
     return;
   }
   uint32_t before = 0, b = rd32(heap + H_FREE);
+#ifdef S4_LOCAL_HEAP_TAIL
+  // Address distance predicts which end is closer on a fragmented heap.
+  // Limit the reverse walk in case the holes cluster at high addresses.
+  // Read both links from guest memory, so restores need no cached state.
+  if (b && b < start && start < last && last - start < start - b) {
+    uint32_t next = last;
+    for (unsigned i = 0; i < 16; ++i) {
+      const uint32_t prev = rd32(next + 8);
+      if (!prev || prev == start) break;
+      if (prev < start) {
+        insert_free(heap, start, end, {prev, next});
+        return;
+      }
+      next = prev;
+    }
+  }
+#endif
   while (b && b < start) { before = b; b = rd32(b + 12); }
   insert_free(heap, start, end, {before, b});
 }

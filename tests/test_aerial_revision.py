@@ -117,5 +117,64 @@ class AerialRevisions(unittest.TestCase):
                 view.package("fighter/example")
 
 
+class PhaseLinks(unittest.TestCase):
+    def setUp(self):
+        self.labels = [kind + "air" + side for kind in ("attack", "landing") for side in rev.moves.SIDES]
+        self.labels += ["attackairnend", "attackairnstart"]
+        self.frames = {self.name(label): [17] for label in self.labels}
+        self.ids = [rev.zlib.crc32(label.encode()) for label in self.labels]
+        self.params = bytearray(14 + 12*len(self.ids))
+        self.scripts = {self.ids[0]: words(*rev.moves.SET, rev.moves.END)}
+
+    @staticmethod
+    def name(label):
+        return ("fitrockmanbodymainc05" + label + ".omo").encode()
+
+    def links(self):
+        return rev.clip_links("rockman", self.frames, self.ids, self.params, self.scripts, rev.moves.LINEAR)
+
+    def test_independent_zero_fields_and_absent_scripts(self):
+        self.params[18+12*10] = 0xff
+        self.frames[self.name("attackairnstart")] = [4]
+        row = self.links()["n"]
+        self.assertEqual(len(row), 4)
+        self.assertTrue(row["attackairn"]["game_script"])
+        self.assertEqual(row["attackairn"]["field_2"], 0)
+        self.assertEqual(row["attackairnend"]["field_2"], -1)
+        self.assertEqual(row["attackairnstart"], dict(motion_index=11, clip_frames=4, field_2=0,
+                                                     secondary=True, game_script=False))
+
+    def test_indices_belong_to_this_revision(self):
+        self.ids.reverse()
+        row = self.links()["n"]
+        self.assertEqual(row["attackairnend"]["motion_index"], 1)
+        self.assertEqual(row["attackairnstart"]["motion_index"], 0)
+
+    def test_bad_clip_not_covered_by_parent(self):
+        name = self.name("attackairnend")
+        for values in ([5, 5], [None], [0], [True]):
+            self.frames[name] = values
+            with self.assertRaises(ValueError):
+                self.links()
+        del self.frames[name]
+        with self.assertRaises(ValueError):
+            self.links()
+
+    def test_reject_unknown_phase_or_ambiguous_key(self):
+        unknown = self.name("attackairnother")
+        self.frames[unknown] = [7]
+        with self.assertRaises(ValueError):
+            self.links()
+        del self.frames[unknown]
+        self.ids.append(self.ids[-1])
+        with self.assertRaises(ValueError):
+            self.links()
+
+    def test_truncated_secondary_script(self):
+        self.scripts[self.ids[-1]] = words(*rev.moves.SET)
+        with self.assertRaises(ValueError):
+            self.links()
+
+
 if __name__ == "__main__":
     unittest.main()

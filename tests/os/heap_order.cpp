@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone, no title or device. From the repository root:
 // clang++ -std=c++20 -O2 -Iruntime/ppc tests/os/heap_order.cpp -o heap_order.exe
+// Repeat with -DS4_LOCAL_HEAP_TAIL to test bounded reverse insertion.
 #include "../../runtime/os/memory.cpp"
 #include <array>
 #include <cstdio>
@@ -157,6 +158,58 @@ void small_gaps() {
     check_heap(1, {});
 }
 
+// The returned allocation has a live right neighbor before the final
+// free extent. Test both a new free-list node and a merge on the left.
+unsigned separated_tail(unsigned holes, bool merge_left) {
+    reset();
+    std::vector<uint32_t> active, release_later;
+    for (unsigned i = 0; i < holes; ++i) {
+        release_later.push_back(alloc(24));
+        active.push_back(alloc(24));
+    }
+    if (merge_left) release_later.push_back(alloc(24));
+    const auto middle = alloc(32);
+    const auto right = alloc(40);
+    active.push_back(right);
+    for (auto it = release_later.rbegin(); it != release_later.rend(); ++it) release(*it);
+    const auto saved = ram;
+    reads = 0;
+    release(middle);
+    const unsigned cost = reads;
+    check_heap(holes + 2, active);
+    const auto expected = ram;
+    release(right);
+    ram = saved;
+    release(middle);
+    CHECK(ram == expected);
+    release(right);
+    active.pop_back();
+    check_heap(holes + 1, active);
+    return cost;
+}
+
+// The middle block is physically near the tail but many tiny, high
+// holes separate them. A wrong distance hint must not walk that suffix.
+unsigned clustered_tail(unsigned holes) {
+    reset();
+    const auto first_free = alloc(24);
+    const auto spacer = alloc(40000);
+    const auto middle = alloc(32);
+    const auto right = alloc(40);
+    std::vector<uint32_t> active{spacer, right}, later;
+    for (unsigned i = 0; i < holes; ++i) {
+        later.push_back(alloc(24));
+        active.push_back(alloc(24));
+    }
+    release(first_free);
+    for (auto it = later.rbegin(); it != later.rend(); ++it) release(*it);
+    reads = 0;
+    release(middle);
+    const auto cost = reads;
+    check_heap(holes + 3, active);
+    return cost;
+}
+
 struct Cost { unsigned split, tail_free, both, rejoin; };
 Cost fragmented(unsigned holes) {
     reset();
@@ -203,6 +256,19 @@ Cost fragmented(unsigned holes) {
 int main() {
     choices();
     small_gaps();
+    for (bool merge_left : {false, true}) {
+        const auto small = separated_tail(8, merge_left);
+        const auto large = separated_tail(384, merge_left);
+        std::printf("8/384 holes: separated tail (%s) %u/%u reads\n",
+                    merge_left ? "coalesce" : "insert", small, large);
+        std::fflush(stdout);
+#ifdef S4_LOCAL_HEAP_TAIL
+        CHECK(large <= small + 2);
+#endif
+    }
+    const auto near = clustered_tail(15), miss = clustered_tail(16), far = clustered_tail(256);
+    std::printf("clustered tail: 15/16/256 intervening holes %u/%u/%u reads\n", near, miss, far);
+    CHECK(miss <= near + 2 && far == miss && far <= 32);
     const auto small = fragmented(8), large = fragmented(384);
     std::printf("8/384 holes: end split %u/%u reads, tail free %u/%u reads, "
                 "double split %u/%u reads, rejoin %u/%u reads\n",

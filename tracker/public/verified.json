@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T04:26:00.097Z",
+  "updated": "2026-12-30T08:20:59.305Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6037,6 +6037,38 @@
       "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
       "name": "Hero · Prepared a replay speed comparison for a frequently used loop",
       "note": "Using the historical PR 122 build as the control, a private source comparison checked 256 cases over 1,152 iterations including 144 fallbacks. It caught a deliberately incorrect index. Floating-point arithmetic, native behavior and timing still require measurement. The portable default is unchanged."
+    },
+    {
+      "at": "2026-12-30T08:20:59.305Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "567a2e642e0050b296a4f914d0c51e42dcf948c3",
+      "name": "Hero · Protected saved launcher profiles",
+      "note": "13 launcher tests passed. Failed startup and temporary connection checks preserve the last saved settings for both Legacy and Vanilla. The window itself still needs a player check."
+    },
+    {
+      "at": "2026-12-30T08:20:59.305Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "567a2e642e0050b296a4f914d0c51e42dcf948c3",
+      "name": "Hero · Mapped eight additional aerial clips",
+      "note": "Matched 580 canonical and eight secondary motions on the installed update. Four secondary motions have game scripts. Timing and landing behavior still need live fighter checks."
+    },
+    {
+      "at": "2026-12-30T08:20:59.305Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2611fb990e562eeb6754c0a77133c4024cd1926d",
+      "name": "Hero · Checked a simulation loop against the control",
+      "note": "663 comparisons passed across 221 isolated cases including 21 poll and 55 fault cases. Full match performance remains unverified for this candidate."
+    },
+    {
+      "at": "2026-12-30T08:20:59.305Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "567a2e642e0050b296a4f914d0c51e42dcf948c3",
+      "name": "Hero · Tested a bounded heap search",
+      "note": "150,840 synthetic heap operations agreed byte for byte. Guest reads fell from 5,202,783 to 4,695,087 overall. Some clustered cases cost more, so the change stays off pending matched replay timings."
     }
   ]
 }

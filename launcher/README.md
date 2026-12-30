@@ -8,6 +8,10 @@ The launcher is a development build. It can test native boot, run a local rollba
 
 ## Local setup
 
+Choose **Save** to remember the selected game location and local port for
+this profile. The checks use your current fields without overwriting the
+saved settings. Switching profiles reloads the last saved values.
+
 - The profile paths are `private/launcher/legacy/` and `private/launcher/vanilla/`. Each owns its settings, save input directory and reports. The boot check reads the selected save directory. Game saves are not written by headless startup.
 - Select a complete US WUA or parent folder of matching US base and v304 update. Use the [build directions](../docs/HANDOFF-NATIVE.md) and `private/full` as the build folder. The game location is configured per mode. The common executable and unmodified input dump can be shared. Never modify the original title to install Legacy.
 - Use the [network build instructions](../tests/session/README.md) with the synthetic fixture in `build/driver-fixture/gen`. Configure both peers with the same source revision. If you change revisions, refresh `S4_REVISION` before building. Build the launcher targets alongside the session trial and its offline reference.
