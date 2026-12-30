@@ -86,8 +86,16 @@ def audit(left, right, frames, window=None, strict=False):
         if {f.name for f in (root / "pictures").glob("*.bmp")} != expected:
             raise ValueError("missing or unexpected captures")
     changed = 0
+    captures = set()
     for name in sorted(expected, key=lambda n: (int(n.split("-")[0]), n)):
         paths = [root / "pictures" / name for root in (left, right)]
+        if strict:
+            for path in paths:
+                stat = path.stat()
+                identity = (stat.st_dev, stat.st_ino)
+                if identity in captures:
+                    raise ValueError(f"reused capture file: {name}")
+                captures.add(identity)
         if any(is_blank(read_picture(path)[2]) for path in paths):
             raise ValueError(f"blank gameplay capture: {name}")
         share, worst, box = compare_pictures(*paths, visible=0)
