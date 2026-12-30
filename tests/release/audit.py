@@ -235,7 +235,7 @@ def platforms(report, doc, revision):
     return tested
 
 
-def traces(root, report, doc, revision, evidence):
+def traces(root, report, doc, revision, evidence, *, paired=None):
     """Check two native runs per row, then compare platforms frame for frame."""
     tested = sorted(k for k, v in report.items() if v["status"] == "passed")
     folders = children(root / "traces", tested, "traces")
@@ -281,6 +281,9 @@ def traces(root, report, doc, revision, evidence):
                     replay.compare(reference, normalized)
             except replay.Failed as exc:
                 raise Invalid(at, str(exc)) from None
+            if paired is not None:
+                # Let fixture checks inspect the exact pair included in the digest.
+                paired(platform, key, *pair[0])
             total += len(pair[0][1])
     return total
 

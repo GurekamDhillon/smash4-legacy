@@ -15,6 +15,28 @@ from audit import replay
 
 FRAMES = 300
 CASES = ("neutral", "exchange")
+# Normalized driver IDs for fixture_script(0) and fixture_script(300).
+SCRIPT_IDS = {"neutral": "10EF55E26A5F0DC7", "exchange": "AB7EA9DD9511F202"}
+FIRST_CHANGE = 13
+
+
+def response(target, samples):
+    """Measure guest response to scripted pads, including GX2 commands and AX PCM."""
+    for case, (meta, rows) in samples.items():
+        if (meta["script"] != SCRIPT_IDS[case] or meta["system_functions_missing"] != "0"
+                or meta["start_time"] != "0" or meta["from"] != "0"
+                or len(rows) != FRAMES or rows[0][1] != "1"):
+            raise ValueError(f"{target}/{case} unexpected fixture inputs or incomplete host")
+    (base, neutral), (changed, exchange) = (samples[case] for case in CASES)
+    if base["start_memory"] != changed["start_memory"] or neutral[:FIRST_CHANGE] != exchange[:FIRST_CHANGE]:
+        raise ValueError(f"{target} diverged before first input change")
+    result = {}
+    for column, name in enumerate(replay.FIELDS[2:], 2):
+        frames = [i for i, (a, b) in enumerate(zip(neutral, exchange)) if a[column] != b[column]]
+        if not frames:
+            raise ValueError(f"{target} no input response in {name}")
+        result[name] = {"first": frames[0], "changed": len(frames)}
+    return result
 
 
 def host():
@@ -76,8 +98,14 @@ def compare(out, revision):
     if not table:
         raise ValueError("no traces")
     evidence = hashlib.sha256()
-    frames = audit.traces(out, table, {"regressions": CASES}, revision, evidence)
+    samples = {target: {} for target in table}
+
+    def paired(target, case, meta, rows):
+        samples[target][case] = meta, rows
+
+    frames = audit.traces(out, table, {"regressions": CASES}, revision, evidence, paired=paired)
     return dict(scope="synthetic", platforms=sorted(table), paired_frames=frames,
+                response={target: response(target, runs) for target, runs in samples.items()},
                 reference_comparisons=(len(table)-1)*FRAMES*len(CASES),
                 revision=revision, digest=evidence.hexdigest(), release_authorized=False)
 
