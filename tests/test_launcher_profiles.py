@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 from launcher import client
 from launcher.client import Profile, Unavailable, address
+from launcher.window import run_action
 from test_outfit_mount import staging
 
 
@@ -20,6 +21,32 @@ class LauncherTests(unittest.TestCase):
         self.store = Path(tmp.name)
         self.legacy = Profile(storage=self.store)
         self.stock = Profile("vanilla", self.store)
+
+    def test_window_actions_persist_only_on_explicit_save(self):
+        args = ("52420", "127.0.0.1:52421", 0, "a" * 64)
+        for profile in (self.legacy, self.stock):
+            with self.subTest(mode=profile.mode):
+                with self.assertRaises(Unavailable):
+                    run_action(profile, "boot", str(self.store / "absent"), args, False)
+                self.assertFalse(profile.directory.exists())
+                run_action(profile, "save", "working", args, False)
+                path = profile.directory / "settings.json"
+                before = path.read_bytes()
+                self.assertEqual(profile.settings(), {"game": "working", "port": 52420})
+                self.assertNotIn(args[3].encode(), before)
+                changed = ("52422", *args[1:])
+                with self.assertRaises(Unavailable):
+                    run_action(profile, "boot", str(self.store / "absent"), changed, False)
+                for task in ("connect", "session", "rollback"):
+                    with patch.object(Profile, task, return_value="done") as check:
+                        self.assertEqual(run_action(profile, task, "changed", changed, True), "done")
+                        if task == "session":
+                            check.assert_called_once_with(*changed, synthetic_pads=True)
+                        elif task == "connect":
+                            check.assert_called_once_with(*changed)
+                        else:
+                            check.assert_called_once_with()
+                self.assertEqual(path.read_bytes(), before)
 
     def test_default_after_stock(self):
         self.stock.configure("stock", 53000)

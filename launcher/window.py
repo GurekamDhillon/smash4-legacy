@@ -4,8 +4,6 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 from pathlib import Path
 from secrets import token_hex
-import tkinter as tk
-from tkinter import filedialog
 
 from .client import Profile, PROFILES, Unavailable
 
@@ -18,7 +16,25 @@ COPY = {
 }
 
 
+def run_action(obj, task, path, args, poll_pads):
+    """Use the captured fields for this action. Only Save persists them."""
+    if task == "save":
+        obj.configure(path, args[0])
+        return NAME[obj.mode] + " settings saved."
+    if task == "connect":
+        return obj.connect(*args)
+    if task == "session":
+        return obj.session(*args, synthetic_pads=poll_pads)
+    if task == "boot":
+        return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
+    if task == "rollback":
+        return obj.rollback()
+    raise ValueError("Unknown launcher action")
+
+
 def open_launcher(initial):
+    import tkinter as tk
+    from tkinter import filedialog
     root = tk.Tk()
     root.title("Smash 4 Legacy   /   Launcher")
     root.configure(bg=BG)
@@ -83,9 +99,6 @@ def open_launcher(initial):
         except (OSError, Unavailable) as exc:
             status.set(str(exc))
 
-    def save():
-        selected().configure(game.get().strip(), local.get())
-
     def finish():
         nonlocal running
         try:
@@ -102,27 +115,13 @@ def open_launcher(initial):
         nonlocal running
         if running:
             return
-        try:
-            save()
-        except (OSError, ValueError, Unavailable) as exc:
-            status.set(str(exc))
-            return
         # Read all Tk variables on the UI thread. A pending check uses one profile.
         obj, path = selected(), game.get().strip()
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
         def worker():
             try:
-                if task == "connect":
-                    answer = obj.connect(*args)
-                elif task == "session":
-                    answer = obj.session(*args, synthetic_pads=poll_pads)
-                elif task == "boot":
-                    answer = obj.boot(Path(path)) if path else "Select a WUA or title folder first."
-                elif task == "save":
-                    answer = NAME[obj.mode] + " settings saved."
-                else:
-                    answer = obj.rollback()
+                answer = run_action(obj, task, path, args, poll_pads)
             except (Unavailable, ValueError, OSError, KeyError, TypeError, ImportError) as exc:
                 answer = str(exc)
             events.put(answer)

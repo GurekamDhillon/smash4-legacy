@@ -1,5 +1,16 @@
 # Locating slow seven-frame replays
 
+## Comparing free-list insertion
+
+Use separate build folders with `-DS4_LOCAL_HEAP_TAIL=OFF` (default)
+and `-DS4_LOCAL_HEAP_TAIL=ON`. The latter records `-heap-tail` in
+the revision. It probes up to 16 links from the high end of the free
+list before falling back to the original scan. Run `tests/os/heap_order.cpp`
+both ways first. High-address clusters can cost extra reads.
+Compare the same title, inputs and seven-step windows in alternating
+order, check all state hashes and compare timing tails. A reduction
+in heap reads alone does not establish a faster correction.
+
 ## Timing a peer correction
 
 Build the test guest first. Point both programs at the same build directory.
