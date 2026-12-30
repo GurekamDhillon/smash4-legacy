@@ -8,10 +8,7 @@
 namespace presentation {
 enum class Show { Status, Inputs, Hitboxes, Collision, Ledges, Camera, Trails, Rate };
 // What only the host can change in the guest or on the screen.
-struct PracticeHost {
-    virtual ~PracticeHost() = default;
-    virtual void percent(int port, int value) = 0;
-    virtual void endless_shield(int port, bool on) = 0;
+struct PracticeHost : gameplay::TrainingHost {
     virtual void lock_camera(bool on) = 0;
     virtual void show(Show what, bool on) = 0;
 };
@@ -29,49 +26,77 @@ private:
     static_assert(PORTS == 2 && ROWS - SHOWS == int(Show::Rate) + 1);
     gameplay::Training* training = nullptr;    // null in a competitive or Vanilla session
     PracticeHost* host = nullptr;
+    // The standalone preview links no driver. Only a real session supplies
+    // the callback that records edits at the current simulation frame.
+    bool (*edit)(gameplay::Training&, PracticeHost&, int, int) = nullptr;
+    bool preview = false;
     std::array<int, ROWS> values{};
     std::array<uint32_t, PORTS> before{};      // Start and Z of the last frame
     std::array<os::PadKind, PORTS> previous_kind{};
     std::array<uint32_t, PORTS> blocked{};
     bool sampled = false;
     int row = 0, slow = 0;
-    bool stopped = false, guard_z = false, altered = false;
+    bool stopped = false, guard_z = false;
 
-    void set(int at, int value) {
-        values[at] = value;
-        if (at < SHIELD) host->percent(at, value);
-        else if (at < TECH) host->endless_shield(at - SHIELD, value);
-        else if (at == TECH) training->state.cpu = gameplay::Tech(value);
+    bool set(int at, int value) {
+        if (preview) {
+            values[at] = value;
+            return true;
+        }
+        if (at < TECH) {
+            if (!edit(*training, *host, at, value)) return false;
+        } else if (at == TECH) training->state.cpu = gameplay::Tech(value);
         else if (at == LOCK) host->lock_camera(value);
         else {
             if (at == SHOWS) training->state.show_status = value;
             host->show(Show(at - SHOWS), value);
         }
-        altered |= at < TECH;
+        values[at] = value;
+        return true;
     }
-    // A saved position brings back its own CPU choice and status, and never the endless shield.
     void reread() {
+        for (int i = 0; i < PORTS; ++i) {
+            values[i] = training->state.percent[i];
+            values[SHIELD + i] = training->state.shield[i];
+        }
         values[TECH] = int(training->state.cpu);
         values[SHOWS] = training->state.show_status;
         host->show(Show::Status, values[SHOWS]);
     }
 
 public:
+    bool open_preview(bool competitive, Profile profile) {
+        close();
+        if (competitive || profile != Profile::Legacy) return false;
+        preview = true;
+        values[SHOWS] = gameplay::TrainingState{}.show_status;
+        return true;
+    }
     // After Training::start. False in a competitive or Vanilla session, where every call here does nothing.
     bool open(gameplay::Training& trainer, PracticeHost& source, bool competitive, Profile profile = Profile::Legacy) {
         close();
         if (competitive || profile != Profile::Legacy) return false;
         training = &trainer;
         host = &source;
+        edit = [](gameplay::Training& session, PracticeHost& target, int at, int value) {
+            return at < SHIELD ? session.percent(target, at, value)
+                               : session.endless_shield(target, at - SHIELD, value != 0);
+        };
         reread();
         return true;
     }
     // Turns off everything that is on, so nothing of it is left for a match.
     void close() {
-        if (training) for (int i = SHIELD; i < ROWS; ++i) if (i != TECH && values[i]) set(i, 0);
+        if (training) for (int i = SHIELD; i < ROWS; ++i) if (i != TECH && values[i]) {
+            // After a failed step no more edits can be recorded.
+            if (!set(i, 0) && i < TECH) {
+                host->endless_shield(i - SHIELD, false);
+                training->state.shield[i - SHIELD] = false;
+            }
+        }
         *this = {};
     }
-    bool opened() const { return training; }
+    bool opened() const { return training || preview; }
     bool frozen() const { return stopped; }
 
     // Every display frame, in place of Training::step. Start freezes and goes on. While frozen Z plays one frame,
@@ -108,38 +133,23 @@ public:
         for (auto& pad : pads.player) pad.buttons &= ~(os::PAD_PLUS | (guard_z ? os::PAD_ZR : 0u));
         return training->practice(pads, 1, tech_now) ? Step::Played : Step::Failed;
     }
-    // Training replays pads alone. After a changed percent or shield it could not reach the same position
-    // again and would lose the session, so saving waits until the drill restarts or an older slot is loaded.
-    bool save(unsigned slot) { return training && !altered && training->save(slot); }
+    bool save(unsigned slot) { return training && training->save(slot); }
     gameplay::Training::Loaded load(unsigned slot) {
         using Loaded = gameplay::Training::Loaded;
         if (!training) return Loaded::Missing;
-        const std::array<int, 2> shields{values[SHIELD], values[SHIELD + 1]};
-        for (int i = 0; i < 2; ++i) if (shields[i]) host->endless_shield(i, false);
-        const auto result = training->load(slot);
-        if (result == Loaded::Missing) {
-            for (int i = 0; i < 2; ++i) if (shields[i]) host->endless_shield(i, true);
-            return result;
-        }
-        values[SHIELD] = values[SHIELD + 1] = 0;
-        if (result == Loaded::Failed) return result;
-        // Slots cannot contain manual damage overrides. Clear only the
-        // control values, without writing over the restored fighter state.
-        values[0] = values[1] = 0;
-        altered = false;
-        reread();
+        const auto result = training->load(slot, host);
+        if (result != Loaded::Missing) reread();
         return result;
     }
 
     // The practice menu. Left and right change a value, and L and R change a percent by ten.
     Event tick(const MenuInput& input) {
-        if (!training) return Event::None;
+        if (!opened()) return Event::None;
         uint32_t pressed = 0;
         for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) pressed |= input.pressed[i];
         const auto change = [&](int by) {
             const int count = practice_controls[row].count;
-            set(row, (values[row] + by + count) % count);
-            return Event::Preview;
+            return set(row, (values[row] + by + count) % count) ? Event::Preview : Event::None;
         };
         switch (pressed) {
         case MENU_UP: row = (row + ROWS - 1) % ROWS; return Event::Preview;
@@ -152,9 +162,9 @@ public:
         }
         return Event::None;
     }
-    const char* view() const { return training ? practice_controls[row].id : ""; }
+    const char* view() const { return opened() ? practice_controls[row].id : ""; }
     int value(const std::string& id) const {
-        for (int i = 0; training && i < ROWS; ++i) if (id == practice_controls[i].id) return values[i];
+        for (int i = 0; opened() && i < ROWS; ++i) if (id == practice_controls[i].id) return values[i];
         return -1;
     }
 };
