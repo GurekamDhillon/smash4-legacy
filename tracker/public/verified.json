@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-29T15:52:47.059Z",
+  "updated": "2026-12-30T02:37:33.139Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -673,11 +673,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-28T03:01:27.415Z",
-      "revision": "968557a36d66484b3ac40ce24090e04c0649c726",
-      "proof": "runtime/driver/pictures.h",
+      "at": "2026-12-30T02:37:33.139Z",
+      "revision": "be472dabe285685272ebbfcc52456d1cfe370e2f",
+      "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Seimy reports 43,128 draws and no omissions across the sampled run at fe7e490. Six black frames per screen occurred in transitions. Continuous output, speed and visible play remain open."
+      "note": "Seimy reports 191 matching state rows and 28 of 28 sampled RGB pairs in two cold-cache runs with experimental alpha coverage. Warm-up omissions and a CPU versus Vulkan discrepancy remain at frame 13351. This option stays off by default."
     },
     "main-menu": {
       "state": "active",
@@ -1066,10 +1066,10 @@
     "live-subframe": {
       "state": "active",
       "milestone": "partial",
-      "revision": "16ad85a1346c0e18032405fd63ec87a1db559c56",
-      "at": "2026-12-29T12:32:00.521Z",
+      "revision": "259960ba1707fb563dde471978a4a5268d390f7d",
+      "at": "2026-12-30T02:37:33.139Z",
       "proof": "tests/session/title_pair.py",
-      "note": "At zero added delay, the recorded input worker corrected 83 first predictions relative to repeating the last input and spoiled none. Ordinary polling on the same build used early input for 16 first predictions. Real device timing and separate PCs remain open."
+      "note": "Two local receivers improved from 0 and 0 to 2 and 3 ordered gestures. The first press led commit receipt by 10.495 and 12.297 ms. Confirmed output matched. Replay work rose from 50 to 65 frames. Device latency and separate PCs remain open."
     },
     "standard-pad": {
       "at": "2026-12-29T08:11:48.414Z",
@@ -1861,11 +1861,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-28T22:15:36.767Z",
-      "revision": "ed6dd75b38f69e69783021acf7ed2bddcc6a14bb",
-      "proof": "tools/card_check.py",
+      "at": "2026-12-30T02:37:33.139Z",
+      "revision": "f437c560efb6f24e806513c355bf1d235b822b65",
+      "proof": "tests/gfx/uhd630-handoff.md",
       "milestone": "partial",
-      "note": "Seimy reports a headless rematch and return to character selection on UHD 630. Three continuous windows passed both lighting checks but missed the 16.67 ms budget. Remaining frames were sampled. Interactive play at 60 FPS is unverified."
+      "note": "Seimy measured 59.66 FPS across three headless windows at third resolution. 984 of 1,720 frames met the budget. The rematch averaged 55.16 FPS. Sustained 60 FPS and distinct high-refresh presentation remain open."
     },
     "training-slots": {
       "state": "active",
@@ -1893,11 +1893,11 @@
     },
     "live-connection": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "tests/session/direct_session.py",
-      "milestone": "integration",
-      "note": "Eight paired games through the local launcher matched 960 player frames, including scripted and polled inputs and mismatch controls. A second physical computer and a real network path are required."
+      "at": "2026-12-30T02:37:33.139Z",
+      "revision": "259960ba1707fb563dde471978a4a5268d390f7d",
+      "proof": "tests/session/title_reference.py",
+      "milestone": "partial",
+      "note": "Both scripted clients agreed on 3,360 confirmed frames against an independent recording with provisional input on and off. The test used the historical 2611fb9 runtime with the new client code. A second PC and real network are still required."
     },
     "vanilla-match": {
       "state": "active",
@@ -5693,6 +5693,62 @@
       "source": "21f29171933c8016e3e7d620728dc9574a9a9151",
       "name": "Hero · Found a gap in provisional input delivery",
       "note": "Two local clients matched the 3,360-frame recording with early inputs on and off. Their receivers saw 96 and 148 early samples, but zero complete press, turn and release sequences. Checking late scheduling and receive timing."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "f437c560efb6f24e806513c355bf1d235b822b65",
+      "name": "Seimy · Profiled combat and rematch on UHD 630",
+      "note": "Seimy measured 59.66 FPS across three headless windows at third resolution. 984 of 1,720 frames met the budget. The rematch averaged 55.16 FPS. Sustained 60 FPS and distinct high-refresh presentation remain open."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "13e6a35022503c5a43ed43a79e907292e051f047",
+      "name": "Seimy · Narrowed a rematch rendering difference",
+      "note": "Two headless runs agreed on 1,351 state rows. RGB differed in 22 of 28 pairs. Seimy traced the first difference in the narrower third-size window to frame 13351."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "be472dabe285685272ebbfcc52456d1cfe370e2f",
+      "name": "Seimy · Matched 28 sampled screen pairs with optional coverage",
+      "note": "Seimy reports 191 matching state rows and 28 of 28 sampled RGB pairs in two cold-cache runs with experimental alpha coverage. Warm-up omissions and a CPU versus Vulkan discrepancy remain at frame 13351. This option stays off by default."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "live-connection",
+      "author": "Hero",
+      "source": "259960ba1707fb563dde471978a4a5268d390f7d",
+      "name": "Hero · Connected two local full-title clients",
+      "note": "Both scripted clients agreed on 3,360 confirmed frames against an independent recording with provisional input on and off. The test used the historical 2611fb9 runtime with the new client code. A second PC and real network are still required."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "live-subframe",
+      "author": "Hero",
+      "source": "259960ba1707fb563dde471978a4a5268d390f7d",
+      "name": "Hero · Received 5 of 6 ordered gestures in the full title",
+      "note": "Two local receivers improved from 0 and 0 to 2 and 3 ordered gestures. The first press led commit receipt by 10.495 and 12.297 ms. Confirmed output matched. Replay work rose from 50 to 65 frames. Device latency and separate PCs remain open."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "early-input-fixture",
+      "author": "Hero",
+      "source": "259960ba1707fb563dde471978a4a5268d390f7d",
+      "name": "Hero · Preserved five gameplay input thresholds",
+      "note": "Checked 692 directional and pressure transitions including floor techs, run and brake, ledge attack, guard roll and power shield. Synthetic gameplay and transport checks only."
+    },
+    {
+      "at": "2026-12-30T02:37:33.139Z",
+      "id": "rematch-fixture",
+      "author": "Hero",
+      "source": "5a377ddd8657e3b2d103fe4c624d5adf7ef83d78",
+      "name": "Hero · Restored all six rematch verdict tests",
+      "note": "The mocked launcher now supplies a test executable and verifies the recorded fingerprint independently. All six affected cases passed. Actual presentation remains open."
     }
   ]
 }
