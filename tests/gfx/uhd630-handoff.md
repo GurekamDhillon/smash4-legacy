@@ -114,3 +114,44 @@ largest changed area was 0.064403% on GamePad at 13430. The largest
 channel delta was 69 on TV at 13540. Instrument 13351-13400 for
 surface identity and compare strict rendering before attributing the
 cause. The two experiments differ in sampling and build settings.
+
+### Rematch scanout and shared-page regression (df30e6e)
+
+A one-level texture of at most 256 bytes occupies part zero of the
+16-part rolling check. Testing a different part examines no bytes.
+Two unrelated stores on its page followed by a write to texel five
+without a swap or invalidate reproduced a stale red texel. The new
+test failed once in 7557 checks before the fix. Recheck the single
+tile on every reuse. Both strict and third-size Vulkan passed 7560
+checks each including state restore, the reverse transition and
+scanout source lifetime. Larger textures retain the rolling policy.
+
+Six headless runs on UHD 630 used the same two-player script as above,
+no saves, no pipeline cache file, no scene clears and 60 warm-up
+frames before continuous drawing from 13250 to 13540. Each executed
+88801 of 88801 draws. Each pair matched on all 191 simulation rows
+logged from 13350 through 13540. The strict pair included scanout
+tracing before the single-tile fix. The fixed pair used a matching
+binary digest and both exited successfully. Pair comparisons below
+are within modes. These are diagnostics with readbacks and concurrent
+work, unsuitable for timing.
+
+| Pair | Different RGB samples | First sample differing | Largest affected fraction | Max channel delta |
+| --- | ---: | ---: | ---: | ---: |
+| Third-size before | 20/28 | 13351 | 0.069282% | 69 |
+| Strict before | 10/28 | 13391 | 0.015369% | 69 |
+| Third-size after | 20/28 | 13351 | 0.048790% | 71 |
+
+The synthetic fix did not eliminate the rematch difference. Each TV
+capture at 13351 matched the corresponding pre-fix run exactly, while
+the two runs disagreed with each other. On the fixed build the first
+differing sample used TV source 0xf4001000 (1920 by 1088 backing) and
+GamePad source 0x3d8dd000 (864 by 480 backing), mode 4, format 0x1a.
+Set S4_TRACE_SCANOUT=1 to log guest sources at capture time. These are
+final output surfaces. The originating draw is still unknown.
+Next isolate draw order and intermediate color/depth reads at 13351.
+Keep the visual and performance gates open.
+
+```text
+python -B tools/audit_replay.py RUN_A RUN_B --window 13350 13540 --samples 13350 13351 13356 13361 13366 13371 13376 13381 13386 13391 13396 13400 13430 13540
+```
