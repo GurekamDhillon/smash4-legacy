@@ -15,7 +15,8 @@ struct Wire final : Link {
     struct Message { uint8_t channel; std::vector<uint8_t> bytes; };
     std::deque<Message> queue;
     Wire* opposite = nullptr;
-    bool connected() const override { return true; }
+    bool online = true;
+    bool connected() const override { return online; }
     bool send(uint8_t channel, const uint8_t* data, size_t size, bool) override {
         opposite->queue.push_back({channel, {data, data + size}});
         return true;
@@ -37,11 +38,13 @@ struct Pair {
     uint8_t neutral[kPadWireSize]{};
     InputTransport snapshot;
 
-    explicit Pair(bool mismatch = false) {
+    explicit Pair(bool mismatch = false) { connect(mismatch); }
+    void connect(bool mismatch = false, uint8_t match = 1) {
         SessionDescriptor d;
         d.build_id = std::string(kPadSchema) + "native-timeout";
         d.players[0].present = d.players[1].present = true;
-        d.content_hash[0] = d.match_id[0] = 1;
+        d.content_hash[0] = 1;
+        d.match_id[0] = match;
         SessionOptions opts;
         opts.pump_thread = opts.time_sync = false;
         opts.max_games = 2;
@@ -102,7 +105,7 @@ struct Pair {
         CHECK(sessions[0].counters().peer_gone);
         CHECK(sessions[0].failure_text().find("committed inputs") != std::string::npos);
     }
-    void rematch(int frames) {
+    void agree(int frames) {
         for (int f = 2; f <= frames; ++f) CHECK(exchange(1,f));
         // Drain by polling, without another driver exchange clearing the old timer.
         pump();
@@ -114,15 +117,75 @@ struct Pair {
         payload[14] = 1;
         for (auto& s : sessions) s.on_game_end(payload.data(),payload.size());
         pump();
+        for (auto& s : sessions) CHECK(s.next_game() == NextGame::Agreed);
+    }
+    void rematch(int frames) {
+        agree(frames);
         for (auto& s : sessions) {
             CHECK(s.next_game() == NextGame::Agreed && s.begin_next_game());
             CHECK(s.game_index() == 2 && !s.counters().waits && !s.counters().peer_gone);
         }
     }
+    void restart() {
+        for (auto& s : sessions) s.stop();
+        // Fresh virtual connections, same two host session objects.
+        for (auto& w : wires) {
+            w.queue.clear();
+            w.online = true;
+        }
+        connect(false,2);
+        for (auto& s : sessions) {
+            const auto c = s.counters();
+            CHECK(s.game_index() == 1 && !c.peer_gone && !c.desync && !c.transcript_frames);
+            CHECK(!c.remote_frame && !c.local_frame && s.next_game() == NextGame::None);
+        }
+        start_drain();
+        CHECK(finish(1) && finish(0));
+        agree(1);
+        GameResult a{}, b{};
+        CHECK(sessions[0].result(a) && sessions[1].result(b));
+        CHECK(a.peer_agreement == 1 && b.peer_agreement == 1 && !a.disconnected && !b.disconnected);
+        CHECK(a.transcript_frames == 1 && b.transcript_frames == 1 && a.transcript_digest == b.transcript_digest);
+        CHECK(a.match_id[0] == 2 && a.match_id == b.match_id);
+    }
 };
 } // namespace
 
 int main() {
+    for (int seat : {0,1}) for (bool silent : {false,true}) {
+        Pair p;
+        p.start_drain();
+        CHECK(p.finish(1) && p.finish(0));
+        p.agree(1);
+        auto& local = p.sessions[seat];
+        GameResult before{}, after{};
+        CHECK(local.result(before) && before.peer_agreement == 1 && before.transcript_complete);
+        // An exit between the final results poll and the click on Rematch.
+        // Do not tick the local session first.
+        if (silent) p.wires[seat].online = false;
+        else p.sessions[1-seat].stop();
+        CHECK(!local.begin_next_game());
+        CHECK(local.game_index() == 1 && local.state() == SessionState::Ended);
+        CHECK(local.counters().peer_gone && local.next_game() == NextGame::Over);
+        CHECK(local.result(after) && !after.disconnected && after.peer_agreement == 1);
+        CHECK(before.transcript_digest == after.transcript_digest && before.winner == after.winner);
+        p.wires[seat].online = true;
+        local.tick();
+        CHECK(!local.begin_next_game() && local.game_index() == 1);
+        p.restart();
+    }
+    {
+        Pair p;
+        p.start_drain();
+        for (auto& w : p.wires) w.online = false;
+        p.pump();
+        for (auto& s : p.sessions) {
+            GameResult result{};
+            CHECK(s.counters().peer_gone && !s.begin_next_game());
+            CHECK(!s.result(result) || (result.disconnected && !result.has_outcome));
+        }
+        p.restart();
+    }
     constexpr int blocked = kRollbackHorizon + 2; // remote frame 1, local frame 9
     {
         Pair mismatch(true);
@@ -218,5 +281,5 @@ int main() {
         p.start_drain();
         CHECK(p.finish(1) && p.finish(0));
     }
-    std::puts("PASS native input timeout, ACK/sample/duplicate traffic, renewed progress, final ACK/checksum drain, desync and rematch");
+    std::puts("PASS native timeout, ACK/sample/duplicate traffic, progress, final drain, desync, rematch and late exits");
 }

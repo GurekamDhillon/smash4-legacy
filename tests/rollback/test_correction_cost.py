@@ -422,6 +422,35 @@ class SweepTests(unittest.TestCase):
                 block.insert(10+port, f"steps {start} {port} 1 " + "1 "*6 + str(11999892+port) + " 0"*7)
             block[-1:-1] = ["slices 14 12000000", "bucket 2 00000000 00000000 14 12000000"]
 
+    def test_hot_frames_are_opt_in_and_keep_overlapping_starts_separate(self):
+        with self.assertRaisesRegex(ValueError, "seven-step profile"):
+            self.read(hot_frames=True)
+        self.add_slices()
+        self.blocks[2][13] = self.blocks[2][13].removesuffix(" 0"*7) + " 9 8 7 6 5 4 3"
+        report = self.read(hot_frames=True)
+        hot = report.pop("hot_frames")
+        self.assertEqual(report, self.read())
+        self.assertEqual(len(hot), 42)
+        self.assertEqual(hot[0], dict(start=3000, step=7, frame=3006, samples=1, ports=[2],
+                                      wall_p50_ns=11999894, thread_cycles_p50=None,
+                                      misses_avoided_if_free=1))
+        self.assertEqual([(r["start"], r["step"], r["thread_cycles_p50"]) for r in hot
+                          if r["frame"] == 3011], [(3007, 5, None), (3010, 2, 8)])
+
+    def test_hot_frames_rank_repeated_cost_and_pair_each_budget(self):
+        # A single slow first step must not outrank the consistently slow second.
+        # Removing it leaves exactly 12 ms on trial 2, still over the strict gate.
+        rows = [((10, port, trial), [wall, 20, 1, 1, 1, 1, 1], [cycles]*7, None, restore, True)
+                for port, trial, wall, cycles, restore in (
+                    (1, 1, 100, 9, 11999974), (1, 2, 1, 0, 11999975),
+                    (2, 1, 2, 7, 10), (2, 2, 4, 8, 10))]
+        hot = cost._hot_frames(rows)
+        self.assertEqual([r["step"] for r in hot], [2, 1, 3, 4, 5, 6, 7])
+        self.assertEqual(hot[1], dict(start=10, step=1, frame=10, samples=4, ports=[1, 2],
+                                      wall_p50_ns=2, thread_cycles_p50=None,
+                                      misses_avoided_if_free=1))
+        self.assertEqual(cost._hot_frames([(*row[:-1], False) for row in rows]), [])
+
     def test_profile_and_slice_consistency(self):
         self.add_slices()
         self.blocks[1][11] = self.blocks[1][11].removesuffix(" 0"*7) + " 1 2 3 4 5 6 7"

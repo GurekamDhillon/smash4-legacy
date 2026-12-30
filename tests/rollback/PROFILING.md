@@ -139,6 +139,20 @@ identity, order and sum of the seven times. The eighth forward step stays
 outside the profile. Each `step_profile` entry names the worst trial and
 reports nearest-rank p50, p95, p99 and maximum for that position.
 
+Pass `--match-sweep --hot-frames` to `correction_cost.py` when reading a
+saved seven-step profile to rank recurring costs by nearest-rank p50 wall
+time. The optional `hot_frames` list pools responsive trials across both
+ports within each start and step. It includes the sample count and the ports
+that actually responded. Frame 3011 reached from start 3007 stays separate
+from frame 3011 reached with held prediction from 3010. A missing cycle
+counter on any contributing trial makes that row's cycle p50 null.
+
+`misses_avoided_if_free` counts corrections that would cross below 12 ms
+if that one step took zero time. It retains each trial's own restore and
+six other steps. Exactly 12 ms still misses. This is an optimistic bound
+for prioritizing work common to several steps. Never skip simulation or
+add these counts across rows, since several can cover the same trial.
+
 Windows supplies thread cycles when available. A zero counter is omitted
 from the cycle distribution and an empty distribution reports null.
 Thread cycles are diagnostic evidence only. They do not replace wall time.

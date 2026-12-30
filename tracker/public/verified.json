@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T21:55:54.345Z",
+  "updated": "2026-12-30T22:12:57.672Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6703,6 +6703,54 @@
       "source": "b8442ff3cf074585cb600d972de2ac9a66de2d88",
       "name": "Hero · Compared the experimental heap index",
       "note": "Both sequential passes recovered every expected checkpoint. The indexed pass measured 73.55 ms median for restore plus seven steps and 106.23 ms including captures and hashes. Every sample missed the budget. Indexing stays optional."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "disconnect-recovery",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Caught late exits before rematch",
+      "note": "The final results poll now catches a quit or lost link just before rematch on either seat. Four late departures preserved the finished result. A mid-game outage produced no false outcome. All five cases restarted cleanly in memory."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "gamecube-pad",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Released held buttons across adapter reopen",
+      "note": "An injected adapter reused the same handle and timestamp between polls. Both seats now get a neutral commit, including when the first read times out. The reconnect regression and 520 USB checks passed. Physical ports still need testing."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Kept jump release controls stable through correction",
+      "note": "Wrong-source corrections now fail before rewinding the adapter. Across 23 parameter sets, 138 new source checks and 1,524 jump traces passed on both seats. The release cutoff still requires full-title validation."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Stopped buffered inputs crossing a fighter replacement",
+      "note": "When a live actor replaces another without an empty tick, the host now requires an explicit stock reset on that seat. Synthetic tests covered 3,364 ordered pairs, both seat orders, gaps and replacement on a corrected tick. Live stock loss remains open."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "defense-rollback",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Rechecked defensive inputs on the combined build",
+      "note": "All 16 platform, tech, wall-jump and guard corrections and eight defense corrections passed at depth seven. The input suite also passed 10,000 variable-duration windows. The host suite passed 1,052 seven-frame rewinds including diagonal SDI checks on both axes. Simulated inputs and drivers only."
+    },
+    {
+      "at": "2026-12-30T22:12:57.672Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
+      "name": "Hero · Ranked recurring costs across 180 saved corrections",
+      "note": "Simulation took 96 to 97 percent of restore plus seven steps. Frames 3143 and 3152 repeatedly ranked high by both time and cycles. Even removing the five slowest steps from each trial would leave all 180 over budget. No new timing credit."
     }
   ]
 }

@@ -3,6 +3,7 @@
 // The host pad codec, transport history, prediction and adapter are production.
 #include "../../game/runtime_adapter.h"
 #include "../../net/driver_peer.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -382,7 +383,11 @@ void defense(int slot, int face) {
         CHECK(result[4][slot].launch && result[4][slot].launch->y < 0);
         CHECK(result[5][slot].impact->knockback == 120 && result[5][slot].impact->hitlag == 12);
         CHECK(result[6][slot].shift == crouch::Stick{});
-        CHECK(result[7][slot].shift.x == 6*face);
+        // The new horizontal edge arrives while down is still held. The
+        // circular damage gate limits the whole diagonal to six units.
+        const double diagonal = 6.0 / std::sqrt(2.0);
+        CHECK(std::abs(result[7][slot].shift.x - face*diagonal) < 2.e-6);
+        CHECK(std::abs(result[7][slot].shift.y + diagonal) < 2.e-6);
         CHECK(result[8][slot].launch && result[8][slot].shift.y == -3);
         for (const auto& row : result) CHECK(!row[slot].landing_lag && row[slot].contact.kind == DodgeLanding::None);
     }

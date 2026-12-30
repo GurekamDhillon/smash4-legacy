@@ -167,7 +167,8 @@ class RollbackSession {
   NextGame next_game(std::string* why = nullptr) const;
   // With next_game() == Agreed: the session becomes Ready for the next game with its descriptor,
   // fresh frame numbers, transcript, checksums and counters. The finished game's result() is gone
-  // after this, so a host writes its result file first. False in any other state.
+  // after this, so a host writes its result file first. A disconnect found on the
+  // final poll cancels the rematch and preserves the completed result.
   bool begin_next_game();
   uint32_t game_index() const;                // 1 for the first game of the session
 

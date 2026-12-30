@@ -239,7 +239,12 @@ public:
             auto ordered = [&](int frame, const driver::Pads& input) -> std::optional<gameplay::Events> {
                 const std::optional<host::FighterCallbacks> rows = read(frame,input);
                 if (!rows) return {};
-                auto bound = host::bind_fighters(seats,*current,*rows);
+                // Use this pass's predecessor, not the abandoned predicted
+                // head or a prior attempt at the same tick. advance_prepared
+                // has already verified its number before calling prepare.
+                const auto& before = (*controls)[(frame-1) % controls->size()].owners;
+                if (frame>1 && !before) return {};
+                auto bound = host::bind_fighters(seats,*current,*rows,before.value_or(host::FighterOwners{}));
                 if (!bound) return {};
                 return bound->events;
             };

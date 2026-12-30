@@ -39,6 +39,15 @@ def main():
                         "-I", ROOT / "runtime/ppc", ROOT / f"tests/host/{test}.cpp",
                         ROOT / "net/input_transport.cpp", "-o", peer], cwd=OUT, env=env, check=True)
         subprocess.run([peer], cwd=OUT, env=env, check=True, timeout=30)
+    usb = args.dependencies.resolve() / "libusb" / "libusb"
+    if (usb / "libusb.h").is_file():
+        reconnect = OUT / ("gc_reconnect.exe" if os.name == "nt" else "gc_reconnect")
+        subprocess.run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                        "-I", ROOT / "runtime/ppc", "-I", usb, ROOT / "tests/host/gc_reconnect.cpp",
+                        "-o", reconnect], cwd=OUT, env=env, check=True)
+        subprocess.run([reconnect], cwd=OUT, env=env, check=True, timeout=30)
+    else:
+        print("SKIP GameCube reconnect (libusb/libusb/libusb.h unavailable)")
     if os.name == "nt":
         for test in ("xinput_provider", "audio_output"):
             native = OUT / f"{test}.exe"

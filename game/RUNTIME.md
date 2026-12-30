@@ -56,6 +56,12 @@ items, action changes and ledge departures before supplying the event.
 Omit it after a cancel or takeoff. Pass mapped jump buttons for a button
 jump. For the secondary stick pass its actual vertical sample.
 
+The adapter checkpoints the initiating control with the short-hop choice.
+A later positive-frame callback that changes this source is rejected before
+the rewind, even if the predicted fighter has already entered a different
+jump. Correct the entry frame to replace the initiating control. A new
+stock, exit, cancel or takeoff ends the previous source binding.
+
 The reference is NTSC 1.02 `ftCo_KneeBend_Anim` before
 `ftCo_KneeBend_Check_ShortHop`, then ordinary `ftCo_Jump_Enter`.
 The input source remains fixed. Releasing both jump buttons or dropping

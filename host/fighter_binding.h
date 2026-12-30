@@ -76,7 +76,8 @@ struct FighterRouting {
 };
 
 inline std::optional<FighterRouting> bind_fighters(const FighterSeats& seats,
-        const FighterOwners& owners, const FighterCallbacks& callbacks) {
+        const FighterOwners& owners, const FighterCallbacks& callbacks,
+        const FighterOwners& previous = {}) {
     if (!valid_owners(seats,owners)) return {};
     FighterRouting bound{};
     for (size_t i=0; i<callbacks.size(); ++i) {
@@ -89,8 +90,14 @@ inline std::optional<FighterRouting> bind_fighters(const FighterSeats& seats,
         bound.events[seat]=cb->event;
         bound.seat_for_callback[i]=seat;
     }
-    for (size_t i=0; i<owners.size(); ++i)
+    for (size_t i=0; i<owners.size(); ++i) {
         if (bool(owners[i])!=bound.events[i].present) return {};
+        // A confirmed gap already cleared the adapter. A direct replacement
+        // must explicitly reset the seat before it can inherit buffered input,
+        // launch or hitlag state. Never infer a stock loss from a handle alone.
+        if (previous[i] && owners[i] && previous[i]!=owners[i] && !bound.events[i].new_stock)
+            return {};
+    }
     return bound;
 }
 
