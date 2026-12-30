@@ -190,8 +190,19 @@ class PreflightTests(unittest.TestCase):
         (self.update / "content/movie").write_bytes(b"file instead of directory")
         (self.update / menu).parent.mkdir(parents=True)
         (self.update / menu).write_bytes(b"")
-        result = preflight.inspect(self.dump)["base_recovery"]["observed_media_paths"]
+        report = preflight.inspect(self.dump)
+        result = report["base_recovery"]["observed_media_paths"]
         self.assertEqual(result, {movie: "missing", menu: "missing", other: "base"})
+        self.assertEqual(report["route"], "blocked")
+        self.assertEqual(report["issues"], ["Invalid update entry masks " + path for path in (movie, menu)])
+        self.assertNotIn("Restore the complete original", preflight.guidance(report))
+        # A restored update file wins. No update entry allows the base copy.
+        (self.update / "content/movie").unlink()
+        (self.update / menu).write_bytes(b"repaired")
+        repaired = preflight.inspect(self.dump)
+        self.assertEqual(repaired["route"], "layout_candidate")
+        self.assertEqual(repaired["base_recovery"]["observed_media_paths"],
+                         {movie: "base", menu: "update", other: "base"})
 
     def test_no_content_or_media_payload_reads(self):
         base = title(self.dump / "base", "base", 16)

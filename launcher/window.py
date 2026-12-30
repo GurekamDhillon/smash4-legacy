@@ -204,7 +204,7 @@ def open_launcher(initial):
                           activebackground=BAR, activeforeground=MINT, selectcolor=BG)
     poll.pack(side="right", padx=8)
     actions.append(poll)
-    label(content, "Match play is still blocked by the incomplete base title and renderer.", SUN, 10, True,
+    label(content, "Check native boot tests your game files. Peer simulation uses scripted inputs.", SUN, 10, True,
           anchor="w").pack(fill="x", pady=(4, 2))
     label(content, "", MINT, 10, textvariable=status, wraplength=686, justify="left", anchor="w").pack(fill="x")
     root.protocol("WM_DELETE_WINDOW", close)

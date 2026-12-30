@@ -5,6 +5,22 @@ the generated synthetic guest. Keep the plan, scripts, captures and results
 in an ignored private directory. A passing comparison cannot grant approval
 or establish move inventory completeness independently of its input plan.
 
+## Recheck both seats against the roster trace
+
+After exporting the CSV with `roster_trace.py`, run the scalar reference
+from the repository root with the same roster and move data. Supply the
+local NTSC 1.02 disc used to derive the original movement attributes.
+
+```
+python tests/game/compare_roster_trace.py private/roster.json private/moves.json PATH_TO_LOCAL_ISO private/trace.csv
+```
+
+This checks the order and values of all 168,480 seat samples, including
+dash, run, braking, landing, flash and replay visits. The schedule covers
+1,620 scripted trials with two seven-tick corrections per trial. This
+compares the host simulation with a separate calculation. It cannot
+establish agreement with live fighter states or approve roster slots.
+
 ## Smoke tests
 
 The combat suite includes synthetic tests for air drift on both seats,
