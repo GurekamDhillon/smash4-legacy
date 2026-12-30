@@ -22,6 +22,14 @@ All 16 jump starts changed from jump squat to forward jump within the observed i
 
 A third recording added passive position reads to both restored actors. Its SHA-256 is `7c1dad9f223e1b2578e59f8854bf46bff178495c31b0bb4d2d8d611881c4fc46`. The earlier rows still matched. The previous-position sample matched the preceding position on all 100 changes across 560 actor steps. X and Y produced the same position sequences in all eight paired windows. The first rise coincided with the forward jump motion. Each jump button displaced the intended actor relative to neutral in all eight comparisons. A and B each displaced that actor in four of eight. None of the 32 comparisons displaced the other seat relative to its control.
 
+## Kinetic components
+
+The fourth capture has SHA-256 `bd4d6c7342e6d1839cdc5730c1599f5585ee45b88d9708a5a4bcc46add890d1d`. Removing the extra records reproduced the third recording exactly. Each actor's enabled XY contributions were summed offline in reverse order, rounding each addition to binary32. This reconstructs the component sum without calling the game getter. Compare the previous position plus this tick's reconstructed vector with the recorded position on both axes, allowing 0.00001 units per axis.
+
+All 100 moving steps and 456 of 460 stationary steps agreed. Using the prior tick's vector explained only five of the moving steps. In all 16 X and Y branches the first positive vertical speed, first rise and forward jump animation started together.
+
+The four exceptions occurred on Meta Knight's isolated B startup at 3132, 3142 and 3253 on tick zero and at 3210 on tick two. In each case the vertical sum was +1 while position stayed fixed. Treat this as a test case for the order of motion changes and position integration. Check ground contact and any suppression of displacement before deciding whether the behavior is wrong. Do not substitute the sum for measured movement or report parity from these samples.
+
 ## Ownership replay
 
 The offline host check paired 640 entry, registry, motion and callback rows across 320 two-seat snapshots. The new binding rechecks the actor identity after collection, before applying controls. With these captured identities and synthetic inputs and landing tags, 80 runs confirmed 640 ticks and replayed 560 steps. All 200 injected faults were rejected before writes. The cases included a missing entry, a handle recycled during collection, stale keys, duplicate callbacks and missing callbacks. The wire, match transitions and landing effects in this test were synthetic.
