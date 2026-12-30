@@ -56,7 +56,7 @@ def flags(fields):
 def decode(data):
     # Discard an entire script when the ground decoder cannot establish its
     # boundaries. No searching for opcode words in argument payloads.
-    if not ground.linear(data):
+    if not ground.linear(data, selective=True):
         return []
     pos, tick, events = 0, 1, []
     while pos < len(data):
@@ -68,6 +68,9 @@ def decode(data):
             tick = count if op == ground.ABS else tick+count
         elif op == ground.CLEAR:
             events.append((tick, kind, None))
+        elif op == ground.moves.DELETE_HITBOX:
+            slot, = struct.unpack_from(">I", data, pos+4)
+            events.append((tick, kind, slot))
         elif op in ground.HITS:
             events.append((tick, kind, operands(data[pos:end])))
         pos = end
@@ -81,9 +84,12 @@ def compare(events, ticks):
     for n, tick in enumerate(ticks, 1):
         need(tick["t"] == n, "reference tick order")
         while index < len(events) and events[index][0] == n:
-            _, _, fields = events[index]
+            _, kind, fields = events[index]
             if fields is None:
                 current.clear()
+            elif kind == "Delete_Hitbox":
+                need(fields in current and len(current) > 1, "invalid selective delete")
+                del current[fields]
             else:
                 current[fields["ID"]] = index
             index += 1
@@ -104,7 +110,7 @@ def compare(events, ticks):
                 checks += 1
             boxes += 1
     need(index == len(events) and not current and seen
-         and len(seen) == sum(fields is not None for _, _, fields in events), "unobserved hitbox")
+         and len(seen) == sum(isinstance(fields, dict) for _, _, fields in events), "unobserved hitbox")
     return boxes, checks
 
 
@@ -127,8 +133,11 @@ def audit(game, update, reference):
                 ticks = report["motions"][anchors[label]]["variants"]["default"]["ticks"]
                 boxes, checks = compare(events, ticks)
                 counts.update(reference_scripts=1, reference_active_instances=boxes, reference_checks=checks)
-                counts["reference_commands"] += sum(v is not None for _, _, v in events)
+                counts["reference_commands"] += sum(isinstance(v, dict) for _, _, v in events)
             for _, kind, fields in events:
+                if kind == "Delete_Hitbox":
+                    counts["selective_deletes"] += 1
+                    continue
                 if fields is None:
                     continue
                 kinds[kind] += 1
