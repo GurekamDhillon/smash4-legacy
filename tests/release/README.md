@@ -1,5 +1,20 @@
 # Private Task 12 evidence audit
 
+## Rehearse one candidate
+
+From a clean, trusted checkout containing the latest tests, run
+`python -B tests/release/candidate.py "<US title parent>" --create`.
+Omit `--create` when a reviewed source ZIP already exists for HEAD.
+Keep the JSON output under the ignored private directory. Run
+`python -B tests/release/test_candidate.py` for the negative cases.
+
+The rehearsal checks that the upgrade and fresh install used the same
+committed source ZIP. It reads the US base v16 layout, update v304 tables
+and DLC v96 markers before and after both runs and rejects catalog changes.
+The digest covers the reports, including rejected launcher attempts.
+The inventory covers paths and source tables only. A native executable,
+final asset review, device testing and release approval remain separate.
+
 ## Test a launcher update
 
 In a full, trusted checkout run
