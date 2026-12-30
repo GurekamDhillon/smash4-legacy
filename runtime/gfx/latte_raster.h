@@ -486,20 +486,44 @@ private:
   bool clip(const Vertex& a, const Vertex& b, const Vertex& c) {
     const uint32_t control = packet_.bindings.clip;
     first_ = &a.out; thin_ = false;
-    std::array<Vertex, 8> shape{a, b, c}, cut;
+    // Seven clipping planes can add at most seven corners to a triangle.
+    std::array<Vertex, 10> shape{a, b, c}, cut;
     unsigned corners = 3;
-    for (unsigned side = 0; side < 3; ++side) {
+    for (unsigned side = 0; side < 7; ++side) {
+      if (side == 3) {
+        // Keep normal triangles on the original path. Near the eye a corner
+        // can project far outside the guard band while the triangle is visible.
+        bool extreme = false;
+        for (unsigned i = 0; i < corners; ++i) {
+          const auto& p = shape[i].out.position;
+          for (unsigned axis : {0u, 1u})
+            extreme |= std::abs(double(p[axis]) * viewport_[2 * axis] + double(p[3]) * viewport_[2 * axis + 1]) > 32768. * p[3];
+        }
+        if (!extreme) break;
+      }
       if ((side == 0 && (control >> 26 & 1)) || (side == 1 && (control >> 27 & 1))) continue;
-      auto inside_by = [&](const Vertex& v) { return within(v, side); };
+      const unsigned axis = side < 5 ? 0 : 1;
+      const float sign = side % 2 ? -1.f : 1.f;
+      auto inside_by = [&](const Vertex& v) {
+        if (side < 3) return within(v, side);
+        const auto& p = v.out.position;
+        return p[3] - sign * p[axis];
+      };
       unsigned n = 0;
       for (unsigned i = 0; i < corners; ++i) {
         const Vertex &from = shape[i], &to = shape[(i + 1) % corners];
         const float d0 = inside_by(from), d1 = inside_by(to);
-        if (d0 >= 0) cut[n++] = from;
+        if (d0 >= 0) {
+          if (n == cut.size()) return fail("clip polygon overflow");
+          cut[n++] = from;
+        }
         if ((d0 >= 0) == (d1 >= 0)) continue;
         const Vertex &in = d0 >= 0 ? from : to, &out = d0 >= 0 ? to : from;
         const float in_by = std::max(d0, d1), t = in_by / (in_by - std::min(d0, d1));
-        cut[n++] = between(in, out, t);
+        if (n == cut.size()) return fail("clip polygon overflow");
+        cut[n] = between(in, out, t);
+        if (side >= 3) cut[n].out.position[axis] = sign * cut[n].out.position[3];
+        ++n;
       }
       std::swap(shape, cut);
       corners = n;

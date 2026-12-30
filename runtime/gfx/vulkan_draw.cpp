@@ -305,7 +305,8 @@ public:
     uint32_t low = ~0u;
     for (const uint32_t i : indices_) low = std::min(low, i);
     phases.enter(Phases::Data);
-    if (!ready(packet, *vertex, pixel, *to.memory, low)) return false;
+    VertexSpans spans;
+    if (!ready(packet, *vertex, pixel, *to.memory, low, spans)) return false;
 
     // Textures. The samplers check views and layouts the same way as for drawing on the CPU.
     // The vertex program's come last. By pixel the processor has run it, and its textures' bytes are in memory: see expose.
@@ -362,11 +363,11 @@ public:
     }
     // Data. After the pictures, because sending those can empty the buffer.
     phases.enter(Phases::Data);
-    if (!room(need(packet, *vertex, pixel) + pixels_.size() * 4, "a draw with too much data") || (sets_used_ + 2 > sets && !flush())) return false;
+    if (!room(need(packet, *vertex, pixel, spans) + pixels_.size() * 4, "a draw with too much data") || (sets_used_ + 2 > sets && !flush())) return false;
     uint32_t base = 0;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
     bool from_card = false;
-    if (!upload(packet, *vertex, pixel, *to.memory, low, table, from_card)) return false;
+    if (!upload(packet, *vertex, pixel, *to.memory, spans, table, from_card)) return false;
     if (by_pixel_) table[latte::VERTEX_BUFFERS] = place(pixels_.data(), pixels_.size() * 4) / 4;
     base = place(table.data(), sizeof table) / 4;
     const uint32_t first = place(indices_.data(), indices_.size() * 4);
@@ -465,7 +466,8 @@ public:
     if (bytes > segment_) return fail("too many streamed vertices");
     uint32_t low = corners.empty() ? d.first : ~0u;
     for (const uint32_t i : corners) low = std::min(low, i);
-    if (!ready(packet, *s, nullptr, memory, low)) return false;
+    VertexSpans spans;
+    if (!ready(packet, *s, nullptr, memory, low, spans)) return false;
     // A place for the results. Whatever is still wanted there goes to memory first.
     if (heap_ + bytes > segment_) heap_ = 0;
     const uint32_t start = uint32_t(segment_ * batches_.size() + heap_);
@@ -480,10 +482,10 @@ public:
       kept += size_t(total) * to[i].stride;
     }
     indices_.assign(corners.begin(), corners.end());
-    if (!room(need(packet, *s, nullptr) + kept, "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
+    if (!room(need(packet, *s, nullptr, spans) + kept, "a draw with too much data") || (sets_used_ == sets && !flush())) return false;
     std::array<uint32_t, latte::TABLE_WORDS> table{};
     bool from_card = false;
-    if (!upload(packet, *s, nullptr, memory, low, table, from_card)) return false;
+    if (!upload(packet, *s, nullptr, memory, spans, table, from_card)) return false;
     uint32_t next = start;
     for (unsigned i = 0; i < 4; ++i) if (s->from.streams >> i & 1) {
       at[i] = next;
@@ -2546,10 +2548,14 @@ private:
   // What it needs and what is there
   static uint32_t block_bytes(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return std::max(s.indexed[i] ? std::min(b.bytes & ~3u, 65536u) : 0u, s.block_words[i] * 4); }
   static uint32_t block_there(const DrawPacket::Buffer& b, const latte::Translation& s, unsigned i) { return std::min(b.bytes & ~3u, block_bytes(b, s, i)); }
-  size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel) const {
+  // A draw uses the same aligned byte ranges for synchronization, ring
+  // reservation and upload. Do not reserve the entire guest allocation.
+  struct VertexSpan { uint64_t from, to; };
+  using VertexSpans = std::array<VertexSpan, 16>;
+  size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const VertexSpans& spans) const {
     size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 2 * 4096 + 256;
     for (unsigned i = 0; i < 16; ++i) {
-      if (vertex.from.buffers[i]) n += reach(packet, i) + 16;
+      if (vertex.from.buffers[i]) n += spans[i].to - spans[i].from + 16;
       if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 32;
       if (pixel && pixel->from.blocks[i]) n += block_bytes(packet.bindings.stages[1].blocks[i], pixel->from, i) + 32;
     }
@@ -2558,11 +2564,6 @@ private:
   // Where the last vertex of a buffer ends. It may be past the end of the buffer.
   static uint64_t end_of(const DrawPacket& packet, const DrawPacket::Attribute& a) {
     return uint64_t(a.divisor ? (packet.draw.instances - 1) / a.divisor : packet.draw.max_vertex) * packet.bindings.buffers[a.slot].stride + a.offset + a.bytes;
-  }
-  static uint64_t reach(const DrawPacket& packet, unsigned slot) {
-    uint64_t to = packet.bindings.buffers[slot].bytes;
-    for (const auto& a : packet.draw.inputs) if (a.bytes && a.slot == slot) to = std::max(to, end_of(packet, a));
-    return to;
   }
   // ---- lines ----
   // Draws the known lines on a black square and gives back which pixels they got. It is part of the batch being written, like
@@ -2708,11 +2709,11 @@ private:
     from &= ~uint64_t(3);
     return true;
   }
-  bool ready(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, uint32_t low) {
-    uint64_t from, to;
+  bool ready(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, uint32_t low, VertexSpans& spans) {
     uint32_t at;
     for (unsigned i = 0; i < 16; ++i) {
       if (vertex.from.buffers[i]) {
+        auto& [from, to] = spans[i];
         if (!span_of(packet, i, low, from, to)) return false;
         const auto& v = packet.bindings.buffers[i];
         const uint32_t start = v.address + (uint32_t)from;
@@ -2726,12 +2727,11 @@ private:
     }
     return true;
   }
-  bool upload(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, uint32_t low, std::array<uint32_t, latte::TABLE_WORDS>& table, bool& from_card) {
+  bool upload(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, const VertexSpans& spans, std::array<uint32_t, latte::TABLE_WORDS>& table, bool& from_card) {
     const auto& b = packet.bindings;
     for (unsigned i = 0; i < 16; ++i) if (vertex.from.buffers[i]) {
       const auto& v = b.buffers[i];
-      uint64_t from, to;
-      if (!span_of(packet, i, low, from, to)) return false;
+      const auto [from, to] = spans[i];
       uint32_t at;
       if (to > v.bytes) {                                              // past the end it reads zero, and an element that does not fit is past the end
         used_ = (used_ + 3) & ~uint64_t(3);
