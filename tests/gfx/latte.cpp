@@ -106,7 +106,31 @@ int main() {
   check(one(97, 3) == 8 && one(99, 8) == 3 && one(102, 4) == .25f, "EXP, LOG and RECIP");
   check(one(105, 16) == .25f && one(106, 16) == 4, "RECIPSQRT and SQRT are different operations");
   check(one(101, 0) == 0 && one(104, 0) == 0 && one(100, 0) == std::numeric_limits<float>::max(), "reciprocals of zero");
-  check(one(102, 0) == -99 && std::string(pixel.fault) == "nonfinite ALU result OP2 102", "infinite reciprocal names its opcode");
+  check(one(102, 0) == -99 && std::string(pixel.fault) == "pixel color that is no number", "infinite color export is refused");
+  check(one(106, -1) == -99 && std::string(pixel.fault) == "nonfinite ALU result OP2 106", "invalid square root names its opcode");
+  code(2, last, (102u << 7) | 16 | (1u << 31));
+  input[0] = {0.f, .25f, 0, 1};
+  check(pixel.pixel(input, color) && color[0] == 1, "saturate positive reciprocal infinity");
+  input[0][0] = -0.f;
+  check(pixel.pixel(input, color) && color[0] == 0, "saturate negative reciprocal infinity");
+  code(0, 2, (8u << 26) | (1u << 18));
+  code(2, last, (102u << 7) | 16);
+  code(3, last | (1u << 23), (3u << 7) | 16);
+  check(pixel.pixel(input, color) && color[0] == .25f, "max after a negative reciprocal infinity");
+  input[0] = {0.f, 0.f, .75f, 1.f};
+  code(3, last | (1u << 23), (1u << 7) | 16);
+  check(pixel.pixel(input, color) && color[0] == 0.f, "legacy MUL of infinity by zero");
+  code(3, last | (1u << 23), (2u << 7) | 16);
+  check(!pixel.pixel(input, color), "IEEE MUL does not mask infinity times zero");
+  code(3, last | (1u << 23), (2u << 10) | (16u << 13));
+  check(pixel.pixel(input, color) && color[0] == .75f, "legacy MULADD of infinity by zero preserves the addend");
+  input[0][1] = -2.f;
+  code(3, last | (1u << 23), (2u << 7) | 16 | (1u << 31));
+  check(pixel.pixel(input, color) && color[0] == 0, "saturate after scaling reciprocal infinity");
+  code(3, last, (102u << 7) | 16);
+  check(pixel.pixel(input, color) && color[0] == 0, "reciprocal after reciprocal infinity");
+  code(3, last, (107u << 7) | 16);
+  check(!pixel.pixel(input, color) && std::string(pixel.fault) == "nonfinite ALU input OP2 107", "no float-to-int conversion of infinity");
   auto three = [&](unsigned op, float a, float b, float c) {
     code(0, 2, 8u << 26);
     code(2, last | (1u << 23), (2u << 10) | op << 13);  // inputs r0.x, r0.y, r0.z

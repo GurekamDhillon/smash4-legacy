@@ -240,3 +240,69 @@ matched the reference. The table uses frames 2673-3190, 5400-6000 and
 No stable 60 FPS result. Fixed B spent a median 11.36 ms in the game
 and 7.22 ms drawing during rematch. The variation between repeats
 precludes a speed claim. These headless runs exclude display latency.
+
+### Rematch guard band and vertex upload (e43d70a)
+
+The CPU rejected a visible primitive whenever one projected vertex
+exceeded the raster guard band. Two synthetic cases failed before the
+fix (left edge, both vertical edges). Both now pass. Extreme triangles
+are clipped in homogeneous space before projection. Ordinary triangles
+keep the original depth and eye clipping.
+
+A headless CPU and Vulkan comparison at 13351 used fixed coverage,
+native resolution, no scene clears and two warm-up frames. The CPU
+comparison binary included the clip change before the vertex upload
+optimization. Both final state rows at 13350 and 13351 matched the
+previous probe. The report now contains two differences in 23 compared
+draws, down from three. The guard band omission at 13349 draw 120
+disappeared. Draw 39 still failed on the CPU. The first intermediate
+color mismatch at 13351 draw 38, 0xF4FF4000, format 0x19, measured
+69.77% over threshold versus 76.91% previously. These numbers refer
+only to that intermediate surface. The omitted earlier draw can affect
+this measurement.
+
+The Vulkan path now computes active vertex spans once for both
+ordinary draws and stream output. The same ranges are used for
+synchronization, ring sizing and upload. The new case binds 128 MiB
+and reads four vertices. The Windows card test now compiles the
+current Vulkan source instead of linking an old fixture object.
+
+Timing on UHD 630 repeated the three windows above with fixed coverage
+at third size and warm pipeline storage. These local relinks use the
+old generated fixture with its embedded 13e6a35 revision label.
+The label alone cannot identify a renderer patch.
+
+| Renderer changes | Early FPS | Later FPS | Rematch FPS | Overall FPS | Late / 1720 | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vertex spans (e43d70a) | 46.12 | 43.77 | 45.14 | 44.94 | 1476 | 34.69 |
+| Plus resident pages (99ae293) | 50.96 | 49.48 | 39.37 | 45.77 | 1466 | 31.97 |
+
+The resident page change checks guest writes before skipping fully
+present data. Both runs issued 380071/380071 draws and reproduced
+the earlier final state at 13763. Both logs still reported 13 cases
+of the game overwriting a drawn surface. In the second run 600 of
+601 rematch frames exceeded 16.67 ms. Medians were 14.05 ms in
+simulation and 9.57 ms drawing. Neither run establishes a speedup
+or stable 60 Hz. These windows exclude display latency.
+
+### Isolating the omitted shader
+
+A separate probe selected 13349 itself with zero warm-up, fixed
+coverage, no scene clears, CPU plus Vulkan at native resolution.
+This compares more draws on that frame than the warm-up probe.
+With the opcode diagnostic the CPU stopped at draw 39 on OP2 102
+(IEEE reciprocal). Draw 205 differed on 0xF4FF4000, format 0x19,
+by 69.92% over threshold. Two differences in 190 comparisons.
+
+Allowing saturation and legacy zero products alone still stopped
+draw 39 on an invalid ALU input. The CPU now also propagates signed
+infinity through supported floating-point arithmetic, while rejecting
+invalid final positions and colors, NaN arithmetic and nonfinite
+float-to-integer conversions. The repeat at 13349 had one difference
+in 190 comparisons. Draw 39 was no longer omitted. The final state
+row matched exactly. The remaining difference was draw 205 at
+0xF4FF4000 (69.91% over threshold). Check the prior target contents
+and blend inputs for that draw, including texture 0 at 0xF57EC000.
+This does not establish final screen parity. Windows checks with
+fixed coverage passed 103 shader, 2423 CPU output and 7567 Vulkan
+output checks. The timing runs predate the CPU shader changes.
