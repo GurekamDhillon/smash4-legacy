@@ -4,6 +4,15 @@ The default suite uses Seimy's synthetic two-player driver game. Full-title
 checks require private local data. Neither replaces tests on real controllers
 and independent PCs.
 
+Leave `S4_HEAP_INDEX` unset for rollback benchmarks. The experimental
+index rebuilds after a restore and assumes the guest never edits free-list
+metadata directly. External benchmark launches reject the exact value
+`1`. New verifier receipts record `heap_index`. Only an explicit JSON
+`false` qualifies for `--straight-reference`. Keep older receipts for
+diagnostics and rerun the verifier before using them as a benchmark.
+Synthetic runs, `--preview-probe` and standalone heap tests can still
+exercise the index.
+
 ## Independent fighter inputs on the full title
 
 Use a clean Release build and an empty, ignored directory under `private/`.

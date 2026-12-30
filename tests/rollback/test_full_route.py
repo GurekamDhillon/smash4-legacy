@@ -95,6 +95,14 @@ class RouteTests(unittest.TestCase):
         self.assertIn("--evidence", launch.call_args.args[0])
         self.assertTrue(launch.call_args.kwargs["check"])
 
+    def test_experimental_heap_stops_before_verifier_and_sweep(self):
+        self.plan()
+        with patch.dict(route.verify.os.environ, S4_HEAP_INDEX="1"), patch.object(route.subprocess, "run") as launch:
+            with self.assertRaisesRegex(route.verify.Failed, "S4_HEAP_INDEX=1"):
+                route.execute(self.args)
+            launch.assert_not_called()
+            self.assertFalse((self.root/self.args.out).exists())
+
     def windows(self, ports):
         active = {p:dict(samples=4, distinct_starts=1, at_or_over_12=0,
                          steps_alone_at_or_over_12=0, private=str(self.root)) for p in ports}
@@ -125,7 +133,7 @@ class RouteTests(unittest.TestCase):
     def test_private_execution_and_bad_sweep(self):
         output = self.root / self.args.out
         self.plan()
-        report = dict(scope="external-unverified", archive_supplied=True, depth=7,
+        report = dict(scope="external-unverified", archive_supplied=True, depth=7, heap_index=False,
                       task7_accepted=False, first_confirmed=20, last_confirmed=10019,
                       straight_processes=2, differences=0, confirmed=10000,
                       replayed_endpoints=10000, headless={"revision":"abc","build":"clang config=Release"},
@@ -142,6 +150,7 @@ class RouteTests(unittest.TestCase):
 
         def run(argv, **options):
             self.assertTrue(options["check"])
+            self.assertNotEqual(options["env"].get("S4_HEAP_INDEX"), "1")
             self.assertNotIn("shell",options)
             if "--evidence" in argv:
                 output.mkdir()
@@ -154,6 +163,7 @@ class RouteTests(unittest.TestCase):
         with patch.object(route.subprocess,"run",side_effect=run) as launched:
             result = route.execute(self.args)
             self.assertEqual(launched.call_count,3)
+            self.assertIs(result["heap_index"],False)
             self.assertFalse(result["task7_accepted"])
             self.assertEqual(result["trial_ms"]["max"],30)
             self.assertEqual(result["reference_kind"],"straight-no-restores")
@@ -186,7 +196,8 @@ class RouteTests(unittest.TestCase):
                 self.assertFalse(single["both_players_responsive"])
                 self.assertFalse(single["task7_accepted"])
                 self.assertEqual(single["responsive_by_port"]["2"]["samples"],0)
-            for n, bad in enumerate((dict(changed_draws=0), dict(changed_draws=True),
+            for n, bad in enumerate((dict(heap_index=True), dict(heap_index=0),
+                                     dict(changed_draws=0), dict(changed_draws=True),
                                      dict(changed_draws=10001), dict(load_plus_seven_ms=times(11,0)),
                                      dict(load_plus_seven_ms={"max":1}),
                                      dict(load_plus_seven_ms={**report["load_plus_seven_ms"], "at_or_over_12":0}))):
@@ -222,7 +233,7 @@ class RouteTests(unittest.TestCase):
             path.write_bytes(("\r\n".join(lines)+"\r\n").encode("ascii"))
         save(a,trace)
         save(b,trace)
-        report = dict(scope="external-unverified", archive_supplied=True, task7_accepted=False,
+        report = dict(scope="external-unverified", archive_supplied=True, task7_accepted=False, heap_index=False,
                       straight_processes=2, straight_rows_each=len(rows), first_confirmed=start,
                       last_confirmed=start+n-1,headless=route.verify.read_trace(a,start,last+1,0)[0],
                       **route.verify.parse_trial(
@@ -280,7 +291,11 @@ class RouteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cost.verified_straight(a)
         save(b,trace)
-        for changes in (dict(confirmed=42),dict(scope="synthetic"),dict(differences=1),
+        receipt.write_text(json.dumps({k:v for k,v in report.items() if k != "heap_index"}))
+        with self.assertRaises(ValueError):
+            cost.verified_straight(a)
+        for changes in (dict(heap_index=True),dict(heap_index=0),
+                        dict(confirmed=42),dict(scope="synthetic"),dict(differences=1),
                         dict(differences=False),dict(changed_draws=True),dict(straight_processes=2.0),
                         dict(archive_supplied=False),dict(headless={}),dict(diagnostic="preview")):
             receipt.write_text(json.dumps({**report,**changes}))

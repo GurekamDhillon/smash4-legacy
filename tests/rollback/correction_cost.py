@@ -365,6 +365,7 @@ def verified_straight(path):
               "predicted_steps", "differences", "changed_draws")
     require(all(type(receipt[k]) is int for k in counts), "invalid verifier counts")
     require(receipt["scope"] == "external-unverified" and receipt["archive_supplied"] is True and
+            receipt.get("heap_index") is False and
             receipt["task7_accepted"] is False and "diagnostic" not in receipt and
             receipt["straight_processes"] == 2 and receipt["straight_rows_each"] == end-start and
             receipt["last_confirmed"] == start+n-1 and receipt["depth"] == verify.DEPTH and

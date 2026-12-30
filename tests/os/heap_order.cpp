@@ -198,7 +198,8 @@ void small_gaps() {
 
 // The returned allocation has a live right neighbor before the final
 // free extent. Test both a new free-list node and a merge on the left.
-unsigned separated_tail(unsigned holes, bool merge_left) {
+struct TailReads { unsigned warm, restored; };
+TailReads separated_tail(unsigned holes, bool merge_left) {
     reset();
     std::vector<uint32_t> active, release_later;
     for (unsigned i = 0; i < holes; ++i) {
@@ -219,12 +220,18 @@ unsigned separated_tail(unsigned holes, bool merge_left) {
     release(right);
     ram = saved;
     ++state::memory_epoch;
+    reads = 0;
     release(middle);
+    const unsigned restored = reads;
     CHECK(ram == expected);
+    // First touch after restore rebuilds the optional host index from
+    // H_FREE and the size and next pointer of every hole, including the tail.
+    const unsigned rebuild = os::free_blocks(heap) ? 1 + 2 * (release_later.size() + 1) : 0;
+    CHECK(restored == cost + rebuild);
     release(right);
     active.pop_back();
     check_heap(holes + 1, active);
-    return cost;
+    return {cost, restored};
 }
 
 // The middle block is physically near the tail but many tiny, high
@@ -299,13 +306,14 @@ int main() {
     for (bool merge_left : {false, true}) {
         const auto small = separated_tail(8, merge_left);
         const auto large = separated_tail(384, merge_left);
-        std::printf("8/384 holes: separated tail (%s) %u/%u reads\n",
-                    merge_left ? "coalesce" : "insert", small, large);
+        std::printf("8/384 holes: separated tail (%s) %u/%u warm, %u/%u post-restore reads\n",
+                    merge_left ? "coalesce" : "insert", small.warm, large.warm,
+                    small.restored, large.restored);
         std::fflush(stdout);
 #ifdef S4_LOCAL_HEAP_TAIL
-        CHECK(large <= small + 2);
+        CHECK(large.warm <= small.warm + 2);
 #else
-        if (os::free_blocks(heap)) CHECK(large <= small + 2);
+        if (os::free_blocks(heap)) CHECK(large.warm <= small.warm + 2);
 #endif
     }
     const auto near = clustered_tail(15), miss = clustered_tail(16), far = clustered_tail(256);

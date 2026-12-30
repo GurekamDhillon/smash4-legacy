@@ -381,7 +381,16 @@ Action events can arrive in either order. Apply the resulting effects
 by the supplied current keys in seat order. A redraw rechecks the owners
 before using saved effects and never samples fresh action events.
 
-The keyed checkpoint test changes the callback order each tick and
+Use `host::resolve_fighter_owners` inside the resolver to read each
+absolute entry, then look up the current registry key by its full handle.
+Both reads must use the restored frame. Return an empty optional on a
+failed read. Only a matching `FighterEntry` with an absent handle declares
+a stock gap. A zero handle still requires an actor lookup. Read the actor's
+own entry, kind and generation independently so the comparison can detect
+recycled handles, stale records and incorrect assignments.
+
+The checkpoint fixture tests the two lookups across all 3,364 ordered
+pairs of fighter kinds. It changes the callback order each tick and
 changes the handle on respawn. It rejects a recycled handle on the first
 redraw before any new audio or frame confirmation. The movement trace
 also covers all 58 same-kind pairings. These tests use simulated actors.

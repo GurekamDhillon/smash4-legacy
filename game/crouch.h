@@ -39,6 +39,16 @@ struct Stick {
 // Values come from the game's normalized stick sample. The caller decides
 // whether a C-stick is available. Do not pass buffered button directions.
 constexpr Stick filtered(Stick sample) {
+    // The wire bounds each component independently. Melee clamps both
+    // sticks radially before fighter dead zones. Keep S4's input precision
+    // inside the gate and leave the original pad untouched.
+    const float r2 = sample.x * sample.x + sample.y * sample.y;
+    if (r2 > 1.f && sample.x >= -1.f && sample.x <= 1.f &&
+        sample.y >= -1.f && sample.y <= 1.f) {
+        const float radius = std::sqrt(r2);
+        sample.x /= radius;
+        sample.y /= radius;
+    }
     auto axis = [](float v) {
         return (v >= -1.f && v < -.28f) || (v > .28f && v <= 1.f) ? v : 0.f;
     };

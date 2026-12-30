@@ -66,6 +66,14 @@ public:
         origin = from;
         if (std::abs(stick_x) < .25f && std::abs(stick_y) < .25f) return true;
         horizontal = stick_x != 0.f;
+        // atan2 rounds pi and pi/2 to float. A straight left dodge would
+        // otherwise gain opposite Y velocities for +0 and -0 stick Y, and
+        // a vertical dodge could transfer stray horizontal speed on landing.
+        if (stick_x == 0.f || stick_y == 0.f) {
+            vx = horizontal ? std::copysign(rules.air_dodge_speed, stick_x) : 0.f;
+            vy = horizontal ? 0.f : std::copysign(rules.air_dodge_speed, stick_y);
+            return true;
+        }
         const float angle = std::atan2(stick_y, stick_x);
         vx = rules.air_dodge_speed * std::cos(angle);
         vy = rules.air_dodge_speed * std::sin(angle);

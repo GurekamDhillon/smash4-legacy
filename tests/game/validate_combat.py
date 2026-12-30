@@ -97,7 +97,7 @@ def main():
         args.sources = [p.resolve() for p in args.sources]
         if not all(p.is_relative_to(ROOT / "private") and p.is_file() for p in args.sources):
             parser.error("Expected three local source reports under private/")
-    targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases",
+    targets = ["runtime_adapter", "hitstun", "fall", "jump_squat", "ground_motion", "defense_cases", "damage_gate",
                "peer_controls", "launch_decay", "air_launch_replay", "throw_launch", "attack_modifiers", "hit_replay",
                "air_drift", "air_jump",
                "shffl", "dash_dance", "training_feedback", "shield", "platform_drop",

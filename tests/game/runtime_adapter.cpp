@@ -447,6 +447,57 @@ void fixture(const char* image) {
 }
 #endif
 }
+static void cardinal_dodge_corrections() {
+    // A wrong horizontal prediction is replaced by a vertical dodge. The
+    // other seat's slide must stay unchanged all the way through landing.
+    for (auto origin : {DodgeOrigin::Airborne,DodgeOrigin::JumpTakeoff})
+    for (int remote : {0,1}) for (float dir : {-1.f,1.f}) for (float zero : {-0.f,0.f}) {
+        RuntimeAdapter a;
+        auto cfg = setup();
+        CHECK(a.start(Descriptor{},cfg));
+        const float speed = cfg.rules.air_dodge_speed;
+        auto replay = [&](bool predicted) {
+            Controls c;
+            for (int tick=0; tick<7; ++tick) {
+                Trace t;
+                for (int i : {0,1}) {
+                    auto& e = t.actors[i];
+                    auto& p = t.pads.player[i];
+                    const bool vertical = !predicted && i == remote;
+                    p.left_x = vertical ? zero : dir;
+                    p.left_y = vertical ? -1.f : zero;
+                    p.buttons = os::PAD_R;
+                    e.origin = origin;
+                    e.can_dodge = true;
+                    e.dodge = tick ? DodgeTick::Hold : DodgeTick::Begin;
+                    if (tick==6) e.contact = DodgeContact::LandFloor;
+                }
+                Effects out;
+                c.push(t.pads);
+                CHECK(a.corrected(tick+1,c,t.actors,out));
+                for (int i : {0,1}) {
+                    const auto& f = out[i];
+                    const bool vertical = !predicted && i == remote;
+                    const float vx = vertical ? 0.f : dir*speed;
+                    if (tick < 6) {
+                        CHECK(f.dodge_velocity && f.dodge_velocity->x == vx);
+                        CHECK(f.dodge_velocity->y == (vertical ? -speed : 0.f));
+                    } else {
+                        CHECK(!f.dodge_velocity && f.contact.ground_speed == vx);
+                        const auto slide = origin == DodgeOrigin::Airborne
+                            ? DodgeLanding::Waveland : DodgeLanding::Wavedash;
+                        CHECK(f.contact.kind == (vertical ? DodgeLanding::Special : slide));
+                    }
+                }
+            }
+        };
+        replay(true);
+        const auto stale = a.picture();
+        replay(false);
+        RuntimeAdapter::Tints tints;
+        CHECK(a.frame()==7 && !a.tints(stale,tints));
+    }
+}
 static void dash_links() {
     auto cfg = setup();
     for (auto& p : cfg.players) p.grab_buttons = os::PAD_ZR;
@@ -504,6 +555,7 @@ static void dash_links() {
     }
 }
 int main(int argc, char** argv) {
+    cardinal_dodge_corrections();
     dash_links();
     profiles();
     corrections();

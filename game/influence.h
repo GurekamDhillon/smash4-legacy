@@ -13,7 +13,7 @@ struct Velocity {
 };
 
 // Signed square of the component perpendicular to the incoming launch.
-// The controller adapter supplies gate-normalized samples in game coordinates.
+// Apply the same radial gate and per-axis dead zones as damage shifts.
 inline Velocity steer(Velocity v, Stick raw) {
     const auto s = crouch::filtered(raw);
     const float length2 = v.x*v.x + v.y*v.y;

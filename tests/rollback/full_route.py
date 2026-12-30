@@ -250,6 +250,7 @@ def port_responses(summary):
 
 def execute(args):
     # Never read a saved argv plan back in. Construct every command here.
+    env = verify.benchmark_environment()
     job = plan(args)
     out = (ROOT / args.out).resolve()
     verify_cmd, sweep_cmd, parse_cmd = job["commands"]
@@ -258,13 +259,14 @@ def execute(args):
 
     def launch(cmd, output):
         # The verifier records the external runners' diagnostics locally.
-        subprocess.run(cmd["argv"], cwd=ROOT, check=True, timeout=30000,
+        subprocess.run(cmd["argv"], cwd=ROOT, env=env, check=True, timeout=30000,
                        creationflags=flags, stdin=subprocess.DEVNULL,
                        stdout=output, stderr=subprocess.DEVNULL)
 
     launch(verify_cmd, subprocess.DEVNULL)
     result = json.loads((out / "result.json").read_text("utf8"))
     require(result["scope"] == "external-unverified" and result["archive_supplied"] is True
+            and result.get("heap_index") is False
             and result.get("task7_accepted") is False and "diagnostic" not in result
             and result.get("first_confirmed") == job["first_confirmed"]
             and result.get("last_confirmed") == result["first_confirmed"] + job["frames"] - 1
@@ -305,7 +307,7 @@ def execute(args):
     def public_times(values):
         return {key: values[key] for key in ("samples","min","p50","p95","p99","max","at_or_over_12")
                 if type(values.get(key)) in (float,int)}
-    return dict(scope=job["scope"], short_diagnostic=job["short_diagnostic"],
+    return dict(scope=job["scope"], short_diagnostic=job["short_diagnostic"], heap_index=result["heap_index"],
                 reference_kind=summary["reference_kind"], task7_accepted=False, confirmed=result["confirmed"], revision=summary["revision"],
                 changed_draws=result["changed_draws"], trial_ms=public_times(result["load_plus_seven_ms"]),
                 responsive_sweep=summary["changed"], inert_sweep=summary["inert"],
@@ -323,6 +325,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(json.dumps(execute(args) if args.run else plan(args),indent=2))
+    except verify.Failed as exc:
+        parser.exit(1, f"{exc}\n")
     except subprocess.SubprocessError:
         parser.exit(1,"Local runner failed. Inspect the private evidence folder before retrying.\n")
     except (OSError, ValueError, RuntimeError, TypeError, KeyError):
