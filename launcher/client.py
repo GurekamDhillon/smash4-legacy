@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -71,7 +72,37 @@ def run(argv, *, data=None, timeout=180, cwd=ROOT):
     return proc.stdout.decode("utf-8", "replace")
 
 
-def check_boot_trace(path, *, outfits=False):
+@dataclass(frozen=True)
+class StartupBuild:
+    """Explicit local diagnostic build. Never read from preferences or a remote invite."""
+    folder: str
+    revision: str
+    runner_sha256: str
+    image_sha512: str
+
+    def resolve(self, native, image):
+        # The caller supplies pins from a separately checked build. Never discover
+        # or silently promote a diagnostic binary in place of the normal runner.
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", self.folder)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}", self.revision)):
+            raise Unavailable("Invalid startup build identity.")
+        root = native.resolve()
+        target = root / self.folder / "build/driver" / ("headless" + EXT)
+        for file, algorithm, digest in ((target, "sha256", self.runner_sha256),
+                                        (image.absolute(), "sha512", self.image_sha512)):
+            try:
+                if file.resolve() != file or not file.is_relative_to(root) or not file.is_file():
+                    raise Unavailable("Diagnostic startup files must be local and unredirected.")
+                with file.open("rb") as stream:
+                    actual = hashlib.file_digest(stream, algorithm).hexdigest()
+            except (OSError, RuntimeError) as exc:
+                raise Unavailable("Could not verify the diagnostic startup files.") from exc
+            if actual != digest:
+                raise Unavailable("Diagnostic startup files differ from the checked build.")
+        return target
+
+
+def check_boot_trace(path, *, outfits=False, revision=None):
     """Check all 60 boot frames. Startup may legitimately have zero display swaps."""
     scope = "Legacy outfit" if outfits else "common engine"
     failure = f"The native log did not confirm a complete {scope} startup diagnostic."
@@ -85,7 +116,9 @@ def check_boot_trace(path, *, outfits=False):
             or any(not line.startswith(key + b" ") or not line[len(key)+1:].strip()
                    for key, line in zip((b"revision", b"build", b"platform"), lines[1:4]))
             or not re.fullmatch(rb"start_memory [0-9A-F]{16}", lines[4])
-            or not re.fullmatch(rb"script [0-9A-F]{16}", lines[5])
+            or (revision is not None and lines[1] != b"revision " + revision.encode("ascii"))
+            # Script::read mixes the two neutral GameCube changes, not text bytes.
+            or lines[5] != b"script 025373931E324CC6"
             or lines[6:10] != [b"start_time 0", b"from 0", b"frames 60", b"system_functions_missing 0"]
             or lines[10] != b"frame pictures memory threads drawn heard" or lines[-1] != b"complete"):
         raise Unavailable(failure)
@@ -234,7 +267,7 @@ class Profile:
                 answer = json.loads(run(command, data=data, timeout=120))
         return simulation_summary(answer, self.mode, slot, synthetic_pads=synthetic_pads)
 
-    def boot(self, game, native=NATIVE, *, outfits=None):
+    def boot(self, game, native=NATIVE, *, outfits=None, diagnostic=None):
         if outfits is not None and self.mode != "legacy":
             raise Unavailable("Outfit staging is only available for an offline Legacy boot check.")
         if not game or not Path(game).exists():
@@ -250,12 +283,15 @@ class Profile:
                 sys.path.pop(0)
         elif Path(game).suffix.lower() != ".wua":
             raise Unavailable("Choose an extracted title folder or WUA.")
+        image = native / "generated/image.bin"
         target = native / "build/game" / ("headless" + EXT)
         # --full-route-build --peer-deps puts the same offline runner under
         # driver/. Keep the standalone target authoritative when present.
-        if not target.exists() and not target.is_symlink():
+        if diagnostic is not None:
+            target = diagnostic.resolve(native, image)
+        elif not target.exists() and not target.is_symlink():
             target = native / "build/peers/driver" / target.name
-        image = native / "generated/image.bin"
+        revision = diagnostic.revision if diagnostic is not None else None
         if not target.is_file() or not image.is_file():
             raise Unavailable("Build the native startup target with tools/build_game.py first.")
         folder = self.report("boot")
@@ -274,11 +310,11 @@ class Profile:
                     raise Unavailable(f"Invalid Legacy outfit staging. {error}") from error
                 run([*command, "--legacy-outfits", pack,
                      "--saves", pack.parent / "saves"], cwd=folder, timeout=240)
-                check_boot_trace(folder / "frames.txt", outfits=True)
+                check_boot_trace(folder / "frames.txt", outfits=True, revision=revision)
             return (f"Legacy outfit diagnostic completed 60 frames. Validated {summary['fighters']} fighter(s) "
                     f"and {summary['tables']} tables. No costume selection, graphics or match verified.")
         run([*command, "--saves", child(self.directory, "saves").resolve()], cwd=folder, timeout=240)
-        check_boot_trace(folder / "frames.txt")
+        check_boot_trace(folder / "frames.txt", revision=revision)
         return f"Common engine startup passed using the {self.mode.title()} save folder. No graphics or match verified."
 
 

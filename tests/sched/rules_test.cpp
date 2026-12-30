@@ -85,6 +85,40 @@ int main() {
   thread([](uint32_t) { sleep(MS); say('c'); }, 0, 10, 1);
   run(6 * MS);
   expect_trace("replay and reuse second slot", "babaca");
+
+  // Save an already-running Ready fiber while it is suspended. A new entry
+  // then overwrites the same slot, including the local used after resume.
+  begin();
+  thread([](uint32_t) {}, 0, 10, 1, false);  // keep the first slot occupied
+  static uintptr_t marker_address;
+  const auto pause_with_marker = [](uint32_t arg) {
+    volatile char marker = (char)arg;
+    marker_address = (uintptr_t)&marker;
+    say(marker);
+    suspend(self().handle);
+    say(marker);
+  };
+  const auto saved = thread(pause_with_marker, 'a', 10, 1);
+  run(MS);
+  const auto address = marker_address;
+  const auto* slot = &sched::state().threads[1];
+  const auto entry = slot->entry;
+  expect("saved second slot suspended and ready",
+         find(saved) == slot && slot->status == Status::Ready && slot->suspended == 1);
+  state::save(1);
+  detach(saved);
+  cancel(saved);
+  const auto replacement = thread(pause_with_marker, 'b', 10, 1);
+  run(2 * MS);
+  expect("different entry reused same stack location",
+         find(replacement) == slot && slot->entry != entry && address && marker_address == address);
+  expect_trace("replacement suspended over saved marker", "ab");
+  expect("restore overwritten ready stack", state::load(1) && !find(replacement) &&
+         find(saved) == slot && slot->entry == entry && slot->status == Status::Ready && slot->suspended == 1);
+  expect("resume original suspended fiber", resume(saved) == 1);
+  run(2 * MS);
+  expect_trace("restored original stack local", "aba");
+
   begin();
   expect("stack address stable across restart", bottom == host_stack_top(0) - HOST_STACK);
 #ifdef _WIN32

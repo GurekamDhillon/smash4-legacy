@@ -1,6 +1,7 @@
 """Launcher contracts. No graphical session, network, game assets or persistent profiles."""
 from pathlib import Path
 import json
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -180,7 +181,7 @@ class LauncherTests(unittest.TestCase):
         title = self.store / "sample.wua"
         title.touch()
         header = ["s4 frame log 1", "revision abc", "build fixture", "platform test",
-                  "start_memory 0123456789ABCDEF", "script 0123456789ABCDEF",
+                  "start_memory 0123456789ABCDEF", "script 025373931E324CC6",
                   "start_time 0", "from 0", "frames 60", "system_functions_missing 0",
                   "frame pictures memory threads drawn heard"]
         trace = header + [f"{f} 0" + " 0123456789ABCDEF" * 4 for f in range(60)] + ["complete"]
@@ -196,12 +197,54 @@ class LauncherTests(unittest.TestCase):
                 (cwd/"frames.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
             with patch.object(client, "run", fake):
                 for lines in ([], trace[:-1], trace[:-2] + [trace[-3], "complete"],
+                              trace[:5] + ["script 0123456789ABCDEF"] + trace[6:],
                               ["diagnostic Legacy outfit overlay", *trace],
                               trace[:9] + ["system_functions_missing 1"] + trace[10:]):
                     with self.assertRaises(Unavailable):
                         p.boot(title, self.store)
                 lines = trace
                 self.assertIn("No graphics",p.boot(title,self.store))
+
+    def test_pinned_startup_does_not_replace_installed_runner(self):
+        folder = self.store / "trial/build/driver"
+        folder.mkdir(parents=True)
+        target = folder / ("headless" + client.EXT)
+        target.write_bytes(b"host")
+        image = self.store / "generated/image.bin"
+        image.parent.mkdir()
+        image.write_bytes(b"image")
+        title = self.store / "sample.wua"
+        title.touch()
+        host = hashlib.sha256(b"host").hexdigest()
+        data = hashlib.sha512(b"image").hexdigest()
+        build = client.StartupBuild("trial", "revision-a", host, data)
+        with patch.object(client, "run") as start:
+            for profile in (self.legacy, self.stock):
+                with self.assertRaises(Unavailable):
+                    profile.boot(title, self.store)
+                for bad in (("../trial",host,data),("trial","0"*64,data),("trial",host,"0"*128)):
+                    with self.assertRaises(Unavailable):
+                        profile.boot(title, self.store, diagnostic=client.StartupBuild(
+                            bad[0], "revision-a", bad[1], bad[2]))
+            start.assert_not_called()
+
+        def launch(command, cwd, **kwargs):
+            self.assertEqual(command[0], target.resolve())
+            self.assertEqual(command[command.index("--profile")+1], profile.mode)
+            self.assertEqual(command[command.index("--saves")+1], (profile.directory / "saves").resolve())
+            rows = ["s4 frame log 1", "revision " + revision, "build fixture", "platform test",
+                    "start_memory 0123456789ABCDEF", "script 025373931E324CC6",
+                    "start_time 0", "from 0", "frames 60", "system_functions_missing 0",
+                    "frame pictures memory threads drawn heard"]
+            rows.extend(f"{i} 0" + " 0123456789ABCDEF"*4 for i in range(60))
+            (cwd / "frames.txt").write_text("\n".join(rows+["complete"]), encoding="ascii")
+        with patch.object(client, "run", launch):
+            for profile in (self.legacy, self.stock):
+                revision = "revision-b"
+                with self.assertRaises(Unavailable):
+                    profile.boot(title, self.store, diagnostic=build)
+                revision = "revision-a"
+                self.assertIn("No graphics", profile.boot(title, self.store, diagnostic=build))
 
     def test_outfits_are_one_private_boot_only(self):
         title = self.store / "game.wua"
@@ -219,7 +262,7 @@ class LauncherTests(unittest.TestCase):
         staging(root)
         folders = []
         header = ["diagnostic Legacy outfit overlay", "s4 frame log 1", "revision abc", "build fixture",
-                  "platform test", "start_memory 0123456789ABCDEF", "script 0123456789ABCDEF",
+                  "platform test", "start_memory 0123456789ABCDEF", "script 025373931E324CC6",
                   "start_time 0", "from 0", "frames 60",
                   "system_functions_missing 0", "frame pictures memory threads drawn heard"]
         trace = header + [f"{f} 1" + " 0123456789ABCDEF" * 4 for f in range(60)] + ["complete"]

@@ -30,7 +30,7 @@ assert sys.argv[6:] == ["--profile", mode, "--image", str(image), "--game", str(
 assert Path("idle.txt").read_text().splitlines() == ["s4 input script 1"] + [
     f"0 {player} gamecube none 0 0 0 0 0 0" for player in (1, 2)]
 rows = ["s4 frame log 1", "revision synthetic", "build launcher-test", "platform fixture",
-        "start_memory 0123456789ABCDEF", "script 0123456789ABCDEF", "start_time 0", "from 0",
+        "start_memory 0123456789ABCDEF", "script 025373931E324CC6", "start_time 0", "from 0",
         "frames 60", "system_functions_missing 0", "frame pictures memory threads drawn heard"]
 rows.extend(f"{frame} 0" + " 0123456789ABCDEF"*4 for frame in range(60))
 if outcome != "cut":
