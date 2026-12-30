@@ -233,6 +233,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             ++callbacks;
             return value(c.buttons[0].live(),c.buttons[1].live());
         };
+        int marks = 0;
         auto advance = [&](const os::Pad* pad) {
             if (!events) return m->advance(pad,observe,play,actions);
             auto read = [&](int n, const driver::Pads&) {
@@ -253,7 +254,22 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 digest |= value(c.buttons[0].live(),c.buttons[1].live());
                 return true;
             };
-            return m->advance_with_events(pad,observe,play,feedback,read,apply);
+            const auto old_head = driver::frame();
+            const auto replayed = m->counts().replayed;
+            marks = 0;
+            auto mark = [&](int phase) {
+                CHECK(phase == marks && phase <= s4net::horizon + 1);
+                // Before restore, immediately after restore, then the
+                // seven corrected frames. The new step and any redraw
+                // must not appear in this window.
+                CHECK(driver::frame() == (phase == 0 ? old_head :
+                      old_head - s4net::horizon + (phase - 1)));
+                ++marks;
+            };
+            bool ok = m->advance_with_events(pad,observe,play,feedback,read,apply,mark);
+            if (ok) CHECK(marks == (m->counts().replayed - replayed == s4net::horizon
+                                     ? s4net::horizon + 2 : 0));
+            return ok;
         };
         for (int n=1;n<end;++n) {
             const auto pad=sample(seat,n);
@@ -287,12 +303,14 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         const auto pad=sample(seat,end);
         if (fault==Fault::Restore || fault==Fault::Hidden || fault==Fault::Submit) {
             CHECK(!advance(&pad));
+            if (events) CHECK(marks == (fault==Fault::Restore ? 1 : fault==Fault::Hidden ? 3 : 9));
             CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
             CHECK(pair.needs_redraw() && bridge.rollbacks == 1 && !bridge.hidden);
             CHECK(steps == (fault==Fault::Restore ? 7 : fault==Fault::Hidden ? 9 : 15));
             return;
         }
         CHECK(advance(&pad));
+        if (events) CHECK(marks == 9);
         CHECK(m->confirmed()==end && shown==end && audio==end && callbacks==(legacy?15:0));
         CHECK(steps==15 && captures==8 && restores==1 && driver::frame()==origin+end);
         CHECK(bridge.moments==(paired?8:0) && bridge.rollbacks==int(paired) && !pair.needs_redraw());
@@ -345,6 +363,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             CHECK(restores==3 && !bridge.hidden && bridge.followed==14);
             if (fault==Fault::Carry) {
                 CHECK(ok && shown==16 && audio==16 && m->confirmed()==16);
+                if (events) CHECK(marks == 9);
                 CHECK(steps==39 && m->counts().redrawn==9 && !pair.needs_redraw());
                 if (events) CHECK(reads==30 && callbacks==39);
                 CHECK(guest.hashes()==oracle(16).hashes() && saved[15].hashes()==oracle(15).hashes());
@@ -374,7 +393,9 @@ int main() {
         for (auto fault : {Fault::Restore,Fault::Hidden,Fault::Submit,Fault::Carry,
                            Fault::Persistent,Fault::Divergence,Fault::Late,Fault::Detached})
             run(seat,p,false,true,fault);
-        if (p==GameplayProfile::Legacy) run(seat,p,false,true,Fault::Carry,true);
+        if (p==GameplayProfile::Legacy)
+            for (auto fault : {Fault::Restore,Fault::Hidden,Fault::Submit,Fault::Carry})
+                run(seat,p,false,true,fault,true);
     }
     std::puts("PASS synthetic checkpoint 3000, both seats and profiles, rematches, hidden draws, carried predecessor, desync and failure quarantine");
 }

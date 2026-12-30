@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T08:20:59.305Z",
+  "updated": "2026-12-30T08:38:45.717Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -6069,6 +6069,14 @@
       "source": "567a2e642e0050b296a4f914d0c51e42dcf948c3",
       "name": "Hero · Tested a bounded heap search",
       "note": "150,840 synthetic heap operations agreed byte for byte. Guest reads fell from 5,202,783 to 4,695,087 overall. Some clustered cases cost more, so the change stays off pending matched replay timings."
+    },
+    {
+      "at": "2026-12-30T08:38:45.717Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "c12b10e527628817100f6e5163cceec005f9374a",
+      "name": "Hero · Checked the seven corrected frames with Legacy fighter events",
+      "note": "Verified marker order and frame identities on both seats. Forward steps and carried redraws stay outside the correction. A failed render can return all nine markers and must still be rejected. Three clean synthetic runs passed. Real title timings remain open."
     }
   ]
 }
