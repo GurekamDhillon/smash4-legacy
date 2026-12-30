@@ -264,6 +264,21 @@ void limits() {
   // Only four vertices are read, even when the binding exceeds a ring segment.
   { Stage s; call("GX2SetAttribBuffer", {0, 128u << 20, 32, VERTS});
     s.full(GREEN); s.expect(G, G, "small draw from a large vertex allocation"); }
+  // On signed targets, 1 - (-1) must not double the background.
+  { Stage s; color_at(SECOND, 0x19050000, 0x219); call("GX2SetColorBuffer", {SECOND, 0});
+    s.full({.25f, 0, 0, 1});
+    call("GX2SetColorControl", {0xCC, 1, 0, 1});
+    call("GX2SetBlendControl", {0, 1, 5, 0, 0, 0, 0, 0});
+    call("GX2SetTargetChannelMasks", {7, 0, 0, 0, 0, 0, 0, 0});
+    s.full({0, 0, 0, -1});
+    s.left({0, 0, 0, .5f});
+    std::vector<uint64_t> pixels;
+    bool ok = s.bridge.surfaces().inspect(SECOND, pixels) && pixels.size() == SIDE * SIDE;
+    for (size_t k = 0; ok && k < pixels.size(); ++k) {
+      const int red = int(pixels[k] & 1023);
+      ok = std::abs(red - (k % SIDE < SIDE / 2 ? 64 : 128)) <= 1 && (pixels[k] >> 30) == 1;
+    }
+    check(ok, "signed inverse source alpha preserves background and masked alpha"); }
   // A distant projected corner must not discard the visible part of the draw.
   { Stage s; s.strip({{-65536, 1, 0, 1}, {-65536, -1, 0, 1}, {0, 1, 0, 1}, {0, -1, 0, 1}}, RED);
     s.expect(R, K, "left edge beyond the raster guard band"); }
@@ -2955,6 +2970,8 @@ void accounts() {
     other.submit(kill, 3);
     s.left(BLUE);
     check(sides.found == 1 && sides.first.find("target 0 at 19010000") == 0 && sides.first.find("50.00% of it differs") != std::string::npos, "the first draw that does not: " + sides.first);
+    check(sides.first.find("RGBA counts 0/32/32/0") != std::string::npos &&
+          sides.first.find("worst at (0, 0) raw") != std::string::npos, "green versus blue channel diagnostics: " + sides.first);
     s.full(RED);
     check(sides.found == 1, "one for each frame");
     sides.begin(8, true); call("GX2SetColorBuffer", {COLOR, 0}); sampling(IMAGE2); textured_full(s); Stage::plain();

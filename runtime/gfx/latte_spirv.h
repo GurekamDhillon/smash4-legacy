@@ -48,6 +48,7 @@ struct Translation {
 class Translator {
 public:
   bool assume = false;                           // see Shader::assume
+  unsigned inverse_alpha = 0;                   // RGB-only normalized inverse source alpha blends
   unsigned coarse = 0;                           // targets with signs in 10, 10, 10 and 2 bits that are drawn in a wider format
   bool points = false;                           // for a vertex shader: it draws points
   explicit Translator(const DrawPacket& packet, unsigned stage)
@@ -1028,7 +1029,14 @@ private:
       for (unsigned i = 0; i < 8; ++i) if (wanted_ & out_.exported & 1u << i) {
         const Id to = global(3, vector_(4));
         decorate(to, {30, i});
-        store(to, coarse >> i & 1 ? stepped(load(vector_(4), colors_[i])) : load(vector_(4), colors_[i]));
+        Id value = load(vector_(4), colors_[i]);
+        if (inverse_alpha >> i & 1) {
+          // The original alpha has already passed the guest tests. The
+          // blend unit must not double the background when alpha is -1.
+          const Id a = make(81, float_(), {value, 3});
+          value = make(82, vector_(4), {extra(40, float_(), {a, f(0)}), value, 3});
+        }
+        store(to, coarse >> i & 1 ? stepped(value) : value);
       }
       if (own_depth_) {
         const Id to = global(3, float_());

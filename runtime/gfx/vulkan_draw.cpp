@@ -288,8 +288,14 @@ public:
     // Strict draws round before another blend reads destination alpha.
     // Wide blending keeps the intermediate value until the surface is sampled
     // or packed. A blend chain can see fractional alpha, so this is opt-in.
-    coarse_ = 0;
-    for (unsigned i = 0; i < 8; ++i) if (to.color[i] && to.sign[i] && to.color[i]->s.format == color::RGB10A2 && !(b.color_control >> (8 + i) & 1)) coarse_ |= 1u << i;
+    coarse_ = inverse_alpha_ = 0;
+    for (unsigned i = 0; i < 8; ++i) if (to.color[i] && to.sign[i] && to.color[i]->s.format == color::RGB10A2) {
+      if (!(b.color_control >> (8 + i) & 1)) coarse_ |= 1u << i;
+      // RGB = src + dst * (1 - src.a). Match Raster::merged's normalized
+      // factor limit only when alpha is neither stored nor used for coverage.
+      else if (!b.alpha_to_mask && !(b.channel_masks >> (4 * i) & 8) && (b.blend[i] & 0x1FFF) == 0x0501)
+        inverse_alpha_ |= 1u << i;
+    }
     const Shader *vertex = by_pixel_ ? ready_corners(inputs.count) : shader(packet, 0, inputs, 0, 8), *pixel = vertex ? shader(packet, 1, inputs, wanted, alpha) : nullptr;
     if (!vertex || !pixel) return false;
     // Anything the game can see that is still on the card comes back now, because that ends the batch.
@@ -1128,6 +1134,7 @@ private:
   }
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE, vertex_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
+  unsigned inverse_alpha_ = 0;
   unsigned coarse_ = 0;                          // for the shader being looked up: Translator::coarse
   bool assume_ = false, limits_offset_ = false, plain_lines_ = false;
   bool thick_[2]{};                              // points and lines wider than one pixel
@@ -2317,7 +2324,7 @@ private:
     }
     if (stage) {
       const char* why;
-      const uint32_t more[] = {wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask, uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_};
+      const uint32_t more[] = {wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask, uint32_t(kinds), uint32_t(kinds >> 32), latte::sets_depth(packet, why), why != nullptr, coarse_, inverse_alpha_};
       key = mix(key, more, sizeof more);
     }
     else {
@@ -2331,7 +2338,7 @@ private:
     if (!s.id) {
       s.id = next_id_++;
       latte::Translator t(packet, stage);
-      t.assume = assume_; t.coarse = coarse_; t.points = !stage && !strides && packet.draw.shape == POINTS;
+      t.assume = assume_; t.coarse = coarse_; t.inverse_alpha = inverse_alpha_; t.points = !stage && !strides && packet.draw.shape == POINTS;
       if (strides) s.from = t.stream(*strides);
       else if (stage) s.from = t.pixel(inputs, wanted, alpha, fixed_coverage_ && packet.bindings.alpha_to_mask);
       else { t.join(inputs); s.from = t.vertex(half); }
