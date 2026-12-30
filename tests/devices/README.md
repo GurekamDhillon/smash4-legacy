@@ -125,3 +125,19 @@ well as the p95 comparison. The histogram uses the shootout format.
 The report cannot verify the physical setup. Only after reviewing the raw
 captures may a reviewer add `physical: true` and `matchedSetup: true` to
 the comparison metrics for the tracker. A higher p95 blocks the check.
+
+### High-refresh response
+
+Capture the same S4 build twice for each action. Keep the controller,
+probe, display, game settings and number of trials fixed. Give each run
+its own capture ID. Use standard refresh first and 120 Hz or above second.
+Repeat at the higher supported display rate. Record actual rates in mHz.
+
+```
+python tests/devices/latency.py --refresh private/off.csv private/on.csv
+python tests/devices/test_latency.py
+```
+
+The report lists every slower statistic in microseconds. Inspect the raw
+switch and photon edges and confirm the selected modes independently.
+The comparison alone cannot certify device latency or distinct frames.

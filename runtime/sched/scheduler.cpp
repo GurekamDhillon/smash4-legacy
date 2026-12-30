@@ -16,6 +16,11 @@ namespace sched {
 static_assert(std::is_trivially_copyable_v<State>);
 static State* g;
 static uint8_t* stacks;
+#ifdef _WIN32
+// Mapping lifetime belongs to the host, independent of the restored thread
+// count. An older checkpoint can still refer to any previously used slot.
+static bool committed[MAX_THREADS];
+#endif
 static void* host_sp;          // where run() waits. Never saved: it is the same function every time
 static int current = -1;
 
@@ -28,9 +33,15 @@ uint64_t now() { return g->now; }
 void init() {
   if (!g) {
     g = static_cast<State*>(platform::map_pages((sizeof(State) + 0xFFFF) & ~size_t(0xFFFF)));
+#ifdef _WIN32
+    stacks = static_cast<uint8_t*>(platform::reserve_pages((size_t)MAX_THREADS * HOST_STACK));
+#else
     stacks = static_cast<uint8_t*>(platform::map_pages((size_t)MAX_THREADS * HOST_STACK));
+#endif
     if (!g || !stacks) { std::fputs("Not enough memory for the threads\n", stderr); std::exit(1); }
+#ifndef _WIN32
     for (int i = 0; i < MAX_THREADS; ++i) platform::protect_pages(stacks + (size_t)i * HOST_STACK, platform::page_size());
+#endif
   }
   std::memset(static_cast<void*>(g), 0, sizeof *g);
   current = -1;
@@ -185,6 +196,16 @@ bool create(uint32_t handle, uint32_t entry, uint32_t r3, uint32_t r4, uint32_t 
   int i = 0;
   while (i < MAX_THREADS && g->threads[i].status != Status::Free) ++i;
   if (i == MAX_THREADS) return false;
+#ifdef _WIN32
+  // Keep the bottom page reserved and inaccessible. Commit before publishing
+  // the handle so a failed request leaves guest state and queue order intact.
+  if (!committed[i]) {
+    const size_t guard = platform::page_size();
+    if (guard >= HOST_STACK || !platform::commit_pages(host_stack_top(i) - HOST_STACK + guard,
+                                                       HOST_STACK - guard)) return false;
+    committed[i] = true;
+  }
+#endif
   if ((uint32_t)i >= g->used) g->used = (uint32_t)i + 1;
   Thread& t = g->threads[i];
   std::memset(static_cast<void*>(&t), 0, sizeof t);

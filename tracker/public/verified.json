@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T09:31:05.398Z",
+  "updated": "2026-12-30T10:00:25.702Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1355,11 +1355,11 @@
     },
     "fighter-diddy-kong": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Diddy Kong source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Neutral air has a set-only flag. The landing decision uses the actual gate at ground contact. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
+      "proof": "tools/aerial_status.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "fighter-donkey-kong": {
       "state": "active",
@@ -1395,11 +1395,11 @@
     },
     "fighter-mr-game-and-watch": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Mr. Game & Watch source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. 2 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Up and down air have set-only flags. Both follow the common landing decision. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
+      "proof": "tools/aerial_status.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "fighter-ganondorf": {
       "state": "active",
@@ -1539,11 +1539,11 @@
     },
     "fighter-meta-knight": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Meta Knight source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Neutral air has a set-only flag. The interrupt handler can still reach the common decision. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
+      "proof": "tools/aerial_status.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "fighter-mewtwo": {
       "state": "active",
@@ -1555,11 +1555,11 @@
     },
     "fighter-mii-brawler": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Mii Brawler source review found seven movement keys and five aerial and landing pairs. Ten assembled Mii sources passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Neutral uses a temporary gate around the common initializer. Separate three-Mii kit tests also covered Brawler on both ports. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
+      "proof": "tools/aerial_status.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "fighter-mii-gunner": {
       "state": "active",
@@ -1675,11 +1675,11 @@
     },
     "fighter-mega-man": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Mega Man source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. 1 timing or flag cases need review. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open. Source mapping needs review.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Four aerials use the common path. Neutral has a separate pellet sequence and bypasses common landing lag. Its live shot sequence remains open. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
+      "proof": "tools/aerial_status.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "fighter-rosalina-and-luma": {
       "state": "active",
@@ -2114,11 +2114,11 @@
     },
     "grab-throw": {
       "state": "active",
-      "at": "2026-12-29T13:50:49.602Z",
-      "note": "174 throw applications decoded. Four weapon-only links and four separately named variants remain distinct. The source review cannot establish escapes, dispatch or launch.",
-      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
-      "proof": "tools/hero_ground.py",
-      "milestone": "fixture"
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "Replayed 174 throw application schedules from 51 fighters and 55 pummel windows through corrected peer inputs. All 1,612 seven-frame rewinds matched across 68,140 confirmed frames. Contact, damage and escape eligibility were controlled. Separate weapon links, variants and live dispatch remain open.",
+      "proof": "tests/game/grab_peer.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
     },
     "jump-squat": {
       "state": "active",
@@ -2427,6 +2427,22 @@
       "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
       "note": "The source package completed four scripted starts and rejected four truncated traces and four process failures. Both layouts and profiles preserved settings and save files. Custom replays now work without the missing bundled input. The runner is simulated. Native boot, saves and match checks remain open.",
       "proof": "tests/release/first_run.py"
+    },
+    "high-refresh": {
+      "state": "active",
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "The driver clock and presentation log agreed at 120, 144 and 240 Hz over 600 simulated ticks per rate. A repeat and a busy swapchain left two missing slots in every run. Physical scanout, distinct rendered movement and sustained live cadence remain open.",
+      "proof": "tests/session/display_clock.cpp",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "integration"
+    },
+    "refresh-latency": {
+      "state": "active",
+      "at": "2026-12-30T10:00:25.702Z",
+      "note": "The new off/on comparison checked synthetic switch and photon edges on a fixed setup. It detected a 2,100 microsecond regression and rejected mixed hardware, actions, revisions and incomplete pairs. Physical measurements remain open.",
+      "proof": "tests/devices/test_latency.py",
+      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -6141,6 +6157,46 @@
       "source": "ec7051d2493d1a57000ea79610afb6641d6afa00",
       "name": "Hero · Exercised both installed launcher profiles",
       "note": "The source package completed four scripted starts and rejected four truncated traces and four process failures. Both layouts and profiles preserved settings and save files. Custom replays now work without the missing bundled input. The runner is simulated. Native boot, saves and match checks remain open."
+    },
+    {
+      "at": "2026-12-30T10:00:25.702Z",
+      "id": "high-refresh",
+      "author": "Hero",
+      "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "name": "Hero · Count display gaps at three high-refresh targets",
+      "note": "The driver clock and presentation log agreed at 120, 144 and 240 Hz over 600 simulated ticks per rate. A repeat and a busy swapchain left two missing slots in every run. Physical scanout, distinct rendered movement and sustained live cadence remain open."
+    },
+    {
+      "at": "2026-12-30T10:00:25.702Z",
+      "id": "refresh-latency",
+      "author": "Hero",
+      "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "name": "Hero · Compare high-refresh response on the same build",
+      "note": "The new off/on comparison checked synthetic switch and photon edges on a fixed setup. It detected a 2,100 microsecond regression and rejected mixed hardware, actions, revisions and incomplete pairs. Physical measurements remain open."
+    },
+    {
+      "at": "2026-12-30T10:00:25.702Z",
+      "id": "fighter-mii-brawler",
+      "author": "Hero",
+      "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "name": "Hero · Resolve landing routes for the five remaining fighter simulations",
+      "note": "Mounted scripts verified 25 motion pairs. Both ports and profiles ran 1,000 simulated branches with 900 restores. The adapter only accepts matching committed landings and defers Mega Man’s neutral sequence to the game. No live fighter pass."
+    },
+    {
+      "at": "2026-12-30T10:00:25.702Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "name": "Hero · Reserve Windows thread stacks until first use",
+      "note": "All 40 scheduler checks passed. Mappings began with zero committed stacks, retained two across restore and restart and grew to 60 with guards intact. This reduces commit demand at startup. Real match timing is unchanged on the board."
+    },
+    {
+      "at": "2026-12-30T10:00:25.702Z",
+      "id": "grab-throw",
+      "author": "Hero",
+      "source": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
+      "name": "Hero · Replay pummels, releases and escapes on both ports",
+      "note": "Replayed 174 throw application schedules from 51 fighters and 55 pummel windows through corrected peer inputs. All 1,612 seven-frame rewinds matched across 68,140 confirmed frames. Contact, damage and escape eligibility were controlled. Separate weapon links, variants and live dispatch remain open."
     }
   ]
 }

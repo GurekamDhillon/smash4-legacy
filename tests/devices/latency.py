@@ -54,12 +54,29 @@ def compare(mu, s4):
                                 muP95Us=ref["p95"], s4P95Us=new["p95"]))
 
 
+def refresh(off, on):
+    """Compare two captures on one build. The operator must verify the display modes."""
+    need(not off.samefile(on), "capture reused")
+    a, ref = read(off, "s4")
+    b, new = read(on, "s4")
+    need(a[1] == b[1] and a[2] != b[2], "different build or reused capture")
+    need(a[3:6] == b[3:6] and a[7] == b[7] and ref["presses"] == new["presses"],
+         "unmatched probe, controller, display, action or trial count")
+    low, high = int(a[6]), int(b[6])
+    need(0 < low < 120000 <= high, "expected standard then high refresh in mHz")
+    delta = {k: new[k] - ref[k] for k in ("p50", "p95", "worst")}
+    return dict(revision=a[1], refresh_mHz=[low, high], off=ref, on=new, delta_us=delta,
+                slower=[k for k, change in delta.items() if change > 0], device_accepted=False)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mu", type=Path)
-    parser.add_argument("s4", type=Path)
+    parser.add_argument("--refresh", action="store_true", help="compare S4 off and on with the same hardware")
+    parser.add_argument("baseline", type=Path, help="MU or S4 standard refresh")
+    parser.add_argument("candidate", type=Path, help="S4 or S4 high refresh")
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(args.mu, args.s4), indent=2))
+        compare_pair = refresh if args.refresh else compare
+        print(json.dumps(compare_pair(args.baseline, args.candidate), indent=2))
     except (OSError, csv.Error, ValueError) as e:
         parser.error(str(e))
