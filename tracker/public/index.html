@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/defense.css">
   <link rel="stylesheet" href="/blockers.css">
   <link rel="stylesheet" href="/battle.css">
+  <link rel="stylesheet" href="/finish.css">
 </head>
 <body>
 <header class="nav"><div class="wrap">
@@ -40,7 +41,7 @@
       <div class="shade"></div>
       <div class="measure">
         <div class="cap"><b data-i="ping"></b> Team estimate</div>
-        <div class="number" id="meter" role="progressbar" aria-label="Checks verified" aria-valuemin="0" aria-valuemax="100"><span id="major">–</span><small id="minor"></small><em>%</em></div>
+        <div class="number" id="meter" role="progressbar" aria-label="Team estimate" aria-valuemin="0" aria-valuemax="100"><span id="major">–</span><small id="minor"></small><em>%</em></div>
         <p id="score">Reading test results…</p><button class="policy" id="basis">How it’s measured</button>
       </div>
       <div id="race" aria-hidden="true">
@@ -50,6 +51,7 @@
       </div>
     </div>
     <a id="live-strip" href="#activity" hidden><small>Latest</small><span></span><time></time></a>
+    <section id="finish" hidden aria-label="Integration coverage and remaining work"></section>
     <section id="team-pulse" aria-label="Team activity and points" hidden>
       <div><strong>Team activity</strong><span></span></div>
       <div class="pulse-grid"></div>

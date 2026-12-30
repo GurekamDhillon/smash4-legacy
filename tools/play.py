@@ -2,8 +2,9 @@
 
     python tools/play.py private/complete "<your .wua>" --fast
 
-Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. The .wua can also be a
-text file whose first line says where it is. --fast uses the game's code compiled with optimization, in private/fast: see
+Needs a build made by tools/build_game.py and, on Windows, the x64 Visual Studio developer shell. Choose a .wua or
+the parent of the extracted US base and update v304. A text file may name either input on its first line, relative
+to the current directory. --fast uses the game's code compiled with optimization, in private/fast: see
 tools/card_check.py. Without it the game is slow. Save data goes to a folder of its own, private/vanilla-saves: nothing of
 Legacy, Cemu or a console is read or changed.
 Fast runs share private/fast/pipelines.bin with card_check.py. Use --cold-pipelines for a cold run.
@@ -39,14 +40,12 @@ def main():
     work = args.build.resolve()
     private = work if args.fixture else (Path.cwd() / "private").resolve()
     folder, image = (work / "out", work / "gen/image.bin") if args.fixture else (work / "build/game", work / "generated/image.bin")
-    game = args.game.resolve() if args.game else None
-    if not args.fixture:
+    if args.fixture:
+        game = args.game.resolve() if args.game else None
+    else:
         if not work.is_relative_to(private):
             parser.error("the build folder must be inside private/")
-        if game and game.suffix.lower() == ".txt" and game.is_file():
-            game = Path(card_check.text(game).splitlines()[0].strip().lstrip("\ufeff"))
-        if not game or game.suffix.lower() != ".wua" or not game.is_file():
-            parser.error("the .wua was not found")
+        game = card_check.game_path(parser, args.game)
     if not (folder / "build.ninja").is_file() or not image.is_file():
         parser.error("this folder has no build")
     out = work / "card-src"
