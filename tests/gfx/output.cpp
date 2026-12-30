@@ -261,6 +261,11 @@ void limits() {
       for (uint32_t i = 0; i < p->size(); ++i) ((i / SIDE < SIDE / 2) ? top : bottom) += (*p)[i] == R;
       check(!top && bottom, "nothing from behind shows up above the horizon");
     } }
+  // A distant projected corner must not discard the visible part of the draw.
+  { Stage s; s.strip({{-65536, 1, 0, 1}, {-65536, -1, 0, 1}, {0, 1, 0, 1}, {0, -1, 0, 1}}, RED);
+    s.expect(R, K, "left edge beyond the raster guard band"); }
+  { Stage s; s.strip({{-1, 65536, 0, 1}, {-1, -65536, 0, 1}, {1, 65536, 0, 1}, {1, -65536, 0, 1}}, GREEN);
+    s.expect(G, G, "both vertical edges beyond the raster guard band"); }
   { Stage s; call("GX2SetRasterizerClipControl", {1, 1}); s.left(RED, -.5f); s.full(GREEN, 1.5f); s.expect(K, K, "outside the depth range"); }
   { Stage s; call("GX2SetRasterizerClipControl", {1, 0}); s.left(RED, -.5f); s.expect(R, K, "depth limits off"); }
   { Stage s; call("GX2SetRasterizerClipControlEx", {1, 1, 1});        // depth 0 to w

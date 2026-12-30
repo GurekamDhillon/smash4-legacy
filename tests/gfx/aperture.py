@@ -1,4 +1,4 @@
-"""Relink only the GX2 source and its test with existing Windows fixture objects.
+"""Relink graphics tests with current GX2 and, for card tests, Vulkan sources using Windows fixture objects.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 import argparse
@@ -38,6 +38,11 @@ def main():
         exe = Path(folder) / "aperture.exe"
         source = ["tests/gfx/latte.cpp"] if args.shader else [
             "tests/gfx/output.cpp" if args.output or args.card else "tests/gfx/shaders.cpp" if args.shaders else "tests/gfx/draw_bridge.cpp" if args.draws else "tests/gfx/aperture.cpp", "runtime/os/gx2.cpp"]
+        # Relink the renderer under test too. A prebuilt fixture can predate
+        # changes in vulkan_draw.cpp or any of its shader headers.
+        if args.card or args.shaders:
+            objects = [obj for obj in objects if obj.name != "vulkan_draw.cpp.obj"]
+            source.append("runtime/gfx/vulkan_draw.cpp")
         subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",
                         "-ffp-contract=off", "-fno-strict-aliasing", "-I", "runtime/ppc", "-fuse-ld=lld-link",
                         *source, *objects, *native,
