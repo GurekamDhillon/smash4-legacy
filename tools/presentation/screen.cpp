@@ -3,11 +3,20 @@
 #include "../../game/presentation/host_files.h"
 #include "../../game/presentation/screens.h"
 #include "../../game/presentation/stage_files.h"
+#include "../../game/presentation/practice_screen.h"
 #include <cstdio>
 #include <cstring>
 
 using namespace presentation;
 namespace {
+// Preview the controls without touching a running game or a controller.
+struct PreviewHost final : PracticeHost {
+    void percent(int, int) override {}
+    void endless_shield(int, bool) override {}
+    void lock_camera(bool) override {}
+    void show(Show, bool) override {}
+};
+
 // The stages screen.py put in a folder: <stage>/picture.nut and <stage>/legal/, and stages.txt with the
 // names. Replays are kept in memory.
 struct Content final : StageCatalog, ReplayStore {
@@ -43,18 +52,43 @@ int main(int count, char** words) {
     if (!menus.open({fighters, content, options, content}, setup)) return std::fputs("The outfit list cannot be used.\n", stderr), 1;
     const std::pair<const char*, uint32_t> buttons[] = {{".", 0}, {"a", os::PAD_A}, {"b", os::PAD_B}, {"x", os::PAD_X}, {"y", os::PAD_Y},
         {"l", os::PAD_L}, {"r", os::PAD_R}, {"left", os::PAD_LEFT}, {"right", os::PAD_RIGHT}, {"up", os::PAD_UP}, {"down", os::PAD_DOWN}, {"plus", os::PAD_PLUS}};
+    gameplay::Training training{};
+    PreviewHost host;
+    Practice practice;
+    MenuPads controls;
+    const auto begin_practice = [&](const driver::Pads& pads) {
+        controls = {};
+        controls.read(pads);
+        practice.open(training, host, setup.competitive, setup.profile);
+    };
+    const auto frame = [&](const driver::Pads& pads) {
+        if (practice.opened()) {
+            if (practice.tick(controls.read(pads)) == Event::Back) {
+                practice.close();
+                if (menus.place() == Place::Play) menus.ended(Outcome::NoContest, pads);
+            }
+        } else if (menus.frame(pads) == Go::Practice) {
+            begin_practice(pads);
+        }
+    };
     const auto tap = [&](uint32_t one, uint32_t two) {
         driver::Pads pads{{{os::PadKind::GameCube, one}, {os::PadKind::Pro, two}}};
-        menus.frame(pads);
+        frame(pads);
         pads.player[0].buttons = pads.player[1].buttons = 0;
-        menus.frame(pads);
+        frame(pads);
     };
     tap(0, 0);
     for (int i = 6; i < count; ++i) {
         const std::string word = words[i];
+        if (i == 6 && word == "practice") {
+            tap(os::PAD_A, 0);
+            tap(os::PAD_DOWN, 0);
+            begin_practice(driver::Pads{{{os::PadKind::GameCube}, {os::PadKind::Pro}}});
+            continue;
+        }
         if (word == "win1" || word == "win2" || word == "tie") {
             const driver::Pads pads{{{os::PadKind::GameCube}, {os::PadKind::Pro}}};
-            if (menus.place() != Place::Play) return std::fputs("No game runs that could end.\n", stderr), 2;
+            if (practice.opened() || menus.place() != Place::Play) return std::fputs("No game runs that could end.\n", stderr), 2;
             menus.ended(word == "win1" ? Outcome::PlayerOne : word == "win2" ? Outcome::PlayerTwo : Outcome::Tie, pads,
                         {"", "settings", std::vector<driver::Pads>(9000, pads), 1});
             continue;
@@ -75,7 +109,8 @@ int main(int count, char** words) {
     info.fighter = name;
     const auto stage_names = read_names(content.folder / "stages.txt");
     info.stage = [&](const std::string& id) { return stage_names.contains(id) ? stage_names.at(id) : id; };
-    auto screen = menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
+    auto screen = practice.opened() ? practice_screen(practice) :
+                  menus.place() == Place::Fighters ? fighter_screen(menus.fighters(), list, name) : other_screen(preview(menus), info);
     if (menus.place() == Place::Fighters && !screen.empty()) screen.push_back(fighter_status(preview(menus)));
     if (screen.empty()) return std::fputs("Nothing to draw. A game runs, or the outfit list changed.\n", stderr), 1;
     for (const auto& s : screen)

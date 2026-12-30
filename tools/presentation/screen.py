@@ -3,6 +3,8 @@
     python tools/presentation/screen.py --outfits private/full/outfits.txt --out private/screen.png right,x a,a
     python tools/presentation/screen.py --outfits private/full/outfits.txt --out private/options.png --from title a down down a
 
+    python tools/presentation/screen.py --outfits private/full/outfits.txt --out private/practice.png --from practice r down
+
 The words are presses, one for each frame: player one's and player two's button, or . for none. win1, win2 and tie end a
 game. Stage select needs --game and --update for its stages. Needs Clang, NumPy and Pillow. The picture shows art from the game: keep it in private/. See docs/presentation/HOST.md.
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -67,8 +69,9 @@ def sprites(args, own_stages):
     with tempfile.TemporaryDirectory() as folder:
         program = Path(folder) / ("screen.exe" if os.name == "nt" else "screen")
         subprocess.run([clang, "-std=c++20", "-O1", "-I", ROOT / "runtime/ppc", Path(__file__).with_suffix(".cpp"), "-o", program], check=True)
+        start = {"title": [], "fighters": ["a", "a"], "practice": ["practice"]}
         done = subprocess.run([program, args.outfits, args.profile or Path(folder) / "legacy", own_stages, *args.tag,
-                               *(["a", "a"] if args.start == "fighters" else []), *args.presses],
+                               *start[args.start], *args.presses],
                               capture_output=True, text=True, encoding="utf-8")
     need(done.returncode == 0, "menus", done.stderr.strip())
     for line in done.stdout.splitlines():
@@ -126,7 +129,7 @@ def main(argv=None):
     parser.add_argument("--profile", type=Path, help="a Legacy profile folder, to keep what is saved. A temporary one otherwise")
     parser.add_argument("--tag", nargs=2, default=["", ""], metavar=("ONE", "TWO"))
     parser.add_argument("--font", type=Path, help="a TrueType font. The ones in mod/menus/fonts are web fonts")
-    parser.add_argument("--from", dest="start", choices=("title", "fighters"), default="fighters", help="where the presses begin")
+    parser.add_argument("--from", dest="start", choices=("title", "fighters", "practice"), default="fighters", help="where the presses begin")
     parser.add_argument("--game", type=Path, help="extracted base game, for the stages")
     parser.add_argument("--update", type=Path, help="extracted update")
     parser.add_argument("--width", type=int, default=1456)

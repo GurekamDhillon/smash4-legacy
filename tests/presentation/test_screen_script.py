@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise the screen helper with synthetic files and no window."""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run(*args):
+    return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+class Preview(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.program = Path(folder.name) / "screen.exe"
+        build = run("clang++", "-std=c++20", "-O1", "-I", "runtime/ppc", "tools/presentation/screen.cpp",
+                    "-o", cls.program)
+        if build.returncode:
+            raise RuntimeError(build.stderr)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.profile = root / "profile"
+        self.listing = root / "outfits.txt"
+        rows = ["s4-outfits-1"]
+        for key in ("One", "Two", "Three"):
+            for slot in range(10):
+                rows.append(f"{key}\t{key}\tc0{slot}")
+                path = root / "review" / "fighters" / key / f"c0{slot}"
+                path.mkdir(parents=True)
+                for name in ("costume.zip", "portrait.zip", "stock.nut"):
+                    (path / name).write_bytes(b"test")
+        self.listing.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+
+    def labels(self, script, tags=("P1", "P2"), stages=""):
+        result = run(self.program, self.listing, self.profile, stages, *tags, *script.split())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [line.split("\t", 6)[-1] for line in result.stdout.splitlines()]
+
+    def test_practice(self):
+        screen = self.labels("practice .,r down right down down down right")
+        for label, value in (("P1 damage", "10%"), ("P2 damage", "1%"), ("> CPU tech", "In place")):
+            self.assertEqual(screen[screen.index(label) + 1], value)
+        self.assertEqual(screen.count("options/row-lit"), 1)
+        self.assertIn("> Frame rate", self.labels("practice up"))
+        back = self.labels("practice .,b")
+        self.assertIn("Select mode", back)
+        self.assertNotIn("Running", back)
+        self.assertFalse(self.profile.exists())
+
+    def test_practice_from_title(self):
+        stages = self.listing.parent / "stages"
+        legal = stages / "arena" / "legal"
+        legal.mkdir(parents=True)
+        (legal.parent / "picture.nut").write_bytes(b"test")
+        for name, parts in (("collision", ["collision", "ledges"] + ["spawns"] * 4),
+                            ("camera", ["camera"] * 4), ("blast", ["blast"] * 4)):
+            rows = [f"00000000 {part} {i}" for i, part in enumerate(parts)]
+            (legal / (name + ".txt")).write_bytes(("s4-geometry-1\n" + "\n".join(rows) + "\n").encode())
+        launch = "a down a a,a plus a"
+        self.assertIn("> P1 damage", self.labels(launch, stages=stages))
+        self.assertEqual(self.labels(launch + " b", stages=stages), self.labels("a down a a,a", stages=stages))
+
+    def test_practice_cannot_record_a_result(self):
+        result = run(self.program, self.listing, self.profile, "", "P1", "P2", "practice", "win1")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("No game", result.stderr)
+
+    def test_settings_across_processes(self):
+        assist = "a down down a r,r"
+        edit = assist + " right,down .,right"
+        original = self.labels(assist)
+        self.assertIn("Manual *", self.labels(edit))
+        self.assertEqual(self.labels(assist), original)
+        self.assertIn("Select mode", self.labels(edit + " b"))
+        saved = self.labels(assist)
+        split = saved.index("options/panel-p2")
+        self.assertIn("Manual *", saved[:split])
+        self.assertIn("1 frame *", saved[split:])
+        swapped = self.labels(assist, ("P2", ""))
+        split = swapped.index("options/panel-p2")
+        self.assertIn("1 frame *", swapped[:split])
+        self.assertIn("None", swapped[split:])
+        self.assertNotIn("Manual *", swapped)
+
+
+if __name__ == "__main__":
+    unittest.main()
