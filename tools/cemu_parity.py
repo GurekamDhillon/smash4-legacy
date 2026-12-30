@@ -2,6 +2,7 @@
 
   python tools/cemu_parity.py private/card-check-.../pictures private/cemu
   python tools/cemu_parity.py private/card-check-.../pictures/2940-tv.bmp private/cemu/2940-tv.png
+  python tools/cemu_parity.py private/native private/cemu --strict-frames --at-least .95
 
 The second folder has screenshots under the same names, for example 2940-tv.png. PNG and BMP both work, in any size.
 Take them with Cemu's own screenshot function, so that there is no window around them. Both must show the same scene:
@@ -9,9 +10,12 @@ the same stage, fighters and camera. Small movements do not matter much, because
 
 A picture with both sides and their difference goes to private/parity. All of these pictures come from the game: they stay
 private. The numbers are a hint about where to look. They cannot prove that a picture is right.
+Strict mode requires a positive comparison threshold, matching frame and screen names, separate files and visible detail.
+It checks the supplied set. Verify the expected frame list, capture origins and game state independently.
 SPDX-License-Identifier: GPL-3.0-or-later"""
 import argparse
 from pathlib import Path
+import re
 import struct
 import sys
 import zlib
@@ -31,7 +35,7 @@ def read_png(data):
     """Rows of red, green and blue bytes. Any depth and kind of color, but not interlaced."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise Unreadable("not a PNG")
-    at, packed, palette, head = 8, [], b"", None
+    at, packed, palette, head, ended = 8, [], b"", None, False
     while at + 8 <= len(data):
         count, kind = struct.unpack(">I4s", data[at:at + 8])
         part = data[at + 8:at + 8 + count]
@@ -39,15 +43,20 @@ def read_png(data):
             raise Unreadable("a damaged PNG")
         at += 12 + count
         if kind == b"IHDR":
+            if head or count != 13:
+                raise Unreadable("a damaged PNG header")
             head = struct.unpack(">IIBBBBB", part)
         elif kind == b"PLTE":
             palette = part
         elif kind == b"IDAT":
             packed.append(part)
         elif kind == b"IEND":
+            ended = count == 0
             break
     if not head:
         raise Unreadable("a PNG without a header")
+    if not ended:
+        raise Unreadable("a PNG without a complete end marker")
     width, height, depth, color, _, _, interlaced = head
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
     if not channels or depth not in (8, 16) or interlaced or not 0 < width <= 16384 or not 0 < height <= 16384 or (color == 3 and depth != 8):
@@ -56,11 +65,11 @@ def read_png(data):
     stride = width * each
     inflate = zlib.decompressobj()
     try:
-        raw = inflate.decompress(b"".join(packed), (stride + 1) * height)
+        raw = inflate.decompress(b"".join(packed), (stride + 1) * height + 1)
     except zlib.error:
         raise Unreadable("a damaged PNG") from None
-    if len(raw) != (stride + 1) * height:
-        raise Unreadable("a PNG that ends too early")
+    if len(raw) != (stride + 1) * height or not inflate.eof or inflate.unused_data:
+        raise Unreadable("a PNG with incomplete or extra image data")
     rows, before = [], bytearray(stride)
     for y in range(height):
         how, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
@@ -188,8 +197,39 @@ def told(name, parts, brighter, alike):
     return same / len(parts), lines
 
 
-def pairs(ours, theirs):
+def strict_pairs(ours, theirs):
+    """Require one distinct file per frame, screen and source. Never drop an unmatched frame."""
+    seen = set()
+
+    def index(path):
+        shots = {}
+        entries = sorted(path.iterdir()) if path.is_dir() else [path]
+        for p in entries:
+            if p.suffix.lower() not in (".bmp", ".png"):
+                continue
+            if not p.is_file() or not re.fullmatch(r"(?:0|[1-9][0-9]*)-(?:tv|gamepad)", p.stem):
+                raise Unreadable(f"expected a frame and screen name like 2940-tv.bmp, got {p.name}")
+            if p.stem in shots:
+                raise Unreadable(f"duplicate capture for {p.stem}")
+            stat = p.stat()
+            identity = stat.st_dev, stat.st_ino
+            if identity in seen:
+                raise Unreadable(f"reused capture file for {p.stem}")
+            seen.add(identity)
+            shots[p.stem] = p
+        return shots
+
+    a, b = index(ours), index(theirs)
+    for shots, source in ((a.keys() - b.keys(), "Cemu"), (b.keys() - a.keys(), "native")):
+        if shots:
+            raise Unreadable(f"missing {source} capture for {min(shots)}")
+    return [(n, a[n], b[n]) for n in sorted(a, key=lambda s: (int(s.split("-")[0]), s))], []
+
+
+def pairs(ours, theirs, strict=False):
     ours, theirs = Path(ours), Path(theirs)
+    if strict:
+        return strict_pairs(ours, theirs)
     if ours.is_file() and theirs.is_file():
         return [(ours.stem, ours, theirs)], []
     if not ours.is_dir() or not theirs.is_dir():
@@ -205,19 +245,32 @@ def main(argv=None):
     parser.add_argument("ours", type=Path)
     parser.add_argument("cemu", type=Path)
     parser.add_argument("--out", type=Path, default=ROOT / "private/parity")
+    parser.add_argument("--strict-frames", action="store_true", help="require complete, distinct, non-flat frame pairs")
     parser.add_argument("--at-least", type=float, default=0, metavar="SHARE", help="fail when fewer parts than this look the same, 0 to 1")
     args = parser.parse_args(argv)
+    if not 0 <= args.at_least <= 1:
+        parser.error("--at-least must be between 0 and 1")
+    if args.strict_frames and not args.at_least:
+        parser.error("--strict-frames requires a positive --at-least threshold")
     out = args.out.resolve()
     if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT / "private"):
         parser.error("these pictures come from the game: --out has to be in private/")
     try:
-        both, alone = pairs(args.ours, args.cemu)
+        both, alone = pairs(args.ours, args.cemu, args.strict_frames)
         if not both:
             raise Unreadable("no two pictures have the same name")
+        if any(out in (a.resolve().parent, b.resolve().parent) for _, a, b in both):
+            raise Unreadable("choose a separate output folder to preserve the captures")
+        for name, _, _ in both:
+            target = out / f"{name}.bmp"
+            if target.is_symlink() or (target.exists() and target.stat().st_nlink > 1):
+                raise Unreadable("choose an output folder without linked files")
         out.mkdir(parents=True, exist_ok=True)
         worst = 1.0
         for name, a, b in both:
             parts, brighter, alike, one, two = compare(read(a), read(b))
+            if args.strict_frames and any(all(max(channel) == min(channel) for channel in pic) for pic in (one, two)):
+                raise Unreadable(f"{name} has a flat image")
             share, lines = told(name, parts, brighter, alike)
             worst = min(worst, share)
             print("\n".join(lines))

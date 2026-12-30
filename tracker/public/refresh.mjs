@@ -1,3 +1,22 @@
+// Bump together with any change to team weights, ownership or scoring rules.
+// Long-lived tabs otherwise keep scoring new reports with the old JS modules.
+export const scoreModel=2
+export function checkScoreModel(version,win=window){
+  if(version===scoreModel)return 'current'
+  if(!Number.isSafeInteger(version)||version<1)return 'stale'
+  try{
+    // Remember the target across reloads and even alternating deployments.
+    // If storage is blocked we cannot guarantee a bounded retry.
+    const key='legacy-score-reload-'+version
+    const store=win.sessionStorage
+    if(store.getItem(key)!==null)return 'stale'
+    store.setItem(key,'1')
+    if(store.getItem(key)!=='1')return 'stale'
+    win.location.reload()
+    return 'reloading'
+  }catch{return 'stale'}
+}
+
 // At most one request at a time. A resume during a slow or suspended
 // request must still get a fresh response when that request settles.
 export function startRefresh(sync, win=window, doc=document) {

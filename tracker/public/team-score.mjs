@@ -94,6 +94,8 @@ function calculate(board,signals,reported,record){
     ['Peace',13,p,'Menus, outfits & access'],
     ['T26',15,t,'Stages, offline & compatibility']
   ].map(([name,cap,value,detail])=>({name,cap,detail,raw:value,points:Math.floor(value*10+1e-7)/10}))
-  const sum=Math.round(people.reduce((a,m)=>a+m.points,0)*10)/10
+  // Keep fractions across workstreams. Truncate only the displayed project
+  // total. Cards retain their own conservative one-decimal values.
+  const sum=Math.floor(people.reduce((a,m)=>a+m.raw,0)*10+1e-7)/10
   return {people,assignments,percent:board.checks.every(c=>c.state==='pass')?100:Math.min(99.9,sum)}
 }

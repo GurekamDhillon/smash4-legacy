@@ -372,6 +372,21 @@ saves instead of fourteen across the original seven frames, seven replay
 steps and one new step. A single newly confirmed input in a replay saves
 no extra work.
 
+For a two-player Legacy match, call `advance_with_fighters` with the
+absolute seat assignments established at match start. Resolve entries
+and current actor handles from the restored world on every pass. The
+fighter kind can be identical on both seats. A confirmed absence is a
+null owner and no callback. An unavailable snapshot fails the tick.
+Action events can arrive in either order. Apply the resulting effects
+by the supplied current keys in seat order. A redraw rechecks the owners
+before using saved effects and never samples fresh action events.
+
+The keyed checkpoint test changes the callback order each tick and
+changes the handle on respawn. It rejects a recycled handle on the first
+redraw before any new audio or frame confirmation. The movement trace
+also covers all 58 same-kind pairings. These tests use simulated actors.
+Identifying live actions and binding controllers still require title runs.
+
 The Legacy event path accepts the same optional callback as the timed
 pad path. At depth seven, marker 0 precedes restore, marker 1 follows
 restore and markers 2 through 8 follow the corrected frames. The test

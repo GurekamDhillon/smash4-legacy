@@ -32,6 +32,13 @@ timestamp records the last evidence change and may be older than a PR.
 The GitHub fallback explicitly requests the 50 most recently updated PRs.
 An older report cannot replace a newer on-screen result.
 
+The progress API and browser share `scoreModel` in `public/refresh.mjs`. Increment
+it when changing the scoring rules, weights or ownership. If the feed's version
+differs, the tab reloads its current URL once per target version. If storage or
+navigation is unavailable, or the versions still differ, the tracker displays
+a warning and keeps its previous estimate until versions agree. Tabs opened
+before this version check was introduced need one manual reload.
+
 Pages Functions run from this directory with `public` as the only static root. Keep the local Wrangler configuration, Relay namespace ID, access credentials and personal shortcuts out of Git. Existing installations already have a configuration. The local private-config helper is for initial setup only.
 
 The public progress endpoint reads GitHub main and hero/full-build, the Relay project feed and read-only project 1 records for all four members. It merges published commits by SHA. The private endpoint checks a separate read-only credential against the two existing viewer digests or the viewer digests from Peace’s and T26’s one-time registrations and returns the filtered activity summaries for 24 hours. The client keeps the credential in its session and immediately removes the URL fragment. Never post those links. Unpublished branch and member details stay out of the public response.
@@ -74,6 +81,10 @@ select files touched by the last 128 non-merge commits outside remote refs.
 It leaves the upstream count unknown. A missing or invalid base supplies no
 commit topics. Existing opt-in reporters need the current helper for this
 fallback. No reporter is required for public PR and merge activity.
+
+The project total sums unrounded workstream values before truncating to one
+decimal. Each owner card truncates separately. Its breakdown shows three
+decimals. All 282 checks must pass on one approved revision for 100%.
 
 An activity update may leave the score unchanged. The same checkpoint can
 already have stronger evidence, or a gain can be smaller than a tenth of a

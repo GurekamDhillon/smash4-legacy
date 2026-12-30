@@ -57,6 +57,7 @@ global.fetch=async url=>{
     return response.json()
   }
   const live=await refresh()
+  assert.equal(live.scoreModel,(await import('./public/refresh.mjs')).scoreModel)
   assert.deepEqual(live.heads,{main:sha(1),hero:sha(2)})
   assert.ok(live.reportOnline&&live.mainOnline&&live.feedOnline&&live.branchOnline&&live.prOnline)
   assert.equal(live.pulls[0].head,sha(3))

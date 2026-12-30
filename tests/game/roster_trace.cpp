@@ -2,7 +2,7 @@
 // Simulated two-seat host. Scripted landing, takeoff, contact and interrupt
 // windows. The adapter owns lag and velocity effects, the peer owns rewinds.
 // The native rows supply only aerial lag. Never invent dash stats for them.
-#include "../../game/runtime_adapter.h"
+#include "../../host/fighter_binding.h"
 #include "../../net/driver_peer.h"
 #include <algorithm>
 #include <array>
@@ -41,7 +41,7 @@ void load() {
     CHECK(table.load(stream));
     for (int i=0; i<81; ++i) {
         auto& r = profiles[i];
-        CHECK(std::cin >> r.id && r.id >= 0 && r.id < 65);
+        CHECK(std::cin >> r.id && r.id >= 0 && r.id < 58);
         if (i!=0 && i!=58) CHECK(profiles[i-1].id < r.id);
         auto& p = r.stats;
         if (i < 58) {
@@ -65,6 +65,7 @@ struct Route {
 };
 std::array<Route,2> route;
 struct State {
+    host::FighterKey key{};
     host::pad_wire::Bytes wire{};
     LCancelFlash flash{};
     int lag = 0;
@@ -75,24 +76,74 @@ struct State {
 };
 using Pair = std::array<State,2>;
 using Trace = std::array<Pair,frames+1>;
+
+// A missed event from a still-owned actor must fail. Only explicit absence
+// in the restored world permits a gap. Exercise both callback slots.
+void reject_bad_callbacks(const host::FighterSeats& seats, const host::FighterOwners& owners,
+                          const host::FighterCallbacks& callbacks) {
+    for (size_t slot : {0,1}) {
+        const auto key = callbacks[slot]->key;
+        const size_t seat = owners[0]==key ? 0 : 1;
+        CHECK(owners[seat]==key);
+        auto bad = callbacks;
+        bad[slot]->event.present = false;
+        CHECK(!host::bind_fighters(seats,owners,bad));
+        bad[slot] = callbacks[1-slot];
+        CHECK(!host::bind_fighters(seats,owners,bad));
+        bad[slot].reset();
+        CHECK(!host::bind_fighters(seats,owners,bad));
+        auto changed = owners;
+        changed[seat].reset();
+        CHECK(!host::bind_fighters(seats,changed,callbacks));
+        const auto gap = host::bind_fighters(seats,changed,bad);
+        CHECK(gap && !gap->events[seat].present && gap->events[1-seat].present &&
+              !gap->seat_for_callback[slot] && gap->seat_for_callback[1-slot]==1-seat);
+
+        // Same entry and kind, new generation. Reject a stale callback in
+        // either direction, including after restoring the previous owner.
+        changed[seat] = key;
+        ++changed[seat]->handle;
+        CHECK(!host::bind_fighters(seats,changed,callbacks));
+        bad[slot] = callbacks[slot];
+        bad[slot]->key = *changed[seat];
+        CHECK(host::bind_fighters(seats,changed,bad));
+        CHECK(!host::bind_fighters(seats,owners,bad));
+        bad[slot]->key = key;
+        bad[slot]->key.fighter.kind = (key.fighter.kind+1)%58;
+        CHECK(!host::bind_fighters(seats,owners,bad));
+        bad[slot]->key = key;
+        bad[slot]->key.fighter.entry = seats[1-seat].entry;
+        CHECK(!host::bind_fighters(seats,owners,bad));
+    }
+}
+
 struct Run {
     RuntimeAdapter adapter;
+    host::FighterSeats seats{};
     Trace trace{};
     Pair world{};
     void start(const mu_net::SessionDescriptor& desc, const MatchSetup& setup) {
         world = {};
+        for (int i : {0,1}) {
+            // Scripted, nonconsecutive entries. The kind comes from the
+            // native attribute row even for alternate veteran parameters.
+            seats[i] = {i ? 2u : 6u, uint32_t(profiles[route[i].index].id)};
+            world[i].key = {seats[i], i ? 0x10009u : 0x30007u};
+        }
         CHECK(adapter.start(desc,setup));
     }
-    void step(const driver::Pads& pads) {
+    void step(const driver::Pads& pads, bool reverse) {
         const int n = int(adapter.frame())+1;
-        Events events{};
+        host::FighterOwners owners{};
+        host::FighterCallbacks callbacks{};
         for (int i : {0,1}) {
             auto& s = world[i];
             const auto& r = route[i];
             const int at = n-r.begin();
             CHECK(host::pad_wire::pack(pads.player[i],s.wire));
             if (s.lag) --s.lag;
-            auto& e = events[i];
+            owners[i] = s.key;
+            auto& e = callbacks[reverse ? 1-i : i].emplace(s.key,FighterEvents{}).event;
             e.present = true;
             e.facing = r.face;
             if (n==landing_frame) e.landing = Aerial(r.side);
@@ -116,11 +167,22 @@ struct Run {
                 e.ground_motion = g;
             }
         }
+        if (n==landing_frame && seats[0].kind==seats[1].kind)
+            reject_bad_callbacks(seats,owners,callbacks);
+        const auto bound = host::bind_fighters(seats,owners,callbacks);
+        CHECK(bound);
         Effects effects{};
-        CHECK(adapter.tick(n-1,pads,events,effects));
-        for (int i : {0,1}) {
-            const auto& fx = effects[i];
-            auto& s = world[i];
+        CHECK(adapter.tick(n-1,pads,bound->events,effects));
+        const auto ordered = bound->callback_order(effects);
+        for (int slot : {0,1}) {
+            const auto& fx = ordered[slot];
+            // Return to the actor by identity, independent of the binder's
+            // own seat lookup. The scalar oracle checks the resulting state.
+            auto actor = std::find_if(world.begin(),world.end(),[&](const State& s) {
+                return s.key==callbacks[slot]->key;
+            });
+            CHECK(actor!=world.end() && bound->seat_for_callback[slot]==size_t(actor-world.begin()));
+            auto& s = *actor;
             s.flash = fx.flash;
             if (fx.landing_lag) s.lag = int(*fx.landing_lag);
             if (fx.dodge_velocity) {
@@ -155,7 +217,10 @@ bool restore(uint64_t n) {
     return true;
 }
 Step step(const Pads& pads) {
-    delayed.step(pads);
+    // The initial network pass visits actors opposite the straight run.
+    // Re-enumerate on each replay tick, even inside a single rewind.
+    const auto n = frame()+1;
+    delayed.step(pads,visits.at(n) ? n%2!=0 : route[0].face>0);
     ++visits.at(frame());
     return Step::Done;
 }
@@ -254,7 +319,7 @@ void trial(int a, int b, int side, int remote, int facing) {
             CHECK(host::pad_wire::pack(p,bytes) && host::pad_wire::unpack(bytes,p));
             CHECK((i==remote ? tx : rx).commit(n,bytes.data()));
         }
-        straight.step(pads);
+        straight.step(pads,facing<0);
         const int first = n<second ? 2 : second;
         if (n>=first && n<first+7) {
             tick();
@@ -286,6 +351,14 @@ int main(int argc, char** argv) {
         for (int remote : {0,1}) for (int face : {1,-1})
             trial(a,(a+1+side)%81,side,remote,face);
     CHECK(trials==1620 && corrected==14*trials && confirmed==frames*trials);
-    std::fprintf(csv ? stderr : stdout,"PASS simulated host native_lag=58 veteran=23 trials=%d "
-                 "depth7=%d replayed=%d confirmed=%d gameplay_accepted=0\n",trials,2*trials,corrected,confirmed);
+    // Preserve the existing scalar-oracle CSV schedule. Exercise an extra
+    // same-kind match for every playable native row, including kind zero.
+    auto* summary = csv ? stderr : stdout;
+    const int scheduled = trials;
+    csv = false;
+    for (int i=0; i<58; ++i) trial(i,i,i%5,i%2,1);
+    CHECK(trials==scheduled+58 && corrected==14*trials && confirmed==frames*trials);
+    std::fprintf(summary,"PASS simulated host native_lag=58 veteran=23 trials=%d "
+                 "depth7=%d replayed=%d confirmed=%d mirrors=%d gameplay_accepted=0\n",
+                 trials,2*trials,corrected,confirmed,trials-scheduled);
 }
