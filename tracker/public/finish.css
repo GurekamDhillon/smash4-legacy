@@ -4,22 +4,8 @@
 #finish svg{display:inline-block;width:15px;height:15px;vertical-align:middle;flex:none}
 #finish a:hover{text-decoration:underline;text-underline-offset:3px}
 #finish :focus-visible{outline:3px solid #ffcd67;outline-offset:3px}
-.reach{display:grid;grid-template-columns:auto 1fr;gap:clamp(18px,4vw,64px);align-items:center}
-.reach-title{display:grid;align-items:center;gap:3px;font:600 13px Manrope,sans-serif}
-.reach-title span:first-child{font:800 14px Oxanium,sans-serif;text-transform:uppercase;letter-spacing:.055em}
-.reach-title strong{font:800 italic clamp(48px,5vw,68px)/1 Oxanium,sans-serif;letter-spacing:-.05em;color:var(--aqua)}
-.reach-title strong small{font-size:.57em;letter-spacing:0}
-.reach-title span:last-child,.work-line span{color:#c7d7f3}
-.reach-stats{min-width:0}
-.reach-stats p{color:#d7e7ff;font:600 13px/1.55 Manrope,sans-serif;margin:0}
-.reach-pass{--paint:#55f9cd}.reach-partial{--paint:#fbc366}.reach-integration{--paint:#70baff}.reach-earlier{--paint:#ad9ac9}
-.reach-rail{display:flex;transform:skew(-18deg);height:17px;background:#050f23;margin:13px 2px 10px;padding:3px;position:relative}
-.reach-rail i{background:var(--paint);box-shadow:inset 0 -3px #00154b40,inset 2px 0 #081832;position:relative}
-.reach-rail:after{position:absolute;content:'';inset:3px;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 15px,#08295355 15px 17px)}
-.reach-levels{display:grid;grid-template-columns:repeat(4,auto);gap:5px 14px;justify-content:space-between}
-.reach-levels a{display:flex;gap:7px;align-items:center;font:650 12px/1.3 Manrope,sans-serif}
-.reach-levels b{font:800 21px Oxanium,sans-serif;color:var(--paint)}
-.work-line{display:flex;align-items:center;gap:12px 18px;border-top:1px solid var(--rim);padding-top:13px;margin:17px 0 10px;flex-wrap:wrap}
+.work-line{display:flex;align-items:center;gap:12px 18px;margin:0 0 10px;flex-wrap:wrap}
+.work-line span{color:#c7d7f3}
 #finish h2{font:800 italic 20px/1.15 Oxanium,sans-serif;margin:0}
 .work-line span{font:600 12px Manrope,sans-serif}
 .work-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
@@ -36,33 +22,19 @@
 .work-owner a:first-child[href$="lead=Seimy"]{color:#ffb77c!important}
 .work-owner a:first-child b{color:#fff}
 #finish .work-list{margin-inline-start:auto;color:#aad9ff}
-@media(min-width:801px) and (prefers-reduced-motion:no-preference){
- .reach-rail i{animation:fan-in .55s ease-out both;transform-origin:left}
- @keyframes fan-in{from{transform:scaleX(.04);opacity:.25}}
-}
 @media(max-width:980px){
- .reach-levels{grid-template-columns:repeat(2,1fr)}
  .work-steps button{font-size:13px;padding:6px 10px}
 }
 @media(max-width:760px){
  #finish{padding:16px 14px}
- .reach{grid-template-columns:1fr;gap:9px}
- .reach-title{grid-template-columns:1fr auto;grid-template-rows:1fr 1fr;column-gap:8px}
- .reach-title strong{grid-row:1/3;grid-column:2;font-size:clamp(34px,10vw,46px)}
- .reach-stats p{font-size:12px}
  .work-steps{grid-template-columns:repeat(2,1fr);gap:6px}
  .work-line{gap:4px 12px}
  .work-owner{width:100%;justify-content:space-between}
  .work-owner a:first-child{white-space:nowrap}
  .work-owner a:last-child{text-align:right}
- .reach-levels{gap:4px 9px}
- .reach-levels b{font-size:18px}
  #finish .work-list{margin:0}
 }
 @media(max-width:410px){
- #finish .reach-title svg{display:none}
  .work-steps button{font-size:12px;padding-inline:7px;gap:3px}
  .work-steps strong{font-size:17px}
- .reach-title span:first-child{font-size:12px}
- .reach-levels a{font-size:11px}
 }

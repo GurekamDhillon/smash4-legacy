@@ -1,7 +1,6 @@
 # Smash 4 Legacy tracker
 
-The overview separates the weighted team estimate, integration coverage and passed checks.
-Coverage counts each passed check or active check at the integration or partial milestone once.
+The overview shows the weighted project estimate alongside the passed check count.
 Open work has one next action per check. Build and connect comes first, blockers stay visible,
 then validation and sign-off follow. A simulated result can still require live implementation.
 Use [build work](https://smash4-legacy.pages.dev/#tests?work=build) or filter by lead with
@@ -44,6 +43,18 @@ Run node test-team.mjs from tracker/ to verify exclusive ownership, totals and e
 Relay also supplies individual GitHub commits on current open PRs, including drafts. The activity timeline shows each SHA once across stacked PRs and integrated branches. Linked authors receive their own activity. A commit without a linked account appears as a PR update for the submitter until merge, with no claim of personal authorship. The PR file list already contributes to the estimate, so draft commits affect only activity. A superseded branch tip cannot supply these updates.
 
 Within each group, one pass earns one check. On active checks, the estimate uses the higher of recent activity and a documented milestone. The report records a source revision, proof path and note for code (40%), fixture (50%), integration with a simulated host (60%) or a partial title run (70%). The milestone survives outages and expiring activity and earns no verified passes. Remove the milestone when superseded or invalidated. Activity on an active check starts at 0.25 estimated credit plus 0.15 for a relevant non-merge commit within seven days and 0.10 per member with recent matching local activity. Each member counts once per active check. Local activity remains capped at 0.30 per active check across all devices, up to 0.70 total including the GitHub signal. Repeated pushes do not multiply credit. These values are checklist estimates, not elapsed time. Public results refresh while the page is visible. Private local activity depends on each machine reporting to Relay.
+
+An active gameplay or presentation check can earn 85% at the demonstrated milestone.
+This splits the 30 points between partial title testing and verification equally between
+finishing the live implementation and completing its acceptance tests. A reviewer must
+check two distinct full-game Legacy runs of the specific feature and record the
+observations and remaining validation in `docs/evidence/<check-id>.md` at the cited
+proof revision (`demo.proofRevision`). Keep the original capture files private. Record only receipt digests and
+safe results. All demonstrations share the report's `demoRevision`. On revision
+changes, recheck them or revert to the last supported milestone. Simulations, a
+partial boot, activity, timing claims, network tests and approvals cannot earn this
+milestone. The tracker checks the record format. The reviewer checks the underlying
+evidence. A demonstrated feature moves to validation and remains open.
 
 Only recorded evidence can change verification. A newer reviewed report can travel through GitHub for the same pinned course. A criteria change requires review of the full JSON, a new fingerprint, updated negative tests and a redeploy. No build can reach 100% while a required check is missing, failed, stale, blocked or unsigned.
 

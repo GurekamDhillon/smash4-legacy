@@ -58,7 +58,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
      ticks++
      const date=new Date(buildAt).toISOString()
      const pulls=scoreOnly?[26,27,32].map(id=>({pr:true,id,date,mergedAt:date,merged:true,user:'GurekamDhillon',ref:'test/screens',base:'main',title:'Test receipt '+id})):[]
-     return route.fulfill({json:{report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls,prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
+     return route.fulfill({headers:{'x-fixture-tick':String(ticks)},json:{report:broken?{...report,course:'invalid'}:response,signals,commits:changes,pulls,prOnline:true,branchOnline:true,relay:true,buildStatus:{done:516,total:1564,state:'running',at:buildAt}}})
     }
     if(scoreOnly&&url.pathname==='/verified.json')return route.fulfill({json:older})
     const rel=url.pathname==='/'?'index.html':url.pathname.slice(1)
@@ -93,7 +93,8 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
     assert.ok(await team.evaluate(el=>el.scrollWidth<=el.clientWidth),'team activity overflow')
     const current=await hero.innerText(), fresh=ticks
     response=older
-    await page.waitForResponse(r=>r.url()===origin+'/api/progress')
+    // Ignore responses already in flight when the older fixture was selected.
+    await page.waitForResponse(r=>r.url()===origin+'/api/progress'&&Number(r.headers()['x-fixture-tick'])>fresh)
     await page.waitForFunction(()=>!document.querySelector('#sync').disabled)
     assert.ok(ticks>fresh)
     await page.evaluate(()=>{window.manualChecks=true})
@@ -132,13 +133,7 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
       const counts=await finish.locator('#work-next .work-owner b').allTextContents()
       assert.equal(counts.reduce((sum,n)=>sum+Number(n),0),openCounts[i])
     }
-    const coverage=page.locator('#coverage-link')
-    const reached=parseInt(await coverage.locator('span').last().textContent(),10)
-    await coverage.click()
-    await page.waitForFunction(()=>document.querySelector('#found').textContent.startsWith('Integration coverage'))
-    assert.equal(await page.locator('#rows [data-id]').count(),reached)
-    await page.evaluate(()=>{location.hash='overview'})
-    await finish.waitFor()
+    assert.equal(await page.locator('#coverage-link').count(),0)
     const firstLead=finish.locator('.work-owner a').first()
     const firstCount=Number(await firstLead.locator('b').textContent())
     await firstLead.click()

@@ -13,13 +13,28 @@ export const milestones = Object.freeze({
   code: {share:40,label:'Implementation'},
   fixture: {share:50,label:'Isolated tests'},
   integration: {share:60,label:'Integrated simulation'},
-  partial: {share:70,label:'Partial title test'}
+  partial: {share:70,label:'Partial title test'},
+  demonstrated: {share:85,label:'Demonstrated in game · validation pending'}
 })
 const str = (s,n=1) => typeof s === 'string' && s.trim().length >= n && s.length <= 1000
 const validDate = s => str(s) && /^\d{4}-\d\d-\d\dT/.test(s) && Number.isFinite(Date.parse(s)) && Date.parse(s)<=Date.now()+300000
 const path = x => str(x) && !x.includes('..') && x.split('/').every(part=>
   /^[\w.-]+$/.test(part) && !part.endsWith('.') && !/^(?:private|\.git)$/i.test(part))
 const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
+// Halfway between partial title evidence and a verified result. Keep the
+// functional evidence separate from metrics used for final acceptance.
+function demonstrated(stage,c,r,candidate){
+  const d=r.demo
+  if(!['motion','combat','roster','style'].includes(stage)||!['match','reference'].includes(c.kind)||
+     r.kind!==c.kind||r.environment!=='target'||r.revision!==candidate||!str(r.review,8)||
+     r.proof!=='docs/evidence/'+c.id+'.md'||d?.check!==c.id||!sha(d.proofRevision)||d.scope!=='full-title'||
+     d.profile!=='legacy'||d.completeBase!==true||d.implemented!==true||d.failures!==0||
+     !str(d.observed,24)||!str(d.remaining,24)||d.observed.trim()===d.remaining.trim()||
+     !Array.isArray(d.runs)||d.runs.length!==2)return false
+  return d.runs.every(run=>run?.revision===candidate&&run.check===c.id&&run.observed===true&&
+    count(run.frames)&&typeof run.receipt==='string'&&/^[0-9a-f]{64}$/.test(run.receipt))&&
+    d.runs[0].receipt!==d.runs[1].receipt
+}
 const delays = m => Array.isArray(m.delays) && m.delays.every(ms=>count(ms,0)) &&
   [0,40,80,120].every(ms=>m.delays.includes(ms)) && m.players===2 && m.desyncs===0 && count(m.frames)
 const trials = m => count(m.frames,10000) && m.depth===7 && m.restores===m.frames && m.differences===0
@@ -145,6 +160,8 @@ export function score(course,report,expected) {
       if(r?.milestone!==undefined && (r.state!=='active'||typeof r.milestone!=='string'||
         !Object.hasOwn(milestones,r.milestone)||!sha(r.revision)||!path(r.proof)||!str(r.note,24)))
         throw Error('Invalid progress evidence for '+c.id)
+      if(r?.milestone==='demonstrated' ? !demonstrated(s.id,c,r,report.demoRevision) : r?.demo!==undefined)
+        throw Error('Invalid demonstration for '+c.id)
       const result={...c,stage:s.id,group:s.name,state:r?.state||'pending',evidence:r}
       checks.push(result)
       return result
