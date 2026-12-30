@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync.h"
 
-namespace sync {
+namespace guest_sync {
 using sched::self;
 // Any thread's registers do for reaching memory: they are only used to report an error.
 static ppc::Context& ctx() { static ppc::Context host{}; return sched::on_thread() ? self().c : host; }
@@ -113,4 +113,4 @@ bool queue_receive(uint32_t q, Message& message, bool block) {
   sched::wake(q);
   return true;
 }
-}  // namespace sync
+}  // namespace guest_sync
