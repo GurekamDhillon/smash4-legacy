@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T12:01:35.570Z",
+  "updated": "2026-12-30T19:38:23.940Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -673,11 +673,11 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-30T03:53:22.113Z",
-      "revision": "06413b006faa14ec41002064a9efa5cf5af80715",
-      "proof": "tests/gfx/uhd630-handoff.md",
+      "at": "2026-12-30T16:26:26.000Z",
+      "proof": "tests/gfx/signed-inverse-alpha.md",
+      "revision": "d44514b34aabb780d7a7f3e2e1d0aa8ee5f24b2c",
       "milestone": "partial",
-      "note": "The reciprocal fix restored draw 39. A repeat matched the final state with one difference across 190 comparisons. Draw 205 still differed on an intermediate surface. The report records 103 shader, 2,423 CPU output and 7,567 Vulkan checks. Final screen parity remains open."
+      "note": "Both native-size probes matched within tolerance on 234 CPU/Vulkan comparisons each at 13349 and 13351, with fixed coverage. Full presentation and default coverage still need verification."
     },
     "main-menu": {
       "state": "active",
@@ -887,12 +887,24 @@
       "note": "Eight cache tests and 14 build checks passed. The small synthetic guest regenerated after a same-size mutation. Verified reuse skipped generation only, with compilation and replay checks retained."
     },
     "repeat-match": {
-      "state": "active",
-      "at": "2026-12-30T03:09:13.277Z",
-      "revision": "11de4d0c8db8509e116d3aa2eb1f21c60fe6b5c9",
-      "proof": "tests/gfx/uhd630-handoff.md",
-      "milestone": "partial",
-      "note": "Seimy reports two independent headless runs on 13e6a35 with identical state, draw and audio logs through frame 14600. Default coverage differed on 8 of 32 screen pairs, first at frame 13430. The strict image check failed."
+      "state": "pass",
+      "at": "2026-12-30T16:55:26.000Z",
+      "kind": "match",
+      "environment": "target",
+      "proof": "tests/gfx/repeat-match-review.md",
+      "revision": "2f9f741224b601c997fa60d07b0ae357e776b9e0",
+      "baseRevision": "21123ad524d4167e92ee271fe0778b8b530125eb",
+      "review": "Hero reviewed Seimy’s strict replay report. The two processes matched executable fingerprints, script IDs, title, empty saves, start tick, input ports and all consecutive state rows. The evidence commit records a local diagnostic build based on 21123ad, before d44514b.",
+      "metrics": {
+        "playable": true,
+        "inputs": 2,
+        "frames": 14601,
+        "pictures": 14320,
+        "runs": 2,
+        "differences": 0,
+        "sampledPairs": 32
+      },
+      "note": "Two independent Windows processes matched all 14,601 state records from 0 through 14600, including drawing and sound, plus 32 sampled RGB pairs. Each requested 14,320 pictures. Sparse graphics at one-third scale with fixed coverage. Earlier default coverage differed on 8 of 32 image pairs. No full pixel scan or display timing claim."
     },
     "rewind-match": {
       "at": "2026-12-29T15:15:54.059Z",
@@ -1861,11 +1873,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-30T03:53:22.113Z",
-      "revision": "06413b006faa14ec41002064a9efa5cf5af80715",
-      "proof": "tests/gfx/uhd630-handoff.md",
+      "at": "2026-12-30T18:51:22.000Z",
+      "proof": "tests/gfx/heap-and-register-review.md",
+      "revision": "91ee5f162e721ce5e8ab6ef6574cc043580a3f0a",
       "milestone": "partial",
-      "note": "Seimy measured 44.94 and 45.77 FPS overall with fixed coverage and one-third resolution. Rematch averaged 45.14 and 39.37 FPS. Both runs issued 380,071 draws with matching end state. In the second, 600 of 601 rematch frames exceeded 16.67 ms. Neither proves a speedup."
+      "note": "The experimental one-third-scale run averaged 51.29 FPS. 7,532 of 12,111 frames missed the deadline. A separate native-size run matched 36 short replays and 34 sampled images. Displayed 60 FPS remains open."
     },
     "training-slots": {
       "state": "active",
@@ -2406,11 +2418,11 @@
     },
     "save-roundtrip": {
       "state": "active",
-      "at": "2026-12-29T04:41:05.439Z",
-      "revision": "519e341adaf4444655052419c11e535da763ff2a",
-      "proof": "tests/presentation/host.cpp",
-      "note": "Eight menu host cases passed 7,260 checks. A fresh host restored settings and costumes for two players, isolated guests and preserved the previous file on a failed write. In-game exit and discarded changes still need testing.",
-      "milestone": "integration"
+      "at": "2026-12-30T19:07:44.000Z",
+      "proof": "tests/driver/save-restart-review.md",
+      "revision": "9b7294a73b512a753dbbe9f17e5fccc16534a57d",
+      "milestone": "partial",
+      "note": "The full title wrote 107 files and a marker. Two reloads matched ticks 3190 through 3200 with unchanged file digests. The menu host passed 292 additional checks across three processes. Saving and discarding a visible in-game change remain open."
     },
     "platform-regression": {
       "state": "active",
@@ -2470,11 +2482,11 @@
     },
     "cemu-parity": {
       "state": "active",
-      "at": "2026-12-30T11:41:13.360Z",
-      "note": "The comparison tool passed 13 synthetic tests. Strict mode requires distinct, matching frame and screen captures and rejects flat or damaged images. Paired native and Cemu match captures and visual review remain open.",
-      "proof": "tests/driver/test_cemu_parity.py",
-      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
-      "milestone": "fixture"
+      "at": "2026-12-30T18:17:03.000Z",
+      "proof": "tests/gfx/continuous-match-review.md",
+      "revision": "e6eb819226dc9685250b238d389c39d44e7e9c98",
+      "milestone": "partial",
+      "note": "All 34 native TV and GamePad captures passed validation and matched another native run. The required Cemu captures and scene review are still missing."
     },
     "dlc-load": {
       "state": "active",
@@ -6435,6 +6447,94 @@
       "source": "b1d2c918916aba97828d8fd939adfcf68c4edb8a",
       "name": "Hero · Keep longer evidence histories in sync",
       "note": "A synthetic 602,853-character report previously failed on both sites. After the reader change, both accepted it. The Pages endpoint with 740 synthetic events reached 100% only with all 282 checks and final approval. No test results were copied into the live score."
+    },
+    {
+      "at": "2026-12-30T16:26:26.000Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "d44514b34aabb780d7a7f3e2e1d0aa8ee5f24b2c",
+      "name": "Seimy · Fixed the signed blend at rematch draw 205",
+      "note": "Both native-size probes matched within tolerance on 234 CPU/Vulkan comparisons each at 13349 and 13351, with fixed coverage. Full presentation and default coverage still need verification."
+    },
+    {
+      "at": "2026-12-30T16:55:26.000Z",
+      "id": "repeat-match",
+      "author": "Seimy",
+      "source": "2f9f741224b601c997fa60d07b0ae357e776b9e0",
+      "name": "Seimy · Reproduced the entire match and rematch with fixed coverage",
+      "note": "Two independent Windows processes matched all 14,601 state records from 0 through 14600, including drawing and sound, plus 32 sampled RGB pairs. Each requested 14,320 pictures. Sparse graphics at one-third scale with fixed coverage. Earlier default coverage differed on 8 of 32 image pairs. No full pixel scan or display timing claim."
+    },
+    {
+      "at": "2026-12-30T18:17:03.000Z",
+      "id": "cemu-parity",
+      "author": "Seimy",
+      "source": "e6eb819226dc9685250b238d389c39d44e7e9c98",
+      "name": "Seimy · Validated both native screens at 17 match frames",
+      "note": "All 34 native TV and GamePad captures passed validation and matched another native run. The required Cemu captures and scene review are still missing."
+    },
+    {
+      "at": "2026-12-30T18:51:22.000Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "91ee5f162e721ce5e8ab6ef6574cc043580a3f0a",
+      "name": "Seimy · Measured a continuous run with heap indexing",
+      "note": "The experimental one-third-scale run averaged 51.29 FPS. 7,532 of 12,111 frames missed the deadline. A separate native-size run matched 36 short replays and 34 sampled images. Displayed 60 FPS remains open."
+    },
+    {
+      "at": "2026-12-30T19:07:44.000Z",
+      "id": "save-roundtrip",
+      "author": "Seimy",
+      "source": "9b7294a73b512a753dbbe9f17e5fccc16534a57d",
+      "name": "Seimy · Reloaded a fresh private save twice",
+      "note": "The full title wrote 107 files and a marker. Two reloads matched ticks 3190 through 3200 with unchanged file digests. The menu host passed 292 additional checks across three processes. Saving and discarding a visible in-game change remain open."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Reject stale fighter handles after restore",
+      "note": "The checkpoint fixture checked all 3,364 ordered fighter pairs, including 58 mirrors. The owner lookup checks the entry and the independent actor generation before accepting an event. These are simulation checks."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "air-dodge",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Correct cardinal dodges and early diagonal changes",
+      "note": "Fixed residual cross-axis motion on cardinal dodges. The early input test caught a missed one-step diagonal revision on the previous logic. All 308 cardinal revisions passed with the fix. Held-button noise stays filtered."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "directional-influence",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Limit damage stick travel at diagonals",
+      "note": "Tested the radial gate on 40,401 main and C-stick vectors, 64 priority sends and eight seven-frame corrections. The original wire values and Vanilla input stay unchanged. Target fighter behavior still needs verification."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "landing-sync",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Compare conditional landing windows",
+      "note": "The installed title audit checked 290 aerial slots. The 16 hypothetical paths across four Robin aerials agreed on each move’s marker sequence. Runtime execution and the remaining unresolved scripts still need proof."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Separate experimental heap runs from rollback evidence",
+      "note": "The normal rollback verifier and route tests now block the experimental heap index. A reference must explicitly record that indexing was off. No timing credit from diagnostic runs."
+    },
+    {
+      "at": "2026-12-30T19:38:23.940Z",
+      "id": "rewind-match",
+      "author": "Hero",
+      "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
+      "name": "Hero · Observed two fighters through frame 3261",
+      "note": "A sealed diagnostic based on 2611fb9 matched the 129 control ticks and repeated 40 seven-tick branches three times each. All 640 owner rows aligned. 30 of 32 input contrasts changed endpoints. Two P2 A presses wrote the same state. Strict ownership and live correction timing are still open."
     }
   ]
 }
