@@ -216,7 +216,9 @@ void both_players_on_screen() {
     Run run(f, {"", "TAG"});
     run.to_fighters();
     const auto portrait = [&](const char* who, const char* slot) {
-        return (f.path / "review/fighters" / who / slot / "portrait.zip").generic_string();
+        // The catalog resolves the list parent. Windows TEMP may use an
+        // 8.3 alias, so compare the complete path under its canonical root.
+        return (fs::canonical(f.path) / "review/fighters" / who / slot / "portrait.zip").generic_string();
     };
     run.tap(0, PAD_RIGHT);
     run.tap(PAD_X, 0);
