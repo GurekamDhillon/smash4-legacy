@@ -358,6 +358,40 @@ void settings() {
     CHECK(match->action_buffer[0] == 1 && match->action_buffer[1] == 2);
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
     CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_A);
+    // Tags can change after open. Both the wire settings and the physical
+    // button map must follow the names committed at fighter selection.
+    h.setup.friendlies.rotation = Rotation::Same;
+    h.open();
+    h.select();
+    CHECK(!h.menus.fighters().set_tag(1, "rules"));
+    CHECK(h.menus.fighters().view(1).tag == h.setup.names[1]);
+    CHECK(h.menus.fighters().set_tag(0, ""));
+    CHECK(h.menus.fighters().set_tag(1, h.setup.names[0]));
+    CHECK(h.menus.fighters().set_tag(0, h.setup.names[1]));
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const auto swapped = h.launch();
+    CHECK(swapped && swapped->manual_l_cancel == 1 && swapped->cancel_switches == 1);
+    CHECK(swapped && swapped->action_buffer[0] == 2 && swapped->action_buffer[1] == 1);
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_B);
+    CHECK(h.menus.fighters().set_tag(1, ""));
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_B);
+    CHECK(h.menus.ended(Outcome::Tie, h.raw) == Go::Moved);
+    h.frame();
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const auto rematch = h.launch();
+    CHECK(rematch && rematch->manual_l_cancel == 1 && rematch->action_buffer[1] == 1);
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_B);
+
+    // Changing one seat to a guest must not leak the former tag's map.
+    h.open();
+    h.select();
+    CHECK(h.menus.fighters().set_tag(0, ""));
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const auto guest = h.launch();
+    CHECK(guest && guest->manual_l_cancel == 2 && guest->cancel_switches == 1);
+    CHECK(guest && guest->action_buffer[0] == 0 && guest->action_buffer[1] == 2);
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
     const int before = h.data.all_calls();
     h.setup.profile = h.base.profile = Profile::Vanilla;
     h.open();
@@ -366,6 +400,42 @@ void settings() {
     CHECK(h.renderer.last == Preview{});
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
     CHECK(before == h.data.all_calls());
+}
+
+void unsaved_tags() {
+    Host h;
+    h.open();
+    h.tap(PAD_A);
+    h.tap(PAD_DOWN);
+    h.tap(PAD_DOWN);
+    h.tap(PAD_A);
+    h.tap(PAD_RIGHT);                  // P1 maps A to B
+    h.tap(0, PAD_RIGHT);              // P2 maps A to B, then X
+    h.tap(0, PAD_RIGHT);
+    h.data.full = true;
+    h.tap(PAD_B);
+    CHECK(h.data.settings.empty());
+    CHECK(h.menus.fighters().set_tag(1, ""));
+    CHECK(h.menus.fighters().set_tag(0, ""));
+    h.tap(PAD_A);
+    CHECK(h.menus.place() == Place::Options);
+    CHECK(h.menus.options().value(0, "a") == 0 && h.menus.options().value(1, "a") == 0);
+    CHECK(!h.menus.options().save());
+    h.tap(PAD_B);
+    CHECK(h.menus.fighters().set_tag(1, h.setup.names[0]));
+    h.tap(PAD_A);
+    CHECK(h.menus.options().value(1, "a") == 1);
+    CHECK(h.data.settings.empty());
+    h.data.full = false;
+    h.tap(PAD_B);
+    CHECK(h.data.settings.size() == 2);
+    h.open();
+    CHECK(h.menus.options().value(0, "a") == 1 && h.menus.options().value(1, "a") == 2);
+    h.select();
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const Pad a{PadKind::Pro, PAD_A};
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_X);
 }
 
 uint64_t elapsed;
@@ -591,5 +661,6 @@ int main() {
         {"both device orders, reconnect deadline and restore", arrival_order},
         {"timestamped reports, timeout and reconnect", reports},
         {"preview caller, rematch and replay isolation", session},
+        {"unsaved profiles survive guest play and a seat swap", unsaved_tags},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});
 }

@@ -64,8 +64,19 @@ public:
     for (unsigned i = 0; i < inputs; ++i) inputs_.parameter[i] = uint8_t(i);
     return finish();
   }
+  // Coverage is a shader input even when no color attachment is writable.
+  enum class Coverage : uint32_t { Disabled, Fixed, Native };
+  static constexpr Coverage coverage(bool enabled, bool fixed) {
+    return !enabled ? Coverage::Disabled : fixed ? Coverage::Fixed : Coverage::Native;
+  }
   // wanted: color targets that must be written. alpha: comparison for the alpha test, or 8 for none.
-  Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha, bool fixed_coverage = false) { fixed_coverage_ = fixed_coverage; inputs_ = inputs; wanted_ = wanted; alpha_ = alpha; return finish(); }
+  Translation pixel(const PixelInputs& inputs, unsigned wanted, unsigned alpha, Coverage mode = Coverage::Disabled) {
+    inputs_ = inputs; alpha_ = alpha; coverage_ = mode;
+    // Native alpha-to-coverage reads fragment output 0 even for depth-only
+    // draws. Fixed coverage reads the local value before the output mask.
+    wanted_ = wanted | unsigned(mode == Coverage::Native);
+    return finish();
+  }
 
 private:
   using Id = uint32_t;
@@ -78,7 +89,7 @@ private:
   Id stream_index_ = 0, stream_end_ = 0;
   PixelInputs inputs_;
   unsigned wanted_ = 0, alpha_ = 8;
-  bool fixed_coverage_ = false;
+  Coverage coverage_ = Coverage::Disabled;
   Translation out_;
   Id next_ = 1;
   Words marks_, types_, locals_, body_, interface_;
@@ -1021,13 +1032,14 @@ private:
     } else if (stage_) {
       Id drop = load(bool_(), killed_);
       // Test the original alpha independently of the guest alpha test.
-      if (fixed_coverage_) {
-        if (!(out_.exported & 1)) { fail("alpha test without a color"); return std::move(out_); }
+      if ((coverage_ != Coverage::Disabled || alpha_ < 8) && !(out_.exported & 1)) {
+        fail("alpha test without a color"); return std::move(out_);
+      }
+      if (coverage_ == Coverage::Fixed) {
         const Id a = make(81, float_(), {load(vector_(4), colors_[0]), 3});
         drop = make(166, bool_(), {drop, make(184, bool_(), {a, f(.5f)})});
       }
       if (alpha_ < 8) {
-        if (!(out_.exported & 1)) { fail("alpha test without a color"); return std::move(out_); }
         const Id a = make(81, float_(), {load(vector_(4), colors_[0]), 3}), r = as_float(start_of(ALPHA_REFERENCE));
         static constexpr unsigned ops[] = {0, 184, 180, 188, 186, 183, 190, 0};
         const Id passes = alpha_ == 0 ? truth(false) : alpha_ == 7 ? truth(true) : make(ops[alpha_], bool_(), {a, r});

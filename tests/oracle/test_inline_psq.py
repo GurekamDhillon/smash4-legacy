@@ -1,4 +1,4 @@
-"""Compare opt-in paired transfers with a separately compiled scalar runtime."""
+"""Compare paired transfers with the generic lanes and independent scalar words."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import os
 from pathlib import Path
@@ -12,6 +12,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(shutil.which("clang++"), "put clang++ on PATH for native transfers")
 class InlinePSQ(unittest.TestCase):
+    def test_default_vs_words(self):
+        self.check_candidate("paired_memory", [])
+
+    def test_default_vs_lanes(self):
+        self.check_candidate("psq_zero", ["-DS4_TEST_GENERIC_LANES"])
+
     def test_differential(self):
         self.check_candidate("inline_psq", ["-DS4_LOCAL_STEP_MATH", "-DS4_LOCAL_INLINE_PSQ"])
 
@@ -29,7 +35,10 @@ class InlinePSQ(unittest.TestCase):
                      "-fno-strict-aliasing", "-I", ROOT / "runtime/ppc"]
             # Never enable either local flag for the reference object.
             runtime = path / "scalar.obj"
-            subprocess.run([*flags, "-c", ROOT / "runtime/ppc/ppc_runtime.cpp",
+            source = ROOT / "runtime/ppc/ppc_runtime.cpp"
+            if "-DS4_TEST_GENERIC_LANES" in definitions:
+                source = Path(__file__).with_name("psq_reference.cpp").resolve()
+            subprocess.run([*flags, "-c", source,
                             "-o", runtime], **opts)
             objects = [runtime]
             if helper:

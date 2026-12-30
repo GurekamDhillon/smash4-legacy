@@ -78,7 +78,7 @@ struct FighterRouting {
 inline std::optional<FighterRouting> bind_fighters(const FighterSeats& seats,
         const FighterOwners& owners, const FighterCallbacks& callbacks,
         const FighterOwners& previous = {}) {
-    if (!valid_owners(seats,owners)) return {};
+    if (!valid_owners(seats,owners) || !valid_owners(seats,previous)) return {};
     FighterRouting bound{};
     for (size_t i=0; i<callbacks.size(); ++i) {
         const auto& cb=callbacks[i];
@@ -92,10 +92,16 @@ inline std::optional<FighterRouting> bind_fighters(const FighterSeats& seats,
     }
     for (size_t i=0; i<owners.size(); ++i) {
         if (bool(owners[i])!=bound.events[i].present) return {};
+        // A full handle names one generation of one actor. A new stock can
+        // replace an actor, but cannot transfer the other seat's live handle
+        // even if that seat disappeared or both stocks changed together.
+        if (!owners[i]) continue;
+        for (size_t j=0; j<previous.size(); ++j)
+            if (j!=i && previous[j] && previous[j]->handle==owners[i]->handle) return {};
         // A confirmed gap already cleared the adapter. A direct replacement
         // must explicitly reset the seat before it can inherit buffered input,
         // launch or hitlag state. Never infer a stock loss from a handle alone.
-        if (previous[i] && owners[i] && previous[i]!=owners[i] && !bound.events[i].new_stock)
+        if (previous[i] && previous[i]!=owners[i] && !bound.events[i].new_stock)
             return {};
     }
     return bound;

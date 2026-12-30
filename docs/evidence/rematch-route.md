@@ -1,0 +1,55 @@
+# Two seats through results and back to play
+
+This is a partial title observation on Windows x64, using the vanilla
+profile, a scripted GamePad on P1 and Pro on P2, sparse CPU drawing and a
+zero-time start. It checks two distinct transitions. The menu route returns
+from results to the fighter screen. The subsequent launch takes the same
+two players into a fresh match with a reset timer and damage on a new stage.
+
+## Capture review
+
+| Frame | GamePad observation |
+| --- | --- |
+| 1510 | Main menu with Smash highlighted |
+| 1900, 2310 | Two fighter cursors, two player panels and a two-minute time rule |
+| 2495, 2518 | Normal stage grid with Random displayed |
+| 2940, 3880 | Luigi on P1 and Meta Knight on P2 on 75 m, clock moves from 1:59.38 to 1:50.85 |
+| 11800 | Results with the two scores +8 and -8 |
+| 12600 | Ready to Fight with the same players back on the fighter screen |
+| 12980 | The stage grid appears again with Normal and Random visible |
+| 13490, 13763 | Both seats back in play on a different stage, both at zero damage at 13490, clock moves from 1:58.33 to 1:53.78 |
+
+The script presses A on P1 at 11840, then on both seats at 12180, 12300,
+12420, 12540, 12660 and 12780, releasing after ten ticks each time.
+P1 presses Plus at 12900. Both sticks move at 12990 before A at 13015.
+The last sampled stage screen predates that movement. It cannot prove the
+final selection or the randomizer. Bright areas in the CPU images are
+outside this navigation review.
+
+## Recheck
+
+- Captured host revision `412d11c925f0b3cd6f8f4b5adc0139276fc28915`,
+  Clang Release with return checks, 13764 frames. The host trace retains
+  only 13750 through 13763 and reports zero missing system functions.
+- Input from `tools/card_check.py` via `timed_inputs(rematch=True)`.
+  The archived file has SHA-256
+  `9026d4183c89ff78d9745e32cbd8ae987a12ed6520b34ea4fd7b1797263e7bf8`.
+  Only the 621 records through 13763 are in scope.
+- Checkpoints in order are 1510, 1900, 2310, 2495, 2518, 2940, 3006,
+  3880, 4900, 6340, 8800, 10200, 10580, 10850, 11150, 11480, 11800,
+  12600, 12880, 12980, 13490, 13650 and 13763. Each three-frame window
+  ending on a checkpoint reports a swap and fresh TV and GamePad output
+  on all three rows. Each screen has 23 distinct BMPs. Hash each file
+  with SHA-256, concatenate the binary digests in checkpoint order for
+  GamePad then TV, and hash the result with SHA-256 to obtain
+  `c6c99aab3bc5b8865cefb5b070bf6c53cc71c15a8d000cc3c347a5ef33ecc3fd`.
+- A separate [two-process run](../../tests/gfx/repeat-match-91ee5f1.md)
+  checks reproducibility on another revision. Keep the two runs separate.
+
+## Still open
+
+The observations do not exercise the Legacy menu changes, physical devices,
+rule editing, full back-out to title, direct rematch shortcut, randomizer,
+rotation, results skip or replay retention through a disconnect and rejoin.
+The [host tests](../../tests/host/menu_bridge.cpp) cover simulated behavior.
+Neither check is ready for final sign-off.

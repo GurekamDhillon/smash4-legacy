@@ -417,6 +417,30 @@ Hash comparisons, the wrong-input run and the straight reference stay
 outside the timed interval. Repeated pairs reuse one capture and reference
 at that frame and do not count as additional independent confirmations.
 
+### Default paired memory path on Windows x64
+
+The runtime handles unquantized two-word RAM transfers directly. Other
+accesses use the lane loop. Run `tests/oracle/test_inline_psq.py -v` with
+Clang on PATH to compare against the loop and independent scalar reads
+and writes before timing. The fast path retains both dirty-page marks.
+
+For a local comparison, link the same `tests/oracle/paired_memory.cpp`
+object separately against the runtime from 9285d82 (A) and the new
+runtime (B). Use Clang C++20 with `-O3 -march=x86-64-v3 -ffp-contract=off
+-fno-strict-aliasing` and no local math switches. Run each binary with
+`--bench` in A B B A order. These are the individual run medians in
+nanoseconds per operation on a busy machine.
+
+| Loads / stores | A | B | B | A |
+| --- | ---: | ---: | ---: | ---: |
+| 10 / 1 | 9.042 | 5.386 | 4.649 | 8.704 |
+| 3 / 2 | 9.585 | 8.629 | 5.321 | 11.783 |
+| 8 / 8 | 12.973 | 6.387 | 6.168 | 12.490 |
+
+This exercises synthetic RAM only. Rebuild the full host, compare matching
+state and draw digests, then time seven-step corrections in a real match
+before making any claim about rollback cost.
+
 ### Four-argument paired transfers on Windows x64
 
 Use a separate optimized build with `-DS4_LOCAL_PSQ_ZERO=ON` and all

@@ -34,11 +34,7 @@ static float scale(uint32_t s, bool store) {   // 6-bit signed exponent
   return std::bit_cast<float>(uint32_t(127 + (store ? e : -e)) << 23);
 }
 
-#ifdef S4_LOCAL_STEP_MATH
 [[gnu::noinline]] static void load_lanes(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint32_t i) {
-#else
-void psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint32_t i) {
-#endif
   const uint32_t q = c.gqr[i], type = (q >> 16) & 7;
   double v[2] = {1.0, 1.0};
   const int count = w ? 1 : 2;
@@ -62,17 +58,23 @@ void psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint
   c.f[rd].ps0 = v[0]; c.f[rd].ps1 = v[1];
 }
 
-#ifdef S4_LOCAL_STEP_MATH
-// Transfer both big-endian lanes together only in contiguous main RAM.
-// Keep scalar access order for mapped regions and faults on lane two.
+// Keep the common unquantized pair out of the variable-width loops.
+// Both words must fit in RAM. Leave mapped accesses and faults to the
+// lane path, which commits a destination only after both reads succeed.
 void psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint32_t i) {
   if (((c.gqr[i] >> 16) & 7) || w || ea > RAM_SIZE - 8)
     return load_lanes(c, m, ea, rd, w, i);
+#ifdef S4_LOCAL_STEP_MATH
   const uint64_t pair = ld64(c, m, ea);
   c.f[rd].ps0 = from_single(uint32_t(pair >> 32));
   c.f[rd].ps1 = from_single(uint32_t(pair));
-}
+#else
+  const double a = from_single(ld32(c, m, ea));
+  const double b = from_single(ld32(c, m, ea + 4));
+  c.f[rd].ps0 = a;
+  c.f[rd].ps1 = b;
 #endif
+}
 
 template <typename T> static uint32_t quantize(double v, float k) {
   constexpr float lo = (float)std::numeric_limits<T>::min(), hi = (float)std::numeric_limits<T>::max();
@@ -81,11 +83,7 @@ template <typename T> static uint32_t quantize(double v, float k) {
   return (uint32_t)(T)(x < lo ? lo : x > hi ? hi : x);
 }
 
-#ifdef S4_LOCAL_STEP_MATH
 [[gnu::noinline]] static void store_lanes(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uint32_t i) {
-#else
-void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uint32_t i) {
-#endif
   const uint32_t q = c.gqr[i], type = q & 7;
   const double v[2] = {c.f[rs].ps0, c.f[rs].ps1};
   const int count = w ? 1 : 2;
@@ -102,12 +100,18 @@ void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uin
   }
 }
 
-#ifdef S4_LOCAL_STEP_MATH
 void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uint32_t i) {
   if ((c.gqr[i] & 7) || w || ea > RAM_SIZE - 8)
     return store_lanes(c, m, ea, rs, w, i);
+#ifdef S4_LOCAL_STEP_MATH
   const uint64_t hi = to_single(c.f[rs].ps0, true);
   st64(c, m, ea, (hi << 32) | to_single(c.f[rs].ps1, true));
-}
+#else
+  // Snapshot both lanes first. Keep both dirty marks even for an
+  // unaligned pair spanning two checkpoint pages.
+  const auto a = c.f[rs].ps0, b = c.f[rs].ps1;
+  st32(c, m, ea, to_single(a, true));
+  st32(c, m, ea + 4, to_single(b, true));
 #endif
+}
 }  // namespace ppc

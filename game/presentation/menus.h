@@ -85,6 +85,9 @@ class Menus {
         return Go::Stay;
     }
     Go title(uint32_t pressed) { return pressed == MENU_CONFIRM || pressed == MENU_RANDOM ? to(Place::Main) : Go::Stay; }
+    bool bind_players() {
+        return settings.bind_players({outfits.view(0).tag, outfits.view(1).tag});
+    }
     Go main_menu(uint32_t pressed) {
         switch (pressed) {
         case MENU_UP:
@@ -95,7 +98,7 @@ class Menus {
         case MENU_CONFIRM: break;
         default: return Go::Stay;
         }
-        if (entry == MainEntry::Options) return to(Place::Options);
+        if (entry == MainEntry::Options) return bind_players() ? to(Place::Options) : Go::Stay;
         if (entry == MainEntry::Replays) {
             recordings.refresh();
             return to(Place::Replays);
@@ -123,7 +126,9 @@ class Menus {
         const auto event = stages.tick(input);
         if (event == Event::Back) return to(Place::Fighters);
         if (event != Event::Confirm) return event == Event::None ? Go::Stay : Go::Moved;
-        if (!friendlies.open(stages.offered(), stages.pick(), setup.friendlies, setup.seed, setup.competitive))
+        // A fresh launch adopts the latest tags. Results rematches keep
+        // the settings that accompanied the original fighter picks.
+        if (!bind_players() || !friendlies.open(stages.offered(), stages.pick(), setup.friendlies, setup.seed, setup.competitive))
             return to(Place::Fighters);
         launched = {{outfits.view(0), outfits.view(1)}, stages.pick()};
         return play();

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Standalone, synthetic transfer diagnostics. No title files needed.
 #include "local_psq_zero.h"
-#ifndef psq_load
+#if defined(S4_TEST_GENERIC_LANES)
+namespace ppc {
+decltype(psq_load) reference_load;
+decltype(psq_store) reference_store;
+}
+#elif !defined(psq_load)
 #error Test must use the generated-unit dispatch
 #endif
 #include <array>
@@ -72,10 +77,18 @@ Outcome run(bool candidate, bool write, uint32_t ea, uint32_t q, uint32_t x, uin
     try {
         if (write) {
             if (candidate) ppc::psq_store(c,m,ea,reg,W,I);
+#ifdef S4_TEST_GENERIC_LANES
+            else ppc::reference_store(c,m,ea,reg,W,I);
+#else
             else (ppc::psq_store)(c,m,ea,reg,W,I);
+#endif
         } else {
             if (candidate) ppc::psq_load(c,m,ea,reg,W,I);
+#ifdef S4_TEST_GENERIC_LANES
+            else ppc::reference_load(c,m,ea,reg,W,I);
+#else
             else (ppc::psq_load)(c,m,ea,reg,W,I);
+#endif
         }
     } catch (uint32_t v) { out.failed = true; out.code = v; }
     out.mapped = bank;
