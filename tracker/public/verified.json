@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T22:33:08.558Z",
+  "updated": "2026-12-30T23:25:13.353Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1029,11 +1029,11 @@
     },
     "te-friendlies": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
-      "proof": "tests/host/menu_bridge.cpp",
-      "milestone": "integration",
-      "note": "The simulated host refused a rematch after controller loss, resumed on reconnect and retained the selected stage alternate. Rotation and results flow passed menu checks. A live game still needs to complete the sequence."
+      "at": "2026-12-30T23:25:13.353Z",
+      "note": "Vanilla title reselection carried both players into a fresh match on a different stage, with reset damage and an advancing clock. Random appeared before the stick moved. Final selection, direct Legacy rematch, rotation, results skip and replay retention through rejoin remain unverified.",
+      "proof": "docs/evidence/rematch-route.md",
+      "revision": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "milestone": "partial"
     },
     "te-training": {
       "state": "active",
@@ -1052,12 +1052,12 @@
       "note": "300 frames matched across Windows processes with atomic file creation, retry, conflict and damage checks. Confirmed pads matched after network rewinds. Live gameplay playback remains open."
     },
     "menu-navigation": {
-      "at": "2026-12-30T03:09:13.277Z",
-      "note": "After fixing the test path, all 13 presentation programs passed with 26,410 checks in the 12 counted suites. Dump, roster and inventory tests passed 14, 15 and 7 cases. Physical P2 reconnect and in-game portrait matching remain open.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "a34c5907a76a8aa73fb55311e9a81bc77bb9596d",
-      "proof": "tests/presentation/windows-review.md"
+      "at": "2026-12-30T23:25:13.353Z",
+      "note": "On the archived vanilla title, two scripted pads navigated fighters and stages, reached results and returned to Ready to Fight. Audited 621 in-range input rows and 46 screen files. Physical pads, rules editing, Legacy menus and full back-out remain open.",
+      "proof": "docs/evidence/rematch-route.md",
+      "revision": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "milestone": "partial"
     },
     "portrait-art": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -6801,6 +6801,54 @@
       "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
       "name": "Hero · Checked menu focus and layers from both controller slots",
       "note": "1,460 new host checks drove simulated inputs from both controller slots through the title and main menu. Cursor, button bounds, selected hints, competition restrictions, conflicting input and return were checked against the presentation draw list. Original and revised Cemu captures still needed."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Reduced paired RAM transfer cost",
+      "note": "The default two-word path beat the baseline in three isolated workloads in both run orders. 4608 scalar comparisons and 4752 lane comparisons passed. Full host timing and determinism are still open."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Stopped stale fighter ownership crossing seats",
+      "note": "Both seat assignments and rematches passed for 3364 ordered pairs in checkpoint simulation. Live per-fighter transitions remain open."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "vulkan-output",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Retained alpha for native coverage",
+      "note": "Eleven shader checks exercised disabled, fixed and native modes, including masked color output. Fresh GPU captures are required."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "fighter-select",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Fixed profile changes across seats",
+      "note": "Controls, input buffer and manual L-cancel settings now follow a player tag. Tested guests, rematch, reserved names and failed saves with simulated devices and storage. Physical retest is open."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "menu-navigation",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Checked both seats through results and back to selection",
+      "note": "On the archived vanilla title, two scripted pads navigated fighters and stages, reached results and returned to Ready to Fight. Audited 621 in-range input rows and 46 screen files. Physical pads, rules editing, Legacy menus and full back-out remain open."
+    },
+    {
+      "at": "2026-12-30T23:25:13.353Z",
+      "id": "te-friendlies",
+      "author": "Hero",
+      "source": "f70f3f205768a4100392229eb8c024a771aa6c85",
+      "name": "Hero · Verified the same seats start the next match",
+      "note": "Vanilla title reselection carried both players into a fresh match on a different stage, with reset damage and an advancing clock. Random appeared before the stick moved. Final selection, direct Legacy rematch, rotation, results skip and replay retention through rejoin remain unverified."
     }
   ]
 }
