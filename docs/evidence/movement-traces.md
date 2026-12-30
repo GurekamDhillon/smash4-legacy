@@ -42,6 +42,25 @@ The candidate's straight trace SHA-256 was `b46c64a4aefcbba580d4c36b04e7e4ba9395
 
 A separate correction diagnostic used starts 3132, 3139, 3142, 3147, 3210 and 3288. It changed predictions on each seat five times at each start. All 60 trials responded, then matched all 480 corrected checkpoints against both traces. Under concurrent system load, restore plus seven simulation steps took 146.05 ms at the median and 309.36 ms at p95. The first 12 ms overrun came during restore once and during the first simulation step 59 times. The timing log SHA-256 was `2d7521f658f90442d3f2112320722f711d8508d102b7302b32bb2cca2abdf196`. This is a local diagnostic with hashing and checkpoint costs reported separately. The timing target remains open.
 
+## In-process routing follow-up
+
+The private observer linked the production owner lookup and callback router from `3638ea9` to the instrumented title host at `2611fb9`. At each restored point and after each tick it constructed two observations from the active receivers. It reversed their order on the repeat. This exercises live reads and routing separately from the full match adapter.
+
+All 640 routing calls assigned the 1,280 samples to the correct seat. Reconstructed horizontal speeds matched the offline calculation bit for bit, including 84 nonzero observations. Mutating one handle at a time in the observer rejected all 1,280 stale records. Removing the extra output reproduced the fourth capture byte for byte. The fifth capture SHA-256 is `bce7534385d3e44510808aceb56f5b962ef6a633706653e647ef8f2bace30017`.
+
+All four B startup exceptions rose on the following tick by 0.92 units. The component sum matched displacement on all 22 subsequent ticks available across those branches. This evidence supports checking the timing of the first position update before changing movement.
+
+## Sequential correction repeats
+
+With only one diagnostic game instance at a time, both the default and experimental indexed heap passes recovered all 480 points apiece. All 120 trials missed 12 ms. Median times in milliseconds follow. The machine was busy and the option order was fixed. These observations do not establish the effect of indexing. Keep it opt-in.
+
+| Heap | Restore | Seven simulation steps | Restore plus steps | Including captures and hashes |
+|---|---:|---:|---:|---:|
+| Default | 2.92 | 82.68 | 86.09 | 123.29 |
+| Indexed | 2.28 | 70.90 | 73.55 | 106.23 |
+
+Each median uses the individual trial totals. Log SHA-256 values in table order are `f2bffc77ee1ab159f9cbadd32e40d43e9f2c08ed1c6c27c2156de57bfc1b9b66` and `7b26086aafb2437745f44fc7f11d6d144c066e59d014095bc6a28744b09666fd`.
+
 ## Remaining acceptance work
 
 Extend the position samples through landing and recovery. Verify velocity against the game and compare it alongside applied controls and actions across the roster with matching stage, facing and damage. Verify actual Legacy writes and stock changes on the integrated build, compare to the gameplay reference and confirm the results independently. A motion change does not establish hit detection, movement parity or correction time.
