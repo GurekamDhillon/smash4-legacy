@@ -87,9 +87,9 @@ struct FighterEvents {
     std::optional<platform::Window> platform_drop{};
     defense_input::Event defense{};
     evade::Snapshot escape{};
-    // Resolved ordinary airborne cardinal launches only. At release supply
-    // the existing unsteered velocity AND its resolved source (no angle
-    // inference). On each following airborne tick, including hitlag, supply
+    // Ordinary airborne launches only. Supply the pre-DI velocity and
+    // resolved source. Only Directional accepts steering. On each
+    // following airborne tick, including hitlag, supply
     // continue_launch instead. Omit on ground, loss of ownership or exit.
     struct AirRelease { float knockback; AirLaunch::Axis axis; };
     std::optional<AirRelease> air_release{};
@@ -176,11 +176,12 @@ class RuntimeAdapter {
                 slot != evade::Window::None || e.guard.tick != shield::Tick::None ||
                 (e.shield_meter && e.shield_meter->tick != shield::MeterTick::Recover)) return false;
             if (e.air_release) {
-                if (e.continue_launch || e.damage != DamageTick::Release || e.can_steer || e.hitlag)
+                if (e.continue_launch || e.damage != DamageTick::Release || e.hitlag)
                     return false;
                 const auto& r = *e.air_release;
-                const auto start = AirLaunch::start(Profile::Legacy, setup.rules, r.knockback, r.axis);
-                if (!start || start->velocity() != e.velocity) return false;
+                if ((e.can_steer && r.axis != AirLaunch::Axis::Directional) ||
+                    !AirLaunch::from_release(Profile::Legacy, setup.rules, r.knockback, r.axis, e.velocity))
+                    return false;
             } else if (e.damage != DamageTick::None) return false;
         }
         if (slot != evade::Window::None) {
@@ -341,7 +342,8 @@ class RuntimeAdapter {
         auto& airborne = state.launches[i];
         if (e.air_release && out.launch) {
             const auto& r = *e.air_release;
-            airborne = AirLaunch::start(Profile::Legacy, setup.rules, r.knockback, r.axis);
+            airborne = AirLaunch::from_release(Profile::Legacy, setup.rules, r.knockback, r.axis,
+                                               e.velocity, out.launch);
         } else if (e.continue_launch && airborne) {
             airborne->tick(e.hitlag);
             out.decayed_launch = airborne->velocity();
