@@ -29,6 +29,7 @@ TREES = {"game", "host", "launcher", "net", "recomp", "runtime", "sourceport",
          "tests", "third_party", "tools", "docs"}
 SUFFIXES = {".py", ".md", ".cpp", ".h", ".c", ".S", ".bat", ".sh", ".ps1"}
 SPECIAL = {"docs/mechanics.tsv", "runtime/ppc/ppc_estimates.inc",
+           "tests/gfx/uhd630-psq.cmake",
            "tests/oracle/PowerPC.h.in", "tests/program/link.ld",
            "tests/oracle/LICENSE-smash4pc.txt", "tests/session/CMakeLists.txt",
            "tests/windows/CMakeLists.txt", "third_party/vulkan/LICENSE.txt",
