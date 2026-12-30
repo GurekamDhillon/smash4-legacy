@@ -119,6 +119,21 @@ class CemuParity(unittest.TestCase):
         self.assertEqual((width, height), (parity.WIDE * 4, parity.HIGH * 12))
         self.assertEqual(self.run_main(ours, cemu, "--out", out, "--at-least", ".9")[0], 1)
 
+    def test_required_pairs_missing_from_both_folders(self):
+        ours, cemu, out = self.at / "ours", self.at / "cemu", self.at / "out"
+        ours.mkdir(), cemu.mkdir()
+        args = (ours, cemu, "--strict-frames", "--at-least", "1", "--out", out, "--require-both", "42", "43")
+        picture = scene(160, 90)
+        for screen in ("42-tv", "42-gamepad", "43-tv", "43-gamepad"):
+            (ours / (screen + ".bmp")).write_bytes(bmp(picture))
+            (cemu / (screen + ".png")).write_bytes(png(picture))
+            if screen == "42-tv":
+                code, text = self.run_main(*args)
+                self.assertEqual(code, 2)
+                self.assertIn("42-gamepad, 43-tv, 43-gamepad", text)
+                self.assertFalse(out.exists())
+        self.assertEqual(self.run_main(*args)[0], 0)
+
     def test_strict_pairing_both_directions_and_duplicate_names(self):
         ours, cemu, out = self.at / "ours", self.at / "cemu", self.at / "out"
         ours.mkdir(), cemu.mkdir()

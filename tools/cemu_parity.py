@@ -2,7 +2,7 @@
 
   python tools/cemu_parity.py private/card-check-.../pictures private/cemu
   python tools/cemu_parity.py private/card-check-.../pictures/2940-tv.bmp private/cemu/2940-tv.png
-  python tools/cemu_parity.py private/native private/cemu --strict-frames --at-least .95
+  python tools/cemu_parity.py private/native private/cemu --strict-frames --at-least .95 --require-both 13349 13351
 
 The second folder has screenshots under the same names, for example 2940-tv.png. PNG and BMP both work, in any size.
 Take them with Cemu's own screenshot function, so that there is no window around them. Both must show the same scene:
@@ -11,7 +11,8 @@ the same stage, fighters and camera. Small movements do not matter much, because
 A picture with both sides and their difference goes to private/parity. All of these pictures come from the game: they stay
 private. The numbers are a hint about where to look. They cannot prove that a picture is right.
 Strict mode requires a positive comparison threshold, matching frame and screen names, separate files and visible detail.
-It checks the supplied set. Verify the expected frame list, capture origins and game state independently.
+Use --require-both to check for missing TV and GamePad captures even when both folders omit the same image.
+Additional pairs are also compared. Verify capture origins and game state independently.
 SPDX-License-Identifier: GPL-3.0-or-later"""
 import argparse
 from pathlib import Path
@@ -246,17 +247,30 @@ def main(argv=None):
     parser.add_argument("cemu", type=Path)
     parser.add_argument("--out", type=Path, default=ROOT / "private/parity")
     parser.add_argument("--strict-frames", action="store_true", help="require complete, distinct, non-flat frame pairs")
+    parser.add_argument("--require-both", type=int, nargs="+", metavar="FRAME",
+                        help="require TV and GamePad pairs for each listed frame in strict mode")
     parser.add_argument("--at-least", type=float, default=0, metavar="SHARE", help="fail when fewer parts than this look the same, 0 to 1")
     args = parser.parse_args(argv)
     if not 0 <= args.at_least <= 1:
         parser.error("--at-least must be between 0 and 1")
     if args.strict_frames and not args.at_least:
         parser.error("--strict-frames requires a positive --at-least threshold")
+    if args.require_both:
+        if not args.strict_frames:
+            parser.error("--require-both requires --strict-frames")
+        if min(args.require_both) < 0 or len(set(args.require_both)) != len(args.require_both):
+            parser.error("--require-both needs distinct nonnegative frame numbers")
     out = args.out.resolve()
     if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT / "private"):
         parser.error("these pictures come from the game: --out has to be in private/")
     try:
         both, alone = pairs(args.ours, args.cemu, args.strict_frames)
+        if args.require_both:
+            present = {name for name, _, _ in both}
+            missing = [f"{frame}-{screen}" for frame in args.require_both for screen in ("tv", "gamepad")
+                       if f"{frame}-{screen}" not in present]
+            if missing:
+                raise Unreadable("missing required pairs: " + ", ".join(missing))
         if not both:
             raise Unreadable("no two pictures have the same name")
         if any(out in (a.resolve().parent, b.resolve().parent) for _, a, b in both):
