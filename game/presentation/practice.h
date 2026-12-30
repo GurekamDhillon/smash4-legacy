@@ -31,6 +31,9 @@ private:
     PracticeHost* host = nullptr;
     std::array<int, ROWS> values{};
     std::array<uint32_t, PORTS> before{};      // Start and Z of the last frame
+    std::array<os::PadKind, PORTS> previous_kind{};
+    std::array<uint32_t, PORTS> blocked{};
+    bool sampled = false;
     int row = 0, slow = 0;
     bool stopped = false, guard_z = false, altered = false;
 
@@ -77,12 +80,22 @@ public:
         if (!training) return Step::Closed;
         bool start = false, z = false, held = false;
         for (int i = 0; i < PORTS; ++i) {
-            const uint32_t now = pads.player[i].buttons & (os::PAD_PLUS | os::PAD_ZR), fresh = now & ~before[i];
+            auto& pad = pads.player[i];
+            if (pad.kind == os::PadKind::None || pad.kind > os::PadKind::GameCube) pad = {};
+            // A replacement may arrive holding Start or Z. Ignore each until
+            // released, including the slow-step repeat while frozen.
+            if (sampled && pad.kind != previous_kind[i])
+                blocked[i] = pad.buttons & (os::PAD_PLUS | os::PAD_ZR);
+            previous_kind[i] = pad.kind;
+            blocked[i] &= pad.buttons;
+            pad.buttons &= ~blocked[i];
+            const uint32_t now = pad.buttons & (os::PAD_PLUS | os::PAD_ZR), fresh = now & ~before[i];
             start |= bool(fresh & os::PAD_PLUS);
             z |= bool(fresh & os::PAD_ZR);
             held |= bool(now & os::PAD_ZR);
             before[i] = now;
         }
+        sampled = true;
         if (start) {
             stopped = !stopped;
             guard_z = true;
@@ -109,6 +122,10 @@ public:
             return result;
         }
         values[SHIELD] = values[SHIELD + 1] = 0;
+        if (result == Loaded::Failed) return result;
+        // Slots cannot contain manual damage overrides. Clear only the
+        // control values, without writing over the restored fighter state.
+        values[0] = values[1] = 0;
         altered = false;
         reread();
         return result;
