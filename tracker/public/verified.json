@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T19:38:23.940Z",
+  "updated": "2026-12-30T19:43:21.769Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -888,13 +888,13 @@
     },
     "repeat-match": {
       "state": "pass",
-      "at": "2026-12-30T16:55:26.000Z",
       "kind": "match",
       "environment": "target",
-      "proof": "tests/gfx/repeat-match-review.md",
-      "revision": "2f9f741224b601c997fa60d07b0ae357e776b9e0",
-      "baseRevision": "21123ad524d4167e92ee271fe0778b8b530125eb",
-      "review": "Hero reviewed Seimy’s strict replay report. The two processes matched executable fingerprints, script IDs, title, empty saves, start tick, input ports and all consecutive state rows. The evidence commit records a local diagnostic build based on 21123ad, before d44514b.",
+      "at": "2026-12-30T19:41:20.000Z",
+      "revision": "91ee5f162e721ce5e8ab6ef6574cc043580a3f0a",
+      "proof": "tests/gfx/repeat-match-91ee5f1.md",
+      "proofRevision": "8de4a4fa5c1b51bf12d0aa9840b3be4d89ac0694",
+      "review": "Hero reviewed the strict audit report in 8de4a4f. Two separate Windows processes on 91ee5f1 matched executable fingerprints, 643 script records, full US title and update, empty saves, start tick, both input ports and 14,601 consecutive state rows through results and rematch. No missing system functions.",
       "metrics": {
         "playable": true,
         "inputs": 2,
@@ -902,9 +902,9 @@
         "pictures": 14320,
         "runs": 2,
         "differences": 0,
-        "sampledPairs": 32
+        "sampledPairs": 34
       },
-      "note": "Two independent Windows processes matched all 14,601 state records from 0 through 14600, including drawing and sound, plus 32 sampled RGB pairs. Each requested 14,320 pictures. Sparse graphics at one-third scale with fixed coverage. Earlier default coverage differed on 8 of 32 image pairs. No full pixel scan or display timing claim."
+      "note": "Two independent processes matched every state row from 0 through 14600 and all 34 sampled RGB pairs, including 13430. Both requested 14,320 pictures and issued all 14,953 recorded draws. Native size, sparse drawing, fixed coverage. Earlier default coverage differed on 8 of 32 images. Display timing and Cemu parity remain separate."
     },
     "rewind-match": {
       "at": "2026-12-29T15:15:54.059Z",
@@ -6535,6 +6535,14 @@
       "source": "030e92ca936df5a910ae2d17613644a1665b4a85",
       "name": "Hero · Observed two fighters through frame 3261",
       "note": "A sealed diagnostic based on 2611fb9 matched the 129 control ticks and repeated 40 seven-tick branches three times each. All 640 owner rows aligned. 30 of 32 input contrasts changed endpoints. Two P2 A presses wrote the same state. Strict ownership and live correction timing are still open."
+    },
+    {
+      "id": "repeat-match",
+      "at": "2026-12-30T19:41:20.000Z",
+      "author": "Seimy",
+      "source": "8de4a4fa5c1b51bf12d0aa9840b3be4d89ac0694",
+      "name": "Seimy · Repeated the full match at native size on 91ee5f1",
+      "note": "Two independent processes matched every state row from 0 through 14600 and all 34 sampled RGB pairs, including 13430. Both requested 14,320 pictures and issued all 14,953 recorded draws. Native size, sparse drawing, fixed coverage. Earlier default coverage differed on 8 of 32 images. Display timing and Cemu parity remain separate."
     }
   ]
 }
