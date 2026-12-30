@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T11:00:42.969Z",
+  "updated": "2026-12-30T11:04:16.450Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2414,11 +2414,11 @@
     },
     "platform-regression": {
       "state": "active",
-      "at": "2026-12-29T04:41:05.439Z",
-      "revision": "519e341adaf4444655052419c11e535da763ff2a",
+      "at": "2026-12-30T11:04:16.450Z",
+      "note": "Windows and Linux x86-64 ran the same synthetic guest at 940ce9c with Clang 23 and 20. Eight fresh runs covered neutral and exchanged inputs. All 1,200 repeat comparisons and 600 cross-system frames agreed. Full private regressions, real title runs and the other platforms remain open.",
       "proof": "tests/release/platform_fixture.py",
-      "note": "Four independent Windows x64 synthetic runs on build 3a3f3a8, two per input. All 600 frame pairs matched. The comparator rejected a stale revision, truncation and an audio difference at frame 291. No cross-host or real-match credit.",
-      "milestone": "fixture"
+      "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "milestone": "integration"
     },
     "clean-install": {
       "state": "active",
@@ -2462,11 +2462,11 @@
     },
     "linux": {
       "state": "active",
-      "at": "2026-12-30T11:00:42.969Z",
-      "note": "Fixed the POSIX sync naming collision and linked the native Linux x86-64 headless target with Clang 20 under WSL against the synthetic guest. Both header orders compiled. No Linux hardware, render, controller, sound, match or online approval.",
-      "proof": "runtime/sched/sync.h",
+      "at": "2026-12-30T11:04:16.450Z",
+      "note": "Linux x86-64 under WSL built and ran the corrected host. All 43 Linux and 46 Windows scheduler checks passed after the fix. Four 300-frame synthetic Linux runs matched in pairs. Native Linux hardware, controllers, graphics, audio and local and network matches remain open.",
+      "proof": "tests/release/platform_fixture.py",
       "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
-      "milestone": "code"
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -6293,6 +6293,22 @@
       "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
       "name": "Hero · Fix the Linux headless build",
       "note": "Fixed the POSIX sync naming collision and linked the native Linux x86-64 headless target with Clang 20 under WSL against the synthetic guest. Both header orders compiled. No Linux hardware, render, controller, sound, match or online approval."
+    },
+    {
+      "at": "2026-12-30T11:04:16.450Z",
+      "id": "linux",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Run the Linux host and repeat the Windows restore tests",
+      "note": "Linux x86-64 under WSL built and ran the corrected host. All 43 Linux and 46 Windows scheduler checks passed after the fix. Four 300-frame synthetic Linux runs matched in pairs. Native Linux hardware, controllers, graphics, audio and local and network matches remain open."
+    },
+    {
+      "at": "2026-12-30T11:04:16.450Z",
+      "id": "platform-regression",
+      "author": "Hero",
+      "source": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
+      "name": "Hero · Compare Windows and Linux frames using the same source",
+      "note": "Windows and Linux x86-64 ran the same synthetic guest at 940ce9c with Clang 23 and 20. Eight fresh runs covered neutral and exchanged inputs. All 1,200 repeat comparisons and 600 cross-system frames agreed. Full private regressions, real title runs and the other platforms remain open."
     }
   ]
 }
