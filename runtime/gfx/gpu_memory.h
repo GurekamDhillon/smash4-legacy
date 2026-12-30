@@ -157,13 +157,18 @@ public:
   template <typename F> bool complete(uint32_t at, uint32_t count, F send) {
     if (!ownable(at, count)) return false;
     const uint32_t first = at >> 12, last = (at + count - 1) >> 12;
-    for (uint32_t n = first; const auto* p = pages_.next(n, last); ++n) if (p->card && !intact(n, *p) && !settle_pieces(n << 12, 4096, true)) return false;
     std::vector<std::pair<uint32_t, uint32_t>> missing;                  // stretches that the card does not have
     auto lacks = [&](uint32_t from, uint32_t n) { if (missing.empty() || missing.back().second != from) missing.push_back({from, from + n}); else missing.back().second += n; };
     for (uint32_t page = first; page <= last; ++page) {
       const auto* p = pages_.at(page);
+      // Settle writes on this page before testing its ownership mask. A
+      // resident page needs neither a second lookup nor 16 piece checks.
+      if (p && p->card && !intact(page, *p) && !settle_pieces(page << 12, 4096, true)) return false;
+      if (p && p->card == 0xFFFF) continue;
       const uint16_t wanted = pieces(page, at, count), there = p ? p->card : uint16_t(0);
-      if (const uint16_t gone = wanted & uint16_t(~there); gone == 0xFFFF) lacks(page << 12, 4096);
+      const uint16_t gone = wanted & uint16_t(~there);
+      if (!gone) continue;
+      if (gone == 0xFFFF) lacks(page << 12, 4096);
       else for (uint32_t i = 0; i < 16; ++i) if (gone >> i & 1) lacks((page << 12) + i * piece, piece);
     }
     for (const auto& [from, until] : missing) {

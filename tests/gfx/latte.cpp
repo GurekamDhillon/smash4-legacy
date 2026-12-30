@@ -106,13 +106,15 @@ int main() {
   check(one(97, 3) == 8 && one(99, 8) == 3 && one(102, 4) == .25f, "EXP, LOG and RECIP");
   check(one(105, 16) == .25f && one(106, 16) == 4, "RECIPSQRT and SQRT are different operations");
   check(one(101, 0) == 0 && one(104, 0) == 0 && one(100, 0) == std::numeric_limits<float>::max(), "reciprocals of zero");
-  check(one(102, 0) == -99, "infinite result is refused");
+  check(one(102, 0) == -99 && std::string(pixel.fault) == "nonfinite ALU result OP2 102", "infinite reciprocal names its opcode");
   auto three = [&](unsigned op, float a, float b, float c) {
     code(0, 2, 8u << 26);
     code(2, last | (1u << 23), (2u << 10) | op << 13);  // inputs r0.x, r0.y, r0.z
     input[0] = {a, b, c, 1};
     return pixel.pixel(input, color) ? color[0] : -99.f;
   };
+  check(three(16, std::numeric_limits<float>::max(), 2, 0) == -99 &&
+        std::string(pixel.fault) == "nonfinite ALU result OP3 16", "overflow names its three-input opcode");
   check(three(17, 2, 3, 1) == 14 && three(18, 2, 3, 1) == 28 && three(19, 2, 3, 1) == 3.5f, "scaled MULADD");
   check(three(24, 0, 5, 7) == 5 && three(24, 1, 5, 7) == 7, "CNDE");
   check(three(25, 0, 5, 7) == 7 && three(26, 0, 5, 7) == 5 && three(26, -1, 5, 7) == 7, "CNDGT and CNDGE");
