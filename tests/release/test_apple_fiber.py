@@ -103,9 +103,9 @@ class SchedulerLayout(unittest.TestCase):
         self.assertIn("host_stack_top(index) - 128", prepare)
         self.assertIn("reinterpret_cast<uint64_t*>(top)", prepare)
         arm = prepare.split("#elif defined(__aarch64__)")[1].split("#endif")[0]
-        # 176 bytes (22 words), x30 at +88 (word 11), zero-initialized FPCR at +160.
+        # The freestanding execution test exercises this shared initializer.
         self.assertEqual("".join(arm.split()),
-                         "s-=22;std::memset(s,0,22*8);s[11]=(uint64_t)(uintptr_t)&thread_main;")
+                         "s=prepare_arm64_stack(s,(uint64_t)(uintptr_t)&thread_main);")
         self.assertIn("host_sp = (uint64_t)(uintptr_t)s;", prepare)
 
 

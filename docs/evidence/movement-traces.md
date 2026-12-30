@@ -61,6 +61,50 @@ With only one diagnostic game instance at a time, both the default and experimen
 
 Each median uses the individual trial totals. Log SHA-256 values in table order are `f2bffc77ee1ab159f9cbadd32e40d43e9f2c08ed1c6c27c2156de57bfc1b9b66` and `7b26086aafb2437745f44fc7f11d6d144c066e59d014095bc6a28744b09666fd`.
 
+## Held jumps and attack startup
+
+These comparisons use the historical host and inputs identified above.
+Repetitions establish consistency and are counted only once. Each branch
+starts from the neutral checkpoint at 3132, 3142, 3210 or 3253. Branch
+ticks below are zero based.
+
+**Full hop.** Hold X or Y on one seat for all seven ticks and leave the
+other seat unchanged. For each held-out checkpoint, select an X branch
+from a different checkpoint with at least two ascent samples. Subtract
+its second vertical speed from the first to obtain the speed loss per
+tick. Starting at takeoff, subtract that loss times the tick index from
+the reference launch speed and accumulate the heights in binary32.
+Check speeds within 0.0000005 and heights within 0.00001. Require neutral
+position before takeoff, a kinetic mask change at takeoff and unchanged
+motion on the other seat.
+
+| Fighter | Held presses | Squat ticks | First vertical speed | Early ascent samples matched |
+|---|---:|---:|---:|---:|
+| Luigi | 8 | 5 | 2.5315464 | 16/16 |
+| Meta Knight | 8 | 4 | 2.5982997 | 20/20 |
+
+At 3210 both Meta Knight presses began after two ticks. The test allows
+that delay before squat starts. All four fault controls failed as expected.
+The seven-tick recording ends before the apex. It contains no short-hop
+release, descent or landing. This is a consistency check across observed
+title branches. An independent Legacy comparison remains open.
+
+**Attack timing and special moves.** Compare each A or B branch to the
+neutral motion on both seats, including the motion clock. Resolve the
+animation against the corresponding installed motion table. Across four
+matching captures, each button yielded seven starts on tick zero and one
+on tick two. Each button contributed 54 post-onset animation samples.
+The other seat stayed on its neutral trace. Three rapid-jab startups
+lasted long enough to observe the transition to the loop after five ticks.
+The four Luigi jab traces span the decoded first-jab script interval.
+The eight B branches agree with the recorded neutral-special startup
+labels. A motion label does not prove the fighter was airborne.
+
+These are partial title observations. The capture does not observe active
+hitboxes, charge release, ownership of projectiles, interruption, recovery
+or the first actionable frame. It cannot certify a fighter or a Legacy
+mechanic.
+
 ## Remaining acceptance work
 
 Extend the position samples through landing and recovery. Verify velocity against the game and compare it alongside applied controls and actions across the roster with matching stage, facing and damage. Verify actual Legacy writes and stock changes on the integrated build, compare to the gameplay reference and confirm the results independently. A motion change does not establish hit detection, movement parity or correction time.

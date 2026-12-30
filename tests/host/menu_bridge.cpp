@@ -2,6 +2,8 @@
 // The actual host port allocator, menus, option mapper and wire serializer.
 // Only device reports, content IDs and storage are synthetic.
 #include "../../host/menu_bridge.h"
+#include "../../game/presentation/screens.h"
+#include <cmath>
 #include "../../host/controller_input.h"
 #include "../../host/driver_pad.h"
 #include "../../runtime/driver/play_pads.h"
@@ -91,6 +93,74 @@ struct Host {
     }
     std::optional<SessionDescriptor> launch() { return versus(menus, event, raw, ids, base); }
 };
+
+// Drive the shared screen from the physical slot allocator, through the host
+// preview, and into the presentation draw list. No title artwork is needed.
+void main_screen() {
+    struct Mode { MainEntry entry; const char* layer; const char* hint; };
+    constexpr Mode modes[] = {
+        {MainEntry::Versus, "main-menu/smash-button-plain", "Smash: "},
+        {MainEntry::Practice, "main-menu/practice-button", "Practice: "},
+        {MainEntry::Options, "main-menu/options-button", "Options: "},
+        {MainEntry::Replays, "main-menu/replays-button", "Replays: "},
+    };
+    for (bool tournament : {false, true}) for (int device : {0, 1}) {
+        Host h;
+        h.setup.competitive = tournament;
+        h.open();
+        auto press = [&](uint32_t key) { h.tap(device ? 0 : key, device ? key : 0); };
+        auto verify_screen = [&](int selected) {
+            CHECK(h.renderer.last && h.renderer.last->place == Place::Main);
+            CHECK(h.renderer.last->entry == modes[selected].entry);
+            CHECK(!h.launch());
+            const auto sprites = other_screen(*h.renderer.last, {});
+            const Sprite *cursor = nullptr, *button = nullptr;
+            int seen[4]{}, hints = 0;
+            for (const auto& s : sprites) {
+                CHECK(s.x >= 0 && s.y >= 0 && s.w > 0 && s.h > 0);
+                CHECK(s.x+s.w <= 1456.5f && s.y+s.h <= 819.5f);
+                if (s.kind == Sprite::Text) {
+                    for (int i=0; i<4; ++i) if (s.id.starts_with(modes[i].hint)) {
+                        CHECK(i == selected);
+                        ++hints;
+                    }
+                }
+                if (s.kind != Sprite::Layer) continue;
+                if (s.id == "main-menu/cursor") {
+                    CHECK(!cursor);
+                    cursor = &s;
+                }
+                for (int i=0; i<4; ++i) if (s.id == modes[i].layer) {
+                    ++seen[i];
+                    if (i == selected) button = &s;
+                }
+            }
+            for (int i=0; i<4; ++i) CHECK(seen[i] == (tournament && i == 1 ? 0 : 1));
+            CHECK(hints == 1 && cursor && button);
+            CHECK(cursor->x < button->x && cursor->x+cursor->w >= button->x);
+            CHECK(std::abs((cursor->y+cursor->h/2)-(button->y+button->h/2)) < .01f);
+        };
+        press(PAD_A);
+        verify_screen(0);
+        // Opposite edges on two devices must not publish a phantom selection.
+        h.tap(PAD_DOWN, PAD_UP);
+        verify_screen(0);
+        for (int i : {1, 2, 3, 0}) {
+            if (i == 1 && tournament) continue;
+            press(PAD_DOWN);
+            verify_screen(i);
+        }
+        for (int i : {3, 2, 1, 0}) {
+            if (i == 1 && tournament) continue;
+            press(PAD_UP);
+            verify_screen(i);
+        }
+        press(PAD_B);
+        CHECK(h.menus.place() == Place::Title);
+        press(PAD_PLUS);
+        verify_screen(0);
+    }
+}
 
 void players() {
     Host h;
@@ -515,7 +585,8 @@ void seeded() {
 } // namespace
 
 int main() {
-    return run_cases("host menu", {{"two ports, readiness and ID binding", players},
+    return run_cases("host menu", {{"main menu from device slots through screen layers", main_screen},
+        {"two ports, readiness and ID binding", players},
         {"P2 disconnect and conflicting inputs", second_port},
         {"both device orders, reconnect deadline and restore", arrival_order},
         {"timestamped reports, timeout and reconnect", reports},

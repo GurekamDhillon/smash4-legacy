@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T22:12:57.672Z",
+  "updated": "2026-12-30T22:33:08.558Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -681,11 +681,11 @@
     },
     "main-menu": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "05b9f7b9f311c027c5507f7487394d32b357a9dd",
-      "proof": "tests/presentation/screens.cpp",
-      "milestone": "fixture",
-      "note": "On the separate PR #26 branch, menu drawing tests verified cursor movement, page text and the hidden practice option under competition rules. The original and revised screens still need paired captures."
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "1,460 new host checks drove simulated inputs from both controller slots through the title and main menu. Cursor, button bounds, selected hints, competition restrictions, conflicting input and return were checked against the presentation draw list. Original and revised Cemu captures still needed.",
+      "proof": "tests/host/menu_bridge.cpp",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "integration"
     },
     "fighter-select": {
       "state": "active",
@@ -1231,11 +1231,11 @@
     },
     "full-hop": {
       "state": "active",
-      "at": "2026-12-28T02:16:36.342Z",
-      "note": "Full-hop launch velocity tested with 23 reference rows across run speeds and sticks. Hold timing, apex and landing need paired traces. Bound 23 veteran rows in both slots and compared takeoff velocity for nine ground speeds, 201 stick positions and both hop heights. The harness selects the hop. Real startup, trajectories and landing remain open.",
-      "proof": "tests/game/roster_motion.cpp",
-      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
-      "milestone": "integration"
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "After checking 23 adapter rows, tested held X and Y through takeoff in the instrumented title. A different checkpoint predicted all 36 early vertical speeds and heights across 16 held presses. No apex, descent, release timing or Legacy comparison yet.",
+      "proof": "docs/evidence/movement-traces.md",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "partial"
     },
     "landing-neutral": {
       "state": "active",
@@ -2118,11 +2118,11 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-30T09:31:05.398Z",
-      "note": "Replayed 546 decoded ground scripts across 10,458 ticks. The host timeline matched every interval including 14 selective removals. Both seats replayed selected hits across seven ticks. Recovery, dynamic branches, first actionable frames and live motion timing still need captures.",
-      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
-      "proof": "tests/game/attack_stream.py",
-      "milestone": "integration"
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "Beyond the 546 decoded ground scripts, eight A presses matched 54 post-onset animation samples over two real title seats. Three long enough rapid-jab startups entered their loop after five ticks. Active hitboxes, recovery and actionable frames still need live checks.",
+      "proof": "docs/evidence/movement-traces.md",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "partial"
     },
     "grab-throw": {
       "state": "active",
@@ -2166,11 +2166,11 @@
     },
     "special-moves": {
       "state": "active",
-      "at": "2026-12-30T10:23:15.177Z",
-      "note": "ZSS grounded and airborne shot and side-special schedules passed 176 adapter cases with 480 changed seven-frame corrections over 9,312 checked frames. Resolver inputs controlled charge, projectile ownership, lifetime and contact. Live dispatch and the remaining roster are open.",
-      "proof": "tests/game/special_replay.py",
-      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
-      "milestone": "integration"
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "Beyond 176 isolated ZSS cases, eight held B branches matched 54 title motion samples against the installed neutral-special entries. Seven started immediately and one started two ticks later. Ground or air state, interruption, charge, projectiles and the remaining fighters are open.",
+      "proof": "docs/evidence/movement-traces.md",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "partial"
     },
     "air-drift": {
       "state": "active",
@@ -2498,17 +2498,19 @@
     },
     "macos": {
       "state": "active",
-      "at": "2026-12-30T11:41:13.360Z",
-      "note": "Clang built the macOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested.",
-      "proof": "tests/release/test_apple_fiber.py",
-      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e"
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "The macOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested.",
+      "proof": "tests/release/test_apple_resume.py",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "fixture"
     },
     "ios": {
       "state": "active",
-      "at": "2026-12-30T11:41:13.360Z",
-      "note": "Clang built the iOS ARM64 scheduler object. The CMake command now forwards the compiler target. The trace reader rejects the other Apple platform, simulators, Catalyst and old ambiguous labels. This is early build work. The app and a real device match remain untested.",
-      "proof": "tests/release/test_apple_fiber.py",
-      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e"
+      "at": "2026-12-30T22:33:08.558Z",
+      "note": "The iOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested.",
+      "proof": "tests/release/test_apple_resume.py",
+      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "milestone": "fixture"
     }
   },
   "events": [
@@ -6751,6 +6753,54 @@
       "source": "e7020aab3058c8f4bedbd97d37ee049bacf955c7",
       "name": "Hero · Ranked recurring costs across 180 saved corrections",
       "note": "Simulation took 96 to 97 percent of restore plus seven steps. Frames 3143 and 3152 repeatedly ranked high by both time and cycles. Even removing the five slowest steps from each trial would leave all 180 over budget. No new timing credit."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "full-hop",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Compared held jump trajectories across four checkpoints",
+      "note": "After checking 23 adapter rows, tested held X and Y through takeoff in the instrumented title. A different checkpoint predicted all 36 early vertical speeds and heights across 16 held presses. No apex, descent, release timing or Legacy comparison yet."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Matched jab startup to the installed motion tables",
+      "note": "Beyond the 546 decoded ground scripts, eight A presses matched 54 post-onset animation samples over two real title seats. Three long enough rapid-jab startups entered their loop after five ticks. Active hitboxes, recovery and actionable frames still need live checks."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "special-moves",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Verified neutral special startup on two fighters",
+      "note": "Beyond 176 isolated ZSS cases, eight held B branches matched 54 title motion samples against the installed neutral-special entries. Seven started immediately and one started two ticks later. Ground or air state, interruption, charge, projectiles and the remaining fighters are open."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "macos",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Exercised the macOS ARM64 scheduler",
+      "note": "The macOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "ios",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Exercised the iOS ARM64 scheduler",
+      "note": "The iOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested."
+    },
+    {
+      "at": "2026-12-30T22:33:08.558Z",
+      "id": "main-menu",
+      "author": "Hero",
+      "source": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "name": "Hero · Checked menu focus and layers from both controller slots",
+      "note": "1,460 new host checks drove simulated inputs from both controller slots through the title and main menu. Cursor, button bounds, selected hints, competition restrictions, conflicting input and return were checked against the presentation draw list. Original and revised Cemu captures still needed."
     }
   ]
 }
