@@ -191,9 +191,12 @@ public:
 
     // One provider per Legacy match. Read and apply are replay-safe guest
     // operations. Only the observer may publish feedback.take(frame.number).
-    template<class Observe, class Play, class Read, class Apply>
+    // The optional timing callback covers reset and replay through the
+    // old head, excluding a new frame and any carried-surface redraw.
+    template<class Observe, class Play, class Read, class Apply, class Mark = std::nullptr_t>
     bool advance_with_events(const os::Pad* pad, Observe observe, Play play,
-                             host::LandingFeedback<DriverMatch>& feedback, Read read, Apply apply) {
+                             host::LandingFeedback<DriverMatch>& feedback, Read read, Apply apply,
+                             Mark mark = nullptr) {
         if (!controls || !feedback.belongs_to(*this)) return false;
         auto prepare = [&](int n, const driver::Pads& pads, gameplay::Controls& state,
                            uint32_t& digest, ControlFrame& saved, bool rebuilding) {
@@ -208,7 +211,7 @@ public:
             };
             return feedback.prepare(n, pads, state, read, remember, digest);
         };
-        return advance_prepared(pad, observe, play, prepare);
+        return advance_prepared(pad, observe, play, prepare, mark);
     }
 
 private:

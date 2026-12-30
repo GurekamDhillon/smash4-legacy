@@ -372,6 +372,15 @@ saves instead of fourteen across the original seven frames, seven replay
 steps and one new step. A single newly confirmed input in a replay saves
 no extra work.
 
+The Legacy event path accepts the same optional callback as the timed
+pad path. At depth seven, marker 0 precedes restore, marker 1 follows
+restore and markers 2 through 8 follow the corrected frames. The test
+checks the guest frame at each marker on both corrections. The new
+forward step and graphics reconstruction are outside this interval.
+Discard all samples when the tick fails, even if the callback reached
+marker 8 before a submission failure. This synthetic check establishes
+ordering only.
+
 With `bind_graphics` the same test takes eight paired saves. It keeps
 the predecessor needed for redraw and follows seven hidden command
 streams. A second correction rebuilds frames eight through sixteen,
