@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T20:40:11.232Z",
+  "updated": "2026-12-30T21:48:45.694Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2134,11 +2134,11 @@
     },
     "jump-squat": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "The Legacy adapter replayed 1,524 scripted jump starts and 46 corrections using 23 Melee fighter parameter rows on both ports. It checked the last release for a short hop, takeoff direction and Vanilla isolation. Live fighter reads, applied velocity and first airborne frames remain open.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
-      "proof": "tests/game/jump_squat.cpp",
-      "milestone": "integration"
+      "at": "2026-12-30T21:46:01.048Z",
+      "note": "On host 2611fb9, all 16 jump starts reached the forward jump motion. Luigi spent five ticks in the squat motion and Meta Knight four. X and Y matched across eight pairs. The first upward step matched the jump motion. Release cutoff and Legacy roster comparisons remain open.",
+      "proof": "docs/evidence/movement-traces.md",
+      "revision": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "milestone": "partial"
     },
     "hitboxes": {
       "state": "active",
@@ -2334,11 +2334,11 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-30T04:16:59.468Z",
-      "note": "All 168,480 scripted seat samples matched across 58 native rows and 23 veteran profiles. The fresh trace covered 84,240 confirmed ticks and 3,240 seven-frame rewinds. The reference uses local disc attributes. Live character actions and comparison with console play remain open.",
-      "revision": "148c74366e7a10887a8337776cec726c2bbe8a3d",
-      "proof": "tests/game/compare_roster_trace.py",
-      "milestone": "integration"
+      "at": "2026-12-30T21:48:45.694Z",
+      "note": "On the full title at 2611fb9, all 32 isolated presses changed the intended motion. Kinetic sums predicted position on all 100 moving steps and 456 of 460 stationary steps. Meta Knight had +1 vertical speed with no displacement at B startup in all four windows. The update order, remaining roster and Legacy parity are open.",
+      "proof": "docs/evidence/movement-traces.md",
+      "revision": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "milestone": "partial"
     },
     "floor-contact": {
       "state": "active",
@@ -6623,6 +6623,70 @@
       "source": "223ff9971868ee3237891536b879b25e386736eb",
       "name": "Hero · Split the remaining builds into parallel groups",
       "note": "The two lead check-ins account for all 209 open items without duplication. Hero has 12 parallel implementation groups and Seimy has seven. Each includes the next acceptance test from the course. All 17 coordination tests passed."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Measured jump startup in two fighters",
+      "note": "On host 2611fb9, all 16 jump starts reached the forward jump motion. Luigi spent five ticks in the squat motion and Meta Knight four. X and Y matched across eight pairs. The first upward step matched the jump motion. Release cutoff and Legacy roster comparisons remain open."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Blocked 200 incorrect fighter assignments",
+      "note": "The host rechecks both fighters after collecting callbacks. Across 80 offline runs with real captured identities and synthetic gameplay, all 200 injected faults stopped before writes. Live replacement after a stock loss remains open."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Reduced heap read overhead",
+      "note": "Across 301,680 paired operations, addresses, heap contents and dirty flags matched. Default allocator read-helper calls fell by 70.4% in the isolated test. The indexed path was unchanged. This does not measure match speed."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "live-rollback",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Corrected both seats in six full-title windows",
+      "note": "The optimized headless candidate matched all 220 reference rows on both profiles and all 478 same-input restores. Separately, 60 wrong predictions recovered all 480 checkpoints. Under load all 60 missed 12 ms. No two-PC or release qualification."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "handoff-merge",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Updated the graphics handoff",
+      "note": "The existing one_texel test already checks two unrelated writes before a texture change and a restore. Seimy can use it directly on current main. Hero keeps rollback page ownership. Draft #78 stays separate."
+    },
+    {
+      "at": "2026-12-30T21:46:01.048Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "name": "Hero · Matched jump motion and the first upward step",
+      "note": "On the full title at 2611fb9, all 32 isolated button presses changed the intended motion. Across 560 observed actor steps, all 100 position changes matched the prior position field. No other seat moved relative to its neutral control. Two fighters sampled. Velocity, roster coverage and Legacy parity remain open."
+    },
+    {
+      "at": "2026-12-30T21:48:45.694Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "name": "Hero · Isolated four B startup exceptions",
+      "note": "On the full title at 2611fb9, all 32 isolated presses changed the intended motion. Kinetic sums predicted position on all 100 moving steps and 456 of 460 stationary steps. Meta Knight had +1 vertical speed with no displacement at B startup in all four windows. The update order, remaining roster and Legacy parity are open."
+    },
+    {
+      "at": "2026-12-30T21:48:45.694Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "name": "Hero · Repeated the seven-step workload independently",
+      "note": "Repeating the six windows without another title probe recovered all 480 checkpoints. Restore plus seven simulation steps took 86.09 ms median and 129.18 ms at p95. All 60 missed 12 ms. This is a local diagnostic, with no two-PC qualification."
     }
   ]
 }

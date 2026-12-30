@@ -33,7 +33,7 @@ Use each exact ID in [the course](../../tracker/public/course.json) and check [c
 
 ## Graphics workstream
 
-### Texture regression to check before merging #78
+### Use the existing texture regression when evaluating #78
 
 Hero's review of draft c173bee found a potential stale texture in
 `runtime/gfx/vulkan_draw.cpp` around lines 1933-1950. Two marked writes
@@ -41,15 +41,19 @@ to unrelated bytes on a shared page can raise `known.idle` to two. The
 next marked write can then leave `known.sure` true. Reuse in the same
 frame skips the rotating check. A stale key can survive that draw.
 
-Extend the unannounced write case in `tests/gfx/output.cpp`. Draw the
-256-byte red texture. Without changing frames, write outside the texture
-on its page and draw, then repeat. Change texel five to green without
-explicit invalidation and draw again. Require exactly one green texel
-immediately. Check the reverse transition on restore as well. A fresh
-mark must trigger validation of every potentially changed byte before
-reuse. Keep the fast path for unmarked textures. Compare with the uncached
-reference before remeasuring performance. This finding is from source
-review. Keep the draft separate until the test runs on the candidate.
+Current main already covers those two writes and the reverse transition
+in `one_texel()` in `tests/gfx/output.cpp`. Use it unchanged as the control.
+It saves before taking the graphics moment. If a candidate depends on that
+order, test the opposite order too. Check for one green texel immediately
+after the edit and a red texture on the first draw after restore.
+
+Seimy can isolate vertex reuse or multi-tile refresh on a current branch
+after checking the default rematch. Preserve the original author when
+reusing a change. Hero owns rollback page marks. Keep the renderer from
+rewriting them or marking page zero as a sentinel. Before sharing page
+metadata, Hero should compare full and cached state hashes with rendering
+on and off through the same correction. Report the first difference and
+the page counts. Keep #78 separate while these checks are open.
 
 The following guidance covers the graphics branch. PR #12 contains a standalone Windows host prototype. Preserve that branch for Hero to review. Leave play.cpp, play_window.h, tools/play.py, window events, keyboard/XInput, saves, sound, network and rollback integration to Hero. Continue changes to GPU format handling, shader accuracy, surface lifetime and presentation accounting independently. Count successful presents only, with discarded or out-of-date submissions recorded separately. Use isolated headless checks. No player launch on an active desktop.
 

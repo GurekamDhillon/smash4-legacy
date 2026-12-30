@@ -40,7 +40,8 @@ State guest;
 std::array<State,2*end> saved;
 int restores, steps, captures;
 bool paired;
-enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached };
+enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached,
+                   ChangedDuringRead, MissingCallbacks };
 struct Bridge;
 Bridge* renderer;
 struct Bridge {
@@ -333,19 +334,23 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                       old_head - s4net::horizon + (phase - 1)));
                 ++marks;
             };
-            auto resolve = [&](int n) {
-                ++resolutions;
+            auto current = [&](int n) {
+                CHECK(driver::frame()==origin+unsigned(n-1));
                 auto keys=owners(n);
                 if (recycled && steps==30) ++keys[0]->handle;
-                return host::resolve_fighter_owners(seats,[&](uint32_t entry) {
-                    const auto& row=keys[entry==2];
-                    return host::FighterEntry{row->fighter.entry,row->handle};
-                },[&](uint32_t handle) {
-                    return keys[handle==2];
-                });
+                if (fault==Fault::ChangedDuringRead && steps==7 && reads==8)
+                    ++keys[0]->handle;
+                return keys;
             };
-            auto collect = [&](int n, const driver::Pads& input) {
+            auto entry_at = [&](int n, uint32_t entry) {
+                if (entry==6) ++resolutions;
+                auto row=current(n)[entry==2];
+                return host::FighterEntry{row->fighter.entry,row->handle};
+            };
+            auto actor_at = [&](int n, uint32_t handle) { return current(n)[handle==2]; };
+            auto collect = [&](int n, const driver::Pads& input) -> std::optional<host::FighterCallbacks> {
                 auto e=read(n,input);
+                if (fault==Fault::MissingCallbacks && steps==7) return {};
                 e[0].new_stock=n==10;
                 e[1].landing.reset();
                 host::FighterCallbacks rows{};
@@ -366,9 +371,11 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                     CHECK(!m->advance_with_events(pad,observe,play,feedback,read,apply,mark));
                     CHECK(!m->advance(pad,observe,play,actions));
                 } else wrong[0].kind=58;
-                CHECK(!m->advance_with_fighters(pad,observe,play,feedback,wrong,resolve,collect,write,mark));
-                ok=m->advance_with_fighters(pad,observe,play,feedback,seats,resolve,collect,write,mark);
-                if (ok) CHECK(resolutions==callbacks);
+                const host::FighterBinding invalid{wrong,entry_at,actor_at,collect,write};
+                CHECK(!invalid.advance(*m,pad,observe,play,feedback,mark));
+                const host::FighterBinding binding{seats,entry_at,actor_at,collect,write};
+                ok=binding.advance(*m,pad,observe,play,feedback,mark);
+                if (ok) CHECK(resolutions==callbacks+reads);
             } else ok=m->advance_with_events(pad,observe,play,feedback,read,apply,mark);
             if (ok) CHECK(marks == (m->counts().replayed - replayed == s4net::horizon
                                      ? s4net::horizon + 2 : 0));
@@ -404,6 +411,17 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
         CHECK(remote.driver_exchange(end,nullptr,4,sent,transport));
         const auto before = local.counters().checksums_compared;
         const auto pad=sample(seat,end);
+        if (fault==Fault::ChangedDuringRead || fault==Fault::MissingCallbacks) {
+            // On the first corrected frame the original keys still match
+            // the returned callbacks. Only a fresh lookup detects recycling.
+            const auto before_read=actor.picture();
+            CHECK(!advance(&pad));
+            CHECK(!m->can_sample() && !shown && !audio && !m->confirmed());
+            CHECK(restores==1 && steps==7 && callbacks==7 && reads==8);
+            CHECK(resolutions==(fault==Fault::ChangedDuringRead ? 16 : 15));
+            CHECK(actor.frame()==7 && actor.picture().id==before_read.id);
+            return;
+        }
         if (fault==Fault::Restore || fault==Fault::Hidden || fault==Fault::Submit) {
             CHECK(!advance(&pad));
             if (events) CHECK(marks == (fault==Fault::Restore ? 1 : fault==Fault::Hidden ? 3 : 9));
@@ -465,7 +483,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             const bool ok=advance(&last);
             CHECK(restores==3 && !bridge.hidden && bridge.followed==14);
             if (recycled) {
-                CHECK(!ok && !m->can_sample() && reads==30 && callbacks==30 && resolutions==31);
+                CHECK(!ok && !m->can_sample() && reads==30 && callbacks==30 && resolutions==61);
                 CHECK(shown==8 && audio==8 && m->confirmed()==8 && steps==30);
                 return;
             }
@@ -507,6 +525,8 @@ int main() {
                 run(seat,p,false,true,fault,true);
         if (p==GameplayProfile::Legacy) {
             run(seat,p,false,false,Fault::None,true,true);
+            run(seat,p,false,false,Fault::ChangedDuringRead,true,true);
+            run(seat,p,false,false,Fault::MissingCallbacks,true,true);
             run(seat,p,false,true,Fault::Carry,true,true);
             run(seat,p,false,true,Fault::Carry,true,true,true);
         }

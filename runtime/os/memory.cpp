@@ -39,6 +39,21 @@ static void header(Context& c, uint32_t h, uint32_t tag, uint32_t start, uint32_
   wr32(h, tag); wr32(h + 0x18, start); wr32(h + 0x1C, end); wr32(h + 0x30, flags);
 }
 struct Neighbors { uint32_t before, after; };
+// Each rejected hole costs a size and a link read. Inline the same checked
+// big-endian RAM load as rd32 for these walks, leaving translated addresses
+// and boundary crossings to the regular OS access path. No state survives a walk.
+static S4_HOT uint32_t scan_word(uint32_t ea) {
+  if (S4_LIKELY(ea <= ppc::RAM_SIZE - sizeof(uint32_t))) {
+#ifdef S4_TEST_HEAP_READS
+    extern void count_heap_scan(uint32_t);
+    count_heap_scan(ea);
+#endif
+    uint32_t value;
+    std::memcpy(&value, ppc::g_memory + ea, sizeof value);
+    return ppc::swapped(value);
+  }
+  return rd32(ea);
+}
 // Optional mirror for expanded heaps managed exclusively by these OS
 // calls. Ordered addresses preserve first fit and nearest-fit tie order.
 // Never serialize host pointers or carry this across a guest restore.
@@ -136,7 +151,7 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
   if (b && b < start && start < penultimate && last - start < start - b) {
     uint32_t next = penultimate;
     for (unsigned i = 1; i < 16; ++i) {
-      const uint32_t prev = rd32(next + 8);
+      const uint32_t prev = scan_word(next + 8);
       if (!prev || prev == start) break;
       if (prev < start) {
         insert_free(heap, start, end, {prev, next});
@@ -146,7 +161,7 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
     }
   }
 #endif
-  while (b && b < start) { before = b; b = rd32(b + 12); }
+  while (b && b < start) { before = b; b = scan_word(b + 12); }
   insert_free(heap, start, end, {before, b});
 }
 uint32_t heap_create(Context& c, uint32_t at, uint32_t size, uint32_t flags) {
@@ -181,8 +196,8 @@ uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
       if (candidate(h.at, h.room)) break;
     }
   } else {
-    for (uint32_t b = rd32(heap + H_FREE + (from_end ? 4 : 0)); b; b = rd32(b + (from_end ? 8 : 12)))
-      if (candidate(b, rd32(b + 4))) break;
+    for (uint32_t b = rd32(heap + H_FREE + (from_end ? 4 : 0)); b; b = scan_word(b + (from_end ? 8 : 12)))
+      if (candidate(b, scan_word(b + 4))) break;
   }
   if (!best) return 0;
   uint32_t start = best, end = best + HEAD + best_size, block = best_data - HEAD, tail = best_data + size;

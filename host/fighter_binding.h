@@ -3,6 +3,7 @@
 // Resolve current actor handles from the restored world on every pass.
 #pragma once
 #include "../game/runtime_adapter.h"
+#include <functional>
 
 namespace host {
 struct FighterSeat {
@@ -92,4 +93,48 @@ inline std::optional<FighterRouting> bind_fighters(const FighterSeats& seats,
         if (bool(owners[i])!=bound.events[i].present) return {};
     return bound;
 }
+
+template<class Match> class LandingFeedback;
+
+// Simulation-thread bridge for DriverMatch::advance_with_fighters. All four
+// hooks borrow the same restored world. Entry and registry reads must be pure.
+// Callback order can change on every pass. Writes take absolute-seat keys
+// and effects, including when replaying a saved, already confirmed picture.
+template<class EntryAt, class ActorAt, class Collect, class Apply>
+struct FighterBinding {
+    const FighterSeats seats;
+    EntryAt& entry_at;
+    ActorAt& actor_at;
+    Collect& collect;
+    Apply& apply;
+
+    template<class Match, class Observe, class Play, class Mark = std::nullptr_t>
+    [[nodiscard]] bool advance(Match& match, const os::Pad* pad, Observe observe, Play play,
+                               LandingFeedback<Match>& feedback, Mark mark = nullptr) const {
+        auto lookup = [&](int n) {
+            return resolve_fighter_owners(seats,
+                [&](uint32_t entry) { return entry_at(n,entry); },
+                [&](uint32_t handle) { return actor_at(n,handle); });
+        };
+        // Local to this advance. Never reuse ownership across a rewind.
+        std::optional<FighterOwners> snapshot;
+        int frame = 0;
+        auto resolve = [&](int n) {
+            frame = n;
+            snapshot = lookup(n);
+            return snapshot;
+        };
+        auto read = [&](int n, const driver::Pads& pads) -> std::optional<FighterCallbacks> {
+            if (!snapshot || frame != n) return {};
+            const std::optional<FighterCallbacks> rows = collect(n,pads);
+            // Reject torn snapshots before pushing controls or rewinding the
+            // adapter. A carried redraw skips collection and DriverMatch
+            // checks the freshly resolved keys against the saved owners.
+            if (!rows || lookup(n) != snapshot) return {};
+            return rows;
+        };
+        return match.advance_with_fighters(pad,observe,play,feedback,seats,resolve,read,
+                                           std::ref(apply),mark);
+    }
+};
 } // namespace host
