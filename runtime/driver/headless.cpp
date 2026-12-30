@@ -1,11 +1,12 @@
 // Plays the game with no picture, no sound and an input script, and writes down a hash of every frame.
 //
-//     headless --image image.bin --script input.txt --frames N --log out.txt [--game game.wua] [--saves folder]
+//     headless --image image.bin --script input.txt --frames N --log out.txt [--game game.wua] [--saves folder | --new-test-saves folder]
 //              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu|both [--pictures 1500,2940]]
 //              [--sample-only] [--draw-from-to 2673-3190,13250-13850 [--warm-up 60]]
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
 // --saves is only read: this program never changes it. Without it the game finds no save data.
+// --new-test-saves: exclusively create a fresh test profile and store on successful completion.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
 // --check-restore E: after every E frames go back 7 and play them again; they must end the same.
 // --draw: draw it too, on the graphics card or slowly on the CPU, and save the frames named by --pictures in pictures/.
@@ -18,6 +19,8 @@
 // the game's own messages go to stderr. Exit: 0 all frames done, 1 the game stopped or a check failed, 2 wrong use.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
+#include "../files/disk.h"
+#include <filesystem>
 #include "../platform/trace_target.h"
 #include "../state/save.h"
 #include "graphics_probe.h"
@@ -72,7 +75,7 @@ int main(int argc, char** argv) {
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   driver::DrawWindows windows;
   os::Options options;
-  bool profile_seen = false;
+  bool profile_seen = false, new_saves = false;
   bool inspect_draws = false, sample_only = false, clear_signed_scene = false, probe_pictures = false;
   std::string draw_with, picture_frames;
   const char* draw_from_to = nullptr;
@@ -99,7 +102,11 @@ int main(int argc, char** argv) {
     }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--probe-base-files") options.partial_archives = v;
-    else if (k == "--saves") options.saves = v;
+    else if (k == "--saves" || k == "--new-test-saves") {
+      ok = !options.saves && *v;
+      options.saves = v;
+      new_saves = k == "--new-test-saves";
+    }
     else if (k == "--draw") draw_with = v;
     else if (k == "--pictures") picture_frames = v;
     else if (k == "--draw-from-to") draw_from_to = v;
@@ -138,6 +145,18 @@ int main(int argc, char** argv) {
   std::string problem;
   if (draw_from_to && !windows.read(draw_from_to, frames, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
   if (!script.read(script_path, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
+  if (new_saves) {
+    if (!options.game || options.probe_update_only) {
+      std::fputs("--new-test-saves requires a complete game\n", stderr);
+      return 2;
+    }
+    std::error_code error;
+    const auto target = std::filesystem::path(reinterpret_cast<const char8_t*>(options.saves));
+    if (!std::filesystem::create_directory(target, error)) {
+      std::fputs("--new-test-saves requires a new directory under an existing parent\n", stderr);
+      return 2;
+    }
+  }
   FILE* log = std::fopen(log_path, "wb");
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
@@ -244,5 +263,13 @@ int main(int argc, char** argv) {
   if (draw_probe) draw_probe->report();
   std::fprintf(stderr, "\n%llu frames in %.1f s, %u pictures asked for\n", (unsigned long long)frames, seconds, driver::pictures());
   if (pictures && pictures->unwritten) { std::fputs("a picture could not be written\n", stderr); return 1; }
+  if (new_saves && !different) {
+    const bool pending = disk::pending();
+    if (!disk::store(problem)) {
+      std::fprintf(stderr, "test save failed: %s\n", problem.c_str());
+      return 1;
+    }
+    std::fprintf(stderr, "TEST SAVE stored, pending flush before exit: %s\n", pending ? "yes" : "no");
+  }
   return different ? 1 : 0;
 }

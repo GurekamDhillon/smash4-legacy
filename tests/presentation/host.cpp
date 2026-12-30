@@ -266,7 +266,44 @@ void grid() {
 }
 } // namespace
 
-int main() {
+// run.py starts a fresh process for each step. The fixture recreates
+// its catalog, while only the dedicated profile survives the restart.
+int restart_step(const std::string& step, const fs::path& profile) {
+    Folder f;
+    f.profile = profile;
+    Run run(f);
+    CHECK(run.opened);
+    const auto& settings = run.menus.options();
+    CHECK(settings.value(0, "manual_landing") == (step == "save" ? 0 : 1));
+    CHECK(settings.value(1, "buffer") == (step == "save" ? 0 : 1));
+    CHECK(settings.value(0, "buffer") == 0 && settings.value(1, "manual_landing") == 0);
+    if (step != "verify") {
+        run.tap(PAD_A, 0);
+        run.tap(PAD_DOWN, 0);
+        run.tap(PAD_DOWN, 0);
+        run.tap(PAD_A, 0);
+        CHECK(run.menus.place() == Place::Options);
+        run.tap(PAD_R, PAD_R);
+        run.tap(step == "save" ? PAD_RIGHT : PAD_LEFT, PAD_DOWN);
+        run.tap(0, PAD_RIGHT);
+        CHECK(settings.value(0, "manual_landing") == (step == "save" ? 1 : 0));
+        CHECK(settings.value(1, "buffer") == (step == "save" ? 1 : 2));
+        if (step == "save") {
+            run.tap(PAD_B, 0);
+            CHECK(run.menus.place() == Place::Main);
+        }
+        // In the discard process, exit while editing without pressing Back.
+    }
+    std::printf("profile %s, %u checks, %u failures\n", step.c_str(), checks, failures);
+    return failures ? 1 : 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3) {
+        const std::string step = argv[1];
+        if (step == "save" || step == "discard" || step == "verify") return restart_step(step, argv[2]);
+    }
+    if (argc != 1) return 2;
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
         {"damaged and missing files", damaged_and_missing}, {"names to show", names_to_show}, {"storage that fails", storage_that_fails},
         {"save again", save_again},

@@ -31,6 +31,12 @@ def main():
             build = [compiler, "-std=c++20", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
                      "-I", ROOT / "runtime/ppc", source, "-o", program]
             ok = subprocess.run(build).returncode == 0 and subprocess.run([program], timeout=120).returncode == 0
+            if ok and source.stem == "host":
+                profile = Path(folder) / "restart-profile"
+                for step in ("save", "discard", "verify"):
+                    if subprocess.run([program, step, profile], timeout=120).returncode:
+                        ok = False
+                        break
             (passed if ok else failed).append(source.name)
     print(f"== {len(passed)} programs passed, {len(failed)} failed" + (": " + ", ".join(failed) if failed else ""))
     return 1 if failed or not passed else 0
