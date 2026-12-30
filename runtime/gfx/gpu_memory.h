@@ -121,6 +121,9 @@ public:
     if (!ownable(at, count) || !replace(at, count)) return false;
     // What stays in the first and the last page is compared with what the game had there when it was written
     for (const uint32_t page : {at >> 12, (at + count - 1) >> 12}) if (const auto* p = pages_.at(page); p && !intact(page, *p) && !settle_pieces(page << 12, 4096, true)) return false;
+    // Reserve distinct page versions in one atomic operation per picture.
+    const uint32_t pages = ((at + count - 1) >> 12) - (at >> 12) + 1;
+    uint64_t stamp = stamps_.fetch_add(pages, std::memory_order_relaxed);
     for (uint32_t done = 0; done < count;) {
       const uint32_t page = (at + done) >> 12, from = (at + done) & 4095, n = std::min(count - done, 4096 - from);
       const uint64_t now = guest.of(page);
@@ -128,13 +131,20 @@ public:
       if (!now) return false;
       if (p.guest != now) {
         const auto* bytes = ppc::span(page << 12, 4096, false);
-        for (uint32_t line = 0; line < 4096; line += 32) if (p.lines[line / 32] && std::memcmp(bytes + line, &p.seen[line], 32)) forget(p, line, 32);
+        // The upload supersedes the covered lines. Only surviving CPU
+        // bytes and holes on partial pages need an ownership check.
+        if (n != 4096 && (p.some_valid || p.some_lost)) {
+          for (uint32_t line = 0; line < 4096; line += 32) {
+            if (line >= from && line < from + n) continue;
+            if (p.lines[line / 32] && std::memcmp(bytes + line, &p.seen[line], 32)) forget(p, line, 32);
+          }
+        }
         std::memcpy(p.seen.data(), bytes, 4096);
         p.lines.set(); p.guest = now;
       }
       forget(p, from, n);
       p.card |= uint16_t(((1u << (n / piece)) - 1) << (from / piece));
-      p.stamp = ++stamps_;
+      p.stamp = ++stamp;
       done += n;
     }
     any_ = true;

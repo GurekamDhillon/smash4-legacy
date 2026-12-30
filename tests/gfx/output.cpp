@@ -1282,6 +1282,16 @@ void missing_buffers() {
     for (uint32_t k = 0; k < 4; ++k) code(66 + k, (k == 1 || k == 2 ? 129u : 128u) | k << 10 | (k == 3) * LAST, WRITE | 25u << 7 | k << 29);
     call("GX2SetPixelUniformBlock", {3, bytes, bytes ? BLOCK : 0});
   };
+  for (const uint32_t row : {0u, 19u, 255u}) {
+    Stage s;
+    set(PS + 0xA4, {48, PROG + 64 * 8, 0});
+    code(64, 2, 8u << 26 | 3u << 18); code(65, 0, DONE | END | XYZW);
+    for (uint32_t k = 0; k < 4; ++k)
+      code(66 + k, (256u + row) | k << 10 | (k == 3) * LAST, WRITE | 25u << 7 | k << 29);
+    floats(BLOCK, {1, 0, 0, 1}); call("GX2SetPixelUniformReg", {row * 4, 4, BLOCK}); s.full(GREEN);
+    floats(BLOCK, {0, 0, 1, 1}); call("GX2SetPixelUniformReg", {row * 4, 4, BLOCK}); s.left(GREEN);
+    s.expect(B, R, "uniform register range at row " + std::to_string(row));
+  }
   { Stage s; block(32); s.full(GREEN); s.full(GREEN);
     for (uint32_t i = 0; i < 8; ++i) wr32(BLOCK + 4 * i, 0);
     s.left(GREEN);
@@ -1655,6 +1665,17 @@ void shared_memory() {
   check(memory.write(at + 0x4080, some, 4) && byte(0x407F) == 60 && byte(0x4080) == 1 && byte(0x4084) == 60 && memory.owns(at + 0x4100, 0x100), "a few bytes written into it");
   check(!memory.holes(at + 0x4000, 0x1000) && memory.lose(at + 0x4200, 0x100) && memory.holes(at + 0x4000, 0x1000) && byte(0x4200) == -1 && byte(0x4300) == 60, "a piece of it lost");
   check(memory.own(at + 0x4200, 0x100) && !memory.holes(at + 0x4000, 0x1000) && byte(0x4200) == 60, "and drawn again");
+  check(memory.write(at + 0x7000, some, 4) && memory.lose(at + 0x7020, 32) &&
+        memory.lose(at + 0x8000, 4096), "seed partial and full pages before upload");
+  const auto before_page = memory.stamp(at + 0x8000, 4096);
+  wr32(at + 0x7020, 0x09090909);
+  memory.guest.touched(at + 0x7020, 4);
+  check(memory.own(at + 0x7100, 0x2000) && byte(0x7000) == 1 && byte(0x7020) == 9 &&
+        !memory.holes(at + 0x7000, 0x2000) && memory.stamp(at + 0x8000, 4096) != before_page,
+        "upload retains clean edge bytes and replaces lost lines across pages");
+  const auto left = memory.stamp(at + 0x7000, 4096), right = memory.stamp(at + 0x9000, 4096);
+  check(memory.own(at + 0x7100, 0x2000) && memory.stamp(at + 0x7000, 4096) != left &&
+        memory.stamp(at + 0x9000, 4096) != right, "repeat upload changes both edge versions");
   memory.fetch_copy = [](void*, uint32_t, uint32_t, uint8_t*) { return false; };
   check(memory.own(at + 0x6000, 0x100) && byte(0x6000) == -1, "nothing is made up when the card does not answer");
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0);

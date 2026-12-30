@@ -1,6 +1,10 @@
 // Heaps, block copies and the locked cache. SPDX-License-Identifier: GPL-3.0-or-later
 #include "os.h"
 #include <algorithm>
+#include <cstdlib>
+#include <map>
+#include <vector>
+#include "../state/save.h"
 
 namespace os {
 #define OS(name) static void name(Context& c, uint8_t*)
@@ -35,6 +39,47 @@ static void header(Context& c, uint32_t h, uint32_t tag, uint32_t start, uint32_
   wr32(h, tag); wr32(h + 0x18, start); wr32(h + 0x1C, end); wr32(h + 0x30, flags);
 }
 struct Neighbors { uint32_t before, after; };
+// Optional mirror for expanded heaps managed exclusively by these OS
+// calls. Ordered addresses preserve first fit and nearest-fit tie order.
+// Never serialize host pointers or carry this across a guest restore.
+struct FreeBlocks {
+  struct Hole { uint32_t at, room; };
+  std::vector<Hole> holes;
+  auto find(uint32_t at) {
+    return std::lower_bound(holes.begin(), holes.end(), at, [](Hole h, uint32_t key) { return h.at < key; });
+  }
+  void erase(uint32_t at) {
+    auto it = find(at);
+    if (it != holes.end() && it->at == at) holes.erase(it);
+  }
+  void put(uint32_t at, uint32_t room) {
+    auto it = find(at);
+    if (it != holes.end() && it->at == at) it->room = room;
+    else holes.insert(it, Hole{at, room});
+  }
+  Neighbors gap(uint32_t start) {
+    const auto it = find(start);
+    return {it == holes.begin() ? 0 : (it - 1)->at, it == holes.end() ? 0 : it->at};
+  }
+};
+static FreeBlocks* free_blocks(uint32_t heap, bool reset = false) {
+  static const bool enabled = [] {
+    const char* flag = std::getenv("S4_HEAP_INDEX");
+    return flag && flag[0] == '1' && !flag[1];
+  }();
+  if (!enabled) return nullptr;
+  static uint64_t epoch = 0;
+  static std::map<uint32_t, FreeBlocks> heaps;
+  if (epoch != state::memory_epoch) { heaps.clear(); epoch = state::memory_epoch; }
+  if (reset) { heaps.erase(heap); return nullptr; }
+  auto [it, fresh] = heaps.try_emplace(heap);
+  auto& blocks = it->second;
+  if (fresh) {
+    for (uint32_t b = rd32(heap + H_FREE); b; b = rd32(b + 12))
+      blocks.holes.push_back({b, rd32(b + 4)});
+  }
+  return &blocks;
+}
 static Neighbors unlink(uint32_t list, uint32_t b) {
   const uint32_t p = rd32(b + 8), n = rd32(b + 12);
   if (p) wr32(p + 12, n); else wr32(list, n);
@@ -48,15 +93,28 @@ static void link(uint32_t list, uint32_t b, uint32_t after) {
   if (next) wr32(next + 8, b); else wr32(list + 4, b);
 }
 // Return the resulting block, which may include the previous free extent.
-static uint32_t insert_free(uint32_t heap, uint32_t start, uint32_t end, Neighbors neighbors) {
+static uint32_t insert_free(uint32_t heap, uint32_t start, uint32_t end, Neighbors neighbors, FreeBlocks* blocks = nullptr) {
   const auto [before, b] = neighbors;
-  if (b && b == end) { end = b + HEAD + rd32(b + 4); unlink(heap + H_FREE, b); }
-  if (before && before + HEAD + rd32(before + 4) == start) { wr32(before + 4, end - before - HEAD); return before; }
+  if (b && b == end) {
+    end = b + HEAD + rd32(b + 4);
+    unlink(heap + H_FREE, b);
+    if (blocks) blocks->erase(b);
+  }
+  if (before && before + HEAD + rd32(before + 4) == start) {
+    wr32(before + 4, end - before - HEAD);
+    if (blocks) blocks->put(before, end - before - HEAD);
+    return before;
+  }
+  if (blocks) blocks->put(start, end - start - HEAD);
   wr32(start, 0); wr32(start + 4, end - start - HEAD); wr32(start + 16, FREE_TAG);
   link(heap + H_FREE, start, before);
   return start;
 }
 static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
+  if (auto* blocks = free_blocks(heap)) {
+    insert_free(heap, start, end, blocks->gap(start), blocks);
+    return;
+  }
   const uint32_t last = rd32(heap + H_FREE + 4);
   if (last < start) {
     insert_free(heap, start, end, {last, 0});
@@ -90,6 +148,7 @@ static void add_free(uint32_t heap, uint32_t start, uint32_t end) {
 uint32_t heap_create(Context& c, uint32_t at, uint32_t size, uint32_t flags) {
   const uint32_t h = (at + 3) & ~3u, end = (at + size) & ~3u;
   if (!at || h > end || end - h < 0x54 + SMALLEST) return 0;
+  free_blocks(h, true);
   header(c, h, EXPANDED, h + 0x54, end, flags);
   add_free(h, h + 0x54, end);
   return h;
@@ -102,24 +161,37 @@ uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
   const uint32_t a = std::max(4u, (uint32_t)(from_end ? -(int64_t)align : align));
   const bool nearest = ppc::ld16(c, ppc::g_memory, heap + 0x52) & 1;
   uint32_t best = 0, best_data = 0, best_size = ~0u;
-  for (uint32_t b = from_end ? rd32(heap + H_FREE + 4) : rd32(heap + H_FREE); b; b = rd32(b + (from_end ? 8 : 12))) {
-    const uint32_t lo = b + HEAD, room = rd32(b + 4), hi = lo + room;
-    if (room < size) continue;
+  auto candidate = [&](uint32_t b, uint32_t room) {
+    if (room < size || room >= best_size) return false;
+    const uint32_t lo = b + HEAD, hi = lo + room;
     const uint32_t data = from_end ? (hi - size) & ~(a - 1) : (lo + a - 1) & ~(a - 1);
-    if (data < lo || data > hi - size) continue;
-    if (room < best_size) { best = b; best_data = data; best_size = room; if (!nearest || room == size) break; }
+    if (data < lo || data > hi - size) return false;
+    best = b; best_data = data; best_size = room;
+    return !nearest || room == size;
+  };
+  auto* blocks = free_blocks(heap);
+  if (blocks) {
+    const auto& holes = blocks->holes;
+    for (size_t i = 0; i < holes.size(); ++i) {
+      const auto h = holes[from_end ? holes.size() - 1 - i : i];
+      if (candidate(h.at, h.room)) break;
+    }
+  } else {
+    for (uint32_t b = rd32(heap + H_FREE + (from_end ? 4 : 0)); b; b = rd32(b + (from_end ? 8 : 12)))
+      if (candidate(b, rd32(b + 4))) break;
   }
   if (!best) return 0;
   uint32_t start = best, end = best + HEAD + best_size, block = best_data - HEAD, tail = best_data + size;
   // Both fragments occupy the gap left by best. Nothing can be inserted
   // between them during this allocation, so neither needs a second walk.
   auto gap = unlink(heap + H_FREE, best);
+  if (blocks) blocks->erase(best);
   if (block - start >= SMALLEST) {
-    gap.before = insert_free(heap, start, block, gap);
+    gap.before = insert_free(heap, start, block, gap, blocks);
     start = block;
   }
   if (end - tail >= SMALLEST) {
-    insert_free(heap, tail, end, gap);
+    insert_free(heap, tail, end, gap, blocks);
     end = tail;
   }
   wr32(block, (from_end ? 0x80000000u : 0) | (block - start) << 8 | (ppc::ld16(c, ppc::g_memory, heap + 0x50) & 0xFF));
@@ -138,7 +210,7 @@ void heap_free(Context& c, uint32_t heap, uint32_t data) {
   add_free(heap, start, end);
 }
 OS(MEMCreateExpHeapEx) { ret(c, heap_create(c, arg(c, 0), arg(c, 1), arg(c, 2))); }
-OS(MEMDestroyExpHeap) { wr32(arg(c, 0), 0); }
+OS(MEMDestroyExpHeap) { free_blocks(arg(c, 0), true); wr32(arg(c, 0), 0); }
 OS(MEMAllocFromExpHeapEx) { ret(c, heap_alloc(c, arg(c, 0), arg(c, 1), (int32_t)arg(c, 2))); }
 OS(MEMFreeToExpHeap) { heap_free(c, arg(c, 0), arg(c, 1)); }
 OS(MEMSetAllocModeForExpHeap) {

@@ -2566,7 +2566,9 @@ private:
   struct VertexSpan { uint64_t from, to; };
   using VertexSpans = std::array<VertexSpan, 16>;
   size_t need(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const VertexSpans& spans) const {
-    size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 2 * 4096 + 256;
+    size_t n = latte::TABLE_WORDS * 4 + indices_.size() * 4 + 256;
+    for (const Shader* s : {&vertex, pixel}) if (s && s->from.end_register)
+      n += (s->from.end_register - s->from.first_register) * 4;
     for (unsigned i = 0; i < 16; ++i) {
       if (vertex.from.buffers[i]) n += spans[i].to - spans[i].from + 16;
       if (vertex.from.blocks[i]) n += block_bytes(packet.bindings.stages[0].blocks[i], vertex.from, i) + 32;
@@ -2791,9 +2793,11 @@ private:
         std::memset(ring_.data + used_ + there, 0, bytes - there);
         used_ += bytes;
       }
-      if (s.registers.any()) {
+      if (s.end_register) {
         if (!s.registers.all() && (s.registers & ~from.register_set).any()) return fail("uniform register never set");
-        table[stage ? latte::PIXEL_REGISTERS : latte::VERTEX_REGISTERS] = place(from.registers.data(), sizeof from.registers) / 4;
+        // The shader still adds the original word number to this base.
+        const auto offset = place(from.registers.data() + s.first_register, (s.end_register - s.first_register) * 4);
+        table[stage ? latte::PIXEL_REGISTERS : latte::VERTEX_REGISTERS] = offset / 4 - s.first_register;
       }
     }
     table[latte::ALPHA_REFERENCE] = b.alpha_reference;

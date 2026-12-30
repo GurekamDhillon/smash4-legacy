@@ -7,6 +7,8 @@
 #include <cstdint>
 
 namespace state {
+// Host caches can rebuild lazily after guest memory is reset or restored.
+inline uint64_t memory_epoch = 0;
 bool init();                      // allocates guest memory (ppc::g_memory) and starts the threads over
 void forget();                    // drops all saves
 void save(uint64_t frame);        // only between runs, never on a game thread

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone, no title or device. From the repository root:
 // clang++ -std=c++20 -O2 -Iruntime/ppc tests/os/heap_order.cpp -o heap_order.exe
+// Run with S4_HEAP_INDEX=1 to check indexed selection and restore.
 // Repeat with -DS4_LOCAL_HEAP_TAIL to test bounded reverse insertion.
 #include "../../runtime/os/memory.cpp"
 #include <array>
@@ -59,6 +60,8 @@ void release(uint32_t p) { os::heap_free(cpu, heap, p); }
 void check_heap(unsigned free_count, const std::vector<uint32_t>& active) {
     std::vector<std::pair<uint32_t,uint32_t>> ranges;
     std::vector<uint32_t> found;
+    auto* index = os::free_blocks(heap);
+    if (index) CHECK(index->holes.size() == free_count);
     uint32_t total = 0;
     for (bool used : {false, true}) {
         const uint32_t list = heap + (used ? 0x48 : 0x40);
@@ -74,6 +77,10 @@ void check_heap(unsigned free_count, const std::vector<uint32_t>& active) {
             CHECK(gap < header + 4 && (!gap || used));
             if (used) found.push_back(b + header);
             else {
+                if (index) {
+                    CHECK(index->holes[count - 1].at == b);
+                    CHECK(index->holes[count - 1].room == bytes);
+                }
                 CHECK(last_end < b); // sorted, with adjoining holes coalesced
                 total += bytes;
             }
@@ -111,6 +118,7 @@ void choices() {
     const auto snapshot = ram;
     for (bool nearest : {false,true}) for (bool back : {false,true}) {
         ram = snapshot;
+        ++state::memory_epoch;
         cpu.r[3] = heap;
         cpu.r[4] = nearest;
         os::MEMSetAllocModeForExpHeap(cpu, nullptr);
@@ -123,6 +131,7 @@ void choices() {
     }
     auto repeat = [&] {
         ram = snapshot;
+        ++state::memory_epoch;
         cpu.r[3] = heap;
         cpu.r[4] = 1;
         os::MEMSetAllocModeForExpHeap(cpu, nullptr);
@@ -142,6 +151,35 @@ void choices() {
     alloc(128, -64); // disturb the heap before restoring the earlier frame
     repeat();
     CHECK(ram == completed);
+}
+
+// Exercise both search directions and the meeting point. Equal-sized
+// blocks make the expected free runs independent of the allocator.
+void shuffled_frees() {
+    constexpr unsigned count = 257;
+    reset();
+    std::vector<uint32_t> active;
+    std::array<unsigned, count> order{};
+    std::array<bool, count + 1> free{};
+    free[count] = true; // unused tail
+    uint32_t seed = 17;
+    for (unsigned i = 0; i < count; ++i) {
+        active.push_back(alloc(80));
+        order[i] = i;
+        seed = seed * 1664525u + 1013904223u;
+        std::swap(order[i], order[seed % (i + 1)]);
+    }
+    const auto addresses = active;
+    for (unsigned i : order) {
+        release(addresses[i]);
+        active.erase(std::find(active.begin(), active.end(), addresses[i]));
+        free[i] = true;
+        unsigned runs = 0;
+        for (unsigned n = 0; n <= count; ++n)
+            runs += free[n] && (!n || !free[n - 1]);
+        check_heap(runs, active);
+    }
+    CHECK(alloc(capacity) == first + header);
 }
 
 void small_gaps() {
@@ -180,6 +218,7 @@ unsigned separated_tail(unsigned holes, bool merge_left) {
     const auto expected = ram;
     release(right);
     ram = saved;
+    ++state::memory_epoch;
     release(middle);
     CHECK(ram == expected);
     release(right);
@@ -255,6 +294,7 @@ Cost fragmented(unsigned holes) {
 
 int main() {
     choices();
+    shuffled_frees();
     small_gaps();
     for (bool merge_left : {false, true}) {
         const auto small = separated_tail(8, merge_left);
@@ -264,6 +304,8 @@ int main() {
         std::fflush(stdout);
 #ifdef S4_LOCAL_HEAP_TAIL
         CHECK(large <= small + 2);
+#else
+        if (os::free_blocks(heap)) CHECK(large <= small + 2);
 #endif
     }
     const auto near = clustered_tail(15), miss = clustered_tail(16), far = clustered_tail(256);

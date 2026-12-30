@@ -107,6 +107,7 @@ bool init() {
   for (uint32_t p = 0; p < ppc::PAGE_COUNT; ++p)
     if (used[p]) { ppc::note_backing_write(p); std::memset(ppc::g_memory + (size_t)p * PAGE, 0, PAGE); std::memset(shadow + (size_t)p * PAGE, 0, PAGE); used[p] = Unused; }
   forget();
+  ++memory_epoch;
   sched::init();
   return true;
 }
@@ -213,6 +214,7 @@ bool load(uint64_t frame, RestoredRange emit, void* userdata) {
   size_t first = 0;
   while (first < saves.size() && saves[first].frame != frame) ++first;
   if (first == saves.size()) return false;
+  ++memory_epoch;
   stats.pages_loaded = 0;
   // A delta holds the value BEFORE the first write after its checkpoint.
   // Visit deltas oldest first. The first occurrence is exactly the wanted

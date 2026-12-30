@@ -34,6 +34,7 @@ struct Translation {
   std::array<uint32_t, 16> block_words{};
   std::bitset<16> blocks, buffers, indexed;     // indexed: blocks read at places only the shader knows
   std::bitset<1024> registers;
+  unsigned first_register = 1024, end_register = 0;  // exclusive end, in words
   // The ways it reads textures, each with a binding of its own, from 1 on. The same texture through two samplers, with a
   // comparison and without, or by FETCH4, which takes the channels as they are stored, is there more than once.
   // sampled: the sampler matters. screen: what is added to a level that would come from the screen, in a vertex program.
@@ -263,7 +264,16 @@ private:
       v = block_word(block, moved ? add(u(row), by) : u(row), part, moved ? 1 : row * 4 + part + 1, moved);
     } else if (src >= 256) {
       const unsigned row = src - 256;
-      if (moved) out_.registers.set(); else out_.registers.set(row * 4 + part);
+      if (moved) {
+        out_.registers.set();
+        out_.first_register = 0;
+        out_.end_register = 1024;
+      } else {
+        const unsigned word = row * 4 + part;
+        out_.registers.set(word);
+        out_.first_register = std::min(out_.first_register, word);
+        out_.end_register = std::max(out_.end_register, word + 1);
+      }
       const Id at = moved ? add(make(196, uint_(), {by, u(2)}), u(row * 4 + part)) : u(row * 4 + part);
       v = word_at(add(start_of(stage_ ? PIXEL_REGISTERS : VERTEX_REGISTERS), at));
     } else if (src == 248) v = u(0);
