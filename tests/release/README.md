@@ -1,5 +1,19 @@
 # Private Task 12 evidence audit
 
+## Test a launcher update
+
+In a full, trusted checkout run
+`python -B tests/release/profile_upgrade.py "<US title parent>"`.
+This recreates the previous reviewed source package and the committed
+candidate in a fresh temporary folder. Both profiles must distinguish a
+missing installation from a valid installation without a native build.
+Settings, sample saves and reports must survive the update byte for byte.
+Changing Vanilla settings afterward must leave Legacy untouched.
+
+This exercises the command-line launcher. The installed native candidate,
+first match, device checks and real save compatibility still require separate
+evidence. Compare the reported candidate hash with the source audit receipt.
+
 ## Local source review
 
 Use a full checkout with the candidate commit at HEAD. In PowerShell, run
