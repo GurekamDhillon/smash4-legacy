@@ -15,6 +15,20 @@ import agent_sync as sync
 
 
 class AgentSyncTests(unittest.TestCase):
+    def test_build_queues(self):
+        seen = set()
+        for role, names in (("hero", {"fighters", "rollback", "ports"}),
+                            ("seimy", {"render", "menus", "modes"}),
+                            ("peace", set()), ("t26", set())):
+            result = sync.summarize(self.data, role)
+            self.assertEqual(set(result["build_queues"]), names)
+            self.assertFalse(seen.intersection(names))
+            seen.update(names)
+            for name, link in result["build_queues"].items():
+                self.assertIn("work=build&lead=" + role.title() + "&batch=" + name, link)
+                self.assertIn(link, sync.markdown(result))
+        self.assertEqual(set(sync.summarize(self.data, "shared")["build_queues"]), seen)
+
     def setUp(self):
         self.date = "2026-12-24T00:01:00Z"
         self.pr = dict(pr=True, id=12, user="seiiimy", title="Vulkan window", date=self.date,

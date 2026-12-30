@@ -1,5 +1,5 @@
-import {titles} from './finish.mjs'
-const panes=['build','blocked','verify','approval']
+import {titles,batches} from './finish.mjs'
+const panes=['build','verify','approval','blocked']
 const route=(key,lead='')=>'#tests?work='+key+(lead?'&amp;lead='+lead:'')
 const focus={
   'legacy-match':'Connect live fighter state',
@@ -13,7 +13,7 @@ export function renderFinish(root,plan,checks,escape,icon){
   const names=new Map(checks.map(c=>[c.id,c.name]))
   const selected=root.querySelector('[aria-pressed="true"]')?.dataset.work
   const current=selected||panes.find(k=>bins[k].length)||'build'
-  const html=`<div class="work-line"><h2>Remaining work</h2><span>${total-bins.pass.length} open · Grouped by next action</span></div>
+  const html=`<div class="work-line"><h2>Remaining work</h2><span>${total-bins.pass.length} open · ${bins.pass.length} verified</span></div>
     <div class="work-steps" role="group" aria-label="Choose the next action">${panes.map(k=>`<button data-work="${k}" aria-controls="work-next"><span>${escape(titles[k])}</span><strong>${bins[k].length}</strong></button>`).join('')}</div>
     <div id="work-next" aria-live="polite"></div>`
   const content=panes.map(k=>{
@@ -24,7 +24,14 @@ export function renderFinish(root,plan,checks,escape,icon){
       return `<div class="work-owner"><a href="${route(k,name)}" aria-label="${name}, ${ids.length} checks, ${escape(titles[k])}">${name} <b>${ids.length}</b></a>
         <a href="${route(k,name)}&amp;check=${id}">${escape(focus[id]||names.get(id))} ${icon('arrow')}</a></div>`
     }).join('')
-    return rows?`${rows}<a class="work-list" href="${route(k)}">View all ${bins[k].length} ${icon('right')}</a>`:'<span>No checks waiting here.</span>'
+    if(!rows)return '<span>No checks waiting here.</span>'
+    const cards=k==='build'?Object.entries(batches).map(([key,[title,task]])=>{
+      const ids=plan.groups[key]
+      if(!ids.length)return ''
+      const lead=leads.get(ids[0])
+      return `<a class="batch" data-lead="${lead}" href="${route(k,lead)}&amp;batch=${key}"><span>${lead} · ${ids.length} open ${icon('arrow')}</span><strong>${escape(title)}</strong><small>${escape(task)}</small></a>`
+    }).join(''):''
+    return `${rows}<a class="work-list" href="${route(k)}">View all ${bins[k].length} ${icon('right')}</a>${cards?'<div class="work-batches">'+cards+'</div>':''}`
   })
   const key=JSON.stringify([html,content])
   if(key===root.dataset.rendered)return

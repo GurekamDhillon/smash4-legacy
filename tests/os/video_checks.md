@@ -60,6 +60,31 @@ execution. On hosts without this backend, execution returns a decoder error
 without publishing pixels. Successful import resolution alone cannot prove
 that playback works.
 
+## Opening movie transition rehearsal
+
+Run from the repository root with Python 3.12.
+
+~~~powershell
+python -B tests/driver/test_opening_timeline.py
+python -B tests/driver/opening_timeline.py "<path to the locally installed US opening MP4>"
+~~~
+
+The default timing reference uses the US opening named in
+`tools/base_readiness.py`. The test reads the container timing tables
+and skips media payloads. It checks presentation order, edit offsets,
+the number of packets and the largest interval between sync samples.
+Counts of reordered timestamps describe the container. Only a decode
+and display test can establish correct playback.
+
+Two generated recordings use the existing input parser. The simulated
+60 Hz clock runs through the edited duration or receives a Plus edge at
+tick 370. Each branch must stop both clocks at the boundary, consume a
+held skip once and allow a fresh confirmation. Five seven-tick replays
+per branch compare every tick, including held input and transition state.
+These are model ticks relative to the movie. The game may use a different
+skip policy or transition time. The check does not start a title, play
+audio, render frames or establish any real menu behavior.
+
 ## Compression
 
 The video contract also exercises split inflation, the all-ones output

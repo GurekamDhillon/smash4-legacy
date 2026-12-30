@@ -13,6 +13,14 @@ const ids=board.checks.map(c=>c.id).sort()
 assert.deepEqual(sort(['build','verify','approval','blocked','pass']),ids)
 assert.deepEqual(bins.pass,board.checks.filter(c=>c.state==='pass').map(c=>c.id))
 assert.equal(total,leads.size)
+assert.deepEqual(Object.values(plan.groups).flat().sort(),[...bins.build].sort())
+for(const [batch,items] of Object.entries(plan.groups)){
+  assert.ok(new Set(items.map(id=>leads.get(id))).size<=1)
+  assert.deepEqual([...workFilter(plan,'build',null,batch)],items)
+  assert.deepEqual([...workFilter(plan,'verify',null,batch)],bins.verify)
+}
+assert.deepEqual([...workFilter(plan,'build',null,'constructor')],bins.build)
+assert.ok(plan.groups.fighters.includes('legacy-match')||!bins.build.includes('legacy-match'))
 assert.deepEqual(team,teamScore(board,{},report.seimyOriginalPercent))
 assert.equal(leads.get('legacy-match'),'Hero')
 assert.equal(leads.get('te-replays'),'Seimy')
@@ -26,7 +34,7 @@ const fixture=[
   {id:'wavedash-left',state:'active',evidence:{milestone:'demonstrated'}},
   {id:'verified',state:'pass'}]
 const x=finishPlan(fixture,{Hero:fixture.map(c=>c.id)})
-assert.equal(checkShare(fixture.find(c=>c.id==='wavedash-left'),70),85)
+assert.equal(checkShare(fixture.find(c=>c.id==='wavedash-left'),70),90)
 assert.deepEqual(x.bins.build,['legacy-match','gamecube-pad','linux'])
 assert.deepEqual(x.bins.approval,['release-approval'])
 assert.deepEqual(x.bins.blocked,['live-crossplay'])

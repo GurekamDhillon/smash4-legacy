@@ -12,16 +12,16 @@ const sha = x => typeof x === 'string' && /^[a-f0-9]{40}$/.test(x)
 export const milestones = Object.freeze({
   code: {share:40,label:'Implementation'},
   fixture: {share:50,label:'Isolated tests'},
-  integration: {share:60,label:'Integrated simulation'},
-  partial: {share:70,label:'Partial title test'},
-  demonstrated: {share:85,label:'Demonstrated in game · validation pending'}
+  integration: {share:75,label:'Integrated simulation'},
+  partial: {share:82.5,label:'Partial title test'},
+  demonstrated: {share:90,label:'Demonstrated in game · validation pending'}
 })
 const str = (s,n=1) => typeof s === 'string' && s.trim().length >= n && s.length <= 1000
 const validDate = s => str(s) && /^\d{4}-\d\d-\d\dT/.test(s) && Number.isFinite(Date.parse(s)) && Date.parse(s)<=Date.now()+300000
 const path = x => str(x) && !x.includes('..') && x.split('/').every(part=>
   /^[\w.-]+$/.test(part) && !part.endsWith('.') && !/^(?:private|\.git)$/i.test(part))
 const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
-// Halfway between partial title evidence and a verified result. Keep the
+// Two reviewed runs complete implementation for eligible features. Keep the
 // functional evidence separate from metrics used for final acceptance.
 function demonstrated(stage,c,r,candidate){
   const d=r.demo
