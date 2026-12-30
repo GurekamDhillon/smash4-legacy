@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T03:53:22.113Z",
+  "updated": "2026-12-30T04:16:59.468Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1315,10 +1315,10 @@
     },
     "waveland": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "A supplied floor contact after an airborne dodge wrote 3.1 horizontal speed to the synthetic guest. The isolated platform test also rejected interrupted dodges. Real contact detection, traction and late inputs remain open.",
-      "proof": "tests/game/runtime_adapter.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
+      "at": "2026-12-30T04:16:59.468Z",
+      "note": "A new downward dodge now forwards even a one-unit stick change across center. All 456 scripted cases passed for takeoff and airborne dodges, including late duplicates at the receiving transport. Once the button committed, center noise stayed quiet. Physical pads, live contacts and wide-area play are still open.",
+      "proof": "tests/session/subframe.cpp",
+      "revision": "38661551e7c9cd6e8e3c34de43de8a3a2ba9bff7",
       "milestone": "integration"
     },
     "fighter-bayonetta": {
@@ -2106,10 +2106,10 @@
     },
     "attack-timing": {
       "state": "active",
-      "at": "2026-12-29T13:50:49.602Z",
-      "note": "633 of 1,034 linked ground actions now have a decoded attack or throw event. The 10 unresolved body links and 74 zero fields remain open. Across versions, 43 identical scripts had a zero field change to positive. Actual action timing requires gameplay evidence.",
-      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
-      "proof": "tools/ground_revision.py",
+      "at": "2026-12-30T04:16:59.468Z",
+      "note": "644 of 1,034 linked ground actions now have attack or throw events. All previous intervals and 174 throw applications were preserved. Ten motion links and 74 zero fields still require review. Actual in-game timing remains open.",
+      "revision": "9b192f7b5f76f9d730ca993ffebe934018c22229",
+      "proof": "tools/hero_ground.py",
       "milestone": "fixture"
     },
     "grab-throw": {
@@ -2130,9 +2130,9 @@
     },
     "hitboxes": {
       "state": "active",
-      "at": "2026-12-29T13:50:49.602Z",
-      "note": "735 active intervals across 535 linked body scripts. No decoded event extended past its clip. Checked 1,181 hitbox commands, preserving 287 special angle operands. Collision location and contact geometry remain open.",
-      "revision": "fa8300cd216d790d624c68c1029b324edaf6be76",
+      "at": "2026-12-30T04:16:59.468Z",
+      "note": "747 active intervals across 546 scripts. Mounted content yielded 1,231 hitbox commands and 14 selective removals. All 1,629 checks passed on 12 independently labeled scripts. Unresolved collision geometry and live contacts still need validation.",
+      "revision": "9b192f7b5f76f9d730ca993ffebe934018c22229",
       "proof": "tools/hero_hitboxes.py",
       "milestone": "fixture"
     },
@@ -2202,10 +2202,10 @@
     },
     "run-stop": {
       "state": "active",
-      "at": "2026-12-29T03:58:49.033Z",
-      "note": "192 seven-frame corrections passed, including 184 with 23 locally prepared parameter sets. Both seats and facings, forward thresholds, entry speed, continued run, braking, interrupted actions and duplicate commits. The host supplies the action windows and floor.",
-      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
-      "proof": "tests/host/dash_rewind.cpp",
+      "at": "2026-12-30T04:16:59.468Z",
+      "note": "The separate calculation matched 1,840 dash, 1,840 run and 17,200 braking samples including 1,416 stopped samples. Five tests check the comparison itself. These scripted cases supply the floor and action windows.",
+      "revision": "148c74366e7a10887a8337776cec726c2bbe8a3d",
+      "proof": "tests/game/compare_roster_trace.py",
       "milestone": "integration"
     },
     "double-jump": {
@@ -2322,10 +2322,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-29T09:47:26.123Z",
-      "note": "Two scripted seats replayed 1,620 trials using 58 native landing rows and 23 veteran profiles. All 3,240 seven-frame corrections matched across 84,240 confirmed frames. This checks recovery from wrong inputs in an integrated simulation. Live title and reference movement comparisons remain open.",
-      "revision": "b8aed06293cf2b233acd340134e8aceb4826271c",
-      "proof": "tests/game/roster_trace.cpp",
+      "at": "2026-12-30T04:16:59.468Z",
+      "note": "All 168,480 scripted seat samples matched across 58 native rows and 23 veteran profiles. The fresh trace covered 84,240 confirmed ticks and 3,240 seven-frame rewinds. The reference uses local disc attributes. Live character actions and comparison with console play remain open.",
+      "revision": "148c74366e7a10887a8337776cec726c2bbe8a3d",
+      "proof": "tests/game/compare_roster_trace.py",
       "milestone": "integration"
     },
     "floor-contact": {
@@ -5957,6 +5957,62 @@
       "source": "06413b006faa14ec41002064a9efa5cf5af80715",
       "name": "Seimy · Narrowed the CPU comparison to one draw at frame 13349",
       "note": "The reciprocal fix restored draw 39. A repeat matched the final state with one difference across 190 comparisons. Draw 205 still differed on an intermediate surface. The report records 103 shader, 2,423 CPU output and 7,567 Vulkan checks. Final screen parity remains open."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "base-preflight",
+      "author": "Hero",
+      "source": "148c74366e7a10887a8337776cec726c2bbe8a3d",
+      "name": "Hero · Removed the stale missing-base warning",
+      "note": "The installed US base and v304 update passed layout inspection. The launcher now identifies malformed update entries that hide base media. Removing the bad override restores fallback access. All 27 installation and launcher tests passed."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "rewind-output",
+      "author": "Hero",
+      "source": "5bec21d03a8544be147ee5d122eb433ac5ff8c91",
+      "name": "Hero · Linked a full-title CPU rendering test build",
+      "note": "Verified all 1,525 cached guest object hashes before and after the 50-step build with current host code. The two-client check stopped before launch due to memory pressure. No new TV image or timing result yet."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "148c74366e7a10887a8337776cec726c2bbe8a3d",
+      "name": "Hero · Compared both seats against an independent movement calculation",
+      "note": "All 168,480 scripted seat samples matched across 58 native rows and 23 veteran profiles. The fresh trace covered 84,240 confirmed ticks and 3,240 seven-frame rewinds. The reference uses local disc attributes. Live character actions and comparison with console play remain open."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "run-stop",
+      "author": "Hero",
+      "source": "148c74366e7a10887a8337776cec726c2bbe8a3d",
+      "name": "Hero · Checked the transition from running to rest",
+      "note": "The separate calculation matched 1,840 dash, 1,840 run and 17,200 braking samples including 1,416 stopped samples. Five tests check the comparison itself. These scripted cases supply the floor and action windows."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "9b192f7b5f76f9d730ca993ffebe934018c22229",
+      "name": "Hero · Decoded 11 additional attack scripts on nine fighters",
+      "note": "644 of 1,034 linked ground actions now have attack or throw events. All previous intervals and 174 throw applications were preserved. Ten motion links and 74 zero fields still require review. Actual in-game timing remains open."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "hitboxes",
+      "author": "Hero",
+      "source": "9b192f7b5f76f9d730ca993ffebe934018c22229",
+      "name": "Hero · Followed individual hitbox removals and ID reuse",
+      "note": "747 active intervals across 546 scripts. Mounted content yielded 1,231 hitbox commands and 14 selective removals. All 1,629 checks passed on 12 independently labeled scripts. Unresolved collision geometry and live contacts still need validation."
+    },
+    {
+      "at": "2026-12-30T04:16:59.468Z",
+      "id": "waveland",
+      "author": "Hero",
+      "source": "38661551e7c9cd6e8e3c34de43de8a3a2ba9bff7",
+      "name": "Hero · Forwarded last-moment changes to slide direction",
+      "note": "A new downward dodge now forwards even a one-unit stick change across center. All 456 scripted cases passed for takeoff and airborne dodges, including late duplicates at the receiving transport. Once the button committed, center noise stayed quiet. Physical pads, live contacts and wide-area play are still open."
     }
   ]
 }
