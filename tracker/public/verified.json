@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T20:08:59.526Z",
+  "updated": "2026-12-30T20:21:17.044Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2474,11 +2474,11 @@
     },
     "linux": {
       "state": "active",
-      "at": "2026-12-30T11:04:16.450Z",
-      "note": "Linux x86-64 under WSL built and ran the corrected host. All 43 Linux and 46 Windows scheduler checks passed after the fix. Four 300-frame synthetic Linux runs matched in pairs. Native Linux hardware, controllers, graphics, audio and local and network matches remain open.",
+      "at": "2026-12-30T20:21:17.044Z",
+      "note": "Rechecked eight synthetic traces from 940ce9cecbed6a22d883c80d471a25c83750e8d2. On Windows x64 and Linux x64 under WSL, changing the pads changed 287/300 memory, worker and draw-command hashes and 286/300 PCM hashes. All pairs repeated and all 600 cross-platform frames matched. Native Linux Vulkan, sound, controllers and real local and online matches remain open.",
       "proof": "tests/release/platform_fixture.py",
-      "revision": "940ce9cecbed6a22d883c80d471a25c83750e8d2",
-      "milestone": "fixture"
+      "revision": "5012da9316a2c73b6731429584a9a8ca4754b2db",
+      "milestone": "integration"
     },
     "cemu-parity": {
       "state": "active",
@@ -6583,6 +6583,22 @@
       "source": "c4886302592a878997913c109246f6f4b9fca662",
       "name": "Hero · Linked agent check-ins to the verified task list",
       "note": "Both leads now get the first task and remaining count per queue. Completed transfers drop off after review. A missing or inconsistent report preserves the original handoff with a warning. Sixteen sync tests passed."
+    },
+    {
+      "at": "2026-12-30T20:21:17.044Z",
+      "id": "linux",
+      "author": "Hero",
+      "source": "5012da9316a2c73b6731429584a9a8ca4754b2db",
+      "name": "Hero · Verified input response through the Linux host",
+      "note": "Rechecked eight synthetic traces from 940ce9cecbed6a22d883c80d471a25c83750e8d2. On Windows x64 and Linux x64 under WSL, changing the pads changed 287/300 memory, worker and draw-command hashes and 286/300 PCM hashes. All pairs repeated and all 600 cross-platform frames matched. Native Linux Vulkan, sound, controllers and real local and online matches remain open."
+    },
+    {
+      "at": "2026-12-30T20:21:17.044Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "5012da9316a2c73b6731429584a9a8ca4754b2db",
+      "name": "Hero · Ran optimized movement and combat checks",
+      "note": "The optimized builds passed 40,401 damage vectors, 64 priority cases, eight corrections, 1,110 technique checks and 1,988 adapter assertions. These isolated checks leave the live fighter observations open."
     }
   ]
 }
