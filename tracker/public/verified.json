@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T10:14:33.492Z",
+  "updated": "2026-12-31T11:00:49.260Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1253,10 +1253,10 @@
     },
     "short-hop": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "On the full title Luigi and Meta Knight entered short hop on ticks 5 and 4. Their peaks were 19.984274 and 13.915417. Light landing began on ticks 52 and 35. Reverse-facing and independent Legacy comparison remain open.",
-      "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "at": "2026-12-31T11:00:49.260Z",
+      "note": "Checked ten holds per seat across seven preliminary runs and 10 expanded runs. Short and full jump thresholds matched in both sets, including repeats. Still compare the full arcs, peak heights, both facing directions and landing ticks.",
+      "proof": "docs/evidence/roster-movement.md",
+      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
       "milestone": "partial"
     },
     "full-hop": {
@@ -2164,10 +2164,10 @@
     },
     "jump-squat": {
       "state": "active",
-      "at": "2026-12-30T21:46:01.048Z",
-      "note": "On host 2611fb9, all 16 jump starts reached the forward jump motion. Luigi spent five ticks in the squat motion and Meta Knight four. X and Y matched across eight pairs. The first upward step matched the jump motion. Release cutoff and Legacy roster comparisons remain open.",
-      "proof": "docs/evidence/movement-traces.md",
-      "revision": "0649827cdb023cafc04ac4215cc2df98e8d13c13",
+      "at": "2026-12-31T11:00:49.260Z",
+      "note": "The opt-in movement profile reads 23 locally prepared jump startup counts. Eighteen differ from stock. Measured actual takeoff, upward speed and height for 22 distinct fighters across the original and expanded runs. Link took six ticks in Legacy and seven in stock with the same recording. Continue the rest of the roster and repeat on the release candidate.",
+      "proof": "docs/evidence/roster-movement.md",
+      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
       "milestone": "partial"
     },
     "hitboxes": {
@@ -2364,10 +2364,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-31T00:41:57.538Z",
-      "note": "Ten 64-step branches matched on replay. The host reproduced 1,300 velocity pairs. 33 position sums differed. All 60 status writes matched their receiver source and return value, including three without a captured sender. The initiating caller and live Legacy changes remain open.",
-      "proof": "docs/evidence/extended-movement.md",
-      "revision": "8f4b49d162b01327cb1af4dda3c9152968752eda",
+      "at": "2026-12-31T11:00:49.260Z",
+      "note": "A single boot now supports 42 input branches, reverse-order repetition and seven-step corrections. The expanded runner matched 2,940 corrected steps in 10 runs. Tested ladder catches and platform edges separately. This establishes replay consistency. Complete action and reference parity are open.",
+      "proof": "docs/evidence/roster-movement.md",
+      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -7511,6 +7511,38 @@
       "source": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
       "name": "Hero · Rejected an inconsistent simulation speedup",
       "note": "Compared a scalar control with eight additional optimized units. All 1,920 reference points matched. The candidate won 64 of 120 pairs, but the better variant changed with the run order. All 240 corrections missed 12 ms. Median simulation alone was 41.84 ms for the candidate."
+    },
+    {
+      "at": "2026-12-31T11:00:49.260Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "name": "Hero · Applied ground jump timing and fixed a one-tick delay for Link",
+      "note": "The opt-in movement profile reads 23 locally prepared jump startup counts. Eighteen differ from stock. Measured actual takeoff, upward speed and height for 22 distinct fighters across the original and expanded runs. Link took six ticks in Legacy and seven in stock with the same recording. Continue the rest of the roster and repeat on the release candidate."
+    },
+    {
+      "at": "2026-12-31T11:00:49.260Z",
+      "id": "short-hop",
+      "author": "Hero",
+      "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "name": "Hero · Measured the last short release in two-seat matches",
+      "note": "Checked ten holds per seat across seven preliminary runs and 10 expanded runs. Short and full jump thresholds matched in both sets, including repeats. Still compare the full arcs, peak heights, both facing directions and landing ticks."
+    },
+    {
+      "at": "2026-12-31T11:00:49.260Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "name": "Hero · Batched movement, attack and recovery checks from one start",
+      "note": "A single boot now supports 42 input branches, reverse-order repetition and seven-step corrections. The expanded runner matched 2,940 corrected steps in 10 runs. Tested ladder catches and platform edges separately. This establishes replay consistency. Complete action and reference parity are open."
+    },
+    {
+      "at": "2026-12-31T11:00:49.260Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "name": "Hero · Localized recurring simulation costs across all seven steps",
+      "note": "A diagnostic traced 60 real seven-step corrections and checked 480 reference points. Three scheduler slots accounted for about 94 percent of the observed slice time. All five busiest return sites recurred across every tested window and step. These results guide optimization and do not qualify as a timing pass."
     }
   ],
   "demoRevision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284"
