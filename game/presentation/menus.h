@@ -85,8 +85,34 @@ class Menus {
         return Go::Stay;
     }
     Go title(uint32_t pressed) { return pressed == MENU_CONFIRM || pressed == MENU_RANDOM ? to(Place::Main) : Go::Stay; }
-    bool bind_players() {
-        return settings.bind_players({outfits.view(0).tag, outfits.view(1).tag});
+    bool bind_players() { return settings.bind_players(outfits.tags()); }
+    Go options_frame(const MenuInput& input) {
+        // Start cycles this seat's configured tag, the other tag if free,
+        // then guest. Read both seats before resolving simultaneous requests.
+        bool changed = false;
+        if (has_tag_shortcuts() && (input.pressed[0] == MENU_RANDOM || input.pressed[1] == MENU_RANDOM)) {
+            const auto before = outfits.tags();
+            auto next = before;
+            for (int i = 0; i < PORTS; ++i) {
+                if (!input.plugged[i] || input.pressed[i] != MENU_RANDOM) continue;
+                const auto& own = setup.names[i];
+                const auto& other = setup.names[1-i];
+                next[i].clear();
+                if (before[i].empty() && !own.empty() && own != before[1-i]) next[i] = own;
+                else if ((before[i].empty() || before[i] == own) && other != before[1-i]) next[i] = other;
+            }
+            // Two guests requesting the same tag must retry individually.
+            if (next[0].empty() || next[0] != next[1]) {
+                for (int i = 0; i < PORTS; ++i)
+                    if (next[i] != before[i]) changed |= outfits.set_tag(i, next[i]);
+            }
+        }
+        // The host can also change a tag while this screen stays open.
+        // Bind before any edits or saving so they go to the displayed name.
+        if (!bind_players()) return Go::Stay;
+        const auto events = settings.tick(input);
+        for (auto e : events) if (e == Event::Back) return to(Place::Main);
+        return changed || std::count(events.begin(), events.end(), Event::None) != PORTS ? Go::Moved : Go::Stay;
     }
     Go main_menu(uint32_t pressed) {
         switch (pressed) {
@@ -165,11 +191,7 @@ public:
         case Place::Fighters: return fighter_select(input, pressed);
         case Place::Stages: return stage_select(input);
         case Place::Results: return follow(friendlies.tick(input));
-        case Place::Options: {
-            const auto events = settings.tick(input);
-            for (auto e : events) if (e == Event::Back) return to(Place::Main);
-            return std::count(events.begin(), events.end(), Event::None) == PORTS ? Go::Stay : Go::Moved;
-        }
+        case Place::Options: return options_frame(input);
         case Place::Replays:
             switch (recordings.tick(input)) {
             case Event::Back: return to(Place::Main);
@@ -200,6 +222,7 @@ public:
     bool can_continue() const { return at == Place::Fighters && !stage_open_failed && ready(); }
     bool can_retry_stages() const { return at == Place::Fighters && stage_open_failed && ready(); }
     bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
+    bool has_tag_shortcuts() const { return !setup.names[0].empty() || !setup.names[1].empty(); }
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
         return {{outfits.view(0), outfits.view(1)}, launched.stage};

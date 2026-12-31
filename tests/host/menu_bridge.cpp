@@ -468,6 +468,108 @@ void unsaved_tags() {
     CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_X);
 }
 
+void tag_shortcuts() {
+    Host h;
+    h.setup.friendlies.rotation = Rotation::Same;
+    h.open();
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+    CHECK(h.menus.place() == Place::Options);
+    const auto list = other_screen(*h.renderer.last, {});
+    CHECK(std::any_of(list.begin(), list.end(), [](const auto& s) {
+        return s.kind == Sprite::Text && s.id.find("Start: tag") != std::string::npos;
+    }));
+    h.tap(PAD_RIGHT, PAD_L);       // P1 A acts as B, P2 opens shared rules
+    h.tap(PAD_R, PAD_RIGHT);       // jump-cancel grab on
+    h.tap(PAD_RIGHT);               // manual landing
+    h.tap(PAD_DOWN);
+    h.tap(PAD_RIGHT);               // buffer one frame
+    h.tap(PAD_DOWN);
+    h.tap(PAD_RIGHT);               // rumble off
+    CHECK(!h.menus.options().rumble(0) && h.menus.options().rumble(1));
+    // Neither port can take the other's active tag. Let P1 go guest,
+    // P2 claim A, then P1 claim B, with no save/reload between them.
+    CHECK(h.frame(PAD_PLUS) == Go::Moved);
+    CHECK(h.renderer.last->players[0].tag.empty() && h.renderer.last->values[0][0] == 0);
+    CHECK(h.frame(PAD_PLUS) == Go::Stay && h.renderer.last->players[0].tag.empty());
+    h.frame();
+    h.tap(0, PAD_PLUS);
+    h.tap(PAD_PLUS);
+    CHECK(h.renderer.last->players[0].tag == h.setup.names[1]);
+    CHECK(h.renderer.last->players[1].tag == h.setup.names[0]);
+    CHECK(h.renderer.last->values[0][0] == 0 && h.renderer.last->values[1][0] == 1);
+    CHECK(h.menus.options().rumble(0) && !h.menus.options().rumble(1));
+    CHECK(h.data.settings.empty());
+    for (uint32_t key : {PAD_B, PAD_UP, PAD_UP, PAD_B}) h.tap(key);
+    CHECK(h.data.settings.size() == 2 && h.data.settings.contains("rules") && h.data.settings.contains("private A"));
+    h.select();
+    const auto verify = [&] {
+        const auto d = h.launch();
+        CHECK(d && d->manual_l_cancel == 2 && d->cancel_switches == 1);
+        CHECK(d && d->action_buffer[0] == 0 && d->action_buffer[1] == 1);
+        CHECK(host::menu::local_pad(h.menus, 0, {PadKind::GameCube, PAD_A}).buttons == PAD_A);
+        CHECK(host::menu::local_pad(h.menus, 1, {PadKind::Pro, PAD_A}).buttons == PAD_B);
+    };
+    CHECK(h.frame(PAD_A) == Go::Game);
+    verify();
+    CHECK(h.menus.ended(Outcome::Tie, h.raw) == Go::Moved);
+    h.frame();
+    CHECK(h.frame(0, PAD_A) == Go::Game);
+    verify();
+
+    // A host-supplied tag change during Options must redirect the very
+    // next edit to the new player, without overwriting the prior profile.
+    h.open();
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+    CHECK(h.menus.fighters().set_tag(0, "New"));
+    h.tap(PAD_RIGHT);
+    CHECK(h.renderer.last->players[0].tag == "New" && h.renderer.last->values[0][0] == 1);
+    h.tap(PAD_B);
+    CHECK(h.data.settings.contains("New"));
+    h.open();
+    CHECK(h.menus.options().value(0, "a") == 1);
+
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+    CHECK(h.frame(PAD_PLUS, PAD_PLUS) == Go::Moved);
+    CHECK(h.menus.fighters().tags() == std::array<std::string, PORTS>{});
+    CHECK(h.frame(PAD_PLUS, PAD_PLUS) == Go::Stay);
+    h.frame();
+    h.tap(PAD_PLUS, PAD_PLUS);
+    CHECK(h.menus.fighters().tags() == h.setup.names);
+    h.connected[1] = false;
+    h.frame();
+    h.connected[1] = true;
+    h.now += 2s;
+    h.tap(0, PAD_PLUS);             // first sample after reconnect is held
+    CHECK(h.menus.fighters().tags() == h.setup.names);
+    h.tap(0, PAD_PLUS);
+    CHECK(h.menus.fighters().view(1).tag.empty());
+
+    h.setup.names = {};
+    h.open();
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+    const auto no_tags = other_screen(*h.renderer.last, {});
+    CHECK(std::none_of(no_tags.begin(), no_tags.end(), [](const auto& s) {
+        return s.kind == Sprite::Text && s.id.find("Start: tag") != std::string::npos;
+    }));
+    const auto calls = h.data.all_calls();
+    CHECK(h.frame(PAD_PLUS, PAD_PLUS) == Go::Stay && h.data.all_calls() == calls);
+
+    for (int owner : {0, 1}) {
+        h.setup.names = {};
+        h.setup.names[owner] = "Only";
+        h.open();
+        for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+        h.tap(owner ? 0 : PAD_PLUS, owner ? PAD_PLUS : 0);
+        CHECK(h.menus.fighters().tags() == std::array<std::string, PORTS>{});
+        const int before = h.data.all_calls();
+        CHECK(h.frame(PAD_PLUS, PAD_PLUS) == Go::Stay);
+        CHECK(h.menus.fighters().tags() == std::array<std::string, PORTS>{} && h.data.all_calls() == before);
+        h.frame();
+        h.tap(owner ? PAD_PLUS : 0, owner ? 0 : PAD_PLUS);
+        CHECK(h.menus.fighters().view(1-owner).tag == "Only" && h.menus.fighters().view(owner).tag.empty());
+    }
+}
+
 void options_repeat() {
     Host h;
     h.open();
@@ -722,5 +824,6 @@ int main() {
         {"preview caller, rematch and replay isolation", session},
         {"unsaved profiles survive guest play and a seat swap", unsaved_tags},
         {"held P2 input through options reopen, reconnect and launch", options_repeat},
+        {"controller tag shortcuts, next match and rematch", tag_shortcuts},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});
 }

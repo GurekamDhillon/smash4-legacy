@@ -63,7 +63,20 @@ struct Decoder {
     const uint32_t width, height;
     static constexpr LONGLONG interval = 333333; // unique internal packet labels
     LONGLONG desired;
+    // One caller-owned output allocation per format, confined to this
+    // decode. The transform writes into it synchronously and pull copies
+    // active bytes out before the next request. Keep a fresh sample for
+    // each request so old timestamps and attributes can never carry over.
+    ComPtr<IMFMediaBuffer> scratch{};
+    bool output_sample(ComPtr<IMFSample>& out) {
+        if (!scratch) {
+            return sample(info.cbSize, out) && SUCCEEDED(out->GetBufferByIndex(0, &scratch));
+        }
+        return SUCCEEDED(scratch->SetCurrentLength(0)) &&
+               SUCCEEDED(MFCreateSample(&out)) && SUCCEEDED(out->AddBuffer(scratch.Get()));
+    }
     bool output_type() {
+        scratch.Reset();
         for (DWORD i = 0; i < 32; ++i) {
             ComPtr<IMFMediaType> t;
             GUID format;
@@ -104,7 +117,7 @@ struct Decoder {
         for (int pass = 0; pass < 64; ++pass) {
             ComPtr<IMFSample> out;
             const bool supplies = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
-            if (!supplies && !sample(info.cbSize, out)) return false;
+            if (!supplies && !output_sample(out)) return false;
             MFT_OUTPUT_DATA_BUFFER buf{0, out.Get(), 0, nullptr};
             DWORD flags = 0;
             HRESULT hr = codec->ProcessOutput(0, 1, &buf, &flags);

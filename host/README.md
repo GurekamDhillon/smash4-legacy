@@ -91,6 +91,15 @@ provider clock must match the comparison clock before computing any age.
 
 Headless regressions use tests/driver/play_pads.cpp and tests/session/subframe.cpp.
 
+Ledge choices can change inside one analog band. For example, a fighter
+facing right on an armed ledge climbs at (40, -47) and drops at (40, -48)
+in hundredths. The sender reports the crossing on either stick without
+waiting for the analog timer. It checks both possible facings, since a
+rollback can reverse the character. The fighter still decides the action.
+The subframe test checks adjacent stick positions against the ledge callback.
+tests/netplay/late_hints.cpp checks when a peer replays that change and
+whether an authoritative correction restores the original input.
+
 ## Movement under late input
 
 Run `python -B tests/host/run.py --dependencies PATH` with the parent directory

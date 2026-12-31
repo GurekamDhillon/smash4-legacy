@@ -227,6 +227,7 @@ public:
             return true;
         });
     }
+    std::array<std::string, PORTS> tags() const { return {ports[0].tag, ports[1].tag}; }
     // An empty tag is a guest: nothing is read or saved for them. A tag is on one port at a time.
     bool set_tag(int port, const std::string& tag) {
         if (tag == SHARED_RULES_NAME) return false;

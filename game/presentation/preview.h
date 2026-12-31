@@ -52,6 +52,7 @@ struct Preview {
     std::array<std::array<int, OPTIONS>, PORTS> values{};   // and all values of each, in the order of presentation::options
     std::vector<ReplayRow> replays;                 // on the replay screen
     int replay = 0;                                 // the row under the cursor
+    bool tag_shortcuts = false;                     // this session has named profiles
     bool practice_available = false;                // uses the same rule as main menu navigation
     bool practice = false;                          // on fighter select: one player is enough
     bool can_continue = false;                      // on fighter select: Start goes on to the stages
@@ -95,6 +96,7 @@ inline Preview preview(const Menus& menus) {
                           out.stage.pick.variant.empty() ? StagePanel::AnyLook : StagePanel::Look;
         break;
     case Place::Options:
+        out.tag_shortcuts = menus.has_tag_shortcuts();
         for (int i = 0; i < PORTS; ++i) {
             out.options[i] = menus.options().view(i);
             for (int o = 0; o < OPTIONS; ++o) out.values[i][o] = *menus.options().value(i, options[o].id);

@@ -35,6 +35,26 @@ uint32_t framecrc(const std::vector<uint8_t>& data) {
     }
     return (b << 16) | a;
 }
+#ifdef S4_HAS_MF_VIDEO
+void check_output_storage() {
+    using namespace s4_video;
+    Runtime runtime;
+    require(runtime.active, "decoder runtime");
+    Decoder d{{}, {}, 0, 64, 48, 0};
+    d.info.cbSize = 64 * 72;
+    ComPtr<IMFSample> first, next;
+    ComPtr<IMFMediaBuffer> before, after;
+    require(d.output_sample(first) && SUCCEEDED(first->GetBufferByIndex(0, &before)) &&
+            SUCCEEDED(before->SetCurrentLength(d.info.cbSize)) &&
+            SUCCEEDED(first->SetSampleTime(42)), "prepare used output");
+    first.Reset();
+    DWORD bytes = 0;
+    LONGLONG stamp = 0;
+    require(d.output_sample(next) && SUCCEEDED(next->GetBufferByIndex(0, &after)) &&
+            before.Get() == after.Get() && SUCCEEDED(after->GetCurrentLength(&bytes)) &&
+            !bytes && FAILED(next->GetSampleTime(&stamp)), "reuse storage without stale data");
+}
+#endif
 }
 
 int main() {
@@ -87,6 +107,7 @@ int main() {
         require(ok && received == count, "group output");
     };
 #ifdef S4_HAS_MF_VIDEO
+    check_output_storage();
     run();
     // A skip must abandon references and allow a clean restart.
     received = 0;
@@ -94,9 +115,18 @@ int main() {
     require(!present_group(packets, w, h, order, skip) && received == stop, "cancel delivery");
     run();
     if (count <= 16) {
-        std::vector<uint8_t> first(1, 1);
-        require(decode({packets.front()}, w, h, first) && framecrc(first) == expected[0], "immediate mode");
-        require(!decode({}, w, h, first) && first.empty(), "stale picture");
+        // Rebuild each prefix like the immediate guest path. The requested
+        // access unit is last in coded order, not necessarily display order.
+        // Limit the quadratic replay to small synthetic pictures.
+        const uint32_t limit = w <= 64 && h <= 48 ? count : 1;
+        std::vector<uint8_t> picture(1, 1);
+        std::vector<Packet> prefix;
+        for (uint32_t i = 0; i < limit; ++i) {
+            prefix.push_back(packets[i]);
+            require(decode(prefix, w, h, picture) && framecrc(picture) == expected[order[i]],
+                    "immediate mode replay");
+        }
+        require(!decode({}, w, h, picture) && picture.empty(), "stale picture");
     }
     std::printf("PASS %u frames twice, cancel after %u and restart, invalid order rejected\n", count, stop);
 #else

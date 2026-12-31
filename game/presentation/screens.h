@@ -76,7 +76,9 @@ inline void main_menu(Page& p, MainEntry lit, bool practice_available) {
     }
 }
 inline void option_page(Page& p, const Preview& v) {
-    p.base("Options", "Left, right: change   X: reset   Y: reset page   L, R: page   B: save");
+    p.base("Options", v.tag_shortcuts ?
+        "Left/right: edit   X: reset   Y: reset page   L/R: page   Start: tag   B: save" :
+        "Left, right: change   X: reset   Y: reset page   L, R: page   B: save");
     static constexpr const char* names[] = {"Controls", "Assist", "Rules for both"};
     for (int i = 0; i < PORTS; ++i) {
         const float x = i ? 744 : 112;

@@ -1,8 +1,13 @@
 # Seimy | Rendering, presentation and modes
 
-## Current coverage • 30 December 2026
+## Current coverage • 31 December 2026
 
 Start with `python tools/agent_sync.py --role seimy`. Its three queues share the tracker's verified results. Keep each change on its own branch. If a machine is busy, pick the first unblocked queue. No handoff or acknowledgement is required.
+
+### Two checks to include in the next default build
+
+* **Opening movie.** Play the opening with sound, skip during playback, return to the menu and restart. Report any missing or repeated picture, drift or stale frame with its packet time and picture index. Hero has checked buffer reuse on a short decoder fixture. Leave live playback open until the default game path has run.
+* **Named controls.** In Options press Start on each pad to change tags. Check the displayed tag, mapping, buffer and landing settings before editing. Swap tags via guest, save and rematch. With only one available name and both players on guest, simultaneous requests for that name should leave both on guest. Verify both pads can claim it independently. Report physical rumble separately.
 
 ### After the native replay on 91ee5f1
 

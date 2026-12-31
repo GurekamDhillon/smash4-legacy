@@ -321,6 +321,13 @@ int main() {
         single_unit(slot,.11f,0,.01f,0,false);
         single_unit(slot,.12f,0,.01f,0,true);
         for (int sign : {-1,1}) {
+            // A tiny angle revision can flip the armed ledge decision.
+            // Coalesce adjacent drift, but replay the drop edge immediately.
+            for (int up : {-1,1}) {
+                single_unit(slot,sign*.40f,up*.46f,0,up*.01f,false);
+                single_unit(slot,sign*.40f,up*.47f,0,up*.01f,true);
+                single_unit(slot,sign*.40f,up*.48f,0,-up*.01f,true);
+            }
             single_unit(slot,sign*.18f,0,sign*.01f,0,false);
             single_unit(slot,sign*.19f,0,sign*.01f,0,true);
             single_unit(slot,sign*.20f,0,-sign*.01f,0,true);

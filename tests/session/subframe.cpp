@@ -8,6 +8,7 @@
 #include "../../game/tech_contact.h"
 #include "../../game/techniques.h"
 #include "../../net/input_transport.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -319,6 +320,8 @@ static void decision_edges() {
     TEST(!crossed({3,0,{0,0,12}}, {3,0,{0,0,13}}));
     TEST(!crossed({3,0,{0,-29}}, {3,0,{0,-30}}));
     for (int side : {-1, 1}) {
+        send_now({3,0,{40*side,-47}}, {3,0,{40*side,-48}});
+        send_now({3,0,{0,0,40*side,47}}, {3,0,{0,0,40*side,48}});
         send_now({3,0,{13*side}}, {3,0,{12*side}});
         send_now({3,0,{13*side}}, {3,0,{-13*side}});
         send_now({3,0,{69*side,50}}, {3,0,{70*side,50}});
@@ -338,7 +341,20 @@ static void decision_edges() {
         const auto shift = guard.step({shield::Tick::Release, crouch::Stick{0,1}}, main.x, true).shift;
         return int(displaced) | (int(shift.x != 0) << 1) | (int(main.y <= -.6625f) << 2);
     };
-    int changes = 0;
+    // An armed ledge can change its decision inside a single axis band.
+    // Use the actual callback, with both facings and each stick in isolation.
+    auto action = [](const Values& v, int facing, int base) {
+        ledge::Input input{0, facing, false, false, false, false};
+        auto& stick = base ? input.secondary : input.main;
+        stick.x = v.axes[base] / 100.f;
+        stick.y = v.axes[base+1] / 100.f;
+        stick.angle = std::atan2(stick.y, std::abs(stick.x));
+        ledge::Wait wait{10,true};
+        const auto result = ledge::choose(wait,input);
+        TEST(result.has_value());
+        return result->action;
+    };
+    int changes = 0, ledge_changes = 0;
     for (int axis = 0; axis < 4; ++axis) {
         for (int other = -100; other <= 100; ++other) for (int x = -100; x < 100; ++x) {
             Values a{3};
@@ -346,6 +362,15 @@ static void decision_edges() {
             a.axes[axis ^ 1] = other;
             Values b = a;
             ++b.axes[axis];
+            for (int facing : {-1,1}) {
+                if (action(a,facing,axis & 2) == action(b,facing,axis & 2)) continue;
+                ++ledge_changes;
+                TEST(crossed(a,b) && crossed(b,a));
+                // Prime with the tilted endpoint when the other one
+                // is neutral and would be correctly suppressed on entry.
+                if (crossed(Values{3},a)) send_now(a,b);
+                else send_now(b,a);
+            }
             if (decisions(a) != decisions(b)) {
                 ++changes;
                 TEST(crossed(a,b) && crossed(b,a));
@@ -354,6 +379,8 @@ static void decision_edges() {
         }
     }
     TEST(changes == 1601);
+    TEST(ledge_changes > 0);
+    std::printf("PASS %d ledge decision changes among 321600 adjacent pairs and facings\n", ledge_changes);
     // In-band one-unit drift still observes the normal analog throttle.
     Stream quiet;
     TEST(quiet.committed(1, 1, wire({3})));

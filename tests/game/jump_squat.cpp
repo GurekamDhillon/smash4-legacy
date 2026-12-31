@@ -104,12 +104,20 @@ void exercise(const Parameters& p, int port) {
         e.squat->frame = float(last);
         launch = tick();
         CHECK(launch && !launch->short_hop);
+        // A repeated callback cannot apply takeoff velocity twice, even if
+        // its source is unchanged. A new frame-zero jump is still legal.
+        CHECK(!a.tick(3,pads,events,out) && a.frame()==3 && !out[port].takeoff);
         hold(other);
         e.squat = {other,0,false};
         CHECK(!tick());
         const auto before = a.picture();
         auto stale = start;
         stale.push(pads);
+        // The current jump really uses 'other', but the pre-tick checkpoint
+        // had already finished a jump. Validate there before rewinding.
+        e.squat->frame = float(last);
+        CHECK(!a.corrected(4,stale,events,out));
+        CHECK(a.frame()==4 && a.picture().id==before.id && a.can_restore(3) && !out[port].takeoff);
         e.squat->frame = float(last-1);
         CHECK(!a.corrected(2,stale,events,out));
         CHECK(a.frame()==4 && a.picture().id==before.id && a.can_restore(3) && !out[port].takeoff);
@@ -130,6 +138,51 @@ void exercise(const Parameters& p, int port) {
         ++source_checks;
     }
 
+    // A non-frozen exit interrupts startup. Correcting the exit to a
+    // frozen tick must restore the source and the latched short hop.
+    CHECK(a.start(session,config));
+    e.squat = {Source::Buttons,0,false};
+    pad.buttons = os::PAD_X;
+    CHECK(!tick());
+    e.squat->frame = 1;
+    pad.buttons = 0;
+    CHECK(!tick());
+    e.squat.reset();
+    CHECK(!tick());
+    e.squat = {Source::Buttons,float(last),false};
+    CHECK(!a.tick(3,pads,events,out) && a.frame()==3 && !out[port].takeoff);
+    e.squat = {Source::Buttons,0,true};
+    CHECK(!a.tick(3,pads,events,out) && a.frame()==3 && !out[port].takeoff);
+    e.squat->animation_done = false;
+    CHECK(!tick());
+    const auto current = a.picture();
+    Controls replay{};
+    replay.push(pads);
+    e.squat->animation_done = true;
+    CHECK(!a.corrected(3,replay,events,out) && !out[port].takeoff);
+    e.squat = {Source::Buttons,float(last),false};
+    CHECK(!a.corrected(4,replay,events,out) && !out[port].takeoff);
+    CHECK(a.frame()==4 && a.picture().id==current.id && a.can_restore(3));
+    e.squat.reset();
+    e.hitlag = true;
+    CHECK(a.corrected(3,replay,events,out) && !out[port].takeoff);
+    e.hitlag = false;
+    e.squat = {Source::MainStick,float(last),false};
+    replay.push(pads);
+    CHECK(!a.corrected(4,replay,events,out) && !out[port].takeoff);
+    e.squat->source = Source::Buttons;
+    CHECK(a.corrected(4,replay,events,out) && out[port].takeoff && out[port].takeoff->short_hop);
+    // A hit that starts hitlag is an actual interruption.
+    e.squat.reset();
+    e.hitlag = true;
+    e.damage = DamageTick::Impact;
+    CHECK(a.corrected(3,replay,events,out) && !out[port].takeoff);
+    e.hitlag = false;
+    e.damage = DamageTick::None;
+    e.squat = {Source::Buttons,float(last),false};
+    replay.push(pads);
+    CHECK(!a.corrected(4,replay,events,out) && !out[port].takeoff);
+
     session.cancel_switches = 1;
     session.action_buffer[port] = 3;
     CHECK(a.start(session,config));
@@ -141,6 +194,8 @@ void exercise(const Parameters& p, int port) {
     e.eligible_press = os::PAD_A;
     e.cancel = Cancel::JumpGrab;
     CHECK(!tick() && out[port].press.buttons == os::PAD_A);
+    e.squat->frame = float(last);
+    CHECK(!a.tick(2,pads,events,out) && a.frame()==2 && !out[port].takeoff);
     e.squat.reset();
     e.cancel.reset();
     e.eligible_press = os::PAD_X;
@@ -173,6 +228,20 @@ void exercise(const Parameters& p, int port) {
         CHECK(launch && launch->short_hop == !reset);
         e.new_stock = false;
     }
+    // Idle and controller replacement do not resurrect a finished jump.
+    // A stock change or absent slot can seed a mid-squat snapshot again.
+    e.squat.reset();
+    CHECK(!tick());
+    pad.kind = pad.kind == os::PadKind::Pro ? os::PadKind::GameCube : os::PadKind::Pro;
+    e.squat = {Source::Buttons,1,true};
+    CHECK(!a.tick(a.frame(),pads,events,out) && !out[port].takeoff);
+    e.new_stock = true;
+    CHECK(tick());
+    e.new_stock = false;
+    e.present = false;
+    CHECK(!tick());
+    e.present = true;
+    CHECK(tick());
     session = {};
     session.profile = Profile::Vanilla;
     CHECK(a.start(session) && !tick());

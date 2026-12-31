@@ -152,6 +152,8 @@ class RuntimeAdapter {
         std::array<std::optional<AirLaunch>,driver::PLAYERS> launches{};
         std::array<bool,driver::PLAYERS> short_hop{}; // fighter state, survives a device change
         std::array<std::optional<FighterEvents::JumpSource>,driver::PLAYERS> squat_source{};
+        // Distinguish a completed squat from an initial mid-animation snapshot.
+        std::array<bool,driver::PLAYERS> squat_ended{};
         uint64_t frame = 0; // completed driver frames, zero before the first tick
         uint64_t presentation = 0; // local image identity, excluded from match checks
         Controls controls{};
@@ -243,7 +245,9 @@ class RuntimeAdapter {
             // A continuing jump cannot switch release controls. Check the
             // state at the corrected tick, not the discarded prediction.
             const auto& source = before.squat_source[port];
-            if (!e.new_stock && q.frame > 0 && source && *source != q.source) return false;
+            if (q.frame == 0 && q.animation_done) return false;
+            if (!e.new_stock && q.frame > 0 &&
+                (before.squat_ended[port] || (source && *source != q.source))) return false;
             if (e.fall || q.source < Source::Buttons || q.source > Source::CStick ||
                 (q.source == Source::Buttons && !cfg.jump_buttons) ||
                 !(q.frame >= 0 && std::isfinite(q.frame)) ||
@@ -408,9 +412,23 @@ class RuntimeAdapter {
         } else if (e.dodge == DodgeTick::Interrupt) f.dodge.interrupt();
         auto& hop = state.short_hop[i];
         auto& source = state.squat_source[i];
-        if (e.squat) source = e.squat->source;
-        else source.reset();
-        if (!e.squat || e.squat->frame == 0) hop = false;
+        auto& ended = state.squat_ended[i];
+        auto end_squat = [&] {
+            hop = false;
+            source.reset();
+            ended = true;
+        };
+        if (e.squat) {
+            source = e.squat->source;
+            if (e.squat->frame == 0) {
+                hop = false;
+                ended = false;
+            }
+        } else if (source && (!e.hitlag || damage || guarding || resolving || e.special != SpecialPhase::Outside)) {
+            // Frozen animation can skip its callback. An actual action
+            // change still interrupts startup, including on impact.
+            end_squat();
+        }
         if (!busy && e.squat && e.special == SpecialPhase::Outside) {
             // KneeBend_Anim runs before IASA. Releasing on takeoff is too
             // late. A prior release stays latched even after pressing again.
@@ -418,14 +436,12 @@ class RuntimeAdapter {
             const auto& q = *e.squat;
             if (q.animation_done || q.frame >= cfg.stats.jump_startup_time) {
                 out.takeoff = {Jump::takeoff(cfg.stats,e.speed,main.x,hop),hop,main.x * e.facing <= -.125f};
-                hop = false;
-                source.reset();
+                end_squat();
             } else if (q.frame == 0) {
                 if (q.source == Source::Buttons) c.buttons[i].consume_live(edges & cfg.jump_buttons);
             } else if (e.eligible_press && (e.cancel == Cancel::JumpGrab || e.cancel == Cancel::JumpUpSmash) &&
                        allow(c.switches,*e.cancel,e.state_age) && c.buttons[i].take(e.eligible_press,out.press)) {
-                hop = false;
-                source.reset();
+                end_squat();
             } else {
                 hop |= q.source == Source::Buttons ? !(pad.buttons & cfg.jump_buttons) :
                        (q.source == Source::MainStick ? main.y : pad.right_y) < .3f;
@@ -552,6 +568,7 @@ class RuntimeAdapter {
                 state.launches[i].reset();
                 state.short_hop[i] = false;
                 state.squat_source[i].reset();
+                state.squat_ended[i] = false;
             } else if (reset) {
                 state.reactions[i].rebind(p.kind == os::PadKind::None ? crouch::Stick{} :
                                           crouch::Stick{p.left_x, p.left_y});
