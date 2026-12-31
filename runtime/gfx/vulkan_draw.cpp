@@ -337,7 +337,12 @@ public:
       if (!wide_blend_ && color[i]->rough && (b.color_control >> (8 + i) & 1) && reads_alpha(b.blend[i]) && !smooth(*to.color[i], *color[i])) return false;
       width = std::min(width, color[i]->width); height = std::min(height, color[i]->height);
     }
-    if (to.depth) {
+    // ALWAYS with depth writes and stencil disabled cannot observe the
+    // attachment. Keep a pending restore lazy in case a clear replaces it.
+    // Color must already bound the render area without the depth surface.
+    const bool unused_depth = to.depth && (b.depth_control & 0x77u) == 0x72u &&
+                              width <= to.depth->pixels.width && height <= to.depth->pixels.height;
+    if (to.depth && !unused_depth) {
       if ((b.depth_control & 1) && !to.depth->pixels.has_stencil()) return fail("no stencil in the depth target");
       if (!(depth = target(*to.depth))) return false;
       width = std::min(width, depth->width); height = std::min(height, depth->height);

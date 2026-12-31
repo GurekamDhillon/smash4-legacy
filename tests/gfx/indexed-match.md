@@ -107,3 +107,34 @@ There is no demonstrated rematch speedup or stable 60 FPS.
 Against 5cc1ddc the final state, screen change flags and all 18 sampled
 BMPs matched. Lit fractions differed in 14 rows. This comparison does
 not measure agreement with Cemu.
+
+## Read-only ALWAYS depth tests
+
+Results reuses one guest allocation for a color target and a depth
+target. A trace showed an ALWAYS draw with depth writes and stencil
+disabled between the color pass and a full depth/stencil clear.
+Attaching depth forced an otherwise unnecessary restore. If color
+already bounds the render area and the test cannot reject or modify
+anything, omit that attachment for this draw. The original depth
+surface remains available to later draws. An eviction test checks that
+a subsequent LESS test with stencil still sees both values.
+
+Same continuous route and settings as above. One run per build, with
+p95 in milliseconds. Timings include the game, drawing and waits.
+
+| Interval | 92094c1 FPS | Lazy FPS | Old p95 | Lazy p95 | Old late | Lazy late |
+|---|---:|---:|---:|---:|---:|---:|
+| Combat | 68.31 | 70.17 | 17.796 | 17.155 | 823 | 562 |
+| Results | 35.70 | 46.03 | 32.280 | 25.106 | 1176 | 1176 |
+| Rematch | 58.20 | 57.79 | 19.751 | 19.950 | 898 | 946 |
+
+FROM_D24S8 went from 1178 dispatches to zero and TO_FROM_SNORM from
+1180 to four. Results drawing time fell from 11.106 to 5.991 ms/frame.
+The route completed all 2,570,960 draws. All 18 sampled BMPs, the
+final state and screen change flags matched 92094c1. Lit fractions
+differed in 16 rows. The rematch did not improve in this pair and
+neither interval sustained 60 FPS.
+
+A separate native sample run matched all 18 reference BMPs and final
+state, with 36 restores and zero differences. This was not a native
+throughput run.

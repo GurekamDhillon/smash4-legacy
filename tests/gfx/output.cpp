@@ -2776,6 +2776,20 @@ void memory_as_textures() {
     }
     s.expect(G, G, "D24S8 preserves every packed stencil byte and its depth");
   }
+  {
+    Stage s;
+    depth_buffer(0x11, 5, 3, .5);
+    evict_depth(0x11);
+    // A read-only ALWAYS draw can leave depth parked. The next draw
+    // still needs both the original depth and the original stencil.
+    call("GX2SetDepthOnlyControl", {1, 0, 7});
+    s.full(RED, .75f);
+    call("GX2SetStencilMask", {255, 255, 5, 255, 255, 5});
+    call("GX2SetDepthStencilControl", {1, 0, 1, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0});
+    s.full(BLUE, .625f);
+    s.left(GREEN, .25f);
+    s.expect(G, R, "read-only ALWAYS preserves evicted depth and stencil for later testing");
+  }
   for (const uint32_t format : {0x11u, 0x81Cu}) {
     Stage s; depth_buffer(format, 5); call("GX2SetStencilMask", {0xFF, 0xFF, 9, 0xFF, 0xFF, 9});
     call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0}); s.left(RED, .25f);
