@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from hashlib import sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -34,6 +35,51 @@ class RosterBindings(unittest.TestCase):
         self.view = Fixture("lucario")
         self.scope = roster.Bindings((), "", 3, 4, 2)
 
+    def test_flag_write_requires_exact_body_motion_and_instruction(self):
+        # Identical attack and landing bytes must still be disambiguated
+        # by the current motion. Clear-like operands never become sites.
+        opaque = 0x12345678
+        widths = {**m.LINEAR, opaque: 3}
+        body = words(*m.SET, opaque, *m.CLEAR, *m.CLEAR, m.END)
+        key = sha256(body).hexdigest()
+        side = roster.Aerial.Neutral
+        pair = roster.bind_pair(side, 1, 2, body, body, sizes=widths)
+        b = roster.Bindings((pair,), "abc", 3, 4, 2)
+        self.assertIsNone(m.flag13_commands(body))
+        self.assertEqual(len(pair.flag_sites), 4)
+        for motion in (1, 2):
+            for word, state in ((0, True), (5, False)):
+                args = [b.actor, "abc", 1, 2, motion, key, word, state]
+                self.assertEqual(b.match_flag_write(*args), side)
+                for i, bad in enumerate(["luigi", "", True, 3, True, "", float(word), int(state)]):
+                    other = args.copy()
+                    other[i] = bad
+                    self.assertIsNone(b.match_flag_write(*other))
+                self.assertIsNone(b.match_flag_write(*args[:-1], not state))
+            self.assertIsNone(b.match_flag_write(b.actor, "abc", 1, 2, motion, key, 3, False))
+
+    def test_no_synthetic_clear_or_ambiguous_source(self):
+        attack = words(*m.SET, m.END)
+        landing = words(*m.CLEAR, m.END)
+        args = (roster.Aerial.Up, 5, 7, attack)
+        self.assertIsNone(roster.bind_pair(*args, landing).flag_sites)
+        a, l = (sha256(x).hexdigest() for x in (attack, landing))
+        pair = roster.bind_pair(*args, landing, sizes=m.LINEAR)
+        b = roster.Bindings((pair,), "abc", 3, 4, 2)
+        lookup = lambda *e: b.match_flag_write(b.actor, "abc", 5, 7, *e)
+        self.assertEqual(lookup(5, a, 0, True), pair.side)
+        self.assertEqual(lookup(7, l, 0, False), pair.side)
+        self.assertIsNone(lookup(5, a, 2, False))
+        self.assertIsNone(lookup(5, l, 0, False))
+        self.assertIsNone(lookup(7, a, 0, True))
+        absent = roster.bind_pair(*args, None, sizes=m.LINEAR)
+        self.assertEqual(absent.flag_sites, (roster.FlagSite(5, a, 0, True),))
+        empty = roster.bind_pair(pair.side, 5, 7, words(m.REMOVE_ALL, m.END), None, sizes=m.LINEAR)
+        self.assertEqual(empty.flag_sites, ())
+        for bad in (words(0x12345678, m.END), words(*m.SET, m.END, *m.CLEAR, m.END)):
+            with self.assertRaises(ValueError):
+                roster.bind_pair(*args, bad, sizes=m.LINEAR)
+
     def test_match_actor_and_table_not_just_shared_indices(self):
         a = roster.bind_actor(self.view, self.view.actor, self.scope)
         b = roster.bind_actor(Fixture("duckhunt"), "duckhunt", self.scope)
@@ -45,6 +91,9 @@ class RosterBindings(unittest.TestCase):
             self.assertIsNone(a.match_body(a.actor, a.table_digest, p.attack, p.landing+1))
             self.assertFalse(p.landing_script)
             self.assertIsNone(p.damage_probe)
+            self.assertIsNone(p.flag_sites)
+        indexed = roster.bind_actor(self.view, self.view.actor, self.scope, sizes=m.LINEAR)
+        self.assertTrue(all(len(p.flag_sites)==2 for p in indexed.pairs))
 
     def test_lookup_requires_matching_script_and_physical_offset(self):
         path = self.view.body + "game.bin"

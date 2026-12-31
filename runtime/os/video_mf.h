@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 #if defined(_WIN32) && defined(_MSC_VER) && !defined(S4_NO_MF_VIDEO)
 #ifndef NOMINMAX
@@ -84,7 +85,8 @@ struct Decoder {
         if (SUCCEEDED(codec->GetAttributes(&attrs))) {
             attrs->SetUINT32(CODECAPI_AVDecVideoAcceleration_H264, 0);
             attrs->SetUINT32(CODECAPI_AVDecNumWorkerThreads, 1);
-            attrs->SetUINT32(CODECAPI_AVLowLatencyMode, 1);
+            // A display-order stream needs the decoder's reorder queue.
+            if (desired >= 0) attrs->SetUINT32(CODECAPI_AVLowLatencyMode, 1);
         }
         ComPtr<IMFMediaType> t;
         return SUCCEEDED(MFCreateMediaType(&t)) &&
@@ -97,7 +99,8 @@ struct Decoder {
                SUCCEEDED(codec->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)) &&
                SUCCEEDED(codec->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
     }
-    bool pull(std::vector<uint8_t>& nv12) {
+    template<class Output>
+    bool pull(std::vector<uint8_t>& nv12, Output& output) {
         for (int pass = 0; pass < 64; ++pass) {
             ComPtr<IMFSample> out;
             const bool supplies = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0;
@@ -115,8 +118,8 @@ struct Decoder {
             if (FAILED(hr) || !out || (buf.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE)) return false;
             LONGLONG stamp;
             if (FAILED(out->GetSampleTime(&stamp))) return false;
-            if (stamp != desired) continue;
-            if (!nv12.empty()) return false;
+            if (desired >= 0 && stamp != desired) continue;
+            if (stamp < 0 || stamp % interval != 0 || (desired >= 0 && !nv12.empty())) return false;
             ComPtr<IMFMediaBuffer> block;
             if (FAILED(out->ConvertToContiguousBuffer(&block))) return false;
             const auto rows = height + height / 2;
@@ -130,31 +133,69 @@ struct Decoder {
                     std::memcpy(nv12.data() + y * width, p + y * stride, width);
             }
             if (FAILED(block->Unlock()) || !fits) return false;
+            if (!output(stamp / interval, std::as_const(nv12))) return false;
         }
         return false;
     }
 };
 
-inline bool decode(const std::vector<Packet>& packets, uint32_t width, uint32_t height,
-                   std::vector<uint8_t>& nv12) {
-    if (packets.empty() || !width || !height || width > 2800 || height > 1408) return false;
+template<class Output>
+inline bool decode_packets(const std::vector<Packet>& packets, uint32_t width, uint32_t height,
+                           std::vector<uint8_t>& nv12, const uint32_t* presentation, Output& output) {
+    if (packets.empty() || packets.size() > 256 || !width || !height || width > 2800 || height > 1408) return false;
     Runtime runtime;
-    Decoder d{{}, {}, 0, width, height, LONGLONG(packets.size() - 1) * Decoder::interval};
+    Decoder d{{}, {}, 0, width, height, presentation ? -1 : LONGLONG(packets.size() - 1) * Decoder::interval};
     if (!runtime.active || !d.init()) return false;
-    LONGLONG stamp = 0;
-    for (auto packet : packets) {
+    for (uint32_t i = 0; i < packets.size(); ++i) {
+        const auto packet = packets[i];
+        const LONGLONG stamp = (presentation ? presentation[i] : i) * Decoder::interval;
         ComPtr<IMFSample> in;
-        if (!sample(packet.length, in, packet.bytes) ||
+        if (!packet.bytes || !sample(packet.length, in, packet.bytes) ||
             FAILED(in->SetSampleTime(stamp)) || FAILED(in->SetSampleDuration(Decoder::interval)) ||
-            FAILED(d.codec->ProcessInput(0, in.Get(), 0)) || !d.pull(nv12)) return false;
-        stamp += Decoder::interval;
+            FAILED(d.codec->ProcessInput(0, in.Get(), 0)) || !d.pull(nv12, output)) return false;
     }
     return SUCCEEDED(d.codec->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)) &&
-           d.pull(nv12) && !nv12.empty();
+           d.pull(nv12, output) && !nv12.empty();
+}
+
+inline bool decode(const std::vector<Packet>& packets, uint32_t width, uint32_t height,
+                   std::vector<uint8_t>& nv12) {
+    auto one = [](LONGLONG, const auto&) { return true; };
+    nv12.clear();
+    return decode_packets(packets, width, height, nv12, nullptr, one);
 }
 #else
-inline bool decode(const std::vector<Packet>&, uint32_t, uint32_t, std::vector<uint8_t>&) {
+inline bool decode(const std::vector<Packet>&, uint32_t, uint32_t, std::vector<uint8_t>& nv12) {
+    nv12.clear();
     return false;
 }
 #endif
+
+// Decode one independently seekable group in a single pass. Each packet
+// carries its zero-based display index in the group. Consume on the host
+// only, without suspending or calling the guest. The buffer is transient.
+// A failure invalidates the group, including any already-delivered prefix.
+template<class Output>
+inline bool present_group(const std::vector<Packet>& packets, uint32_t width, uint32_t height,
+                          const std::vector<uint32_t>& presentation, Output&& consume) {
+#ifdef S4_HAS_MF_VIDEO
+    if (packets.empty() || packets.size() > 256 || presentation.size() != packets.size()) return false;
+    bool seen[256]{};
+    for (auto index : presentation) {
+        if (index >= packets.size() || seen[index]) return false;
+        seen[index] = true;
+    }
+    uint32_t next = 0;
+    auto emit = [&](LONGLONG index, const auto& picture) {
+        if (index != next || next >= packets.size() || !consume(next, picture)) return false;
+        ++next;
+        return true;
+    };
+    std::vector<uint8_t> nv12;
+    return decode_packets(packets, width, height, nv12, presentation.data(), emit) && next == packets.size();
+#else
+    (void)packets; (void)width; (void)height; (void)presentation; (void)consume;
+    return false;
+#endif
+}
 } // namespace s4_video

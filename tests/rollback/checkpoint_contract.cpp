@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone tests of the capture/restore contract. Use the driver fixture.
 #include "../../runtime/driver/driver.h"
+#include "../../runtime/state/save.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -48,8 +49,16 @@ void checkpoints(const char* image) {
     os::wr32(a, 44);
     os::wr32(b, 55);
     capture();
+    require(state::stats.pages_saved == 2, "replacement dirty count");
+    capture();
+    require(state::stats.pages_saved == 0, "clean replacement copied an old delta");
+    os::wr32(b, 77);
+    capture();
+    require(state::stats.pages_saved == 1 && !ppc::g_dirty[b >> ppc::PAGE_SHIFT],
+            "replacement failed to consume one dirty page");
     os::wr32(a, 66);
-    require(restore(1) && os::rd32(a) == 44 && os::rd32(b) == 55, "replacement lost new values");
+    os::wr32(b, 88);
+    require(restore(1) && os::rd32(a) == 44 && os::rd32(b) == 77, "replacement lost new values");
     require(restore(0) && os::rd32(a) == 11 && os::rd32(b) == 22, "replacement damaged predecessor");
     for (int i = 0; i < 20; ++i) advance();
     const auto first = frame();
