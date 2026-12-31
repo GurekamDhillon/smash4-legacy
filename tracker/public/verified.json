@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T00:27:29.247Z",
+  "updated": "2026-12-31T00:41:57.538Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2334,10 +2334,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "Both replay orders matched the recorded branch outputs and the reader reproduced 1,300 velocity pairs. 33 of 1,280 steps differed from a simple position sum. Three status changes lacked an incoming value. Dispatch attribution and Legacy writes remain open.",
+      "at": "2026-12-31T00:41:57.538Z",
+      "note": "Ten 64-step branches matched on replay. The host reproduced 1,300 velocity pairs. 33 position sums differed. All 60 status writes matched their receiver source and return value, including three without a captured sender. The initiating caller and live Legacy changes remain open.",
       "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "revision": "8f4b49d162b01327cb1af4dda3c9152968752eda",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -6969,6 +6969,22 @@
       "source": "97f60bf306ce38fed638cabadc356187249c92a8",
       "name": "Hero · Replayed ten 64-tick branches on the full title",
       "note": "Both replay orders matched the recorded branch outputs and the reader reproduced 1,300 velocity pairs. 33 of 1,280 steps differed from a simple position sum. Three status changes lacked an incoming value. Dispatch attribution and Legacy writes remain open."
+    },
+    {
+      "at": "2026-12-31T00:41:57.538Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "8f4b49d162b01327cb1af4dda3c9152968752eda",
+      "name": "Hero · Matched the receiver values on all 60 status changes",
+      "note": "Ten 64-step branches matched on replay. The host reproduced 1,300 velocity pairs. 33 position sums differed. All 60 status writes matched their receiver source and return value, including three without a captured sender. The initiating caller and live Legacy changes remain open."
+    },
+    {
+      "at": "2026-12-31T00:41:57.538Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "8f4b49d162b01327cb1af4dda3c9152968752eda",
+      "name": "Hero · Rejected 480 altered landing records",
+      "note": "The checked host bridge replayed 60 real status transitions offline. It rejected all eight faults per record and emitted no landing effect on unknown routes. Actual aerial landing decisions with the pre-landing gate remain unverified."
     }
   ]
 }
