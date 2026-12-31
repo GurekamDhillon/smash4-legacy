@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "driver.h"
 #include "landing_reader.h"
+#ifdef S4_NEUTRAL_LANDING
+#include "manual_landing.h"
+#endif
 #include "../gfx/commands.h"
 #include "../sound/output.h"
 #include "../state/save.h"
@@ -13,8 +16,75 @@ static uint64_t number, drawn, heard;
 static bool pilot_allowed;
 static std::optional<landing::Windows> jump_windows;
 static landing::History jump_history;
-struct Capture { uint64_t frame, drawn, heard; landing::History history; std::optional<landing::Windows> windows; };
+struct Capture {
+  uint64_t frame, drawn, heard;
+  landing::History history;
+  std::optional<landing::Windows> windows;
+#ifdef S4_NEUTRAL_LANDING
+  neutral::History shoulders;
+#endif
+};
 static std::deque<Capture> captures;                     // what state:: does not know about each of its saves
+
+#ifdef S4_NEUTRAL_LANDING
+namespace neutral {
+static History current;
+static bool eligible, sampling;
+static std::array<Contact,PLAYERS> contacts;
+bool enable(Modes modes) {
+  if (!started || !pilot_allowed || !eligible || number || !captures.empty() || current.modes)
+    return false;
+  current.modes=modes;
+  return true;
+}
+History history() { return current; }
+static std::optional<uint32_t> read(uint32_t addr) {
+  const auto* p=ppc::span(addr,4,false);
+  if (!p) return {};
+  return uint32_t(p[0])<<24 | uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3];
+}
+static void begin(const Pads& pads) {
+  if (!current.modes) return;
+  const auto pair=neutral::bind(read,ppc::RAM_SIZE);
+  current.push(pair,pads);
+  contacts={};
+  sampling=pair.has_value();
+}
+
+// These callbacks consume values from the current simulation tick.
+// bind() checked the modules and the bounds before the first query.
+void query(uint32_t owner,uint32_t key,uint32_t value) {
+  if (!sampling) return;
+  for (int i=0;i<PLAYERS;i++) {
+    const auto& b=current.seats[i].owner;
+    if (owner!=b.work) continue;
+    const auto state=read(b.status+160).value_or(0)>>16;
+    const auto motion=read(b.motion+56).value_or(0);
+    if (key==0x2100000d) contacts[i].flag(value==1,state,motion);
+    if (key==0x11000002) contacts[i].attack(value,state,motion);
+  }
+}
+void commit(uint32_t owner,uint32_t before,uint32_t after) {
+  if (!sampling) return;
+  for (int i=0;i<PLAYERS;i++) {
+    const auto& b=current.seats[i].owner;
+    if (owner!=b.status) continue;
+    current.seats[i].duration=0;
+    contacts[i].committed(before,after,read(b.status+160).value_or(0)>>16,
+                          read(b.motion+56).value_or(0));
+  }
+}
+void adjust(uint32_t owner,double& value) {
+  if (!sampling) return;
+  for (int i=0;i<PLAYERS;i++) {
+    auto& seat=current.seats[i];
+    const auto& b=seat.owner;
+    if (owner==b.work)
+      contacts[i].lag(seat,read(b.status+160).value_or(0)>>16,read(b.motion+56).value_or(0),value);
+  }
+}
+} // namespace neutral
+#endif
 
 static void draw(const uint32_t* w, size_t n) { for (size_t i = 0; i < n; ++i) { drawn = (drawn ^ w[i]) * 0x100000001B3ull; drawn ^= drawn >> 31; } }
 static void listen(sound::Device d, const int16_t* s) { for (int i = 0; i < sound::PAIRS * 2; ++i) { heard = (heard ^ (uint16_t)s[i] ^ (uint64_t)d << 16) * 0x100000001B3ull; heard ^= heard >> 31; } }
@@ -24,6 +94,11 @@ bool start(const char* image, const os::Options& options) {
   started = false; number = 0; drawn = heard = 0;
   captures.clear();
   pilot_allowed = false;
+#ifdef S4_NEUTRAL_LANDING
+  neutral::current = {};
+  neutral::sampling = false;
+  neutral::eligible = !options.legacy_auto_landing;
+#endif
   jump_windows.reset();
   jump_history = {};
   gfx::sink = gfx::driver_digest = draw; sound::sink = sound::driver_digest = listen;
@@ -59,6 +134,9 @@ static std::optional<landing::Actors> sample_actors() {
 Step step(const Pads& pads) {
   if (!started) return Step::Not_started;
   if (os::finished(nullptr)) return Step::Ended;
+#ifdef S4_NEUTRAL_LANDING
+  neutral::begin(pads);
+#endif
   if (jump_windows) {
     const auto effective = jump_history.filter(pads,*jump_windows,sample_actors);
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, effective.player[i]);
@@ -67,6 +145,9 @@ Step step(const Pads& pads) {
   }
   drawn = heard = 0;
   const sched::Ran ran = sched::run(end_of(number));
+#ifdef S4_NEUTRAL_LANDING
+  neutral::sampling = false;
+#endif
   if (os::finished(nullptr)) return Step::Ended;
   if (ran == sched::Ran::Deadlock) return Step::Stuck;
   ++number;
@@ -85,7 +166,11 @@ void capture() {
   if (!started) return;
   while (!captures.empty() && captures.back().frame >= number) captures.pop_back();
   state::save(number);
-  captures.push_back({number, drawn, heard, jump_history, jump_windows});
+  captures.push_back({number, drawn, heard, jump_history, jump_windows,
+#ifdef S4_NEUTRAL_LANDING
+                      neutral::current,
+#endif
+  });
   while (captures.size() > MOST_CAPTURES) captures.pop_front();
 }
 void capture_window_start() {
@@ -106,6 +191,10 @@ bool restore(uint64_t frame, RestoredRange emit, void* userdata) {
   for (const Capture& k : captures) found |= k.frame == frame;
   if (!found || !state::load(frame, emit, userdata)) return false;
   while (captures.back().frame != frame) captures.pop_back();
+#ifdef S4_NEUTRAL_LANDING
+  neutral::current = captures.back().shoulders;
+  neutral::sampling = false;
+#endif
   jump_history = captures.back().history;
   jump_windows = captures.back().windows;
   number = frame; drawn = captures.back().drawn; heard = captures.back().heard;

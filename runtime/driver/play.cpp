@@ -7,6 +7,7 @@
 // this PC could go.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
+// --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
@@ -30,6 +31,9 @@
 #include "play_window.h"
 #include "arguments.h"
 #include "landing_jump.h"
+#ifdef S4_NEUTRAL_LANDING
+#include "manual_landing.h"
+#endif
 #ifdef S4_PLAYER_GC
 // libusb undefines the Windows interface macro, so include it after audio.
 #include "play_gc.h"
@@ -55,6 +59,9 @@ int main(int argc, char** argv) {
   bool free_running = false;
   os::Options options;
   std::optional<driver::landing::Windows> jump_windows;
+#ifdef S4_NEUTRAL_LANDING
+  std::optional<driver::neutral::Modes> modes;
+#endif
   bool profile_seen = false;
   const auto args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
@@ -74,6 +81,12 @@ int main(int argc, char** argv) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
       ok = options.legacy_auto_landing;
     }
+#ifdef S4_NEUTRAL_LANDING
+    else if (k == "--legacy-neutral-landing" && !modes) {
+      modes = driver::neutral::parse(v);
+      ok = modes.has_value();
+    }
+#endif
     else if (k == "--legacy-jump-window" && !jump_windows) {
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
@@ -92,6 +105,13 @@ int main(int argc, char** argv) {
     std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
     return 2;
   }
+#ifdef S4_NEUTRAL_LANDING
+  if (modes && (!options.legacy_profile || !options.game || !*options.game ||
+                options.probe_update_only || options.partial_archives || options.legacy_auto_landing)) {
+    std::fputs("neutral landing requires complete offline Legacy without the automatic table override\n",stderr);
+    return 2;
+  }
+#endif
   if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
                        options.probe_update_only || options.partial_archives)) {
     std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
@@ -123,6 +143,9 @@ int main(int argc, char** argv) {
 
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+#ifdef S4_NEUTRAL_LANDING
+  if (modes && !driver::neutral::enable(*modes)) return 1;
+#endif
   if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
 #ifdef S4_PLAYER_GC
   if (mapping && !cube.start(*mapping)) {
