@@ -11,8 +11,13 @@ using namespace presentation;
 using namespace os;
 namespace {
 namespace fs = std::filesystem;
-struct Other final : StageCatalog, ReplayStore {        // not part of this test
-    std::vector<Stage> stages() override { return {}; }
+struct Other final : StageCatalog, ReplayStore {
+    std::vector<Stage> stages() override {
+        const auto one = [](const char* n) { return Field{n, 1}; };
+        const Geometry g{{one("floor")}, {one("ledge")}, {one("1x"), one("1y"), one("2x"), one("2y")},
+                         {one("box")}, {one("l"), one("r"), one("t"), one("b")}};
+        return {{"arena", "picture", g, {}}};
+    }
     std::vector<std::string> names() override { return {}; }
     std::optional<std::string> read(const std::string&) override { return {}; }
     bool write(const std::string&, const std::string&) override { return true; }
@@ -46,6 +51,7 @@ struct Run {
         : fighters(f.list, f.profile), options(f.profile) {
         SessionSetup s;
         s.build = "build 1";
+        s.friendlies.rotation = Rotation::Same;
         s.names = names;
         s.profile = profile;
         opened = menus.open({fighters, other, options, other}, s);
@@ -103,6 +109,60 @@ void restart() {
     Run swapped(f, {"con", ""});
     CHECK(swapped.menus.options().value(0, "buffer") == 1 && swapped.menus.options().value(1, "manual_landing") == 0);
     CHECK(swapped.menus.fighters().view(1).preview.id != "c02");
+}
+
+void mirror_tag_swap() {
+    Folder f;
+    {
+        Run first(f);
+        first.to_fighters();
+        CHECK(first.menus.fighters().choose(0, "Fx", "c02"));
+        CHECK(first.menus.fighters().choose(1, "Fx", "c04"));
+        first.tap(PAD_A, PAD_A);
+        CHECK(!first.fighters.failed);
+        first.tap(PAD_B, PAD_B);
+        first.tap(PAD_B, PAD_B);
+        first.tap(PAD_DOWN, 0);
+        first.tap(PAD_DOWN, 0);
+        first.tap(PAD_A, 0);
+        first.tap(PAD_R, 0);
+        first.tap(PAD_RIGHT, 0);
+        first.tap(PAD_B, 0);
+    }
+    for (int guest : {0, 1}) {
+        Run run(f);
+        for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) run.tap(key, 0);
+        CHECK(run.menus.place() == Place::Options);
+        // Each saved outfit initially occupies the slot the other tag needs.
+        const auto swap = [&](int port) { run.tap(port ? 0 : PAD_PLUS, port ? PAD_PLUS : 0); };
+        swap(guest);
+        swap(1-guest);
+        swap(guest);
+        for (uint32_t key : {PAD_B, PAD_UP, PAD_UP, PAD_A}) run.tap(key, 0);
+        CHECK(run.menus.place() == Place::Fighters);
+        run.tap(PAD_A, PAD_A);
+        run.tap(PAD_PLUS, 0);
+        run.tap(PAD_A, 0);
+        const auto verify = [&] {
+            CHECK(run.menus.playing() == Go::Game);
+            const auto p = run.menus.game().players;
+            CHECK(p[0].tag == "con" && p[0].preview.id == "c04");
+            CHECK(p[1].tag == "a/b" && p[1].preview.id == "c02");
+            mu_net::SessionDescriptor d;
+            CHECK(run.menus.options().apply(d) && d.manual_l_cancel == 2);
+        };
+        verify();
+        run.held.player[1] = {};
+        CHECK(run.menus.ended(Outcome::Tie, run.held) == Go::Moved);
+        run.tap(PAD_A, 0);
+        CHECK(run.menus.place() == Place::Results);
+        run.held.player[1] = {PadKind::Pro};
+        run.tap(0, PAD_A);
+        CHECK(run.menus.place() == Place::Results);
+        run.tap(0, PAD_A);
+        verify();
+        CHECK(run.fighters.saved("con", "Fx") == "c04" && run.fighters.saved("a/b", "Fx") == "c02");
+    }
 }
 
 void vanilla() {
@@ -305,6 +365,7 @@ int main(int argc, char** argv) {
     }
     if (argc != 1) return 2;
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
+        {"mirror tag swap through restart, reconnect and rematch", mirror_tag_swap},
         {"damaged and missing files", damaged_and_missing}, {"names to show", names_to_show}, {"storage that fails", storage_that_fails},
         {"save again", save_again},
         {"both players on the screen", both_players_on_screen}, {"grid", grid}});

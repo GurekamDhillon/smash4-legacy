@@ -53,7 +53,10 @@ its velocity and actor context. Callers without that limit retain the
 vertical-only behavior. The live fighter binding still needs verification.
 
 Pass the exact move and contact transitions, including ticks with no action.
-Ordinary landings and auto-cancel windows omit `landing`. A wall or rejected
+Ordinary landings and auto-cancel windows omit `landing`. A lagged aerial
+requires its own mapped full duration in the roster audit range of 1 to
+255 frames. A missing duration rejects the callback before a rewind or
+any change to either fighter. A wall or rejected
 platform crossing cannot produce a dodge landing. Feed the resolved launch
 velocity on release. Route displacement through stage collision before
 applying launch. When collision changes the launch vector, use the staged

@@ -27,6 +27,37 @@ void configure(FighterSetup& f, const Row& row) {
     f.stats.landingairlw_lag = row[4];
 }
 
+// A partially mapped fighter must never get one frame on success and
+// zero on a manual miss. Reject both seats atomically, before rewinding.
+bool reject_lag(Row row, int side, int port, bool manual, float invalid) {
+    MatchSetup cfg{};
+    cfg.rules.air_dodge_speed = 3.f;
+    configure(cfg.players[1-port],row);
+    row[side] = invalid;
+    configure(cfg.players[port],row);
+    mu_net::SessionDescriptor d{};
+    d.profile = Profile::Legacy;
+    d.manual_l_cancel = manual ? 3 : 0;
+    RuntimeAdapter adapter;
+    if (!adapter.start(d,cfg)) return false;
+    Events ev{};
+    ev[0].present = ev[1].present = true;
+    driver::Pads pads{{{os::PadKind::GameCube},{os::PadKind::Pro}}};
+    Effects fx{};
+    if (!adapter.tick(0,pads,ev,fx) || !adapter.tick(1,pads,ev,fx)) return false;
+    const auto picture = adapter.picture();
+    ev[0].landing = ev[1].landing = static_cast<Aerial>(side);
+    if (adapter.tick(2,pads,ev,fx) || fx[0].landing_lag || fx[1].landing_lag) return false;
+    Controls pushed{};
+    for (auto& cancel : pushed.l_cancel) cancel.configure(manual);
+    pushed.push(pads);
+    if (adapter.corrected(2,pushed,ev,fx) || adapter.frame()!=2 ||
+        adapter.picture().id!=picture.id || !adapter.can_restore(1) ||
+        fx[0].landing_lag || fx[1].landing_lag) return false;
+    ev[port].landing.reset();
+    return adapter.corrected(2,pushed,ev,fx) && fx[1-port].landing_lag && !fx[port].landing_lag;
+}
+
 // Test opposing outcomes. P1 holds from tick zero (late) or releases and
 // represses. P2 presses on tick one (last valid tick) or never presses.
 bool run(const Row& p1, const Row& p2, int side1, int side2, int mask, bool swap) {
@@ -101,6 +132,16 @@ int main() {
             if (!(std::cin >> value) || !(value >= 1 && value <= 255)) return 2;
     char extra;
     if (std::cin >> extra) return 2;
+    for (const auto& row : rows)
+        for (int side=0; side<5; ++side)
+            for (int port : {0,1}) for (bool manual : {false,true})
+                for (float invalid : {0.f,.5f,255.5f})
+                    if (!reject_lag(row,side,port,manual,invalid)) {
+                        std::fprintf(stderr,"Bad landing duration %.1f on side %d port %d\n",invalid,side,port);
+                        return 1;
+                    }
+    Row edges{1,255,1,255,1};
+    if (!run(edges,edges,0,1,3,false)) return 1;
     unsigned cases = 0;
     for (const auto& p1 : rows)
         for (const auto& p2 : rows)

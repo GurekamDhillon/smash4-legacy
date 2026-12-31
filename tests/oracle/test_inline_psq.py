@@ -15,6 +15,9 @@ class InlinePSQ(unittest.TestCase):
     def test_default_vs_words(self):
         self.check_candidate("paired_memory", [])
 
+    def test_store_exponents_and_pages(self):
+        self.check_candidate("paired_stores", [])
+
     def test_default_vs_lanes(self):
         self.check_candidate("psq_zero", ["-DS4_TEST_GENERIC_LANES"])
 

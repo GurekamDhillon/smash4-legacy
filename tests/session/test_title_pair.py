@@ -36,6 +36,32 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_overlap_receive_service(self):
+        for delay in pair.DELAYS:
+            early = reports(delay)
+            polls = 0 if delay else 118
+            for peer in early:
+                peer["games"][0].update(overlap_input=True, early_polls=59, revisions=59)
+
+            def validate():
+                pair.validate(early, 60, "headless-title", delay_ms=delay, overlap=True)
+
+            validate()  # Historical pair without receiver counters.
+            g = early[0]["games"][0]
+            g["overlap_receive_polls"] = polls
+            with self.assertRaisesRegex(RuntimeError, "inconsistent overlap"):
+                validate()
+            early[1]["games"][0]["overlap_receive_polls"] = polls
+            validate()
+            for v in (False, float(polls), None, 118 - polls, polls + 1):
+                with self.subTest(delay=delay, v=v), patch.dict(g, {"overlap_receive_polls": v}), \
+                        self.assertRaisesRegex(RuntimeError, "invalid overlap"):
+                    validate()
+        baseline = reports(0)
+        baseline[0]["games"][0]["overlap_receive_polls"] = 0
+        with self.assertRaisesRegex(RuntimeError, "invalid overlap"):
+            pair.validate(baseline, 60, "headless-title")
+
     def test_recovered_cadence(self):
         for delay in pair.DELAYS:
             early = reports(delay)
@@ -53,6 +79,9 @@ class TitleDelay(unittest.TestCase):
                               overlap=True, gesture=True)
             validate()
             g = early[0]["games"][0]
+            with patch.dict(g, {"overlap_receive_polls": polls}), self.assertRaisesRegex(
+                    RuntimeError, "invalid overlap"):
+                validate()
             for k, v in (("probe_rebases", -1), ("probe_rebases", True),
                          ("probe_rebases", 2**31), ("probe_worker_polls", False),
                          ("probe_worker_polls", 118 - polls)):

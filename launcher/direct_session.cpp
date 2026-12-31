@@ -385,11 +385,11 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #endif
         auto report = [&](int target, bool revised) {
 #ifdef S4_DIRECT_TITLE
-            // Driver exchange snapshots input before simulation. Let the
-            // existing worker service the receiver once per read while a
-            // slow advance would otherwise batch the peer's revisions.
-            // Only loopback with the ordinary link, never a custom queue.
-            if (gesture_probe && overlap_input && !stress && !delay_ms) {
+            // Advance uses a private transport snapshot. Service incoming
+            // revisions during a slow replay as well as sending our own.
+            // Session::tick serializes with exchange and send_early_pad.
+            // Leave fault-plan changes and delayed receives on the owner.
+            if (overlap_input && !stress && !delay_ms) {
                 session.tick();
                 ++worker_polls;
             }
@@ -586,6 +586,8 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #endif
         if (gesture_probe) reply << ",\"probe_rebases\":" << cadence.rebases
                                  << ",\"probe_worker_polls\":" << worker_polls;
+        if (!gesture_probe && overlap_input)
+            reply << ",\"overlap_receive_polls\":" << worker_polls;
         reply
               << ",\"swaps\":" << output.sink.pictures() << ",\"presented\":0"
               << ",\"early_inputs\":" << (full_ticks ? "false" : "true")

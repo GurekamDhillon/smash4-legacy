@@ -180,6 +180,37 @@ void tag_restoration() {
     }
 }
 
+void mirror_tag_swap() {
+    for (bool team : {false, true}) {
+        Screen s;
+        s.catalog.tags = {{{"AAA", "alpha"}, "c1"}, {{"BBB", "alpha"}, "c0"}};
+        CHECK(s.select.set_tag(1, "BBB"));
+        if (team) CHECK(s.select.set_team(1, Team::Red));
+        else CHECK(s.select.choose(1, "alpha", "c1"));
+        // A team color or manual preview takes precedence over restoring both tags.
+        CHECK(s.select.set_tag(0, "AAA"));
+        CHECK(s.wears(0, "alpha", 0) && s.wears(1, "alpha", 1) && s.catalog.writes == 0);
+    }
+    Screen s;
+    s.catalog.tags = {{{"AAA", "alpha"}, "c1"}, {{"BBB", "alpha"}, "c0"}};
+    CHECK(s.select.set_tag(1, "BBB") && s.tap(PAD_A, PAD_A) == confirms);
+    CHECK(s.select.set_tag(0, "AAA") && s.view(0).confirmed && s.view(1).confirmed);
+    CHECK(s.wears(0, "alpha", 1) && s.wears(1, "alpha", 0));
+    // Back must still restore the peer's new confirmed outfit after another preview.
+    CHECK(s.press(1, PAD_B) == only(1, Event::Cancel));
+    CHECK(s.press(1, PAD_X) == only(1, Event::Preview));
+    CHECK(s.press(1, PAD_B) == only(1, Event::Back));
+    CHECK(s.wears(1, "alpha", 0) && s.catalog.writes == 0);
+
+    // A confirmed guest pick must not overwrite a returning tag's blocked preference.
+    Screen guest;
+    guest.catalog.tags = {{{"AAA", "alpha"}, "c1"}};
+    CHECK(guest.press(0, PAD_X) == only(0, Event::Preview) && guest.wears(0, "alpha", 2));
+    CHECK(guest.press(0, PAD_A) == only(0, Event::Confirm));
+    CHECK(guest.select.set_tag(0, "AAA") && guest.wears(0, "alpha", 2));
+    CHECK(guest.catalog.writes == 0 && guest.saved("AAA", "alpha") == "c1");
+}
+
 void missing_files() {
     for (int me : {0, 1}) {
         Screen s(false);
@@ -524,6 +555,7 @@ int main() {
     return run_cases("outfit", {
         {"simultaneous mirror picks", mirror_picks}, {"independent cycling", independent_cycling},
         {"wraparound", wraparound}, {"duplicate picks", duplicate_picks}, {"tag restoration", tag_restoration},
+        {"mirror tag swap", mirror_tag_swap},
         {"missing files", missing_files}, {"cancel and back", cancel_and_back}, {"shoulder jumps", shoulder_jumps},
         {"teams and glow", teams_and_glow}, {"invalid input", invalid_input}, {"held buttons and stick", held_buttons_and_stick},
         {"random play", random_play}, {"Vanilla bypass", vanilla_bypass}});

@@ -337,6 +337,12 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                   type(game.get("probe_worker_polls")) is int and
                   game["probe_worker_polls"] == (0 if delay_ms else 2 * (frames - 1)),
                   "invalid gesture cadence counters")
+        # Older recordings have neither field. These count service calls,
+        # not packets received or changes in the recorded inputs.
+        if "overlap_receive_polls" in game:
+            check(overlap and not gesture and type(game["overlap_receive_polls"]) is int and
+                  game["overlap_receive_polls"] == (0 if stress or delay_ms else 2 * (frames - 1)),
+                  "invalid overlap receive polls")
         if gesture:
             lead = game.get("sample_lead")
             check(lead is not None and lead["gestures"] <= changes, "missing or excessive gesture evidence")
@@ -345,6 +351,8 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
                 targets = [frames - stride*i + 1 for i in (3, 2, 1)]
                 check(lead["first_target"] in targets[:4-lead["gestures"]], "unscheduled gesture")
         games.append(game)
+    check(("overlap_receive_polls" in games[0]) == ("overlap_receive_polls" in games[1]),
+          "inconsistent overlap receive coverage across peers")
     check(("probe_rebases" in games[0]) == ("probe_rebases" in games[1]),
           "inconsistent gesture cadence coverage across peers")
     check(("sample_lead" in games[0]) == ("sample_lead" in games[1]),

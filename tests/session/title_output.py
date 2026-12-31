@@ -61,6 +61,9 @@ def run(bins, tmp):
         cmd.append("--overlap-input")
     mismatch_gesture[0].append("--gesture-probe")
     trial.pair(mismatch_gesture, 4)
+    mismatch_overlap = commands()
+    mismatch_overlap[0].append("--overlap-input")
+    trial.pair(mismatch_overlap, 4)
     mismatched = commands()
     mismatched[0].extend(["--delay-ms", "40"])
     trial.pair(mismatched, 4)
@@ -194,11 +197,15 @@ def run(bins, tmp):
               *(counts["replayed"] for counts in result["comparison"].values()), "gameplay_accepted=0")
         delay = result["delay_ms"]
         overlapped = pair(False, delay, True)
+        check(all(r["games"][0].get("overlap_receive_polls") == (0 if delay else 2 * (FRAMES - 1))
+                  for r in overlapped), "incorrect overlap receiver poll count")
         counts = title_pair.compare(result["baseline"], overlapped, overlap=True)["early_inputs"]
         print("PASS worker capture", delay, "ms, polls", counts["early_polls"],
               "replayed", counts["replayed"], "gameplay_accepted=0")
         if delay == 0:
             changing = pair(False, delay, True, True)
+            check(all("overlap_receive_polls" not in r["games"][0]
+                      for r in [*changing, *result["baseline"]]), "unexpected overlap poll report")
             title_pair.compare(result["baseline"], changing, overlap=True, gesture=True)
             # Poll timing is host-dependent. A zero count is a valid negative,
             # never proof that a changed hint beat its final commit.
@@ -221,6 +228,14 @@ def run(bins, tmp):
             early_pair = receipts
         if full_ticks:
             title_pair.compare(receipts, early_pair, stress=stress)
+            fault_cmds = commands(True)
+            for cmd in fault_cmds:
+                cmd.append("--overlap-input")
+            fault_pair = asyncio.run(title_pair.run(fault_cmds, FRAMES, "synthetic-title-test", 60))
+            title_pair.compare(receipts, fault_pair, stress=True, overlap=True)
+            check(all(r["games"][0].get("overlap_receive_polls") == 0 for r in fault_pair),
+                  "worker serviced injected faults")
+            print("PASS overlapped capture with owner-only fault polling, gameplay_accepted=0")
         for key in ("controls_digest", "state_digest", "output_digest", "transcript"):
             altered = receipts[1]["games"][0]
             original = altered[key]
