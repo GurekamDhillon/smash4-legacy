@@ -231,6 +231,29 @@ public:
     }
     const driver::Pads& at(uint64_t f) const { return game.pads.at(size_t(f)); }
 
+    // The window captures at the same precision as Script::at and playback.
+    // Quantize before stepping, so the simulation sees exactly the saved pads.
+    // The poll callback is never invoked while playing back a recording.
+    template<class Poll>
+    std::optional<driver::Pads> next_live(uint64_t f, Poll poll) {
+        if (f >= frames || f != game.pads.size()) return {};
+        if (dest) {
+            const auto raw = poll();
+            driver::Pads pair{};
+            for (int i = 0; i < driver::PLAYERS; ++i) {
+                host::pad_wire::Bytes bytes;
+                if (!host::pad_wire::pack(raw.player[i], bytes) ||
+                    !host::pad_wire::unpack(bytes, pair.player[i])) return {};
+            }
+            game.pads.push_back(pair);
+        } else {
+            const auto pair = player.next();
+            if (!pair) return {};
+            game.pads.push_back(*pair);
+        }
+        return game.pads.back();
+    }
+
     bool finish(const driver::Hashes& hashes, uint64_t pictures) {
         if (!frames || game.pads.size() != frames) return false;
         frames = 0;

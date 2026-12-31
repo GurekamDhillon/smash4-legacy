@@ -10,6 +10,10 @@
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
+// --legacy-record DIR or --legacy-replay DIR/replay-NNNNNN: fresh Legacy boot with --frames N
+// and optional --time TICKS. Recording rounds controls to the file's 1/100 precision before play.
+// --legacy-save-mode auto|previous and --legacy-retry DIR are recording-only, as in headless.
+// No --saves on either route. Playback ignores live controls and cannot take --gc-pads.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
 // for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
@@ -24,6 +28,9 @@
 #include "run_watch.h"
 #include "present_pacing.h"
 #include "display_clock.h"
+#include "../../host/title_replay.h"
+#include "../platform/trace_target.h"
+#include "../state/save.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -41,6 +48,12 @@
 #include <filesystem>
 #include <fstream>
 #endif
+#ifndef S4_REVISION
+#define S4_REVISION "unknown"
+#endif
+#ifndef S4_BUILD
+#define S4_BUILD "unknown"
+#endif
 
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
 static std::unique_ptr<gfx::DrawBridge> bridge;
@@ -51,7 +64,11 @@ static void draw(const uint32_t* w, size_t n) {
   bridge->submit(w, n);
   drawing += play::Clock::now() - start;
 }
-static void listen(sound::Device d, const int16_t* pairs) { speakers->take(d, pairs); }
+static void play_audio(sound::Device d, const int16_t* pairs) { speakers->take(d, pairs); }
+// Replay end checks need the same unmodified command and sample digests as
+// headless. Keep that work out of normal windowed play.
+static void replay_draw(const uint32_t* w, size_t n) { gfx::driver_digest(w, n); draw(w, n); }
+static void replay_listen(sound::Device d, const int16_t* pairs) { sound::driver_digest(d, pairs); play_audio(d, pairs); }
 
 int main(int argc, char** argv) {
   const char* image = nullptr;
@@ -59,6 +76,8 @@ int main(int argc, char** argv) {
   uint64_t frames = 0;
   bool free_running = false;
   os::Options options;
+  host::title_replay::Request replay;
+  bool time_seen = false;
   std::optional<driver::landing::Windows> jump_windows;
 #ifdef S4_NEUTRAL_LANDING
   std::optional<driver::neutral::Modes> modes;
@@ -71,6 +90,15 @@ int main(int argc, char** argv) {
     bool ok = v != nullptr;
     if (!ok) {}
     else if (k == "--image") image = v;
+    else if (k == "--legacy-record" && !replay.record && !replay.replay) replay.record = v;
+    else if (k == "--legacy-replay" && !replay.record && !replay.replay) replay.replay = v;
+    else if (k == "--legacy-save-mode" && !replay.mode) replay.mode = v;
+    else if (k == "--legacy-retry" && !replay.retry) replay.retry = v;
+    else if (k == "--time" && !time_seen) {
+      time_seen = true;
+      const auto r = std::from_chars(v, v + std::strlen(v), options.start_time);
+      ok = r.ec == std::errc{} && !*r.ptr;
+    }
     else if (k == "--game") options.game = v;
     else if (k == "--profile" && !profile_seen) {
       profile_seen = true;
@@ -104,6 +132,13 @@ int main(int argc, char** argv) {
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
+  if ((time_seen && !replay) || (replay && ((replay.replay && gc_file) ||
+      !replay.valid(options, replay.record != nullptr, options.saves != nullptr, frames)))) {
+    std::fputs("Use --legacy-record DIR or --legacy-replay FILE with --profile legacy, "
+               "--game, --frames 1..216000 and optional --time. No --saves. "
+               "Only recording accepts --legacy-save-mode auto|previous, --legacy-retry DIR and --gc-pads.\n", stderr);
+    return 2;
+  }
 
   if (!options.valid_landing()) {
     std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
@@ -137,6 +172,35 @@ int main(int argc, char** argv) {
 #else
   if (gc_file) { std::fputs("GameCube input requires a Windows build with S4_PLAYER_LIBUSB.\n",stderr); return 2; }
 #endif
+  const auto boot = [&] {
+    os::print = messages;
+    if (!driver::start(image, options)) return false;
+#ifdef S4_NEUTRAL_LANDING
+    if (modes && !driver::neutral::enable(*modes)) return false;
+#endif
+    return !jump_windows || driver::landing::enable(*jump_windows);
+  };
+  std::unique_ptr<host::title_replay::Run> recording;
+  if (replay) {
+    // Validate playback before opening a window, adapter or audio endpoint.
+    if (!boot() || !gfx::driver_digest || !sound::driver_digest) return 1;
+    host::title_replay::Start initial{S4_REVISION, S4_BUILD, platform_info::trace_target(), driver::hashes(), jump_windows, {}};
+#ifdef S4_NEUTRAL_LANDING
+    initial.manual = modes;
+#endif
+    uint64_t script_id = 0; // no text script for a live controller recording
+    std::string problem;
+    recording = std::make_unique<host::title_replay::Run>();
+    if (!recording->start(replay, options, initial, frames, script_id, problem)) {
+      std::fprintf(stderr, "%s\n", problem.c_str());
+      return 1;
+    }
+    if (replay.record) {
+      const auto& policy = recording->save_mode();
+      std::fprintf(stderr, "Legacy replay mode %s (%s)\n", policy.automatic ? "auto" : "previous",
+                   replay.mode ? "explicit" : policy.persisted ? "persisted" : "default");
+    }
+  }
   play::Window window;
   if (!window.open()) { std::fputs("no window\n", stderr); return 1; }
   std::string why;
@@ -145,12 +209,7 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "drawing on %s\n", card->fault());
   if (!card->window(window.program(), window.handle(), window.width, window.height)) { std::fprintf(stderr, "%s\n", card->fault()); return 1; }
 
-  os::print = messages;
-  if (!driver::start(image, options)) return 1;
-#ifdef S4_NEUTRAL_LANDING
-  if (modes && !driver::neutral::enable(*modes)) return 1;
-#endif
-  if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
+  if (!recording && !boot()) return 1;
 #ifdef S4_PLAYER_GC
   if (mapping && !cube.start(*mapping)) {
     std::fputs("Expected one available GameCube adapter with interface zero.\n",stderr);
@@ -161,9 +220,8 @@ int main(int argc, char** argv) {
   bridge->use(card.get());
   bridge->keep_going();
   speakers = std::make_unique<play::Speakers>();
-  // The frame log's sums are not needed here
-  gfx::sink = draw;
-  sound::sink = listen;
+  gfx::sink = recording ? replay_draw : draw;
+  sound::sink = recording ? replay_listen : play_audio;
 
   const auto period = std::chrono::duration_cast<play::Clock::duration>(std::chrono::duration<double>(1001. / 60000));
   play::InputTiming input(frames);
@@ -181,16 +239,26 @@ int main(int argc, char** argv) {
   bool lost = false;
   while (!window.closing && (!frames || driver::frame() < frames)) {
     window.pump();
+    if (recording && window.closing) break;
     if (window.resized) { window.resized = false; if (!card->resize(window.width, window.height)) { std::fprintf(stderr, "%s\n", card->fault()); lost = true; break; } }
     const auto began = play::Clock::now();
     play::InputTiming::Frame markers;
     const auto pictures = frames ? driver::pictures() : 0;
     auto* timing = frames ? &markers : nullptr;
+    const auto poll = [&] {
 #ifdef S4_PLAYER_GC
-    const auto pads = mapping ? cube.poll(window.focused(),timing) : window.pads(timing);
+      if (mapping) return cube.poll(window.focused(),timing);
+#endif
+      return window.pads(timing);
+    };
+    driver::Pads pads;
+    if (recording) {
+      const auto pair = recording->next_live(driver::frame(), poll);
+      if (!pair) { std::fputs("invalid Legacy replay frame or pad sample\n",stderr); lost = true; break; }
+      pads = *pair;
+    } else pads = poll();
+#ifdef S4_PLAYER_GC
     if (mapping && cube.fault()) { lost = true; break; }
-#else
-    const auto pads = window.pads(timing);
 #endif
     const auto sim = frames ? play::Clock::now() : began;
     step = driver::step(pads);
@@ -260,5 +328,20 @@ int main(int argc, char** argv) {
     return 1;
   }
 #endif
+  if (recording) {
+    if (lost || step != driver::Step::Done || driver::frame() != frames) {
+      std::fputs("Legacy replay stopped before successful completion\n", stderr);
+      return 1;
+    }
+    const auto hashes = driver::hashes();
+    if (state::stats.digest_fallback) { std::fputs("configured digest mode unavailable\n",stderr); return 87; }
+    if (!recording->finish(hashes, driver::pictures())) {
+      std::fputs(replay.replay ? "Legacy playback ended in a different state\n" :
+                 recording->retried() ? "Legacy replay retry failed\n" : "Legacy replay save failed\n", stderr);
+      return 1;
+    }
+    if (recording->retried()) std::fputs("Legacy replay recovered after failed write\n", stderr);
+    std::fputs(replay.record ? "Legacy replay saved\n" : "Legacy playback matched\n", stderr);
+  }
   return save_failed || lost || (step != driver::Step::Done && step != driver::Step::Ended) ? 1 : 0;
 }

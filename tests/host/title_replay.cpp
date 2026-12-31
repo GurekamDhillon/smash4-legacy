@@ -3,6 +3,7 @@
 #include "../../host/title_replay.h"
 #include <cassert>
 #include <cstring>
+#include <limits>
 
 namespace content {
 static std::string data((1u << 20) + 3, 'x'); // cross a full fingerprint chunk
@@ -106,6 +107,65 @@ void check_pads(const driver::Pads& pads, uint64_t frame) {
     assert(b.kind == os::PadKind::GameCube && b.buttons == (frame < 97 ? 0u : os::PAD_ZR));
     assert(b.right_y == (frame < 97 ? 0.f : .91f));
     assert(b.left_trigger == (frame < 97 ? 0.f : .76f));
+}
+
+// Round both live axes and triggers before stepping. Retain a disconnect and
+// a keyboard diagonal exactly, including when read back through headless.
+driver::Pads sampled(uint64_t f, bool quantized) {
+    driver::Pads pads{};
+    auto& a = pads.player[0];
+    auto& b = pads.player[1];
+    a.kind = os::PadKind::Pro;
+    a.buttons = f % 2 ? os::PAD_X : os::PAD_PLUS;
+    a.left_x = quantized ? .71f : .7071f;
+    a.left_y = -a.left_x;
+    if (f < 91 || f >= 98) {
+        b.kind = os::PadKind::GameCube;
+        b.buttons = os::PAD_B | os::PAD_ZR;
+        b.right_x = quantized ? -.33f : -.331f;
+        b.right_y = quantized ? .42f : .418f;
+        b.left_trigger = quantized ? 1.f : .999f;
+        b.right_trigger = quantized ? .19f : .194f;
+    }
+    return pads;
+}
+
+void window_pair(bool capture, bool from_script, bool headless) {
+    Run replay;
+    driver::Script empty;
+    std::string problem;
+    auto o = options();
+    if (!from_script) o.start_time = 0x100000002ull;
+    const Request request = from_script ? watch : capture ? Request{"live"} : Request{nullptr,"live/replay-000001"};
+    assert(replay.start(request,o,profile(),length,empty.id,problem));
+    assert((empty.id != 0) == from_script);
+    unsigned polls = 0;
+    const auto poll = [&]{ return sampled(polls++,false); };
+    assert(!replay.next_live(1,poll) && !polls);
+    if (capture) {
+        auto invalid = sampled(0,false);
+        invalid.player[1].left_x = std::numeric_limits<float>::quiet_NaN();
+        assert(!replay.next_live(0,[&]{ return invalid; }));
+    }
+    for (uint64_t f = 0; f < length; ++f) {
+        const auto pair = headless ? replay.next(f,empty) : replay.next_live(f,poll);
+        assert(pair);
+        if (from_script) check_pads(*pair,f);
+        else {
+            const auto expected = sampled(f,true);
+            for (int p = 0; p < driver::PLAYERS; ++p) {
+                const auto& a = pair->player[p];
+                const auto& b = expected.player[p];
+                assert(a.kind == b.kind && a.buttons == b.buttons);
+                assert(a.left_x == b.left_x && a.left_y == b.left_y);
+                assert(a.right_x == b.right_x && a.right_y == b.right_y);
+                assert(a.left_trigger == b.left_trigger && a.right_trigger == b.right_trigger);
+            }
+        }
+    }
+    assert(!replay.next_live(length,poll));
+    assert(polls == (capture ? length : 0));
+    assert(replay.finish(end,pictures));
 }
 
 void run(const Request& request, bool correct_end = true, bool automatic = true, bool recovered = false) {
@@ -252,6 +312,7 @@ int main(int argc, char** argv) {
         profile(true);
         unavailable();
         run(save);
+        window_pair(true,false,false);
     } else if (phase == "previous") {
         run(previous,true,false);
     } else if (phase == "recover") {
@@ -259,6 +320,10 @@ int main(int argc, char** argv) {
     } else {
         assert(phase == "play");
         menu_previous();
+        window_pair(false,false,true);
+        window_pair(false,false,false);
+        window_pair(false,true,false);
+        reject(start,options(),length,{nullptr,"live/replay-000001"}); // missing initial time
         run(restored);
         run(watch);
         run(watch,false);
