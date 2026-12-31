@@ -160,6 +160,72 @@ void profiles() {
     }
 }
 
+// Use the observed squat ticks as synthetic eligibility gates. This tests
+// delivery and rewind, not whether the guest opens the gate on these ticks.
+void paired_jump_windows() {
+    enum class Route { Direct, Predicted, Corrected };
+    auto cfg = setup();
+    unsigned cases = 0, accepted = 0, immediate = 0;
+    for (int first : {14,16})
+    for (int w0 = 0; w0 <= 10; ++w0) for (int w1 = 0; w1 <= 10; ++w1)
+    for (int a0 = 0; a0 <= 11; ++a0) for (int a1 = 0; a1 <= 11; ++a1) {
+        const int age[] = {a0,a1}, ready[] = {first,first == 14 ? 16 : 14};
+        Descriptor d{};
+        d.profile = Profile::Legacy;
+        d.action_buffer[0] = static_cast<uint8_t>(w0);
+        d.action_buffer[1] = static_cast<uint8_t>(w1);
+        RuntimeAdapter adapter;
+        CHECK(adapter.start(d,cfg));
+        Controls controls{}, before{};
+        for (int i : {0,1}) CHECK(controls.buttons[i].configure(d.action_buffer[i]));
+        auto step = [&](int t, Route route) {
+            Trace input;
+            Effects out{};
+            for (int i : {0,1}) {
+                if (t >= ready[i]) input.actors[i].eligible_press = os::PAD_X;
+                if (t == ready[i]-age[i] && route != Route::Predicted) {
+                    input.pads.player[i].buttons = os::PAD_X;
+                    input.pads.player[i].left_x = i ? -.5f : .5f;
+                }
+            }
+            if (route == Route::Direct) {
+                CHECK(adapter.tick(t,input.pads,input.actors,out));
+            } else {
+                controls.push(input.pads);
+                CHECK(adapter.corrected(t+1,controls,input.actors,out));
+            }
+            for (int i : {0,1}) {
+                const auto& press = out[i].press;
+                const bool take = route != Route::Predicted && t == ready[i] &&
+                                  age[i] <= d.action_buffer[i];
+                CHECK(press.buttons == (take ? uint32_t(os::PAD_X) : 0u));
+                if (!take) continue;
+                CHECK(press.age == unsigned(age[i]));
+                CHECK(press.at_press.kind == input.pads.player[i].kind);
+                CHECK(press.at_press.left_x == (i ? -.5f : .5f));
+                if (route == Route::Corrected) {
+                    ++accepted;
+                    if (!age[i]) ++immediate;
+                }
+            }
+        };
+        for (int t = 0; t <= 17; ++t) step(t,Route::Direct);
+        CHECK(adapter.start(d,cfg));
+        // The earliest tap is at 14 - 11. Leave the gate open one
+        // extra tick after the later action to catch double consumption.
+        constexpr int rewind = 14 - 11;
+        for (int t = 0; t <= 17; ++t) {
+            if (t == rewind) before = controls;
+            step(t,Route::Predicted);
+        }
+        controls = before;
+        for (int t = rewind; t <= 17; ++t) step(t,Route::Corrected);
+        CHECK(adapter.frame() == 18);
+        ++cases;
+    }
+    CHECK(cases == 34848 && accepted == 34848 && immediate == 5808);
+}
+
 void corrections() {
     RuntimeAdapter a;
     CHECK(a.start(legacy(),setup()));
@@ -555,6 +621,7 @@ static void dash_links() {
     }
 }
 int main(int argc, char** argv) {
+    paired_jump_windows();
     cardinal_dodge_corrections();
     dash_links();
     profiles();
