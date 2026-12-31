@@ -2670,6 +2670,16 @@ void memory_as_textures() {
   };
   for (uint32_t mode : {1u, 2u, 4u}) {
     const auto name = ", tile mode " + std::to_string(mode);
+    { Stage s;
+      // Reinterpret packed 10:10:10:2 words as four bytes. Rewriting
+      // the same address must refresh the texture, including its alpha.
+      for (const auto& [color, expected] : {std::pair{RED, 0xFF0300C0u}, std::pair{GREEN, 0x00FC0FC0u}}) {
+        draw_at(s, {0x19060000, SIDE, SIDE, 0x19, mode, 0}, color);
+        sampling(0x19060000, 0x1A, mode);
+        textured_full(s);
+        s.expect(expected, expected, "packed words as RGBA8 after rewrite" + name);
+      }
+    }
     { Stage s; const float red = 0xF800 / 65535.f;                   // every pixel of 64 bits is a block of BC1: both ends red, all pixels at the first
       draw_at(s, {0x19060000, SIDE, SIDE, 0x1F, mode, 0}, {red, red, 0, 0});
       sampling(0x19060000, 0x31, mode); textured_full(s); s.expect(R, R, "a drawn picture as compressed blocks" + name); }

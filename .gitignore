@@ -18,6 +18,8 @@
 **/patch/resource(us_*)
 *.nus3bank
 *.pipelines
+*.profraw
+*.profdata
 stats.json
 resultado-*.txt
 /generated/
