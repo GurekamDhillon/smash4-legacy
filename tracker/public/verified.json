@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T05:04:49.276Z",
+  "updated": "2026-12-31T05:16:06.661Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1519,11 +1519,11 @@
     },
     "fighter-luigi": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Luigi source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2026-12-31T05:16:06.661Z",
+      "note": "After releasing a 0.35 walk input at tick 16, Luigi moved another 3.107414 units and stopped at tick 32 in Vanilla. This supplies a braking baseline. Melee traction, wavedash, uppercut and live costumes remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "milestone": "partial"
     },
     "fighter-mario": {
       "state": "active",
@@ -1551,11 +1551,11 @@
     },
     "fighter-meta-knight": {
       "state": "active",
-      "at": "2026-12-30T10:00:25.702Z",
-      "note": "Neutral air has a set-only flag. The interrupt handler can still reach the common decision. The mounted scripts and motion pairs were checked against a simulated adapter on both ports in Legacy and Vanilla. No inferred end tick. In-game timing, moves and outfits still need validation.",
-      "proof": "tools/aerial_status.py",
-      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
-      "milestone": "integration"
+      "at": "2026-12-31T05:16:06.661Z",
+      "note": "The first neutral aerial jump in the Vanilla recording gave Meta Knight 2.200000 upward speed versus 1.694714 on a short hop. Remaining jumps, recovery after specials, live outfits and Legacy still need verification.",
+      "proof": "docs/evidence/jump-recovery.md",
+      "revision": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "milestone": "partial"
     },
     "fighter-mewtwo": {
       "state": "active",
@@ -2342,11 +2342,11 @@
     },
     "floor-contact": {
       "state": "active",
-      "at": "2026-12-29T03:58:49.033Z",
-      "note": "80 traces and 240 seven-frame corrections with 640 confirmed ticks. Both seats, slopes, edges, platform contact, ASDI slideoff in stun and ledge drop through jump, dodge and landing. Synthetic surfaces. Live geometry and invulnerability timing remain open.",
-      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
-      "proof": "tests/host/support_rewind.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T05:16:06.661Z",
+      "note": "Checked 41 flat-floor returns in two recorded Vanilla runs, including nine follow-ups. All returned to the original height at zero vertical speed. Rejected 697 altered samples. Grounded flag, slopes, edges and live Legacy remain open.",
+      "proof": "docs/evidence/jump-recovery.md",
+      "revision": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "milestone": "partial"
     },
     "slideoff": {
       "state": "active",
@@ -7153,6 +7153,38 @@
       "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
       "name": "Hero · Serviced peer input during replays",
       "note": "Recorded Vanilla peers can opt into overlapping reads over a direct connection. Local synthetic peers matched reference output with 0, 40, 80 and 120 ms of one-way delay and in a separate packet-loss test. Two-PC play remains open."
+    },
+    {
+      "at": "2026-12-31T05:16:06.661Z",
+      "id": "floor-contact",
+      "author": "Hero",
+      "source": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "name": "Hero · Checked flat-floor returns across two recordings",
+      "note": "Checked 41 flat-floor returns in two recorded Vanilla runs, including nine follow-ups. All returned to the original height at zero vertical speed. Rejected 697 altered samples. Grounded flag, slopes, edges and live Legacy remain open."
+    },
+    {
+      "at": "2026-12-31T05:16:06.661Z",
+      "id": "fighter-meta-knight",
+      "author": "Hero",
+      "source": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "name": "Hero · Measured the first neutral air jump",
+      "note": "The first neutral aerial jump in the Vanilla recording gave Meta Knight 2.200000 upward speed versus 1.694714 on a short hop. Remaining jumps, recovery after specials, live outfits and Legacy still need verification."
+    },
+    {
+      "at": "2026-12-31T05:16:06.661Z",
+      "id": "fighter-luigi",
+      "author": "Hero",
+      "source": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "name": "Hero · Recorded the walking stop baseline",
+      "note": "After releasing a 0.35 walk input at tick 16, Luigi moved another 3.107414 units and stopped at tick 32 in Vanilla. This supplies a braking baseline. Melee traction, wavedash, uppercut and live costumes remain open."
+    },
+    {
+      "at": "2026-12-31T05:16:06.661Z",
+      "id": "dlc-load",
+      "author": "Hero",
+      "source": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
+      "name": "Hero · Rejected an add-on archive missing the base title",
+      "note": "The loader previously accepted DLC alone. All 15 synthetic mount paths passed after the fix, including ordinary flat archives. This does not verify selecting a DLC fighter or finishing a match."
     }
   ]
 }
