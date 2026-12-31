@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T06:51:51.284Z",
+  "updated": "2026-12-31T07:13:45.181Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -7281,6 +7281,46 @@
       "source": "c08992200833f2a29f04c241ad10c6644f36a1bd",
       "name": "Hero · Fixed the launcher scheduler build",
       "note": "The copied scheduler now resolves all four local headers. Linked default and USB play-card plus headless-card. Two independent 700-frame synthetic logs matched exactly, with no missing system functions."
+    },
+    {
+      "at": "2026-12-31T07:13:45.181Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
+      "name": "Hero · Completed both orders of the seven-step timing comparison",
+      "note": "All 1920 corrected points matched two references. None of 240 instrumented corrections finished below 12 ms. The paired-store candidate had a 50.3820 ms median against 50.2532 ms control. Simulation took 96.51% of the candidate total. The relative median changed direction with order."
+    },
+    {
+      "at": "2026-12-31T07:13:45.181Z",
+      "id": "launcher-profiles",
+      "author": "Hero",
+      "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
+      "name": "Hero · Connected Play offline to separate profile saves",
+      "note": "The Windows player linked with 1525 local game objects. The desktop action and CLI validate the selected profile, isolate shader caches, and stage outfits for one Legacy session. 33 launcher, profile and GameCube tests passed with mocked child launches. The native preview uses stock rules. A visible match with physical inputs remains open."
+    },
+    {
+      "at": "2026-12-31T07:13:45.181Z",
+      "id": "te-training",
+      "author": "Hero",
+      "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
+      "name": "Hero · Preserved profile and outfit selection through a training rewind",
+      "note": "The synthetic practice suite passed 2514 checks in 11 cases, including 31 new checks. Expired save slots now restart the intended profile from owned paths. Unsupported options leave the active drill intact. Verify a live Legacy drill separately."
+    },
+    {
+      "at": "2026-12-31T07:13:45.181Z",
+      "id": "legacy-match",
+      "author": "Hero",
+      "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
+      "name": "Hero · Collected both seats again after a restored simulation frame",
+      "note": "The motion collector rejected 13 stale or inconsistent owner and input cases in an isolated two-seat host. The native title still needs verified own-motion channels sampled before acceleration on both fighters."
+    },
+    {
+      "at": "2026-12-31T07:13:45.181Z",
+      "id": "stage-select",
+      "author": "Hero",
+      "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
+      "name": "Hero · Located the stage cursor edge on both displays",
+      "note": "Six stored images matched their digests. At frame 2518 the same lower-edge break is visible around 35.7% of screen width on both TV and GamePad. Neither display shows it there at 2495. Compare the reference before treating it as a rendering error."
     }
   ]
 }
