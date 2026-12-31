@@ -18,6 +18,9 @@ class InlinePSQ(unittest.TestCase):
     def test_store_exponents_and_pages(self):
         self.check_candidate("paired_stores", [])
 
+    def test_four_argument_store_exponents_and_pages(self):
+        self.check_candidate("paired_stores", ["-DS4_LOCAL_PSQ_ZERO"], "diagnostics/psq_zero.cpp")
+
     def test_default_vs_lanes(self):
         self.check_candidate("psq_zero", ["-DS4_TEST_GENERIC_LANES"])
 

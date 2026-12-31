@@ -24,6 +24,36 @@ static os::Pad pad_from(os::PadKind k, uint32_t v) {
   return p;
 }
 struct Hash { uint64_t m, t; bool operator==(const Hash&) const = default; };
+// Run after the synthetic guest exits. Nothing advances the sample clock here.
+static bool hpad_reconnect(uint32_t to) {
+  ppc::Fn read = nullptr;
+  for (int i = 0; i < os::hpad_module.count; ++i) {
+    const auto& entry = os::hpad_module.list[i];
+    if (std::string(entry.name) == "HPADRead") read = entry.fn;
+  }
+  if (!read) return false;
+  ppc::Context c{};
+  const auto sample = [&](unsigned port) {
+    c.r[3] = port; c.r[4] = to; c.r[5] = 1;
+    read(c, ppc::g_memory);
+    return c.r[3];
+  };
+  const auto fresh = [&](unsigned port, uint32_t mask) {
+    return sample(port) == 1 && os::rd32(to) == mask && os::rd32(to + 4) == mask && !os::rd32(to + 8);
+  };
+  const os::Pad a{os::PadKind::GameCube, os::PAD_A}, b{os::PadKind::GameCube, os::PAD_B};
+  os::set_pad(6, a); os::set_pad(7, b);
+  if (!fresh(6, 1) || !fresh(7, 2)) return false;
+  os::set_pad(6, a);
+  if (sample(6) != 0) return false;                  // a held button never repeats in the same sample
+  os::set_pad(6, {});
+  if (sample(6) != ~0u || os::rd32(to + 20) != ~0u) return false;
+  os::set_pad(6, a);
+  if (!fresh(6, 1) || sample(7) != 0) return false;
+  os::set_pad(7, {os::PadKind::Pro, os::PAD_X});    // no HPAD read while absent
+  os::set_pad(7, {os::PadKind::GameCube});
+  return fresh(7, 0) && sample(6) == 0;              // no stale B release from the old device
+}
 static Hash play(uint64_t start, uint32_t f, uint32_t a, uint32_t b) {
   os::wr32(pads, a); os::wr32(pads + 4, b);
   os::set_pad(0, pad_from(os::PadKind::GameCube, a)); os::set_pad(1, pad_from(b & 0x700000 ? os::PadKind::Pro : os::PadKind::None, b)); drawn = 0;
@@ -73,6 +103,7 @@ int main(int argc, char** argv) {
   os::wr32(quit, 1);
   uint32_t code = 0;
   for (int i = 0; i < 1000 && !os::finished(&code); ++i) sched::run(sched::now() + 1000000);
+  if (!hpad_reconnect(canvas)) { puts("BAD GameCube reconnect edges"); return 1; }
   if (options.saves && !disk::store(problem)) { printf("BAD saves not kept: %s\n", problem.c_str()); return 1; }
   if (options.saves) {
     // A later boot without a save folder must detach the old destination.

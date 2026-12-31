@@ -53,6 +53,7 @@ struct Preview {
     std::vector<ReplayRow> replays;                 // on the replay screen
     int replay = 0;                                 // the row under the cursor
     bool tag_shortcuts = false;                     // this session has named profiles
+    bool options_save_failed = false;
     bool practice_available = false;                // uses the same rule as main menu navigation
     bool practice = false;                          // on fighter select: one player is enough
     bool can_continue = false;                      // on fighter select: Start goes on to the stages
@@ -80,6 +81,8 @@ inline Preview preview(const Menus& menus) {
     if (out.place == Place::Closed) return out;
     for (int i = 0; i < PORTS; ++i) out.players[i] = player_panel(i, menus.fighters().view(i));
     out.playing = menus.playing();
+    if (out.place == Place::Main || out.place == Place::Options)
+        out.options_save_failed = menus.options().save_failed();
     switch (out.place) {
     case Place::Main:
         out.entry = menus.focus();

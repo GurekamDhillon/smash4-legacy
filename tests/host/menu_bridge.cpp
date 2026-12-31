@@ -468,6 +468,71 @@ void unsaved_tags() {
     CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_X);
 }
 
+void option_discard() {
+    Host h;
+    h.setup.friendlies.rotation = Rotation::Same;
+    h.open();
+    const auto text = [&](const std::string& words) {
+        const auto list = other_screen(*h.renderer.last, {});
+        return std::any_of(list.begin(), list.end(), [&](const Sprite& s) {
+            return s.kind == Sprite::Text && s.id.find(words) != std::string::npos;
+        });
+    };
+    for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key);
+    constexpr uint32_t undo = PAD_ZR | PAD_A;
+    CHECK(text("discard page"));
+    h.tap(PAD_RIGHT, PAD_L);            // A as B, P2 on rules
+    h.tap(PAD_R, PAD_RIGHT);            // shared jump grab on
+    h.tap(PAD_RIGHT, PAD_R);            // P1 manual landing, P2 controls
+    h.tap(PAD_B);
+    const auto saved = h.data.settings;
+    CHECK(saved.size() == 2);
+    h.tap(PAD_A);
+    h.tap(PAD_X, PAD_RIGHT);            // P1 resets landing, P2 maps A as B
+    h.tap(PAD_L, PAD_L);
+    h.tap(PAD_X, PAD_Y);                 // P1 resets controls, P2 resets rules
+    h.tap(PAD_A, PAD_A);                 // A alone must not discard
+    CHECK(h.menus.options().value(0, "a") == 0 && h.menus.options().value(0, "jump_grab") == 0);
+    h.data.full = true;
+    h.tap(PAD_B);
+    CHECK(h.menus.place() == Place::Main && text("Options not saved"));
+    CHECK(h.data.settings == saved);
+    h.tap(PAD_A);
+    CHECK(text("Options not saved"));
+    h.tap(0, undo);                       // restore shared page independently
+    CHECK(h.menus.options().value(0, "jump_grab") == 1);
+    CHECK(h.menus.options().value(0, "manual_landing") == 0);
+    h.tap(PAD_PLUS); h.tap(0, PAD_PLUS); h.tap(PAD_PLUS);
+    CHECK(h.renderer.last->players[1].tag == h.setup.names[0]);
+    h.tap(0, undo);                       // saved P1 controls now belong to P2
+    CHECK(h.menus.options().value(1, "a") == 1 && h.menus.options().value(0, "a") == 1);
+    CHECK(h.menus.options().value(1, "manual_landing") == 0);
+    h.tap(PAD_R, PAD_R);
+    h.tap(PAD_DOWN, 0);
+    h.tap(PAD_RIGHT, undo);               // P1 edits buffer while P2 restores Assist
+    h.data.full = false;
+    h.tap(PAD_B);
+    CHECK(!text("Options not saved") && h.data.settings.size() == 3);
+    CHECK(h.data.settings.at(h.setup.names[0]) == saved.at(h.setup.names[0]));
+    CHECK(h.data.settings.at("rules") == saved.at("rules"));
+    std::swap(h.setup.names[0], h.setup.names[1]);
+    h.open();
+    h.select();
+    const auto verify = [&] {
+        const auto d = h.launch();
+        CHECK(d && d->manual_l_cancel == 2 && d->action_buffer[0] == 1 && d->action_buffer[1] == 0);
+        CHECK(d && d->cancel_switches == 1);
+        for (int i : {0, 1})
+            CHECK(host::menu::local_pad(h.menus, i, {PadKind::Pro, PAD_A}).buttons == PAD_B);
+    };
+    CHECK(h.frame(PAD_A) == Go::Game);
+    verify();
+    CHECK(h.menus.ended(Outcome::Tie, h.raw) == Go::Moved);
+    h.frame();
+    CHECK(h.frame(0, PAD_A) == Go::Game);
+    verify();
+}
+
 void tag_shortcuts() {
     Host h;
     h.setup.friendlies.rotation = Rotation::Same;
@@ -855,6 +920,7 @@ int main() {
         {"preview caller, rematch and replay isolation", session},
         {"alternate stage through round-robin rematch and skip", alternate_rotation},
         {"unsaved profiles survive guest play and a seat swap", unsaved_tags},
+        {"recover and discard selected pages after a failed save", option_discard},
         {"held P2 input through options reopen, reconnect and launch", options_repeat},
         {"controller tag shortcuts, next match and rematch", tag_shortcuts},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});

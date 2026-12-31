@@ -46,9 +46,10 @@ public:
   void* handle() const { return window_; }
   void pump() { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } }
   void title(const std::string& text) { SetWindowTextW(window_, std::wstring(text.begin(), text.end()).c_str()); }   // plain letters only
+  bool focused() const { return GetForegroundWindow() == window_; }
   // The first two controllers play. Without one, the keyboard is player 1. Only while the window is in front.
   driver::Pads pads(InputTiming::Frame* timing = nullptr) {
-    return slots_.poll(GetForegroundWindow() == window_, Clock::now(),
+    return slots_.poll(focused(), Clock::now(),
                        [](unsigned port, os::Pad& p) { return host::windows::read_pad(port, p) == ERROR_SUCCESS; },
                        keyboard, timing);
   }

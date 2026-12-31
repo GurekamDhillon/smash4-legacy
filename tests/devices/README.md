@@ -1,5 +1,41 @@
 # Opt-in GameCube adapter input
 
+## Two local players on Windows
+
+The default player uses XInput and keyboard. To build the optional adapter
+backend, point CMake at a local libusb source checkout with `msvc/config.h`
+and `libusb/` (link tested with 1.0.27). For an existing local build:
+
+~~~text
+cmake -S . -B private/full/build/game -DS4_PLAYER_LIBUSB="<path to libusb source>"
+python tools/play.py private/full "<local title directory>" --gc-pads private/ports.txt
+~~~
+
+Only the windowed player links libusb. USB enumeration requires the runtime
+flag. Use one compatible adapter (057e:0337) with interface 0 available.
+The two lines of the calibration file select P1 then P2. Give each seat a
+different physical port from 1 to 4. List six measured centers (LX LY CX CY
+L R), four stick distances from center to minimum, then six distances from
+center to maximum. Use unsigned decimal bytes with positive travel within
+the device range. These two rows are synthetic parser examples:
+
+~~~text
+4 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155
+1 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155
+~~~
+
+The worker requests a 2 ms transfer timeout. Both seats use one snapshot.
+After 20 ms without a fresh packet, stale input expires. A pad removal
+releases that seat even when the pad reconnects before the next step.
+Losing focus clears held input and discards in-flight packets. A transport
+failure ends play with a nonzero exit code. Reconnect the adapter before
+restarting. No controller substitution happens during the session.
+
+The injected transport and guest tests exercise timing and reconnects.
+Physical input, actual device latency and live two-player play remain open.
+
+## Using the reader directly
+
 The host supplies a libusb context, a selected device from that context,
 the intended interface number and measured four-port calibration. Include
 host/gc_usb.h and link the application against libusb. Keep the context

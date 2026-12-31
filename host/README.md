@@ -73,6 +73,9 @@ still need independent checks.
 
 With --frames N, the player prints HOST READ summaries at exit. Each focused
 successful XInput read or keyboard snapshot has its own steady-clock timestamp.
+In [optional GameCube mode](../tests/devices/README.md) both seats share
+the transfer completion timestamp. Each seat counts a delivered packet once.
+Holding its state across steps does not produce extra latency observations.
 Inactive windows and failed reads contribute no samples. Each player and input
 source has a separate set of up to 65,536 observations. Reports show p50, p95,
 p99 and max to step entry, step return, and the return from presenting a new

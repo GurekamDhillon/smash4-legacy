@@ -469,6 +469,50 @@ timings in A/B/B/A order. On the original local full-scan diagnostic,
 seven steps by 11.18% across 120 pairs but its maximum increased 1.275%.
 All 240 corrections missed the budget. Keep this option off by default.
 
+### One-object comparison on the full title
+
+On Windows x64 we kept 1,525 generated objects, the historical
+`ec1c6c0` diagnostic host and the input script fixed. Of 1,563 link
+arguments only the paired transfer object differed, from `6944ccd` (A)
+or `35a43be` (B). Both used Clang Release at O3 with x86-64-v3 and
+return checks. No heap index or four-argument specialization was enabled.
+
+Run the match sweep with step profiling and arguments 3132 3 78 5.
+This covers starts 3132, 3139, 3142, 3147, 3210 and 3288 with five
+repeats per port. Each process must match all 480 corrected points
+against both straight and restored references. Check the changed-input
+flag, every per-step sum and the sequence of checkpoint work against
+the control. Pair by start frame, port and trial within each run order.
+
+| Order | Samples | Median ms | p95 ms | Worst ms | At least 12 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 60 | 48.6107 | 58.0066 | 59.2243 | 60 |
+| B1 | 60 | 50.3820 | 59.5686 | 71.6982 | 60 |
+| B2 | 60 | 50.2411 | 58.4766 | 99.9224 | 60 |
+
+These three completed processes verified 1,440 corrected points.
+The second control is still pending a quiet slot with enough RAM. Do not
+claim a relative speedup until that reverse pair completes. Across both B
+runs, median restore was 1.720 ms and median time per step averaged within
+each seven-step window was 6.957 ms. The median share spent simulating was
+96.51% of the measured sum. Work on replay cost before restore overhead.
+
+The timed total adds restore and seven step durations. Validation work
+between steps is excluded from the sum, but can affect subsequent steps.
+This is a diagnostic. Neither the release configuration nor a continuous
+online correction was timed here. The deadline still requires every
+correction below 12 ms on the separate uninstrumented trial.
+
+The opt-in four-argument store now shares the RAM-only conversion with
+the default path. Keep the dispatch guard for quantized inputs and
+addresses spanning the RAM boundary. Run the scalar, lane and page
+comparisons before a separate timing experiment with this option.
+The measurements above predate that change. With the same compiler
+and flags, the rebuilt default object was byte-identical to B after
+excluding the four-byte COFF timestamp. Both dispatch paths passed
+1,048,576 synthetic stores each, covering clear and previously marked
+pages. No match speedup is attributed to the optional path.
+
 ## Compare several input routes from one boot
 
 Build the `compare_routes` target alongside `headless`. Give it the local

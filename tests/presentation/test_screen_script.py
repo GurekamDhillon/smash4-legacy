@@ -102,6 +102,30 @@ class Preview(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("No game", result.stderr)
 
+    def test_discard_each_seats_assist_page(self):
+        assist = "a down down a r,r"
+        # Save non-default values so reset and discard have different results.
+        self.assertIn("Select mode", self.labels(assist + " right,down .,right b"))
+        change = assist + " left,down .,right"
+        edited = self.labels(change + " a,a")
+        self.assertNotIn("Manual *", edited)
+        self.assertIn("2 frames *", edited)
+        self.assertEqual(self.labels(change + " zr+a,zr+a"), self.labels(assist + " .,down"))
+
+        # Discard on just the GameCube seat and save the Pro seat's change.
+        self.assertIn("Select mode", self.labels(change + " zr+a,. b"))
+        saved = self.labels(assist)
+        split = saved.index("options/panel-p2")
+        self.assertIn("Manual *", saved[:split])
+        self.assertIn("2 frames *", saved[split:])
+
+        # Reverse the seats' actions. Only P1's change should reach disk.
+        self.assertIn("Select mode", self.labels(change + " .,zr+a .,b"))
+        saved = self.labels(assist)
+        split = saved.index("options/panel-p2")
+        self.assertIn("Automatic", saved[:split])
+        self.assertIn("2 frames *", saved[split:])
+
     def test_settings_across_processes(self):
         assist = "a down down a r,r"
         edit = assist + " right,down .,right"

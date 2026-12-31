@@ -16,6 +16,7 @@ Remapping, rumble, landing and buffer for each player, and the five shared movem
 | Left and right | Value |
 | R and L | Next and previous page |
 | X and Y | Reset the setting, reset the page |
+| Hold GameCube Z or ZR and press A | Discard the current page's edits |
 | B | Leave and save |
 
 Each player has an own cursor. The scroll waits 24 frames, then moves every 6, or every 2 with Z. Those numbers are ours and
@@ -26,7 +27,11 @@ have not been compared with Legacy TE.
 - **Settings belong to a name**, such as a tag, and follow it to either port. A guest has no name, starts from the standard
   settings and saves nothing.
 - **A damaged file** gives the standard settings and is not overwritten until the player changes something.
-- **Storage that fails** keeps the settings for the session, and `save()` tries again.
+- **Discard** restores the last successful save for the selected page, or the initial values if the page has never been saved.
+  Controls and Assist follow each tag through a seat change. Discarding Rules affects both players. A guest can return to the
+  values kept in memory when they last left Options. Reconnecting with the buttons held does nothing until a fresh A press.
+- **Storage that fails** keeps the edits in memory and displays a warning. Reopen Options and press B to retry.
+  Each successful write updates that name's saved values even if another write fails.
 - **Menus read the real buttons**, so no mapping can lock a player out.
 - **An analog trigger goes where its click goes**, so an L that jumps no longer shields lightly.
 - **Vanilla** never reads or writes the store, and its pads and descriptor are not touched.

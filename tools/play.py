@@ -33,6 +33,7 @@ def main():
     scale.add_argument("--third-scene", action="store_true", help="experimental Vulkan 640x360 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     scale.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: delay signed color rounding between blends, which can change lighting")
+    parser.add_argument("--gc-pads", type=Path, help="use a two-port GameCube calibration file (Windows USB build)")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--measure", type=int, metavar="N", help="stop after N frames and do not wait for the clock")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
@@ -48,9 +49,14 @@ def main():
         game = card_check.game_path(parser, args.game)
     if not (folder / "build.ninja").is_file() or not image.is_file():
         parser.error("this folder has no build")
+    if args.gc_pads and not args.gc_pads.is_file():
+        parser.error("missing GameCube calibration file")
     out = work / "card-src"
     if args.fast:
         folder, out = card_check.optimized(folder, private / "fast"), private / "fast/card-src"
+    if args.gc_pads:
+        if not card_check.configuration(folder).get("S4_PLAYER_LIBUSB"):
+            parser.error("--gc-pads needs a build with S4_PLAYER_LIBUSB")
     print(f"Building what is missing. Progress: {(out / 'build-log.txt').relative_to(private.parent)}", flush=True)
     program = card_check.build(folder, out, args.jobs, "play")
     saves = private / "vanilla-saves"
@@ -58,6 +64,8 @@ def main():
     command = [str(program), "--image", str(image), "--saves", str(saves)]
     if game:
         command += ["--game", str(game)]
+    if args.gc_pads:
+        command += ["--gc-pads", str(args.gc_pads.resolve())]
     if args.measure:
         command += ["--frames", str(args.measure), "--fast-forward", "yes"]
     log = private / "play-log.txt"
