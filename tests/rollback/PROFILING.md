@@ -523,6 +523,47 @@ excluding the four-byte COFF timestamp. Both dispatch paths passed
 1,048,576 synthetic stores each, covering clear and previously marked
 pages. No match speedup is attributed to the optional path.
 
+### Shared finite check on paired loads
+
+Configure a separate native Windows x64 Release directory with
+`-DS4_LOCAL_PAIRED_LOAD=ON` to test the shared finite check. Keep this
+switch off for the control. Build both with the same title inputs, Clang
+and return checks. The experimental build appends `-paired-load` to its
+revision and labels the option in its build description. The normal
+launcher build script clears this option on reconfiguration.
+
+The experiment reads both unquantized RAM words before committing a
+destination. Dropping each sign bit puts all finite magnitudes below
+0xff000000, including subnormals and either zero. A single unsigned
+maximum tests both values. If either input is special, use the original
+conversions for both lanes so the payload and signaling bit survive.
+Mapped, single-word, out-of-range and quantized accesses retain the
+original lane handling.
+
+Run `python tests/oracle/test_inline_psq.py -v`. The load oracle exercises
+every pair of binary32 exponent fields with four rounding modes, varying
+signs and fractions, destination registers and page offsets. It compares
+the exact bits against two independent scalar conversions. It also checks
+for an invalid-operation exception. The mapped access test checks the
+order and number of reads.
+
+In an isolated helper benchmark on Windows x64, compile the same
+`tests/oracle/paired_memory.cpp` object and link it once per runtime
+variant. Run with `--bench` in control, candidate, candidate, control
+order. These are the medians of eleven samples in ns per synthetic
+load or store on the test host.
+
+| Loads / stores | Control 1 | Candidate 1 | Candidate 2 | Control 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 10 / 1 | 2.694 | 2.247 | 2.243 | 2.685 |
+| 3 / 2 | 2.877 | 2.549 | 2.551 | 2.827 |
+| 8 / 8 | 2.804 | 2.545 | 2.543 | 2.768 |
+
+The helper uses ordinary finite words. Measure complete corrected title
+steps independently before considering a default change. Compare both
+player ports, corrected memory, threads, graphics and audio, and retain
+the independent references and forward and reverse test order above.
+
 ## Compare several input routes from one boot
 
 Build the `compare_routes` target alongside `headless`. Give it the local

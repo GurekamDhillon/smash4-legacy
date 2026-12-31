@@ -93,7 +93,7 @@ class OwnerBuild(unittest.TestCase):
             with self.subTest(flags=flags):
                 self.assertEqual(self.invoke(*flags), 0)
                 config = self.commands[-2]
-                for option in ("-DS4_LOCAL_PSQ_ZERO=", "-DS4_LOCAL_HEAP_TAIL="):
+                for option in ("-DS4_LOCAL_PSQ_ZERO=", "-DS4_LOCAL_PAIRED_LOAD=", "-DS4_LOCAL_HEAP_TAIL="):
                     self.assertEqual([v for v in config if str(v).startswith(option)], [option + "OFF"])
 
     def test_shared_title_build(self):
