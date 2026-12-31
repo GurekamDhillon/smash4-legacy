@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T11:00:49.260Z",
+  "updated": "2026-12-31T11:42:04.341Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -590,34 +590,34 @@
     },
     "input-buffer": {
       "state": "active",
-      "at": "2026-12-31T08:29:47.929Z",
-      "note": "Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately.",
+      "at": "2026-12-31T11:42:04.341Z",
+      "note": "A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten. The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open.",
       "proof": "docs/evidence/input-buffer.md",
-      "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
       "milestone": "demonstrated",
       "kind": "match",
       "environment": "target",
-      "review": "Independent review of build, actor ownership, input masks, boundary sweep and 4928 fighter samples against stock controls.",
+      "review": "Compared both complete actor timelines to the fresh stock control. Rechecked the executable, source pins, correction counts and receipts against the earlier demonstration.",
       "demo": {
         "check": "input-buffer",
         "scope": "full-title",
         "profile": "legacy",
-        "proofRevision": "dab969141ca8450df546439fa3ae7aaa27a07049",
+        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
         "completeBase": true,
         "implemented": true,
         "failures": 0,
-        "observed": "Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run.",
-        "remaining": "The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately.",
+        "observed": "A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten.",
+        "remaining": "The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open.",
         "runs": [
           {
-            "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
             "check": "input-buffer",
             "observed": true,
             "frames": 1232,
             "receipt": "9f53248a5c207882a2cbc5bd785c5fd1691dc7939886284d161e14da9f174119"
           },
           {
-            "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
             "check": "input-buffer",
             "observed": true,
             "frames": 1232,
@@ -1075,11 +1075,41 @@
     },
     "te-replays": {
       "state": "active",
-      "at": "2026-12-29T02:59:34.889Z",
-      "revision": "a358835e11b47467c64cee43d6e1eb365cfee3e0",
-      "proof": "tests/modes/stage_restore.cpp",
-      "milestone": "integration",
-      "note": "300 frames matched across Windows processes with atomic file creation, retry, conflict and damage checks. Confirmed pads matched after network rewinds. Live gameplay playback remains open."
+      "at": "2026-12-31T11:42:04.341Z",
+      "note": "Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence. The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.",
+      "proof": "docs/evidence/te-replays.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "demonstrated",
+      "kind": "match",
+      "environment": "target",
+      "review": "Independent review checked original diagnostic streams, serialized pads, content and build binding, failures, game-state receipts and the 76 detailed frames on each launch.",
+      "demo": {
+        "check": "te-replays",
+        "scope": "full-title",
+        "profile": "legacy",
+        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
+        "completeBase": true,
+        "implemented": true,
+        "failures": 0,
+        "observed": "Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence.",
+        "remaining": "The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.",
+        "runs": [
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "te-replays",
+            "observed": true,
+            "frames": 3329,
+            "receipt": "54c22ae06af5c415ce86c7e88e09a1d603ba75fc5873920e0cac05e29c72395b"
+          },
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "te-replays",
+            "observed": true,
+            "frames": 3329,
+            "receipt": "09f1da026bf7a588fd7504591aa0fca05d5785a7ebb1994507ac8a5734de39fb"
+          }
+        ]
+      }
     },
     "menu-navigation": {
       "state": "active",
@@ -2164,11 +2194,41 @@
     },
     "jump-squat": {
       "state": "active",
-      "at": "2026-12-31T11:00:49.260Z",
-      "note": "The opt-in movement profile reads 23 locally prepared jump startup counts. Eighteen differ from stock. Measured actual takeoff, upward speed and height for 22 distinct fighters across the original and expanded runs. Link took six ticks in Legacy and seven in stock with the same recording. Continue the rest of the roster and repeat on the release candidate.",
-      "proof": "docs/evidence/roster-movement.md",
-      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
-      "milestone": "partial"
+      "at": "2026-12-31T11:42:04.341Z",
+      "note": "Pikachu jumped after three ticks and Marth after four, each one tick earlier than stock. Bowser stayed at eight and Dedede at six. Across the two runs, 196 jump corrections and all 798 total corrected steps matched. Other fighters, complete trajectories, interruptions, mapping changes and real peer sessions still need validation.",
+      "proof": "docs/evidence/jump-squat.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "demonstrated",
+      "kind": "reference",
+      "environment": "target",
+      "review": "Independent review matched the imported table and title controls to status, motion, first rising tick, release boundaries and per-seat kinetic state.",
+      "demo": {
+        "check": "jump-squat",
+        "scope": "full-title",
+        "profile": "legacy",
+        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
+        "completeBase": true,
+        "implemented": true,
+        "failures": 0,
+        "observed": "Pikachu jumped after three ticks and Marth after four, each one tick earlier than stock. Bowser stayed at eight and Dedede at six. Across the two runs, 196 jump corrections and all 798 total corrected steps matched.",
+        "remaining": "Other fighters, complete trajectories, interruptions, mapping changes and real peer sessions still need validation.",
+        "runs": [
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "jump-squat",
+            "observed": true,
+            "frames": 252,
+            "receipt": "5bd33dd77d954f0dc69ed324c89b018fcb18d56717f1d524762786503af039af"
+          },
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "jump-squat",
+            "observed": true,
+            "frames": 252,
+            "receipt": "15d532c466350223f5d07f3537fa4021c346616b5c7e641381574bd013f8db80"
+          }
+        ]
+      }
     },
     "hitboxes": {
       "state": "active",
@@ -2236,11 +2296,41 @@
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-31T10:14:33.492Z",
-      "note": "Tested seven of eight changed dash speeds in both directions. Luigi, Fox, Kirby, Captain Falcon, Peach and Zelda moved differently with full stick. Mario hit his speed cap and matched all 53 stock positions. Immediate release changed all 53 positions for both Mario and Kirby. Keep the held case, Dr. Mario and duration open.",
-      "proof": "docs/evidence/neutral-landing.md",
-      "revision": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
-      "milestone": "partial"
+      "at": "2026-12-31T11:42:04.341Z",
+      "note": "Luigi reached the imported 1.30 initial speed in opposite directions against a stock magnitude of 1.28. The first displacement followed one tick later. Both runs preserved ownership. All 42 dash corrections and 798 total corrected steps matched. Complete the other fighters and positions, compare duration beyond the sampled windows, and validate the remaining turn, collision and release cases.",
+      "proof": "docs/evidence/initial-dash.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "demonstrated",
+      "kind": "reference",
+      "environment": "target",
+      "review": "Rechecked both original logs and the independent speed targets across three Luigi seats, held inputs, flicks and turns. All three incorrect stock substitutions failed.",
+      "demo": {
+        "check": "initial-dash",
+        "scope": "full-title",
+        "profile": "legacy",
+        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
+        "completeBase": true,
+        "implemented": true,
+        "failures": 0,
+        "observed": "Luigi reached the imported 1.30 initial speed in opposite directions against a stock magnitude of 1.28. The first displacement followed one tick later. Both runs preserved ownership. All 42 dash corrections and 798 total corrected steps matched.",
+        "remaining": "Complete the other fighters and positions, compare duration beyond the sampled windows, and validate the remaining turn, collision and release cases.",
+        "runs": [
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "initial-dash",
+            "observed": true,
+            "frames": 54,
+            "receipt": "39bfc0b4989de441ce0b638a9647c2b56e717d29e1c91f102f2ed905eeb73a13"
+          },
+          {
+            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+            "check": "initial-dash",
+            "observed": true,
+            "frames": 54,
+            "receipt": "3dde057eaa1e57994504de3ff478349980aa2e692bf9c4cb6e64f419a90f13c6"
+          }
+        ]
+      }
     },
     "run-stop": {
       "state": "active",
@@ -2364,10 +2454,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-31T11:00:49.260Z",
-      "note": "A single boot now supports 42 input branches, reverse-order repetition and seven-step corrections. The expanded runner matched 2,940 corrected steps in 10 runs. Tested ladder catches and platform edges separately. This establishes replay consistency. Complete action and reference parity are open.",
-      "proof": "docs/evidence/roster-movement.md",
-      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "at": "2026-12-31T11:42:04.341Z",
+      "note": "Four two-seat matches completed 57 branches each from a single boot per pair. Each repeated in reverse and matched 399 corrected ticks. A same-fighter mirror passed all four delayed short and full jump combinations. Independent external traces and full roster parity remain open.",
+      "proof": "docs/evidence/jump-squat.md",
+      "revision": "35b0977521c4783789e21b79cabadeb756d6c580",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -7543,7 +7633,63 @@
       "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
       "name": "Hero · Localized recurring simulation costs across all seven steps",
       "note": "A diagnostic traced 60 real seven-step corrections and checked 480 reference points. Three scheduler slots accounted for about 94 percent of the observed slice time. All five busiest return sites recurred across every tested window and step. These results guide optimization and do not qualify as a timing pass."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Rechecked independent jump windows on the replay build",
+      "note": "A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten. The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Measured earlier takeoff for Pikachu and Marth",
+      "note": "Pikachu jumped after three ticks and Marth after four, each one tick earlier than stock. Bowser stayed at eight and Dedede at six. Across the two runs, 196 jump corrections and all 798 total corrected steps matched. Other fighters, complete trajectories, interruptions, mapping changes and real peer sessions still need validation."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Confirmed the imported dash in a mirror and a mixed match",
+      "note": "Luigi reached the imported 1.30 initial speed in opposite directions against a stock magnitude of 1.28. The first displacement followed one tick later. Both runs preserved ownership. All 42 dash corrections and 798 total corrected steps matched. Complete the other fighters and positions, compare duration beyond the sampled windows, and validate the remaining turn, collision and release cases."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "te-replays",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Recovered a real Legacy recording and replayed it from boot",
+      "note": "Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence. The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Ran 57 branches per boot and checked 1,596 corrected ticks",
+      "note": "Four two-seat matches completed 57 branches each from a single boot per pair. Each repeated in reverse and matched 399 corrected ticks. A same-fighter mirror passed all four delayed short and full jump combinations. Independent external traces and full roster parity remain open."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "attack-timing",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Found the second jab outside the old observation window",
+      "note": "The extended 32-tick branch found Dedede entering his second jab at tick 19. On flat ground all eight seats produced dash attack at offsets 6 to 8. The hitbox and first actionable frame checks remain open."
+    },
+    {
+      "at": "2026-12-31T11:42:04.341Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "name": "Hero · Compared three optimized builds with the same corrected inputs",
+      "note": "All 2,880 checked points matched in 360 real corrections. Batching locked-cache work lowered the median from 46.42 to 43.55 ms in this comparison. Every trial missed 12 ms. The full 10,000-trial result remains unchanged."
     }
   ],
-  "demoRevision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284"
+  "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
 }

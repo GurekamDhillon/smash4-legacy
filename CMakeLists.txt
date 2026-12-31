@@ -318,7 +318,7 @@ if(S4_GENERATED)
   if(S4_CHECK_RETURNS)
     string(APPEND shown " -DS4_CHECK_RETURNS")
   endif()
-  set_source_files_properties("${rt}/driver/headless.cpp" "tests/rollback/peer_trial.cpp"
+  set_source_files_properties("${rt}/driver/headless.cpp" "${rt}/driver/play.cpp" "tests/rollback/peer_trial.cpp"
     "tests/rollback/rollback_trial.cpp" "tests/rollback/correction_cost.cpp" PROPERTIES COMPILE_DEFINITIONS
     "S4_REVISION=\"${S4_REVISION}\";S4_BUILD=\"clang ${CMAKE_CXX_COMPILER_VERSION} config=$<CONFIG> ${shown}\"")
   foreach(t ${programs})
