@@ -5,9 +5,9 @@ from dataclasses import replace
 import unittest
 
 if __package__:
-    from .jump_recovery import Recovery, Tick, measure
+    from .jump_recovery import Recovery, Tick, first_tap, measure
 else:
-    from jump_recovery import Recovery, Tick, measure
+    from jump_recovery import Recovery, Tick, first_tap, measure
 
 
 class JumpRecoveryTest(unittest.TestCase):
@@ -47,6 +47,31 @@ class JumpRecoveryTest(unittest.TestCase):
             path[index] = replace(path[index], **edit)
             with self.assertRaises(ValueError):
                 measure(path, 23, 3)
+
+    def test_isolated_taps(self):
+        for seat, startup, duration in ((0, 14, 5), (1, 16, 4)):
+            idle = [Tick(seat, i, 0, 24, (24,) if i == 0 else ()) for i in range(22)]
+            idle.append(Tick(seat, 22, 0, 0, (0,)))
+            hop = idle[:startup]
+            hop.extend(Tick(seat, i, 0, 10, (10,) if i == startup else ())
+                       for i in range(startup, startup + duration))
+            hop.extend(Tick(seat, i, 1, 11, (11,) if i == startup + duration else ())
+                       for i in range(startup + duration, len(idle)))
+            args = dict(idle=idle, hop=hop, landing=24, duration=duration)
+            k = startup - 10
+            sequence = [(i, idle if i < k else hop) for i in range(1, 7)]
+            self.assertEqual(first_tap(sequence, **args), k)
+            bad = hop.copy()
+            bad[-1] = replace(bad[-1], owner=1-seat)
+            for trials in ([], [(1, hop)], [(1, idle)], sequence[1:], sequence[:2] + sequence[1:],
+                           [(True, idle), (2, hop)], sequence + [(7, idle)], sequence + [(7, bad)]):
+                with self.assertRaises(ValueError):
+                    first_tap(trials, **args)
+            aerial = list(hop)
+            j = startup + duration
+            aerial[j] = replace(aerial[j], writes=(11, 12), status=12)
+            with self.assertRaises(ValueError):
+                first_tap(sequence, **dict(args, hop=aerial))
 
     def test_no_jump(self):
         idle = self.steps[:2] + [Tick(0, n, 8, 0, (0,) if n == 36 else ()) for n in range(36, 40)]

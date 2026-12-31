@@ -52,9 +52,37 @@ binary32 precision. This covers the first aerial jump at neutral stick.
 Directional impulses, the jump limit, reset after landing, the remaining
 roster and the live Legacy build still need separate tests.
 
+## Consecutive single taps after neutral air
+
+A third run used the same historical Vanilla observer and the original
+paired-store object. It matched 129 control frames. Ten branches of 88
+ticks ran in ascending order and then twice in reverse. Start at the
+same tick 3253 checkpoint. For each player separately, count the landing
+as zero and tap X once at +1 through +6 in separate branches. An additional
+branch taps on the expected squat tick.
+
+| Fighter | No jump | Short hop | Late control | Squat | Rise |
+| --- | --- | --- | --- | ---: | ---: |
+| Luigi | +1 to +3 | +4 to +6 | +14 | +14 | +19 |
+| Meta Knight | +1 to +5 | +6 | +16 | +16 | +20 |
+
+On both seats, a tap ten ticks before squat produced the short hop.
+Eleven ticks before squat produced no jump. This brackets the observed
+response on this route only. It does not identify when the engine
+accepted the tap or establish the configurable Legacy input windows.
+
+Each branch matched the no-tap control before its scheduled input.
+We checked all actions, speeds and positions against the earlier idle
+and hop controls and compared the motion identities at squat and rise.
+The [adjacent-tap check](../../tests/game/jump_recovery.py) also requires
+complete ordered samples across both sides of the observed boundary.
+All 94 commits matched their senders, including 14 attack-to-landing
+transitions. The binding rejected 752 altered records. Timing of the
+optimized runtime was outside this experiment.
+
 ## Flat-floor returns
 
-We checked the two recordings above for a stationary return to the
+We checked the first two recordings for a stationary return to the
 original floor. For each actor, retain the tick before contact, the
 contact tick and its successor. Require an approach from above at the
 reference vertical speed, the expected landing action and exactly one

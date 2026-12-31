@@ -36,18 +36,20 @@ int main() {
     expected.fill(0x5a);
     std::memcpy(expected.data() + 4, &a, 4);
     std::memcpy(expected.data() + 8, &b, 4);
-    for (uint32_t ea = 2 * page - 8; ea < 2 * page + 8; ++ea) {
+    // A texture consumer can leave a distinct "seen" mark. Every new
+    // write must re-arm touched pages without changing adjacent marks.
+    for (uint8_t mark : {0, 4}) for (uint32_t ea = 2 * page - 8; ea < 2 * page + 8; ++ea) {
       auto* window = memory.data() + ea - 4;
       std::memset(window, 0x5a, expected.size());
       // Preserve pre-existing dirty neighbors and set all touched pages.
       g_dirty[0] = g_dirty[3] = 1;
-      g_dirty[1] = g_dirty[2] = 0;
+      g_dirty[1] = g_dirty[2] = mark;
       c.gqr[ea % 8] = 0x00003f00; // ignored scale, unquantized lanes
       psq_store(c, memory.data(), ea, reg, 0, ea % 8);
       if (std::memcmp(window, expected.data(), expected.size()) ||
           c.f[reg].u0 != bits0 || c.f[reg].u1 != bits1 ||
           g_dirty[0] != 1 || g_dirty[3] != 1 ||
-          g_dirty[1] != (ea < 2 * page) || g_dirty[2] != (ea + 7 >= 2 * page)) {
+          g_dirty[1] != (ea < 2 * page ? 1 : mark) || g_dirty[2] != (ea + 7 >= 2 * page ? 1 : mark)) {
         std::fprintf(stderr, "FAIL paired store top=%llu ea=%u\n",
                      static_cast<unsigned long long>(top), ea);
         return 1;

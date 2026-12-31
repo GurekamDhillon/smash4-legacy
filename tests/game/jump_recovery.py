@@ -62,3 +62,31 @@ def measure(rows, landing, duration, *, control=False):
     if not control or previous != 0 or len(rows) <= duration + 1:
         raise ValueError("incomplete recovery interval")
     return None
+
+
+def first_tap(attempts, *, idle, hop, landing, duration):
+    """Bracket an observed response using adjacent taps and two reference traces.
+
+    Supply the actual tap offsets separately from the post-step observations.
+    The caller independently verifies input timing, actor and motion identity.
+    """
+    measure(idle, landing, duration, control=True)
+    reference = measure(hop, landing, duration)
+    if (reference.aerial or len(hop) != len(idle) or
+            hop[:reference.startup] != idle[:reference.startup]):
+        raise ValueError("incompatible idle and ground-hop controls")
+    first = None
+    for expected, (delay, trace) in enumerate(attempts, 1):
+        if type(delay) is not int or delay != expected or delay > reference.startup:
+            raise ValueError("nonconsecutive or late tap")
+        if trace == idle:
+            if first is not None:
+                raise ValueError("response reverted within sweep")
+        elif trace == hop:
+            if first is None:
+                first = delay
+        else:
+            raise ValueError("response matches neither control")
+    if first is None or first == 1:
+        raise ValueError("missing one side of boundary")
+    return first

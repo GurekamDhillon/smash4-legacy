@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T05:16:06.661Z",
+  "updated": "2026-12-31T05:28:12.091Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -589,12 +589,12 @@
       "milestone": "partial"
     },
     "input-buffer": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The host implementation and synthetic boundary tests pass. Player-specific settings still need live input verification.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/host/menu_bridge.cpp"
+      "at": "2026-12-31T05:28:12.091Z",
+      "note": "A single tap ten ticks before jump squat worked on both seats. Eleven ticks before did not. Vanilla checkpoint only. The host tests cover independent settings. A live Legacy sweep from zero to ten on both ports remains open.",
+      "proof": "docs/evidence/jump-recovery.md",
+      "revision": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "milestone": "partial"
     },
     "gesture-fixture": {
       "state": "pass",
@@ -1239,10 +1239,10 @@
     },
     "landing-neutral": {
       "state": "active",
-      "at": "2026-12-31T02:41:25.899Z",
-      "note": "After neutral-air landing in Vanilla, Luigi started jump squat after 14 ticks and Meta Knight after 16. A single tap at +1 gave neither a jump. Taps at +4 for Luigi and +6 for Meta Knight worked. Legacy recovery and the live landing flag are open.",
+      "at": "2026-12-31T05:28:12.091Z",
+      "note": "After a neutral aerial in Vanilla, Luigi jumped from a tap at +4 but not +3. Meta Knight jumped at +6 but not +5. All 94 commits matched the senders, including 14 attack landings. Live Legacy timing and the landing flag remain open.",
       "proof": "docs/evidence/jump-recovery.md",
-      "revision": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
+      "revision": "995cdbfb28f504de5cde134d6757910b35476b58",
       "milestone": "partial"
     },
     "landing-forward": {
@@ -7185,6 +7185,38 @@
       "source": "54918772d8b5d28ce6e3b898a1fd56c6b3605a1e",
       "name": "Hero · Rejected an add-on archive missing the base title",
       "note": "The loader previously accepted DLC alone. All 15 synthetic mount paths passed after the fix, including ordinary flat archives. This does not verify selecting a DLC fighter or finishing a match."
+    },
+    {
+      "at": "2026-12-31T05:28:12.091Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "name": "Hero · Bracketed the jump response one tick apart",
+      "note": "A single tap ten ticks before jump squat worked on both seats. Eleven ticks before did not. Vanilla checkpoint only. The host tests cover independent settings. A live Legacy sweep from zero to ten on both ports remains open."
+    },
+    {
+      "at": "2026-12-31T05:28:12.091Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "name": "Hero · Compared adjacent taps on both seats",
+      "note": "After a neutral aerial in Vanilla, Luigi jumped from a tap at +4 but not +3. Meta Knight jumped at +6 but not +5. All 94 commits matched the senders, including 14 attack landings. Live Legacy timing and the landing flag remain open."
+    },
+    {
+      "at": "2026-12-31T05:28:12.091Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "name": "Hero · Ruled out a global one-frame shift",
+      "note": "The current velocity sum matched 1,247 of 1,280 positions. Previous velocity matched 610. Following velocity matched 583 of 1,260. Keep 33 exceptions open and trace contact and platform writes separately."
+    },
+    {
+      "at": "2026-12-31T05:28:12.091Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "name": "Hero · Checked page tracking after texture reads",
+      "note": "Tested the memory helper with clear and previously seen pages. All 1,048,576 paired stores matched the reference bytes and touched the expected pages. No new real-match timing result."
     }
   ]
 }
