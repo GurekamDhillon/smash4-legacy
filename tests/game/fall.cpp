@@ -86,6 +86,31 @@ void exercise(const Parameters& stats, int port) {
         REQUIRE(fx[port].fall->vertical == -stats.fast_fall_velocity);
         ++corrections;
     }
+    // Replay the same seven ticks with a different tap and contact time.
+    // The fighter supplies incoming velocity, including its sign at the apex.
+    // Ordinary ground contact has no aerial landing-lag event.
+    for (bool late_tap : {true,false,true}) {
+        Controls replay{};
+        float incoming = late_tap ? -stats.gravity : stats.gravity;
+        for (int n=0; n<7; ++n) {
+            const bool grounded = late_tap && n >= 5;
+            pad.left_y = n ? 0.f : -1.f;
+            replay.buttons[port].push(pad);
+            e.fall.reset();
+            if (!grounded) e.fall = {incoming,uint8_t(n),late_tap && n!=0};
+            REQUIRE(adapter.corrected(at+1+n,replay,events,fx));
+            REQUIRE(!fx[1-port].fall && !fx[port].landing_lag);
+            REQUIRE(fx[port].fall.has_value() == !grounded);
+            if (!grounded) {
+                REQUIRE(fx[port].fall->entered == (late_tap && !n));
+                incoming = late_tap ? -stats.fast_fall_velocity :
+                    std::max(incoming - stats.gravity, -stats.terminal_velocity);
+                REQUIRE(fx[port].fall->vertical == incoming);
+            }
+            ++corrections;
+        }
+    }
+    e.fall = {-stats.gravity,0,false};
     session.profile = Profile::Vanilla;
     REQUIRE(adapter.start(session,setup));
     tick();

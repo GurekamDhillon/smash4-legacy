@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T00:41:57.538Z",
+  "updated": "2026-12-31T00:53:44.288Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1239,11 +1239,11 @@
     },
     "landing-neutral": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+      "at": "2026-12-31T00:53:44.288Z",
+      "note": "The full Vanilla title produced seven neutral aerial landings and one ordinary heavy landing after an early attack. The status and motion distinguish them. The decision flag, Legacy lag and first free input remain open.",
+      "proof": "docs/evidence/neutral-contact.md",
+      "revision": "95d5e662674715623bd4c1fe54b8519330911254",
+      "milestone": "partial"
     },
     "landing-forward": {
       "state": "active",
@@ -2094,11 +2094,11 @@
     },
     "fast-fall": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Tested tilt age and downward thresholds around the apex, continued descent and seven-tick replay in the same fall suite. The title still needs to drive the adapter, and landing times need an independent comparison.",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/game/fall.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T00:53:44.288Z",
+      "note": "A post-apex tap brought Meta Knight down eight ticks sooner. The two earlier taps matched the normal 64-tick hop. Luigi changed motion and is excluded. The separate adapter passed 1,288 corrected ticks across 23 parameter rows. Live Legacy timing remains open.",
+      "proof": "docs/evidence/neutral-contact.md",
+      "revision": "95d5e662674715623bd4c1fe54b8519330911254",
+      "milestone": "partial"
     },
     "credits": {
       "at": "2026-12-29T05:42:00.793Z",
@@ -6985,6 +6985,22 @@
       "source": "8f4b49d162b01327cb1af4dda3c9152968752eda",
       "name": "Hero · Rejected 480 altered landing records",
       "note": "The checked host bridge replayed 60 real status transitions offline. It rejected all eight faults per record and emitted no landing effect on unknown routes. Actual aerial landing decisions with the pre-landing gate remain unverified."
+    },
+    {
+      "at": "2026-12-31T00:53:44.288Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "95d5e662674715623bd4c1fe54b8519330911254",
+      "name": "Hero · Separated seven neutral-air landings from one ordinary landing",
+      "note": "The full Vanilla title produced seven neutral aerial landings and one ordinary heavy landing after an early attack. The status and motion distinguish them. The decision flag, Legacy lag and first free input remain open."
+    },
+    {
+      "at": "2026-12-31T00:53:44.288Z",
+      "id": "fast-fall",
+      "author": "Hero",
+      "source": "95d5e662674715623bd4c1fe54b8519330911254",
+      "name": "Hero · Compared three down taps against the same short hop",
+      "note": "A post-apex tap brought Meta Knight down eight ticks sooner. The two earlier taps matched the normal 64-tick hop. Luigi changed motion and is excluded. The separate adapter passed 1,288 corrected ticks across 23 parameter rows. Live Legacy timing remains open."
     }
   ]
 }
