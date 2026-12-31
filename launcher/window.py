@@ -11,7 +11,7 @@ BG, BAR, BOX, WHITE, MUTED = "#080F20", "#0e1e3e", "#152b52", "#f4f9ff", "#b0c5e
 MINT, SKY, SUN = "#36f2c1", "#62c9ff", "#ffbf62"
 NAME = {"legacy": "Smash 4 Legacy", "vanilla": "Vanilla Smash 4"}
 COPY = {
-    "legacy": "Melee-style movement and defense  /  Legacy TE presentation  /  Automatic L-cancel by default",
+    "legacy": "Legacy saves and outfits  /  Melee movement and Legacy TE menus still in development",
     "vanilla": "Stock Wii U gameplay and presentation  /  No Legacy assists  /  Independent saves and settings",
 }
 
@@ -25,6 +25,8 @@ def run_action(obj, task, path, args, poll_pads):
         return obj.connect(*args)
     if task == "session":
         return obj.session(*args, synthetic_pads=poll_pads)
+    if task == "local":
+        return obj.play_local(Path(path)) if path else "Select a WUA or title folder first."
     if task == "boot":
         return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
     if task == "rollback":
@@ -122,14 +124,17 @@ def open_launcher(initial):
         def worker():
             try:
                 answer = run_action(obj, task, path, args, poll_pads)
-            except (Unavailable, ValueError, OSError, KeyError, TypeError, ImportError) as exc:
-                answer = str(exc)
+            except Exception as exc:
+                # Always return control to the UI, including on path resolution
+                # errors in the worker. No background access to Tk widgets.
+                answer = str(exc) or type(exc).__name__
             events.put(answer)
         for btn in actions:
             btn.config(state="disabled")
         running = True
         status.set(NAME[obj.mode] + "    /    " + {"connect": "Waiting for the other player…", "boot": "Checking native startup…",
                                                  "session": "Synchronizing synthetic inputs and testing a rematch…",
+                                                 "local": "Local preview · stock rules, offline only",
                                                  "save": "Saving…", "rollback": "Testing two local peers…"}[task])
         Thread(target=worker, daemon=False).start()
         root.after(180, finish)
@@ -173,6 +178,7 @@ def open_launcher(initial):
     button(line, "Folder", lambda: browse(True)).pack(side="left")
     button(line, "WUA", lambda: browse(False)).pack(side="left", padx=6)
     button(line, "Save", lambda: start("save")).pack(side="left")
+    button(line, "Play offline", lambda: start("local"), bg=MINT, fg=BG).pack(side="left", padx=(8, 0))
     card = row(content, BAR, pady=9)
     panel = tk.Frame(card, bg=BAR)
     panel.pack(fill="x", padx=15, pady=11)
@@ -203,7 +209,7 @@ def open_launcher(initial):
                           activebackground=BAR, activeforeground=MINT, selectcolor=BG)
     poll.pack(side="right", padx=8)
     actions.append(poll)
-    label(content, "Check native boot tests your game files. Peer simulation uses scripted inputs.", SUN, 10, True,
+    label(content, "Offline preview uses stock rules and separate saves. Peer tests simulate inputs.", SUN, 10, True,
           anchor="w").pack(fill="x", pady=(4, 2))
     label(content, "", MINT, 10, textvariable=status, wraplength=686, justify="left", anchor="w").pack(fill="x")
     root.protocol("WM_DELETE_WINDOW", close)

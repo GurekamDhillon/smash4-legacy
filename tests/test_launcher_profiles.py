@@ -49,6 +49,115 @@ class LauncherTests(unittest.TestCase):
                             check.assert_called_once_with()
                 self.assertEqual(path.read_bytes(), before)
 
+    def test_offline_action_uses_selected_profile(self):
+        for profile in (self.legacy, self.stock):
+            with patch.object(Profile, "play_local", autospec=True) as local:
+                self.assertIn("Select", run_action(profile, "local", "", (), False))
+                local.assert_not_called()
+                run_action(profile, "local", "select.wua", (), False)
+                local.assert_called_once_with(profile, Path("select.wua"))
+        with patch.object(Profile, "play_local") as local, patch("builtins.print"), \
+                patch.object(sys, "argv", ["launcher", "--play-local", "game.wua",
+                                          "--profile", "vanilla", "--gc-pads", "ports.txt"]):
+            client.main()
+            local.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=Path("ports.txt"))
+        for argv in (["--play-local", "game.wua", "--legacy-outfits", "pack", "--profile", "vanilla"],
+                     ["--play-local", "game.wua", "--rollback-check"],
+                     ["--play-local", "game.wua", "--profile", "legacy", "--profile", "vanilla"],
+                     ["--gc-pads", "ports.txt", "--boot-check", "game.wua"]):
+            with patch.object(sys, "argv", ["launcher", *argv]), patch.object(sys, "stderr"), \
+                    self.assertRaises(SystemExit) as err:
+                client.main()
+            self.assertEqual(err.exception.code, 2)
+
+    def test_offline_player_separates_profiles_and_cleans_overlay(self):
+        from types import SimpleNamespace
+        title = self.store / "title with spaces.wua"
+        title.touch()
+        image = self.store / "generated/image.bin"
+        program = self.store / "build/game" / ("play" + client.EXT)
+        card = program.with_name("play-card" + client.EXT)
+        pads = self.store / "gc ports.txt"
+        pads.touch()
+        stage = self.store / "outfits"
+        staging(stage)
+        packs = []
+        calls = []
+        def play(command, **kw):
+            mode = command[command.index("--profile")+1]
+            directory = (self.store / mode).resolve()
+            self.assertEqual(command[0], str((card if card.exists() else program).resolve()))
+            self.assertEqual(command[command.index("--image")+1], str(image.resolve()))
+            self.assertEqual(command[command.index("--game")+1], str(title.resolve()))
+            self.assertEqual(command[command.index("--saves")+1], str(directory / "saves"))
+            self.assertTrue(kw["cwd"].resolve().is_relative_to(directory / "reports"))
+            self.assertEqual(Path(kw["env"]["S4_PIPELINES"]), directory / "pipelines.bin")
+            self.assertEqual([k for k in kw["env"] if k.upper().startswith("S4_")], ["S4_PIPELINES"])
+            self.assertFalse(kw["shell"])
+            self.assertNotIn("--frames", command)
+            if mode == "legacy":
+                pack = Path(command[command.index("--legacy-outfits")+1])
+                self.assertEqual(pack.read_bytes()[:8], b"S4OUTF1\n")
+                self.assertEqual(command[command.index("--gc-pads")+1], str(pads.resolve()))
+                packs.append(pack)
+            else:
+                self.assertNotIn("--legacy-outfits", command)
+                self.assertNotIn("--gc-pads", command)
+            calls.append(mode)
+            kw["stdout"].write(b"adapter failed\n23 presents accepted\n" + b"timing data" * 50)
+            return SimpleNamespace(returncode=int(len(calls) == 3))
+        with patch.object(client.subprocess, "run", side_effect=play), \
+                patch.dict(client.os.environ, {"S4_PIPELINES": "other.bin", "S4_FILL": "0"}):
+            with self.assertRaises(Unavailable):
+                self.legacy.play_local(title, self.store)
+            for file in (program, image):
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            with self.assertRaises(Unavailable):
+                self.stock.play_local(title, self.store, outfits=stage)
+            with self.assertRaises(Unavailable):
+                self.legacy.play_local(title, self.store, gc_pads=self.store / "absent")
+            with self.assertRaisesRegex(Unavailable, "separate"):
+                self.legacy.play_local(title, self.store, outfits=self.stock.directory)
+            self.assertFalse(self.legacy.directory.exists())
+            self.assertEqual(calls, [])
+            self.legacy.play_local(title, self.store, outfits=stage, gc_pads=pads)
+            card.touch()
+            self.stock.play_local(title, self.store)
+            with self.assertRaisesRegex(Unavailable, "adapter failed"):
+                self.legacy.play_local(title, self.store, outfits=stage, gc_pads=pads)
+        self.assertEqual(calls, ["legacy", "vanilla", "legacy"])
+        self.assertTrue(all(not p.exists() for p in packs))
+        self.assertFalse((self.legacy.directory / "settings.json").exists())
+        self.assertFalse((self.stock.directory / "settings.json").exists())
+
+    def test_offline_optimized_player_requires_matching_pair(self):
+        title = self.store / "title.wua"
+        title.touch()
+        target = self.store / "optimized" / ("play" + client.EXT)
+        image = self.store / "generated/image.bin"
+        pair = target.with_name("pair.json")
+        for path in (target, image):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(path.name.encode())
+        pins = {key: hashlib.sha256(path.read_bytes()).hexdigest()
+                for key, path in (("player", target), ("image", image))}
+        with patch.object(client.subprocess, "run") as play:
+            for invalid in (None, "{", "[]", "{}", json.dumps({**pins, "image": pins["player"]})):
+                if invalid is not None:
+                    pair.write_text(invalid, encoding="utf-8")
+                with self.assertRaisesRegex(Unavailable, "matching image"):
+                    self.stock.play_local(title, self.store)
+            play.assert_not_called()
+            pair.write_text(json.dumps(pins), encoding="utf-8")
+            play.return_value.returncode = 0
+            self.stock.play_local(title, self.store)
+            self.assertEqual(play.call_args.args[0][0], str(target.resolve()))
+            target.write_bytes(b"changed")
+            with self.assertRaisesRegex(Unavailable, "matching image"):
+                self.stock.play_local(title, self.store)
+            play.assert_called_once()
+
     def test_default_after_stock(self):
         self.stock.configure("stock", 53000)
         self.assertEqual(Profile(storage=self.store).mode, "legacy")

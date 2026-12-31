@@ -27,6 +27,16 @@ different state. Darkened fighter panels and the bottom edge at 2518 need
 matching Cemu frames. Screen baselines alone cannot verify the new menu
 layout, costumes, alternate stages or physical controllers.
 
+To reproduce the edge comparison, use the archived TV and GamePad pair
+for each frame. On the bottom visible row, restrict the zero-based column
+divided by image width to [0.34, 0.37). At 2495, neither display has a
+pixel with a minimum RGB channel at or below 170 in this interval. At
+2518 the TV has ten consecutive pixels at columns 681 through 690 of
+1920. The GamePad has four at 303 through 306 of 854. Lowering the
+threshold to 110 leaves nine and four pixels respectively. The change
+appears at the same location on both displays. Compare the same input
+on the reference title before deciding whether to change clipping.
+
 The script presses A on P1 at 11840, then on both seats at 12180, 12300,
 12420, 12540, 12660 and 12780, releasing after ten ticks each time.
 P1 presses Plus at 12900. Both sticks move at 12990 before A at 13015.

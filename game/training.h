@@ -66,7 +66,9 @@ class Training {
         uint32_t pictures = 0;
         bool checkpoint = false;
     };
-    std::string image, game, saves;
+    // Replays can reboot long after the caller's path buffers have gone away.
+    std::string image, game, saves, outfits;
+    bool legacy = false;
     uint64_t ticks = 0;
     std::vector<driver::Pads> tape;
     std::vector<Edit> edits;
@@ -92,6 +94,8 @@ class Training {
     }
     bool boot() const {
         os::Options options{ticks, game.empty() ? nullptr : game.c_str(), saves.empty() ? nullptr : saves.c_str()};
+        options.legacy_profile = legacy;
+        options.legacy_outfits = outfits.empty() ? nullptr : outfits.c_str();
         return driver::start(image.c_str(), options);
     }
     static bool matches(const Slot& s) {
@@ -101,10 +105,16 @@ public:
     TrainingState state{};
     enum class Loaded { Missing, Checkpoint, Replayed, Failed };
     bool start(const char* path, const os::Options& options = {}) {
-        if (!path || !*path) return false;
+        // Practice cannot replay update-only or partial-archive probes. Reject
+        // unsupported requests before discarding the current tape and slots.
+        if (!path || !*path || options.probe_update_only || options.partial_archives ||
+            (options.game && !*options.game) || (options.saves && !*options.saves) ||
+            !options.valid_outfits()) return false;
         image = path;
         game = options.game ? options.game : "";
         saves = options.saves ? options.saves : "";
+        legacy = options.legacy_profile;
+        outfits = options.legacy_outfits ? options.legacy_outfits : "";
         ticks = options.start_time;
         state = {};
         tape.clear();
