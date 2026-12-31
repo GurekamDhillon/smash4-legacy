@@ -7,7 +7,9 @@
 
 namespace driver::landing {
 template<class Read>
-std::optional<Actors> observe(Read read, uint32_t limit) {
+std::optional<Actors> observe(Read read, uint32_t limit,
+                              std::array<uint32_t,PLAYERS>* clock_addresses = nullptr) {
+  std::array<uint32_t,PLAYERS> addresses{};
   bool ok = true;
   const auto word = [&](uint32_t base, uint32_t offset = 0u) -> uint32_t {
     if (!ok || base < 0x10000000u || (base & 3) || base >= limit ||
@@ -43,8 +45,10 @@ std::optional<Actors> observe(Read read, uint32_t limit) {
     result[i] = {i,h,kind,word(r,160)>>16,word(m,0x38),word(m,0x3c),
                  word(m,0x40),word(m,0x44),word(m,0x48)};
     if (!ok) return {};
+    addresses[i] = m + 0x3c;
   }
   if (result[0].handle == result[1].handle) return {};
+  if (clock_addresses) *clock_addresses = addresses;
   return result;
 }
 }  // namespace driver::landing

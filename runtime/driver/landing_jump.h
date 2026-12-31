@@ -30,6 +30,15 @@ struct Actor {
 };
 using Actors = std::array<Actor, PLAYERS>;
 
+// Link's seven-frame US v304 animation at a six-tick Legacy startup
+// accumulates to the float immediately below 7. At the last pre-takeoff
+// sample advance the clock one representable value, just enough for the
+// next native increment to reach 7. No timing tolerance on other actions.
+inline bool short_of_takeoff(const Actor& a) {
+  return a.kind == 5 && a.status == 10 && a.motion == 24 && a.offset == 0 &&
+         a.rate == 0x3f955555u && a.previous == 0x40955555u && a.clock == 0x40baaaaau;
+}
+
 // The two clocks must be adjacent samples from the installed motion.
 // Elapsed is zero after the contact step. A press read now is for the
 // NEXT step. Never derive an L-cancel decision from these observations.
