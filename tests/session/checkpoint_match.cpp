@@ -142,6 +142,26 @@ void check_aerial_decisions() {
         cb.event.present=true;
         const host::AerialDecision landing{key,7,
             {AirRoute::Common,0x34,0x18,0x68+side,0x6d+side,true,true}};
+        const host::AerialCommit commit{key,7,0x34,0x18,0x18,0x18,0x18};
+        for (auto field : {&host::AerialCommit::before, &host::AerialCommit::source,
+                           &host::AerialCommit::returned, &host::AerialCommit::stored,
+                           &host::AerialCommit::readback}) {
+            auto bad=commit;
+            (bad.*field).reset();
+            CHECK(!bind_aerial_entry(cb,7,landing,bad) && !cb.event.landing);
+            bad.*field=*(commit.*field)+0x10000u;
+            CHECK(!bind_aerial_entry(cb,7,landing,bad) && !cb.event.landing);
+        }
+        // A later write in the same tick belongs to a different edge.
+        const host::AerialCommit later{key,7,0x18,0x16,0x16,0x16,0x16,0x16};
+        CHECK(!bind_aerial_entry(cb,7,landing,later) && !cb.event.landing);
+        auto bad=commit;
+        bad.sender=0;
+        CHECK(!bind_aerial_entry(cb,7,landing,bad) && !cb.event.landing);
+        auto wide=landing;
+        wide.edge.to=0x10018;
+        const host::AerialCommit truncated{key,7,0x34,0x10018,0x10018,0x10018,0x10018};
+        CHECK(!bind_aerial_entry(cb,7,wide,truncated) && !cb.event.landing);
         for (int fault=0; fault<8; ++fault) {
             auto observed=landing;
             auto& e=observed.edge;
@@ -155,7 +175,8 @@ void check_aerial_decisions() {
             case 6: e.to=0xe; break;
             case 7: e.route=AirRoute::PelletSequence; break;
             }
-            CHECK(bind_aerial_entry(cb,7,observed) && !cb.event.landing);
+            const host::AerialCommit ordinary{key,7,e.from,e.to,e.to,e.to,e.to,e.to};
+            CHECK(bind_aerial_entry(cb,7,observed,ordinary) && !cb.event.landing);
         }
         for (int fault=0; fault<4; ++fault) {
             auto stale=landing;
@@ -165,7 +186,11 @@ void check_aerial_decisions() {
             case 2: ++stale.owner.fighter.kind; break;
             case 3: ++stale.owner.fighter.entry; break;
             }
-            CHECK(!bind_aerial_entry(cb,7,stale) && !cb.event.landing);
+            auto stale_write=commit;
+            stale_write.owner=stale.owner;
+            stale_write.frame=stale.frame;
+            CHECK(!bind_aerial_entry(cb,7,stale,commit) && !cb.event.landing);
+            CHECK(!bind_aerial_entry(cb,7,landing,stale_write) && !cb.event.landing);
         }
         cb.event.present=false;
         CHECK(!bind_aerial_entry(cb,7,landing) && !cb.event.landing);
@@ -173,7 +198,7 @@ void check_aerial_decisions() {
         cb.event.new_stock=true;
         CHECK(!bind_aerial_entry(cb,7,landing) && !cb.event.landing);
         cb.event.new_stock=false;
-        CHECK(bind_aerial_entry(cb,7,landing) && cb.event.landing==static_cast<Aerial>(side));
+        CHECK(bind_aerial_entry(cb,7,landing,commit) && cb.event.landing==static_cast<Aerial>(side));
         auto conflicting=landing;
         conflicting.edge.flag_at_decision=false;
         CHECK(!bind_aerial_entry(cb,7,conflicting) && cb.event.landing==static_cast<Aerial>(side));
@@ -514,7 +539,9 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                             {gameplay::AirRoute::Common,0x34,lagged ? 0x18u : 0x16u,
                              0x68u+unsigned(i),0x6du+unsigned(i),true,lagged}};
                         if (stale) ++observed.owner.handle;
-                        if (!bind_aerial_entry(cb,n,observed)) return {};
+                        const auto to=observed.edge.to;
+                        const host::AerialCommit commit{*keys[i],n,0x34,to,to,to,to,to};
+                        if (!bind_aerial_entry(cb,n,observed,commit)) return {};
                     }
                     host::KineticSample sample{*keys[i],n,false,3};
                     // Re-sample the current simulation pass, even when a
