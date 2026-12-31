@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T09:35:44.995Z",
+  "updated": "2026-12-31T10:14:33.492Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -847,11 +847,11 @@
     },
     "manual-l-cancel": {
       "state": "active",
-      "at": "2026-12-27T04:41:37.736Z",
-      "revision": "76dd3a19dc970bebe1c2024ae1f6277e9cd92f47",
-      "proof": "tests/session/landing_feedback.cpp",
-      "milestone": "integration",
-      "note": "Both controller slots passed 10,768 checks for ordered landing feedback across 32 synthetic seven-frame corrections. The test rejects duplicate playback and discarded predictions. Live fighter events and visible green success or red miss flashes are still unverified."
+      "at": "2026-12-31T10:14:33.492Z",
+      "note": "The optional local driver now saves the decision for each seat through the entire neutral landing. Luigi and Meta Knight jumped at their expected first opportunity on successful and missed cancels. Four profiles matched 3,360 replayed steps in all. Test live hitlag, controller changes, respawns, other aerials and more fighters before enabling by default.",
+      "proof": "docs/evidence/neutral-landing.md",
+      "revision": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "milestone": "partial"
     },
     "auto-l-cancel": {
       "state": "active",
@@ -1180,12 +1180,12 @@
       "note": "A late ping reply from the previous match could overwrite current timing. Tests now cover resets, duplicates, delayed replies, clock wrap and newer acknowledgements. Live disconnect and rematch checks across two computers remain open."
     },
     "l-cancel-feedback": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "The UDP fixture checked the green and red fade and silence in automatic mode across 300 synthetic landings. The actual fighter effect and timing still need review.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/pair.py"
+      "at": "2026-12-31T10:14:33.492Z",
+      "note": "The offline driver checked green successes, red misses, fade, expiry, mixed options and suppression after ordinary or autocancel landings. Rewinding an active landing restored the same feedback. The colors are verified in simulation. Character pixels in a rendered match still need review.",
+      "proof": "docs/evidence/neutral-landing.md",
+      "revision": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "milestone": "partial"
     },
     "candidate-review": {
       "state": "active",
@@ -2236,10 +2236,10 @@
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-31T09:35:44.995Z",
-      "note": "In the complete offline US v304 match, the privately prepared initial dash option moved Luigi from 1.28 to 1.30 in both directions. Meta Knight stayed at 1.75. Each process repeated 12 branches and matched 84 corrected steps. Fifteen of the 23 returning fighters already had matching values. Verify the other seven changed fighters in matches and compare complete dash duration and distance.",
-      "proof": "docs/evidence/legacy-parameters.md",
-      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "at": "2026-12-31T10:14:33.492Z",
+      "note": "Tested seven of eight changed dash speeds in both directions. Luigi, Fox, Kirby, Captain Falcon, Peach and Zelda moved differently with full stick. Mario hit his speed cap and matched all 53 stock positions. Immediate release changed all 53 positions for both Mario and Kirby. Keep the held case, Dr. Mario and duration open.",
+      "proof": "docs/evidence/neutral-landing.md",
+      "revision": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
       "milestone": "partial"
     },
     "run-stop": {
@@ -7479,6 +7479,38 @@
       "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
       "name": "Hero · Separated three kinds of unfinished aerial scripts",
       "note": "Across 58 fighters and 290 aerial scripts, 211 have paired landing flag requests and 3 lack a later clear. Of the remaining 76, 70 have unsupported operations, 2 have unresolved damage assignments and 4 have backwards timer requests. The observed landing outcomes do not establish which operation executed. Every fighter still has open checks."
+    },
+    {
+      "at": "2026-12-31T10:14:33.492Z",
+      "id": "manual-l-cancel",
+      "author": "Hero",
+      "source": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "name": "Hero · Kept manual timing through recovery and rewind",
+      "note": "The optional local driver now saves the decision for each seat through the entire neutral landing. Luigi and Meta Knight jumped at their expected first opportunity on successful and missed cancels. Four profiles matched 3,360 replayed steps in all. Test live hitlag, controller changes, respawns, other aerials and more fighters before enabling by default."
+    },
+    {
+      "at": "2026-12-31T10:14:33.492Z",
+      "id": "l-cancel-feedback",
+      "author": "Hero",
+      "source": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "name": "Hero · Matched per-seat feedback through real landings",
+      "note": "The offline driver checked green successes, red misses, fade, expiry, mixed options and suppression after ordinary or autocancel landings. Rewinding an active landing restored the same feedback. The colors are verified in simulation. Character pixels in a rendered match still need review."
+    },
+    {
+      "at": "2026-12-31T10:14:33.492Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "name": "Hero · Compared movement across new fighter pairs",
+      "note": "Tested seven of eight changed dash speeds in both directions. Luigi, Fox, Kirby, Captain Falcon, Peach and Zelda moved differently with full stick. Mario hit his speed cap and matched all 53 stock positions. Immediate release changed all 53 positions for both Mario and Kirby. Keep the held case, Dr. Mario and duration open."
+    },
+    {
+      "at": "2026-12-31T10:14:33.492Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "d49179ef77e66485af88146dedd2eabbbb2b83b1",
+      "name": "Hero · Rejected an inconsistent simulation speedup",
+      "note": "Compared a scalar control with eight additional optimized units. All 1,920 reference points matched. The candidate won 64 of 120 pairs, but the better variant changed with the run order. All 240 corrections missed 12 ms. Median simulation alone was 41.84 ms for the candidate."
     }
   ],
   "demoRevision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284"
