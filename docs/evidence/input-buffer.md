@@ -2,7 +2,11 @@
 
 The US v304 offline pilot accepts a shorter X buffer on each of two known landings. The title handles takeoff. The host suppresses a fresh early X edge until release when it falls outside that player's window. Window 10 leaves the stock press intact. Window 0 accepts the first actionable tick. This changes which presses take effect, without changing landing lag.
 
-## Reproduce
+## Candidate recheck
+
+The full installation ran the stock control and both Legacy configurations again in three fresh processes on the gameplay sources at cbe6b13c79693324e737cf54b4c4159622919ae7. The new integrated test executable had SHA-256 0027a10a1e76064ba8b04834efd6ddf70b2ccbea3b4db4c2ac6883398e1a3e23. The stock, 0/10 and 10/0 output digests reproduced all three original receipts in the table below byte for byte. The renewed runs passed the source, executable, input, reference and output checks. Each Legacy process matched 66 independent boundary trials and 462 corrected ticks. Across both runs 4,928 fighter samples agreed with the stock controls. These results retain the same two-seat neutral-air scope and remaining checks.
+
+## Reproduce the original control
 
 Use the full base installation and matching local reference files. Build the optimized native host with the [integration check](../../tests/rollback/landing_jump_match.cpp) at `ce144cbb098f5a6c687f98ab8126a3aae9fb6284`. Use fresh processes and isolated saves for each run. The input route and original reference capture stay local. The integration executable was built just before the source commit. The compiler flag still named the parent 78c974d. Only the regular headless entry point consumes that flag. We verified the integration sources against the cited commit using file hashes and a direct source comparison.
 
