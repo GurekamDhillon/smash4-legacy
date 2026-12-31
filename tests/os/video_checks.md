@@ -150,3 +150,42 @@ Alternatively set S4_ZLIB_SOURCE and optionally S4_ZLIB_ROUNDS when running
 tests/os/run.sh. The compatibility guest is included in that script.
 Keep the functional error count and the number of nonidentical compressed
 streams separate. Correct decompression does not establish byte identity.
+
+## Resuming a group in the title
+
+Tested on Windows x64, starting with b20c51f and a local optimized
+Clang build. The same private US game, update, no existing profile,
+GamePad and Pro script and native Vulkan sampling were used. A trace
+enabled by `S4_VIDEO_TRACE=1` writes `VIDEO frame event timestamp result`
+to stderr. The timestamp is the guest's double from SetBitstream, in
+milliseconds for this opening. Execute records cover packets reaching
+the decoder after callback and work-area validation. They count decode
+attempts, not displayed pictures. A restore may revisit an earlier frame.
+No packet payload is logged.
+
+On the original decoder the first 33 pictures succeeded. The first
+End/Begin pair was followed by a dependent packet at frame 1133,
+timestamp 1101. With the reference history cleared this returned
+0x01000000. There were 21 failed decodes through the skip at 1150.
+
+The change preserves the work area's reference history across End/Begin
+on the same open decoder. Open and Close clear it. A new self-contained
+IDR replaces the old history. No host decoder survives a guest callback.
+An independent FFmpeg fixture for baseline, main and high profiles
+passed 543 checks per profile. It compares the restored dependent frame
+after End/Begin against the uninterrupted memory hash and NV12 data and
+rejects a dependent packet alone after Close/Open.
+
+With the change, the same skip at 1150 produced 45 successful packets
+and no failures. A later skip at 1300 produced 120 successes and no
+failures through 43 Begin/End pairs. The title screen returned at the
+1350 sample. Main menu and Smash menu were visible at 1660 and 1820.
+The number of attempts changed because rejected packets no longer cause
+the same recovery path.
+
+Playback remains open. Native TV and GamePad samples during the movie
+were black. At frame 1130 the movie quad had empty program fields for
+both shader stages and invalid texture and sampler slots. The trace also
+reported invalid color and depth clears. The tests used headless output
+without speakers or a physical display. They do not verify a complete
+opening, output order, lip sync or physical input latency.

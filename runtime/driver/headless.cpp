@@ -29,6 +29,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "script.h"
 #include "../files/disk.h"
+#include "../os/video_trace.h"
 #include <filesystem>
 #include "../platform/trace_target.h"
 #include "../state/save.h"
@@ -224,6 +225,12 @@ int main(int argc, char** argv) {
   FILE* log = std::fopen(log_path, replay ? "wbx" : "wb");
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
+  if (const char* trace = std::getenv("S4_VIDEO_TRACE"); trace && !std::strcmp(trace, "1")) {
+    os::video_trace = [](const char* event, double timestamp, uint32_t result) {
+      std::fprintf(stderr, "VIDEO %llu %s %.17g %u\n",
+                   (unsigned long long)driver::frame(), event, timestamp, result);
+    };
+  }
   if (!driver::start(image, options)) return 1;
 #ifdef S4_NEUTRAL_LANDING
   if (modes && !driver::neutral::enable(*modes)) return 1;

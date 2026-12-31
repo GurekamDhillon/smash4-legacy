@@ -6,6 +6,7 @@
 // the result is the same bytes. Everything a stream remembers is in the game's memory, without host addresses.
 #include "os.h"
 #include "legacy_parameters.h"
+#include "video_trace.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -1053,17 +1054,24 @@ OS(H264DECSetParam_USER_MEMORY) {
   if (!video_work(w) || !video_range(pp, 4)) { ret(c, H_BAD_PARAM); return; }
   wr32(w + 24, rd32(pp)); ret(c, 0);
 }
-static void video_phase(Context& c, uint32_t next) {
+static void video_phase(Context& c, uint32_t next, const char* event, bool reset) {
   const uint32_t w = arg(c, 0);
   if (!video_work(w) || (next == 2 && rd32(w + 36) != 1)) { ret(c, H_BAD_PARAM); return; }
+  if (video_trace) video_trace(event, 0., 0);
   wr32(w + 36, next);
-  wr32(w, 0); wr32(w + 4, 0); wr32(w + 40, 0); wr32(w + 44, 0); wr32(w + 48, 0);
+  wr32(w, 0); wr32(w + 4, 0);
+  // End/Begin can bracket dependent packets within the same stream.
+  // Open and Close delimit the work area's lifetime. A new independent
+  // picture replaces the compressed history in video_picture.
+  if (reset) {
+    wr32(w + 40, 0); wr32(w + 44, 0); wr32(w + 48, 0);
+  }
   ret(c, 0);
 }
-OS(H264DECOpen) { video_phase(c, 1); }
-OS(H264DECBegin) { video_phase(c, 2); }
-OS(H264DECEnd) { video_phase(c, 1); }
-OS(H264DECClose) { video_phase(c, 0); }
+OS(H264DECOpen) { video_phase(c, 1, "open", true); }
+OS(H264DECBegin) { video_phase(c, 2, "begin", false); }
+OS(H264DECEnd) { video_phase(c, 1, "end", false); }
+OS(H264DECClose) { video_phase(c, 0, "close", true); }
 
 static bool overlaps(uint32_t p, uint32_t n, uint32_t q, uint32_t size) {
   return uint64_t(p) + n > q && uint64_t(q) + size > p;
@@ -1132,6 +1140,7 @@ OS(H264DECExecute) {
   const uint32_t fn = rd32(w + 16);
   if (!fn || !ppc::lookup(fn)) { ret(c, H_BAD_PARAM); return; }
   const uint32_t result = video_picture(c, w, fb);
+  if (video_trace) video_trace("execute", std::bit_cast<double>(rd64(w + 8)), result);
   // All host containers and COM references were destroyed before this
   // callback, which may suspend the guest and be entered again on restore.
   if (!result) call_guest(c, fn, w + 0x40);
