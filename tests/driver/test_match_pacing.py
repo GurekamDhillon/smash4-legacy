@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from match_pacing import measure
+from match_pacing import costs, measure
 
 
 class Pacing(unittest.TestCase):
@@ -23,6 +23,14 @@ class Pacing(unittest.TestCase):
         self.times.update({11: 16.666, 12: 16.667})
         self.assertEqual(measure(self.times, self.screens, 11, 12)[2:5], (1, 1, 12))
         self.assertEqual(measure(self.times, self.screens, 13, 13)[2:5], (0, 0, None))
+
+    def test_cumulative_misses(self):
+        rows = {10: (21., 17., 3., 1.), 11: (21., 13., 7., 1.),
+                12: (18., 12., 3., 3.), 13: (16., 10., 5., 1.)}
+        self.assertEqual(costs(rows, 10, 13), ((13., 4.5, 1.5), (1, 1, 1)))
+        rows[12] = (18., 13., 3., 3.)
+        with self.assertRaises(ValueError):
+            costs(rows, 10, 13)
 
     def test_missing_data(self):
         for rows in (self.times, self.screens):

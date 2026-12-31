@@ -161,6 +161,12 @@ TIME_ROW = re.compile(r"[0-9]{1,20}(?: (?:[0-9]{1,12}\.[0-9]{3}|-0\.000)){4}")
 def read_times(folder):
     """times.txt: {frame: milliseconds}, with the sums for the log and without the time to save pictures. None: a run with gaps
     leaves none, and what is not whole counts as none."""
+    rows = read_timing_rows(folder)
+    return {frame: row[0] for frame, row in rows.items()} if rows else None
+
+
+def read_timing_rows(folder):
+    """Contiguous frame numbers with total, game, drawing and waiting times in ms."""
     try:
         lines = (Path(folder) / "times.txt").read_text(encoding="utf8").splitlines()
     except (OSError, UnicodeError):
@@ -171,11 +177,11 @@ def read_times(folder):
     for line in lines[1:]:
         if not TIME_ROW.fullmatch(line):
             return None
-        frame, ms, *_ = line.split()
+        frame, *costs = line.split()
         if times and int(frame) != last + 1:
             return None
         last = int(frame)
-        times[last] = float(ms)
+        times[last] = tuple(map(float, costs))
     return times
 
 
