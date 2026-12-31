@@ -107,10 +107,10 @@ class OptionsMenu {
         return ++c.age >= wait && (c.age - wait) % every == 0 ? held : 0;
     }
     // The rows of a page follow each other, so moving past its end leads to the next one.
-    Event act(int port, uint32_t pressed) {
+    Event act(int port, uint32_t pressed, const Values& shared_before) {
         auto& row = cursors[port].row;
         const auto& at = options[row];
-        const int value = owner(port, row).values[row];
+        const int value = row < RULES ? sets[port].values[row] : shared_before[row];
         switch (pressed) {
         case MENU_UP: row = (row + OPTIONS - 1) % OPTIONS; return Event::Preview;
         case MENU_DOWN: row = (row + 1) % OPTIONS; return Event::Preview;
@@ -176,11 +176,13 @@ public:
         sets = std::move(next);
         return true;
     }
-    // Each player moves an own cursor. Leaving saves what changed. If two change a rule at once, the later port's stays.
+    // Compute both players' requests from the same visible values. Apply
+    // them in port order so the later port wins a toggle vs. reset.
     Events tick(const MenuInput& input) {
         Events out{};
         if (!store) return out;
-        for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) out[i] = act(i, presses(i, input));
+        const Values shared_before = sets[SHARED].values;
+        for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) out[i] = act(i, presses(i, input), shared_before);
             else cursors[i].age = 0, cursors[i].held = 0;
         if (std::find(out.begin(), out.end(), Event::Back) != out.end()) {
             // Either player can close Options while the other is scrolling.
