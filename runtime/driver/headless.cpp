@@ -7,6 +7,7 @@
 //
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
+// --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --new-test-saves: exclusively create a fresh test profile and store on successful completion.
@@ -38,6 +39,9 @@
 #include <memory>
 #include "arguments.h"
 #include "landing_jump.h"
+#ifdef S4_NEUTRAL_LANDING
+#include "manual_landing.h"
+#endif
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
@@ -80,6 +84,9 @@ int main(int argc, char** argv) {
   driver::DrawWindows windows;
   os::Options options;
   std::optional<driver::landing::Windows> jump_windows;
+#ifdef S4_NEUTRAL_LANDING
+  std::optional<driver::neutral::Modes> modes;
+#endif
   bool profile_seen = false, new_saves = false;
   bool inspect_draws = false, sample_only = false, clear_signed_scene = false, probe_pictures = false;
   std::string draw_with, picture_frames;
@@ -110,6 +117,12 @@ int main(int argc, char** argv) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
       ok = options.legacy_auto_landing;
     }
+#ifdef S4_NEUTRAL_LANDING
+    else if (k == "--legacy-neutral-landing" && !modes) {
+      modes = driver::neutral::parse(v);
+      ok = modes.has_value();
+    }
+#endif
     else if (k == "--legacy-jump-window" && !jump_windows) {
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
@@ -138,6 +151,13 @@ int main(int argc, char** argv) {
     std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
     return 2;
   }
+#ifdef S4_NEUTRAL_LANDING
+  if (modes && (!options.legacy_profile || !options.game || !*options.game ||
+                options.probe_update_only || options.partial_archives || options.legacy_auto_landing)) {
+    std::fputs("neutral landing requires complete offline Legacy without the automatic table override\n",stderr);
+    return 2;
+  }
+#endif
   if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
                        options.probe_update_only || options.partial_archives)) {
     std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
@@ -184,6 +204,9 @@ int main(int argc, char** argv) {
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+#ifdef S4_NEUTRAL_LANDING
+  if (modes && !driver::neutral::enable(*modes)) return 1;
+#endif
   if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
   hash_commands = gfx::sink;
   if (!draw_with.empty()) {
@@ -195,6 +218,10 @@ int main(int argc, char** argv) {
   }
   if (inspect_draws) draw_probe = std::make_unique<gfx::DrawProbe>();
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
+#ifdef S4_NEUTRAL_LANDING
+  if (modes) std::fprintf(log,"diagnostic Legacy neutral landing %s %s\n",
+                          (*modes)[0] ? "manual" : "auto",(*modes)[1] ? "manual" : "auto");
+#endif
   if (jump_windows) std::fprintf(log, "diagnostic Legacy landing jump windows %u %u\n", (*jump_windows)[0], (*jump_windows)[1]);
   if (options.legacy_outfits) std::fputs("diagnostic Legacy outfit overlay\n", log);
   if (options.legacy_auto_landing) std::fputs("diagnostic Legacy automatic landing requested\n", log);
@@ -267,6 +294,9 @@ int main(int argc, char** argv) {
     if (f % 600 == 0 || options.probe_update_only || (sample_only && drawing)) std::fflush(log);
     if (checking) {
       const auto before_replay = driver::landing::history();
+#ifdef S4_NEUTRAL_LANDING
+      const auto shoulders = driver::neutral::history();
+#endif
       if (!driver::restore(driver::frame() - replay_depth)) { std::fputs("a capture is missing\n", stderr); return 1; }
       // At endpoint F the next restore starts at F + every - replay_depth,
       // at or beyond F. The forward loop captures that boundary, so no
@@ -276,6 +306,9 @@ int main(int argc, char** argv) {
       }
       ++restores;
       if (driver::frame() != f + 1 || !(driver::hashes() == last) || driver::landing::history() != before_replay ||
+#ifdef S4_NEUTRAL_LANDING
+          driver::neutral::history() != shoulders ||
+#endif
           driver::landing::configured() != jump_windows) { if (++different <= 3) std::fprintf(stderr, "frame %llu differs after going back 7\n", (unsigned long long)f); }
     }
   }
