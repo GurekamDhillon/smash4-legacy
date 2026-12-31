@@ -13,7 +13,7 @@
 namespace driver {
 static bool started;
 static uint64_t number, drawn, heard;
-static bool pilot_allowed;
+static bool pilot_allowed, movement_timing;
 static std::optional<landing::Windows> jump_windows;
 static landing::History jump_history;
 struct Capture {
@@ -93,7 +93,7 @@ static uint64_t end_of(uint64_t frame) { return (frame + 1) * sched::TICKS_PER_S
 bool start(const char* image, const os::Options& options) {
   started = false; number = 0; drawn = heard = 0;
   captures.clear();
-  pilot_allowed = false;
+  pilot_allowed = movement_timing = false;
 #ifdef S4_NEUTRAL_LANDING
   neutral::current = {};
   neutral::sampling = false;
@@ -108,6 +108,7 @@ bool start(const char* image, const os::Options& options) {
   os::set_pad(PLAYERS, {os::PadKind::GamePad});           // the console always has its GamePad. This one lies on the table
   pilot_allowed = options.legacy_profile && options.game && *options.game &&
                   !options.probe_update_only && !options.partial_archives;
+  movement_timing = pilot_allowed && options.legacy_jump_startup && options.legacy_dash;
   return started = true;
 }
 bool landing::enable(Windows windows) {
@@ -124,16 +125,29 @@ bool landing::adjust(unsigned seat, unsigned ticks) {
   return true;
 }
 
-static std::optional<landing::Actors> sample_actors() {
+static std::optional<landing::Actors> read_actors(std::array<uint32_t,PLAYERS>* clocks) {
   return landing::observe([](uint32_t address) -> std::optional<uint32_t> {
     const auto* p = ppc::span(address,4,false);
     if (!p) return {};
     return (uint32_t(p[0])<<24) | (uint32_t(p[1])<<16) | (uint32_t(p[2])<<8) | p[3];
-  },ppc::RAM_SIZE);
+  },ppc::RAM_SIZE,clocks);
+}
+static std::optional<landing::Actors> sample_actors() { return read_actors(nullptr); }
+static void align_takeoff() {
+  std::array<uint32_t,PLAYERS> clocks{};
+  const auto pair = read_actors(&clocks);
+  if (!pair) return;
+  for (int i=0; i<PLAYERS; ++i) {
+    if (!landing::short_of_takeoff((*pair)[i])) continue;
+    // The low byte of the validated big-endian clock is 0xaa. Mark
+    // its page through the same write path used by restored frames.
+    if (auto* low = ppc::span(clocks[i]+3,1,true)) ++*low;
+  }
 }
 Step step(const Pads& pads) {
   if (!started) return Step::Not_started;
   if (os::finished(nullptr)) return Step::Ended;
+  if (movement_timing) align_takeoff();
 #ifdef S4_NEUTRAL_LANDING
   neutral::begin(pads);
 #endif

@@ -91,8 +91,10 @@ struct Options {
   bool legacy_profile = false;                            // explicit offline selection only
   const char* legacy_outfits = nullptr;                    // validated private pack, never a profile default
   bool legacy_auto_landing = false;                       // offline US v304 experimental rule
+  bool legacy_jump_startup = false;                       // opt-in movement profile only
   const char* legacy_dash = nullptr;                       // optional private, prepared movement table
   bool valid_landing() const {
+    if (legacy_jump_startup && !legacy_dash) return false;
     if (!legacy_auto_landing && !legacy_dash) return true;
     return legacy_profile && game && *game && !probe_update_only && !partial_archives &&
            (!legacy_dash || *legacy_dash);

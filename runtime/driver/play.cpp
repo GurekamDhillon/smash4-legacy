@@ -5,6 +5,7 @@
 // --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
 // nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
+// --legacy-movement FILE: apply initial dash and jump squat together, offline Legacy only.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
@@ -76,7 +77,10 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
-    else if (k == "--legacy-dash" && !options.legacy_dash && *v) options.legacy_dash = v;
+    else if ((k == "--legacy-dash" || k == "--legacy-movement") && !options.legacy_dash && *v) {
+      options.legacy_dash = v;
+      options.legacy_jump_startup = k == "--legacy-movement";
+    }
     else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
       ok = options.legacy_auto_landing;

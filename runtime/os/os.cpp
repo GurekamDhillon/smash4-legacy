@@ -109,7 +109,7 @@ bool boot(const char* image, const Options& options) {
   if (!state::init()) return false;
   content::close();
   if (!options.valid_landing()) { std::fputs("invalid Legacy parameter request\n", stderr); return false; }
-  if (options.legacy_dash && !legacy_dash::active.load(options.legacy_dash)) {
+  if (options.legacy_dash && !legacy_dash::active.load(options.legacy_dash, options.legacy_jump_startup)) {
     std::fputs("invalid Legacy dash parameter file\n", stderr);
     return false;
   }

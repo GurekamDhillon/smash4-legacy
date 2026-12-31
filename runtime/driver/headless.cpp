@@ -5,6 +5,7 @@
 //              [--sample-only] [--draw-from-to 2673-3190,13250-13850 [--warm-up 60]]
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
+// --legacy-movement FILE: apply initial dash and jump squat together, offline Legacy only.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
@@ -112,7 +113,10 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
-    else if (k == "--legacy-dash" && !options.legacy_dash && *v) options.legacy_dash = v;
+    else if ((k == "--legacy-dash" || k == "--legacy-movement") && !options.legacy_dash && *v) {
+      options.legacy_dash = v;
+      options.legacy_jump_startup = k == "--legacy-movement";
+    }
     else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
       ok = options.legacy_auto_landing;
@@ -225,6 +229,7 @@ int main(int argc, char** argv) {
   if (jump_windows) std::fprintf(log, "diagnostic Legacy landing jump windows %u %u\n", (*jump_windows)[0], (*jump_windows)[1]);
   if (options.legacy_outfits) std::fputs("diagnostic Legacy outfit overlay\n", log);
   if (options.legacy_auto_landing) std::fputs("diagnostic Legacy automatic landing requested\n", log);
+  if (options.legacy_jump_startup) std::fputs("diagnostic Legacy jump startup requested\n", log);
   if (options.legacy_dash) std::fputs("diagnostic Legacy initial dash requested\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);

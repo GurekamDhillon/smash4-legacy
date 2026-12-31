@@ -25,12 +25,12 @@ static Ram world() {
   }
   return m;
 }
-static auto resolve(const Ram& m) {
+static auto resolve(const Ram& m, std::array<uint32_t,PLAYERS>* locations=nullptr) {
   return observe([&](uint32_t at)->std::optional<uint32_t>{
     assert(at>=0x10000000 && at<=0x1ffffffc && !(at&3));
     if(auto it=m.find(at);it!=m.end())return it->second;
     return {};
-  },0x20000000);
+  },0x20000000,locations);
 }
 static void at(Actor& a, unsigned age) {
   float last=0,clock=0;
@@ -42,12 +42,30 @@ int main(){
   for(auto bad:{"","1","0,","0,2,","0,00","-1,2","11,0","0,11","10,+0"," 1,2"})assert(!parse(bad));
   assert((parse("0,10")==Windows{0,10}) && (parse("10,0")==Windows{10,0}));
   const Ram ram=world();
-  const auto observed=resolve(ram);
+  std::array<uint32_t,PLAYERS> clocks{};
+  const auto observed=resolve(ram,&clocks);
+  assert(clocks[0]==0x1400043c && clocks[1]==0x1400143c);
+  Actor link{1,0,5,10,24,0,0,0,std::bit_cast<uint32_t>(7.f/6.f)};
+  for (unsigned k=0;k<8;++k) {
+    at(link,k);
+    assert(short_of_takeoff(link)==(k==5));
+  }
+  at(link,5);
+  const float delta=std::bit_cast<float>(link.rate);
+  assert(std::bit_cast<float>(link.clock)+delta<7.f);
+  assert(std::bit_cast<float>(link.clock+1)+delta==7.f);
+  for(auto member:{&Actor::kind,&Actor::status,&Actor::motion,&Actor::clock,
+                   &Actor::previous,&Actor::offset,&Actor::rate}) {
+    Actor changed=link;
+    changed.*member^=1;
+    assert(!short_of_takeoff(changed));
+  }
   assert(observed && observed->at(1).handle==0 && observed->at(0).handle==0x10017);
   for(const auto& [address,value]:ram){
     auto changed=ram;
     changed.erase(address);
-    assert(!resolve(changed));
+    clocks={};
+    assert(!resolve(changed,&clocks) && !clocks[0] && !clocks[1]);
   }
   for(auto key:{root+36,root+40,registry,registry+8,pool+12,pool+560+32,pool+560+0x44,0x102f7024u}){
     auto changed=ram;
