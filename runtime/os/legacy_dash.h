@@ -4,6 +4,7 @@
 #pragma once
 #include "auto_landing.h"
 #include "../../game/parameters.h"
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <locale>
@@ -30,8 +31,12 @@ class Rule {
 public:
   bool load(const char* path) {
     if (!path || !*path) return false;
-    std::ifstream input(path, std::ios::binary);
-    return input && load(input);
+    try {
+      std::ifstream input(std::filesystem::path(reinterpret_cast<const char8_t*>(path)), std::ios::binary);
+      return input && load(input);
+    } catch (const std::filesystem::filesystem_error&) {
+      return false;
+    }
   }
 
   bool load(std::istream& input) {

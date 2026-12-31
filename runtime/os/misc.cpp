@@ -449,8 +449,15 @@ OS(inflate) {
   // Apply the optional title rule only after the decoder has finished
   // verifying the original stream and recording its original dictionary.
   // The output span has already been marked dirty above.
-  if (r == Z_STREAM_END && made == auto_landing::size && (auto_landing::enabled || legacy_dash::enabled))
-    legacy_parameters::apply(f.first, made, rd32(z+TOTAL_OUT), s->check, crc);
+  if (r == Z_STREAM_END && (auto_landing::enabled || legacy_dash::enabled) &&
+      rd32(z+TOTAL_OUT) == auto_landing::size) {
+    const bool applied = legacy_parameters::apply(f.first, made, rd32(z+TOTAL_OUT), s->check, crc);
+    if (os::print) {
+      const char* message = applied ? "Legacy fighter parameters applied\n"
+                                    : "Legacy size match only, unrecognized table left unchanged\n";
+      os::print(message, std::strlen(message));
+    }
+  }
   if (((!used && !made) || flush == FINISH) && r == Z_OK) r = Z_BUF_ERROR;
   ret(c, (uint32_t)r);
 }
