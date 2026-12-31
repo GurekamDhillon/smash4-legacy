@@ -150,6 +150,49 @@ void resets() {
         CHECK(s.press(me, PAD_Y) == only(me, Event::Preview) && s.standard(me) && s.press(me, PAD_Y) == nothing);
     }
 }
+void simultaneous_rules() {
+    // Both players act on what was drawn before this frame, even though
+    // their requests are applied in port order. A toggle is not two edits.
+    for (int row = RULES; row < OPTIONS; ++row) {
+        Screen s;
+        const auto id = presentation::options[row].id;
+        const auto tap = [&](uint32_t p1, uint32_t p2) {
+            s.held.player[0].buttons = p1;
+            s.held.player[1].buttons = p2;
+            s.frame();
+            s.held.player[0].buttons = s.held.player[1].buttons = 0;
+            CHECK(s.frame() == nothing);
+        };
+        const auto expect = [&](int value) {
+            mu_net::SessionDescriptor session;
+            CHECK(s.menu.value(0, id) == value && s.menu.value(1, id) == value);
+            CHECK(s.menu.apply(session) && session.cancel_switches == (value << (row - RULES)));
+        };
+        s.go(0, id);
+        s.go(1, id);
+        tap(PAD_RIGHT, PAD_RIGHT);
+        expect(1);
+        CHECK(s.menu.save() && s.files.writes == 1 && s.start());
+        expect(1);
+        s.go(0, id);
+        s.go(1, id);
+        tap(PAD_LEFT, PAD_LEFT);
+        expect(0);
+        tap(PAD_RIGHT, PAD_LEFT);
+        expect(1);
+        tap(PAD_Y, PAD_RIGHT);  // P2 also saw the switch on before P1 reset the page
+        expect(0);
+        tap(PAD_RIGHT, PAD_X);  // P2's explicit reset takes precedence
+        expect(0);
+    }
+    Screen s;
+    s.go(0, "jump_grab");
+    s.go(1, "taunt_cancel");
+    s.held.player[0].buttons = s.held.player[1].buttons = PAD_RIGHT;
+    s.frame();
+    mu_net::SessionDescriptor d;
+    CHECK(s.menu.apply(d) && d.cancel_switches == 17); // independent rows still combine
+}
 void isolation_after_restart() {
     Screen s;
     s.set(0, "manual_landing", 1); s.set(0, "a", 2); s.set(1, "buffer", 5); s.set(1, "taunt_cancel", 1); s.set(0, "jump_grab", 1);
@@ -265,6 +308,7 @@ void vanilla_bypass() {
 int main() {
     return run_cases("option", {{"navigation", navigation}, {"scrolling", scrolling}, {"item and page resets", resets},
         {"held controls on reconnect and controller replacement", held_on_reconnect},
+        {"simultaneous edits to shared rules", simultaneous_rules},
         {"isolation after restart", isolation_after_restart}, {"damaged and failing files", damaged_and_failing_files},
         {"remapping and rumble", remapping}, {"landing and buffer", landing_and_buffer}, {"Vanilla bypass", vanilla_bypass}});
 }

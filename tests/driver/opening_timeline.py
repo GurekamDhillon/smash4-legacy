@@ -53,7 +53,7 @@ def table(data, width):
     return list(struct.iter_unpack(">" + "I"*width, data[8:]))
 
 
-def inspect(path):
+def inspect(path, *, check_video=None):
     with path.open("rb") as f:
         metadata = None
         for key, size in boxes(f, path.stat().st_size):
@@ -97,6 +97,8 @@ def inspect(path):
             need(sorted(pts) == [i*delta for i in range(count)], "invalid presentation order")
             sync = [s-1 for s, in table(get(stbl, b"stss"), 1)] + [count]
             need(sync[0] == 0 and all(a < b for a, b in zip(sync, sync[1:])), "sync table")
+            if check_video is not None:
+                check_video(rate, tuple(pts), sizes, tuple(sync))
             groups = list(zip(sync, sync[1:]))
             facts = dict(decode_order_reversals=sum(a > b for a, b in zip(pts, pts[1:])),
                          max_sync_samples=max(b-a for a, b in groups),

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T00:53:44.288Z",
+  "updated": "2026-12-31T01:39:06.316Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -7001,6 +7001,30 @@
       "source": "95d5e662674715623bd4c1fe54b8519330911254",
       "name": "Hero · Compared three down taps against the same short hop",
       "note": "A post-apex tap brought Meta Knight down eight ticks sooner. The two earlier taps matched the normal 64-tick hop. Luigi changed motion and is excluded. The separate adapter passed 1,288 corrected ticks across 23 parameter rows. Live Legacy timing remains open."
+    },
+    {
+      "at": "2026-12-31T01:39:06.316Z",
+      "id": "code-menu",
+      "author": "Hero",
+      "source": "b73f73669807e92f594ad20bd70116125fb92510",
+      "name": "Hero · Fixed both players toggling the same movement rule",
+      "note": "Two simultaneous requests now see the same displayed value. All five switches survived save and reload. The 1,939 host menu checks include both directions and competing resets. Live menu persistence remains open."
+    },
+    {
+      "at": "2026-12-31T01:39:06.316Z",
+      "id": "video-playback",
+      "author": "Hero",
+      "source": "b73f73669807e92f594ad20bd70116125fb92510",
+      "name": "Hero · Checked opening timing on all 3,141 packets",
+      "note": "Matched each presentation time, size and sync boundary against the movie tables. Tests rejected altered timing and bad receipts, even when two pictures looked identical. Live playback with sound remains open."
+    },
+    {
+      "at": "2026-12-31T01:39:06.316Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "b73f73669807e92f594ad20bd70116125fb92510",
+      "name": "Hero · Cleared stale fall and drift after ordinary contact",
+      "note": "The two-seat replay exposed a stale airborne effect on heavy landing. The fixed host handled 74 recorded transitions with simulated ground states and rejected 592 mutations. Live gate timing and first actionable input remain open."
     }
   ]
 }

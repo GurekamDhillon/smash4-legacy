@@ -205,6 +205,28 @@ void check_aerial_decisions() {
     }
 }
 
+void check_aerial_contact() {
+    const host::FighterKey key{{0,11},0};
+    // Ground contact and aerial lag are separate observations. Unknown
+    // routes on either landing must leave the actual lag to the guest.
+    for (const unsigned to : {0x16u,0x18u,0xeu}) for (bool grounded : {false,true}) {
+        host::FighterCallback cb{key,{}};
+        cb.event.present=true;
+        cb.event.fall={{-1.f,2,true}};
+        cb.event.drift_limit=1.f;
+        const host::AerialDecision observed{key,7,
+            {gameplay::AirRoute::Unknown,0x34,to,0x68,0x6d,grounded,false}};
+        const host::AerialCommit commit{key,7,0x34,to,to,to,to};
+        auto stale=commit;
+        stale.readback.reset();
+        CHECK(!bind_aerial_entry(cb,7,observed,stale));
+        CHECK(cb.event.fall && cb.event.fall->fast && cb.event.drift_limit==1.f);
+        CHECK(bind_aerial_entry(cb,7,observed,commit) && !cb.event.landing);
+        const bool contact=grounded && to!=0xe;
+        CHECK(cb.event.fall.has_value()==!contact && cb.event.drift_limit.has_value()==!contact);
+    }
+}
+
 void check_kinetics() {
     host::FighterCallback cb{{{0,11},0},{}};
     cb.event.present=true;
@@ -444,6 +466,12 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 cfg.players[slot].flick=.7f;
                 cfg.players[slot].stats.landingairn_lag=20.f;
                 cfg.players[slot].stats.landingairf_lag=16.f;
+                auto& stats=cfg.players[slot].stats;
+                stats.gravity=.1f;
+                stats.terminal_velocity=2.f;
+                stats.fast_fall_velocity=3.f;
+                stats.air_drift_max=1.f;
+                stats.air_drift_stick_mul=stats.aerial_drift_base=stats.aerial_friction=.05f;
             }
             CHECK(actor.start(local.descriptor(),cfg));
         }
@@ -541,6 +569,10 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                         if (stale) ++observed.owner.handle;
                         const auto to=observed.edge.to;
                         const host::AerialCommit commit{*keys[i],n,0x34,to,to,to,to,to};
+                        // An earlier airborne sample must not reapply gravity
+                        // or drift on contact, even on an ordinary landing.
+                        cb.event.fall={{-1.f,0,true}};
+                        cb.event.drift_limit=1.f;
                         if (!bind_aerial_entry(cb,n,observed,commit)) return {};
                     }
                     host::KineticSample sample{*keys[i],n,false,3};
@@ -556,6 +588,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             auto write = [&](int n, const gameplay::Controls& c, const host::FighterOwners& keys,
                              const gameplay::Effects& effects, uint32_t& digest) {
                 CHECK(keys==owners(n));
+                for (const auto& fx : effects) CHECK(!fx.fall && !fx.drift_acceleration);
                 CHECK(effects[1].landing_lag.has_value()==(n==7 && restores>0));
                 if (n==7 && restores>0) CHECK(*effects[1].landing_lag==8.f);
                 if (n==8) CHECK(effects[0].landing_lag==10.f);
@@ -721,6 +754,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
 }
 int main() {
     check_aerial_decisions();
+    check_aerial_contact();
     check_kinetics();
     check_owner_tables();
     for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {

@@ -93,12 +93,22 @@ pictures in memory with B pictures between reference frames. The optional
 full run expects the local US opening and its original timing tables.
 
 ~~~sh
+python -B tests/os/test_video_group.py
 python -B tests/os/video_group.py path/to/video_group_check.exe --movie path/to/crs-f_mov_01_OP_EN.mp4 --full
 ~~~
+
+The first command checks the harness with synthetic metadata and receipts
+only. The second runs the decoder. Without `--full`, a supplied movie is
+checked through the first sync group. `--full` requires a movie.
 
 The host decodes each independent group in coded order, draining the
 Windows software decoder through a display-order callback. FFmpeg
 separately decodes the original container to NV12 frame checksums.
+Each reference timestamp must match the corresponding presentation
+timestamp in the stream's original time base, even for repeated pictures.
+The full check compares every packet's presentation time in decode order,
+every sample size and every sync boundary to the MP4 tables. It also
+checks cadence, maximum group sizes and the number of order reversals.
 The check requires every output index and checksum in sequence, interrupts
 delivery, then starts the group again from its sync picture. The simulated
 Plus input at tick 370 determines the exact stop inside the relevant group.
