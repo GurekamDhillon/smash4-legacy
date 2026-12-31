@@ -559,10 +559,27 @@ load or store on the test host.
 | 3 / 2 | 2.877 | 2.549 | 2.551 | 2.827 |
 | 8 / 8 | 2.804 | 2.545 | 2.543 | 2.768 |
 
-The helper uses ordinary finite words. Measure complete corrected title
-steps independently before considering a default change. Compare both
-player ports, corrected memory, threads, graphics and audio, and retain
-the independent references and forward and reverse test order above.
+The helper uses ordinary finite words.
+
+The follow-up full-title diagnostic replaced only the paired memory
+object in the same 1,563 link inputs as the earlier comparison. The
+Windows x64 Clang Release objects at c5eca1d used identical flags
+apart from the local paired load switch. The default object matched the paired store
+version from the earlier experiment except for its timestamp.
+Use the same six starts, ports, five trials and step profiler described
+above. Both reference comparisons matched at all 1,920 corrected points.
+
+| Variant | Trials | Median ms | p95 ms | p99 ms | Worst ms | At least 12 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 120 | 48.4673 | 55.8124 | 58.1404 | 59.7446 | 120 |
+| Shared check | 120 | 46.3476 | 54.6543 | 56.6125 | 60.3683 | 120 |
+
+The shared check was faster in 74 of 120 matched pairs. The median
+ratio of candidate to control was 0.9624 with the control first
+and 0.9842 with the candidate first. The overall paired ratio was
+0.9741. The candidate used fewer cycles in 79 pairs. Its worst case
+was 0.6237 ms slower. These are instrumented timings under variable host load.
+Keep this option off for release pending stable machine testing.
 
 ## Compare several input routes from one boot
 
