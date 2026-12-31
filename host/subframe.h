@@ -49,6 +49,17 @@ inline bool crossed(const Values& a, const Values& b) {
     if ((a.axes[1] <= -67) != (b.axes[1] <= -67) ||
         (std::abs(a.axes[0]) >= 70) != (std::abs(b.axes[0]) >= 70)) return true;
     for (int i = 0; i < 2; ++i) {
+        // CliffWait uses a 50 degree drop boundary. Compare both possible
+        // facings without needing game state or atan2 in the event thread.
+        // 1.19175 and tan(50 degrees) separate the same hundredth-grid
+        // points. In the steep sectors both facings agree on drop or stay.
+        const auto ledge_band = [i](const Values& v) {
+            const int x = v.axes[i*2], y = v.axes[i*2+1];
+            if (std::abs(x) < 25 && std::abs(y) < 25) return 0;
+            if (100000 * std::abs(y) > 119175 * std::abs(x)) return y > 0 ? 2 : -2;
+            return x > 0 ? 1 : -1;
+        };
+        if (ledge_band(a) != ledge_band(b)) return true;
         // Keep the original radial edge. Damage SDI and ASDI also test
         // magnitude after zeroing each component through .28. For example,
         // (.69,.20) and (.70,.20) both clear the raw radius but only the

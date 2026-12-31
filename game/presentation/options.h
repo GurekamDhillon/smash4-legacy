@@ -157,6 +157,7 @@ public:
     // and an unsuccessful save must survive a detour through guest play.
     bool bind_players(const std::array<std::string, PORTS>& names) {
         if (!store || !valid_names(names)) return false;
+        if (sets[0].name == names[0] && sets[1].name == names[1]) return true;
         auto next = sets;
         for (int i = 0; i < PORTS; ++i) {
             const auto& name = names[i];

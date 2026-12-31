@@ -116,6 +116,14 @@ Other groups stop after the first two pictures or at the end if shorter.
 The test rejects invalid indices, repeated indices and missing order
 entries. A build without Media Foundation returns 77 and cannot pass.
 
+For the small generated group the check also replays all 13 compressed
+prefixes in immediate mode. The expected picture is the display index
+of the last coded packet in each prefix. The decoder reuses one
+caller-supplied NV12 allocation within each output format and decode call.
+The test checks that the next output request starts with zero valid bytes
+and no previous timestamp. Storage never survives a call into the guest.
+Replaying every prefix still requires quadratic decode work across a group.
+
 The installed 1280 by 720 opening had 60 independent groups and 3,141
 pictures. 2,339 had different coded and display indices. All pictures
 matched twice, with 3,054 distinct reference checksums. The skip point
