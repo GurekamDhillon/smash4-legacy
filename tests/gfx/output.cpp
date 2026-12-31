@@ -1604,6 +1604,21 @@ void mem1_tracking() {
   const auto before = guest.looked;
   guest.touched(at, 1);
   check(guest.of(page) == zero && guest.looked == before + 4096, "CPU invalidation still forces a complete read");
+  // Change a different part through an already writable pointer on each
+  // frame. Only the page that changed should need a second, full read.
+  bytes = ppc::span(at, 8192, true);
+  uint64_t sums[2] = {guest.of(page), guest.of(page + 1)};
+  for (unsigned frame = 2; frame <= 17; ++frame) {
+    const auto prior = guest.looked;
+    guest.next_frame();
+    const unsigned changed = frame & 1;
+    bytes[4096 * changed + 256 * (frame & 15)] = uint8_t(frame);
+    const auto now = guest.of(page + changed);
+    check(now != sums[changed] && guest.of(page + (1 - changed)) == sums[1 - changed] &&
+          guest.looked == prior + 2 * 256 + 4096, "rolling check isolates a changed page");
+    sums[changed] = now;
+  }
+  std::memset(ppc::span(at, 8192, true), 0, 8192);
   state::forget();
 }
 

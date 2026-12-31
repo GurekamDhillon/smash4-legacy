@@ -172,3 +172,14 @@ change flags and 11 different lit-fraction rows. The isolated pair
 matched all 10 BMPs and every screen row. The native sample matched
 18 BMPs and final state with 36 successful restores. No Cemu comparison
 or physical presentation measurement was performed.
+
+## Rolling page check experiment
+
+A trial stored rolling sums by part index across 256 pages, separately
+from the frequently queried page metadata. With the same continuous
+settings it reached 45.62 FPS in results and 52.15 FPS in rematch,
+compared with 46.02 and 58.64 on b5d30e1. All 18 BMPs and the final
+state matched. The layout was discarded because this trial showed no
+benefit. The regression test cycles through all 16 parts of two MEM1
+pages, alternating writes through a retained pointer. Each step checks
+that only the changed page gets an additional full read.
