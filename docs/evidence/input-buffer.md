@@ -16,7 +16,7 @@ For a manual check use **Legacy**, select **Test X after neutral air**, set P1 t
 
 The native test warms up through tick 3260, checking 129 intact reference rows. Restore tick 3253. Use the recorded GamePad and Pro inputs with Luigi in seat one and Meta Knight in seat two. Jump together at offset 0 and tap A at offsets 50 and 30 respectively. Neutral-air landing starts at offsets 52 and 35. The first jump squat occurs at 66 and 51 and the first rising animation at 71 and 55. Test the second X press on time, one through eleven ticks early, absent and held.
 
-## Evidence
+## Evidence for `input-buffer`
 
 Each receipt is the SHA-256 of a separate process's original standard output. All three runs used one native test executable with digest `689fc76433ccaaaf09e81c3ba94d7f2acbe537ce99b53dc2f6e43a8910aebaeb`.
 
@@ -28,10 +28,10 @@ Each receipt is the SHA-256 of a separate process's original standard output. Al
 
 Both Legacy launches reproduced the original immediate squat and rise times. At ten ticks early only the seat set to ten jumped. Swapping the windows swapped the result. Across 1,232 reported branch ticks per launch, all 4,928 fighter status and motion pairs matched the expected stock tap or no-tap branch. These ticks include repeated branches from the same checkpoint.
 
-In each Legacy process the test then set both players to zero before changing just one window through 0 to 10. Both seats were tested on time, at the boundary and one tick earlier. All 66 cases passed per process, including the coincident on-time and boundary cases at zero. The other player retained zero-window behavior. After changing a future setting, every restored window and all 462 replayed steps matched. Each launch also matched 24 seven-step input corrections and 24 seven-step post-press replays. Holding a rejected press never created a late jump.
+Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run. This includes the coincident on-time and boundary cases at zero. We restored the earlier setting after changing a future window. Each launch also matched 24 seven-step input corrections and 24 seven-step post-press replays. Holding a rejected press never created a late jump.
 
 ## Limits and follow-up
 
-An independent review checked the build, the two captures and the control comparison. This demonstrates the X timing rule for these two landings only. Broader actions, other fighters, remaps, hardware, player order changes, an interactive match and peer play remain open. The tests do not establish an L-cancel, a latency budget, general rollback acceptance or complete Legacy gameplay. Recheck against the next candidate before carrying the demonstration forward.
+An independent review checked the build, the two captures and the control comparison. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately. Seat swaps and an interactive match also remain open. The tests do not establish an L-cancel, a latency budget, general rollback acceptance or complete Legacy gameplay. Recheck against the next candidate before carrying the demonstration forward.
 
 Separate practice tests reproduced stale saved damage after a rewind and recapture at the same frame. Abandoned future slots now rebuild from their own input histories. The corrected practice suite passed 2,586 assertions. This is a synthetic regression check and still needs a live training session.
