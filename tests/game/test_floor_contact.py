@@ -4,7 +4,10 @@ import math
 import unittest
 from dataclasses import replace
 
-from floor_contact import Sample, validate
+if __package__:
+    from .floor_contact import Sample, validate
+else:
+    from floor_contact import Sample, validate
 
 
 class FloorContact(unittest.TestCase):

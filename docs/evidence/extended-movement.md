@@ -104,3 +104,32 @@ The capture contains no committed aerial landing with a sampled gate.
 The five-direction common landing tests, including rollback and redraw,
 are still synthetic. Live ground contact, the pre-initialization flag
 and the actual Legacy write remain unverified.
+
+## Why 33 position differences remain open
+
+Across 1,280 steps, all embedded previous XY coordinates matched the
+preceding endpoints. The current velocity sum predicted 1,247 positions
+exactly at binary32 precision. All 33 others exceeded the original
+0.00001 tolerance. Of these, 21 coincided with a status change and 20
+reported zero velocity. Those counts overlap.
+
+| Velocity used | Exact XY | Comparable steps |
+| --- | ---: | ---: |
+| Current | 1,247 | 1,280 |
+| Previous | 610 | 1,280 |
+| Following | 583 | 1,260 |
+| Excluding component zero | 996 | 1,280 |
+
+No following velocity exists on the last step of each branch and seat.
+Reordering active components recovered none of the 33. Excluding
+component zero recovered two but lost 253 previously correct results.
+Keep the existing velocity model.
+
+On five landing steps, previous height plus previous vertical speed
+crossed below the observed contact height. Vertical speed at contact
+was zero and height stayed fixed for the next two ticks. Four other
+recordings contained 68 more such crossings, including shared inputs.
+Three dash entries had new speed without displacement. The next capture
+should record each position write around movement, action changes and
+contact, along with the grounded flag and any supporting platform's
+movement. Endpoint coordinates alone cannot attribute these differences.

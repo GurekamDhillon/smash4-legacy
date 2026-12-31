@@ -2,7 +2,10 @@
 """Offline validation of a stationary, level landing. No title data or addresses."""
 from dataclasses import dataclass
 from math import isfinite
-from jump_recovery import Tick
+if __package__:
+    from .jump_recovery import Tick
+else:
+    from jump_recovery import Tick
 
 
 @dataclass(frozen=True)
