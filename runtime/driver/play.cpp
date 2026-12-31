@@ -177,7 +177,8 @@ int main(int argc, char** argv) {
   }
   const double seconds = std::chrono::duration<double>(play::Clock::now() - start).count();
   gfx::sink = nullptr; sound::sink = nullptr;
-  if (options.saves && step == driver::Step::Done) { std::string problem; if (!disk::store(problem)) std::fprintf(stderr, "the save data was not written: %s\n", problem.c_str()); }
+  std::string save_error;
+  const bool save_failed = options.saves && step == driver::Step::Done && !disk::store(save_error);
   if (step != driver::Step::Done) std::fprintf(stderr, "stopped in frame %llu: %s\n%s", (unsigned long long)driver::frame(), step == driver::Step::Ended ? "the game ended" : "no thread can run", driver::threads().c_str());
 
   const double done = double(std::max<uint64_t>(driver::frame(), 1));
@@ -201,11 +202,12 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
   for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
   bridge.reset(); speakers.reset();
+  if (save_failed) std::fprintf(stderr, "The save data was not written: %s\n", save_error.c_str());
 #ifdef S4_PLAYER_GC
   if (mapping && !cube.finish()) {
     std::fputs("GameCube adapter unavailable. Reconnect and restart the player.\n",stderr);
     return 1;
   }
 #endif
-  return lost || (step != driver::Step::Done && step != driver::Step::Ended) ? 1 : 0;
+  return save_failed || lost || (step != driver::Step::Done && step != driver::Step::Ended) ? 1 : 0;
 }

@@ -13,6 +13,14 @@ std::map<uint64_t, State> kept;
 driver::Pads last;
 uint64_t steps = 0;
 bool fail_start = false, fail_step = false;
+struct Boot {
+    std::string image, game, saves, outfits;
+    uint64_t ticks;
+    bool legacy;
+    bool operator==(const Boot&) const = default;
+};
+Boot boot;
+unsigned starts = 0;
 struct Write {
     uint64_t frame;
     int port, value;
@@ -22,7 +30,14 @@ struct Write {
 std::vector<Write> writes;
 }
 namespace driver {
-bool start(const char*, const os::Options&) { toy::now = {}; toy::kept.clear(); return !toy::fail_start; }
+bool start(const char* image, const os::Options& opts) {
+    ++toy::starts;
+    toy::boot = {image, opts.game ? opts.game : "", opts.saves ? opts.saves : "",
+                 opts.legacy_outfits ? opts.legacy_outfits : "", opts.start_time, opts.legacy_profile};
+    toy::now = {};
+    toy::kept.clear();
+    return !toy::fail_start;
+}
 Step step(const Pads& pads) {
     if (toy::fail_step) return Step::Ended;
     auto& s = toy::now;
@@ -332,6 +347,46 @@ void edit_failures() {
     CHECK(r.training.start("new") && r.practice.open(r.training, r.host, false));
     CHECK(r.practice.load(0) == Loaded::Missing && !r.practice.value("shield_1") && r.frame() == Step::Played);
 }
+void replay_profile() {
+    gameplay::Training training;
+    char image[] = "toy", game[] = "base", saves[] = "private", outfits[] = "pack";
+    const toy::Boot expected{image, game, saves, outfits, 34567, true};
+    Options opts{34567, game, saves};
+    opts.legacy_profile = true;
+    opts.legacy_outfits = outfits;
+    CHECK(training.start(image, opts) && toy::boot == expected);
+    const auto first = toy::starts;
+    CHECK(training.step({}) && training.save(0));
+    auto reject = [&](Options invalid) {
+        CHECK(!training.start("replacement", invalid) && toy::starts == first && driver::frame() == 1);
+    };
+    Options invalid{};
+    invalid.probe_update_only = true;
+    reject(invalid);
+    invalid = {};
+    invalid.partial_archives = "list";
+    reject(invalid);
+    invalid = opts;
+    invalid.legacy_profile = false;
+    reject(invalid);
+    invalid = opts;
+    invalid.legacy_outfits = "";
+    reject(invalid);
+    invalid = opts;
+    invalid.game = nullptr;
+    reject(invalid);
+    reject(Options{0, ""});
+    reject(Options{0, game, ""});
+    image[0] = game[0] = saves[0] = outfits[0] = '!';
+    CHECK(training.load(0) == Loaded::Checkpoint && toy::starts == first);
+    for (int i = 0; i <= driver::MOST_CAPTURES; ++i) CHECK(training.step({}));
+    CHECK(training.load(0) == Loaded::Replayed && toy::starts == first + 1 && toy::boot == expected);
+    Options plain{};
+    plain.legacy_profile = true;
+    CHECK(training.start("plain", plain) && toy::boot == toy::Boot{"plain", "", "", "", 0, true});
+    CHECK(training.load(0) == Loaded::Missing);
+    CHECK(training.start("stock") && toy::boot == toy::Boot{"stock", "", "", "", 0, false});
+}
 void preview_isolation() {
     Room r(false);
     const auto steps = toy::steps;
@@ -377,5 +432,6 @@ void competitive_and_vanilla() {
 int main() {
     return run_cases("practice", {{"preview isolation", preview_isolation}, {"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
         {"saved positions after a change", slots_after_a_change}, {"ordered edits", ordered_edits},
-        {"failed edited replay", edit_failures}, {"competitive and Vanilla", competitive_and_vanilla}});
+        {"failed edited replay", edit_failures}, {"replay profile", replay_profile},
+        {"competitive and Vanilla", competitive_and_vanilla}});
 }

@@ -267,9 +267,8 @@ class Profile:
                 answer = json.loads(run(command, data=data, timeout=120))
         return simulation_summary(answer, self.mode, slot, synthetic_pads=synthetic_pads)
 
-    def boot(self, game, native=NATIVE, *, outfits=None, diagnostic=None):
-        if outfits is not None and self.mode != "legacy":
-            raise Unavailable("Outfit staging is only available for an offline Legacy boot check.")
+    @staticmethod
+    def check_title(game):
         if not game or not Path(game).exists():
             raise Unavailable("Select an extracted US title folder or a complete WUA.")
         if Path(game).is_dir():
@@ -283,6 +282,86 @@ class Profile:
                 sys.path.pop(0)
         elif Path(game).suffix.lower() != ".wua":
             raise Unavailable("Choose an extracted title folder or WUA.")
+
+    def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None):
+        """Offline Vulkan preview. A profile selects saves and optional content only."""
+        if outfits is not None and self.mode != "legacy":
+            raise Unavailable("Vanilla cannot load Legacy outfits.")
+        self.check_title(game)
+        if self.storage.is_symlink() or getattr(self.storage, "is_junction", lambda: False)():
+            raise Unavailable("Choose profile storage without redirection.")
+        for source in (game, outfits):
+            if source is None:
+                continue
+            root = Path(source).resolve()
+            for mode in PROFILES:
+                output = child(self.storage, mode).resolve()
+                if output.is_relative_to(root) or root.is_relative_to(output):
+                    raise Unavailable("Keep game and outfit sources separate from profile data.")
+        folder = child(child(native, "build"), "game")
+        target = child(folder, "play-card" + EXT)
+        if not target.exists():
+            target = child(folder, "play" + EXT)
+        image = child(child(native, "generated"), "image.bin")
+        if not target.exists() and image.is_file():
+            optimized = child(native, "optimized")
+            target = child(optimized, "play" + EXT)
+            if target.is_file():
+                # An independently staged build must match both artifacts, even
+                # when the user regenerates only the image after an update.
+                try:
+                    pins = json.loads(child(optimized, "pair.json").read_text("utf-8"))
+                    for name, path in (("player", target), ("image", image)):
+                        with path.open("rb") as stream:
+                            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                        if not isinstance(pins, dict) or pins.get(name) != digest:
+                            raise ValueError(name)
+                except (OSError, ValueError) as error:
+                    raise Unavailable("Rebuild the optimized player and its matching image.") from error
+        if not target.is_file() or not image.is_file():
+            raise Unavailable("Build the local play target first. See launcher/README.md.")
+        if gc_pads is not None and not Path(gc_pads).is_file():
+            raise Unavailable("Select a GameCube calibration file.")
+        report = self.report("local")
+        log = report / "play.txt"
+        command = [target.resolve(), "--profile", self.mode, "--image", image.resolve(),
+                   "--game", Path(game).resolve(), "--saves", child(self.directory, "saves").resolve()]
+        if gc_pads is not None:
+            command.extend(["--gc-pads", Path(gc_pads).resolve()])
+        with tempfile.TemporaryDirectory(dir=report, prefix="session-") as tmp:
+            if outfits is not None:
+                from .outfit_pack import build
+                pack = Path(tmp) / "outfits.bin"
+                try:
+                    build(Path(outfits), pack, game=Path(game))
+                except ValueError as error:
+                    raise Unavailable(f"Invalid Legacy outfit staging. {error}") from error
+                command.extend(["--legacy-outfits", pack.resolve()])
+            # Only this profile can reuse its cache. Ignore developer overrides
+            # for draw scale, shaders and pacing in normal offline sessions.
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("S4_")}
+            env["S4_PIPELINES"] = str(child(self.directory, "pipelines.bin").resolve())
+            with log.open("xb") as out:
+                result = subprocess.run([str(a) for a in command], cwd=report,
+                                        env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=subprocess.STDOUT, creationflags=FLAGS, shell=False)
+        if result.returncode:
+            with log.open("rb") as src:
+                src.seek(max(0, log.stat().st_size - 16384))
+                lines = src.read().decode("utf8", "replace").strip().splitlines()
+            # The driver prints timing and audio statistics after most errors.
+            summary = next((i for i, line in enumerate(lines) if "presents accepted" in line), len(lines))
+            before = [line for line in lines[:summary] if line.strip()]
+            fault = next((line for line in reversed(lines) if line.startswith(
+                ("The save data was not written", "GameCube adapter unavailable", "stopped in frame"))),
+                before[-1] if before else "")
+            raise Unavailable(f"Local player stopped ({result.returncode}). {fault[:320]} See {log}")
+        return f"Closed the {self.mode.title()} local preview. Report in {report.name}."
+
+    def boot(self, game, native=NATIVE, *, outfits=None, diagnostic=None):
+        if outfits is not None and self.mode != "legacy":
+            raise Unavailable("Outfit staging is only available for an offline Legacy boot check.")
+        self.check_title(game)
         image = native / "generated/image.bin"
         target = native / "build/game" / ("headless" + EXT)
         # --full-route-build --peer-deps puts the same offline runner under
@@ -320,16 +399,18 @@ class Profile:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=PROFILES, default="legacy")
+    parser.add_argument("--profile", action="append", choices=PROFILES)
     parser.add_argument("--bin-dir", type=Path, default=SESSION)
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--rollback-check", action="store_true")
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
+    actions.add_argument("--play-local", type=Path, metavar="GAME", help="offline window, stock rules with separate profile saves")
+    parser.add_argument("--gc-pads", type=Path, metavar="FILE", help="two calibrated ports for --play-local")
     actions.add_argument("--4glory-check", dest="glory_check", type=Path, metavar="DIR",
                          help="check local extracted files against 4Glory setup for Vanilla only")
     parser.add_argument("--legacy-outfits", type=Path, metavar="DIR",
-                        help="stage a private outfit folder for this offline Legacy boot check only")
+                        help="stage private outfits for one offline Legacy boot check or local preview")
     actions.add_argument("--connect", metavar="IP:PORT")
     actions.add_argument("--session", metavar="IP:PORT",
                          help="run a two-game peer simulation with synthetic controllers")
@@ -338,8 +419,13 @@ def main():
     parser.add_argument("--port", type=port, default=51420)
     parser.add_argument("--slot", type=int, choices=[0, 1], default=0)
     args = parser.parse_args()
-    if args.legacy_outfits is not None and (args.boot_check is None or args.profile != "legacy"):
-        parser.error("--legacy-outfits requires --boot-check with the Legacy profile")
+    if args.profile and len(args.profile) != 1:
+        parser.error("Choose only one profile")
+    args.profile = args.profile[0] if args.profile else "legacy"
+    if args.gc_pads is not None and args.play_local is None:
+        parser.error("--gc-pads requires --play-local")
+    if args.legacy_outfits is not None and (not (args.boot_check or args.play_local) or args.profile != "legacy"):
+        parser.error("--legacy-outfits requires a Legacy --boot-check or --play-local")
     if args.synthetic_pads and args.session is None:
         parser.error("--synthetic-pads requires --session")
     if args.glory_check is not None:
@@ -354,6 +440,8 @@ def main():
     client = Profile(args.profile)
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))
+    elif args.play_local:
+        print(client.play_local(args.play_local, outfits=args.legacy_outfits, gc_pads=args.gc_pads))
     elif args.boot_check:
         print(client.boot(args.boot_check, outfits=args.legacy_outfits))
     elif args.connect is not None or args.session is not None:

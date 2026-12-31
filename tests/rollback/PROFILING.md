@@ -489,13 +489,23 @@ the control. Pair by start frame, port and trial within each run order.
 | A1 | 60 | 48.6107 | 58.0066 | 59.2243 | 60 |
 | B1 | 60 | 50.3820 | 59.5686 | 71.6982 | 60 |
 | B2 | 60 | 50.2411 | 58.4766 | 99.9224 | 60 |
+| A2 | 60 | 52.0161 | 69.8595 | 106.9807 | 60 |
 
-These three completed processes verified 1,440 corrected points.
-The second control is still pending a quiet slot with enough RAM. Do not
-claim a relative speedup until that reverse pair completes. Across both B
-runs, median restore was 1.720 ms and median time per step averaged within
-each seven-step window was 6.957 ms. The median share spent simulating was
-96.51% of the measured sum. Work on replay cost before restore overhead.
+All four processes matched 1,920 corrected points against both references.
+None of the 240 timed corrections met the deadline. Across the two control
+runs the median was 50.2532 ms and p95 was 66.1004 ms. The candidate median
+was 50.3820 ms and p95 was 59.5686 ms. B was faster on 64 of 120 pairs.
+The paired median ratio B/A was 1.0145 in the forward order and 0.9728 in
+reverse, or 0.9963 overall. The lower observed p95 warrants another test.
+The median difference reversed with order, so no speedup is established.
+
+Across both B runs the median restore was 1.720 ms. The median of the
+per-window average step durations was 6.957 ms. Simulation took a median
+96.51% of the measured sum. For the window starting at 3139, step 3143
+took longer than 3144 in all 40 trials and more cycles in 39. For the
+window starting at 3147, step 3152 took longer than 3149 in 37 of 40
+trials, with 37 also showing higher cycle counts. Profile the simulation
+work specific to these steps before further restore tuning.
 
 The timed total adds restore and seven step durations. Validation work
 between steps is excluded from the sum, but can affect subsequent steps.
