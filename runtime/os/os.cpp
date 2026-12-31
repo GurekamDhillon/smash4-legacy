@@ -132,7 +132,7 @@ bool boot(const char* image, const Options& options) {
   std::string problem;
   if ((options.game && !content::open(options.game, problem, options.probe_update_only,
                                      options.partial_archives, options.legacy_outfits)) ||
-      (options.saves && !disk::load(host, options.saves, problem))) {
+      (options.saves && !disk::load(host, options.saves, problem, options.read_only_saves))) {
     content::close();
     std::fprintf(stderr, "%s\n", problem.c_str());
     return false;

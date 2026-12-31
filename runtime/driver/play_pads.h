@@ -37,7 +37,7 @@ public:
         again_[port] = now + std::chrono::seconds(2);
         return;
       }
-      if (timing) timing->reads[i] = InputTiming::Read{Clock::now(), false};
+      if (timing) timing->reads[i] = InputTiming::Read{Clock::now(), false, false, port};
       slots_[i] = {port, pad.kind};
       out.player[i] = pad;
       ++count;

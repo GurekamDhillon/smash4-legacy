@@ -13,6 +13,24 @@ constexpr Mode parse(int argc, std::string_view last) {
     return argc == 11 && last == "--timing-batch" ? Mode::extended : Mode::invalid;
 }
 
+struct Selection {
+    Mode mode = Mode::invalid;
+    const char *saves = nullptr;
+};
+// Preserve both original forms. The optional snapshot always comes last.
+constexpr Selection selection(int argc, const char *const *argv) {
+    const char *saves = nullptr;
+    if (argc == 12 || argc == 13) {
+        if (std::string_view(argv[argc - 2]) != "--saves" || !*argv[argc - 1] ||
+            std::string_view(argv[argc - 1]).starts_with("--"))
+            return {};
+        saves = argv[argc - 1];
+        argc -= 2;
+    }
+    const auto mode = parse(argc, argc == 11 ? argv[10] : "");
+    return mode == Mode::invalid ? Selection{} : Selection{mode, saves};
+}
+
 // In a mirror the two opposite releases are necessary to distinguish
 // swapped inputs even when both expected fighter IDs are identical.
 constexpr bool validSeats(Mode mode, unsigned a, unsigned b, unsigned left, unsigned right) {

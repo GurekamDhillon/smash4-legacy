@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Four processes share one isolated profile. No title or live controls.
 #include "../../host/title_replay.h"
+#include "../../runtime/driver/replay_choice.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -274,6 +275,83 @@ void unavailable() {
     assert(!fs::exists("must-not-exist"));
 }
 
+void replay_choice() {
+    using Choice = play::ReplayChoice;
+    using Result = Choice::Result;
+    using Time = play::InputTiming::Time;
+    constexpr auto x = os::PAD_X, b = os::PAD_B;
+    Choice prompt(Time{});
+    auto tick = [&](uint32_t one, uint32_t two, bool focus = true, bool keyboard = false, bool fresh = true, unsigned port = 0) {
+        driver::Pads pads{{{os::PadKind::Pro,one},{os::PadKind::GameCube,two}}};
+        play::InputTiming::Frame reads;
+        if (fresh) {
+            reads.reads[0] = play::InputTiming::Read{Time{},keyboard,false,port};
+            reads.reads[1] = play::InputTiming::Read{Time{},false,true};
+        }
+        return prompt.tick(Time{},focus,pads,reads);
+    };
+    // No accidental write from the last attack, a held button after focus
+    // returns, a keyboard fallback, stale samples or conflicting decisions.
+    assert(tick(x,0) == Result::Wait && tick(x,0) == Result::Wait);
+    assert(tick(0,0) == Result::Wait);
+    assert(tick(0,x,false) == Result::Wait && tick(0,x) == Result::Wait);
+    assert(tick(0,0) == Result::Wait && tick(x,b) == Result::Wait);
+    assert(tick(0,0) == Result::Wait && tick(x,0,true,true) == Result::Wait);
+    assert(tick(0,0) == Result::Wait && tick(x,0,true,false,false) == Result::Wait);
+    assert(prompt.tick(Time{},true,{}, {}) == Result::Wait);
+    assert(tick(0,x) == Result::Wait && tick(0,0) == Result::Wait);
+    assert(tick(0,x) == Result::Save && tick(b,0) == Result::Save);
+    prompt = Choice(Time{});
+    assert(tick(0,0,true,true) == Result::Wait && tick(b,0,true,true) == Result::Discard);
+    prompt = Choice(Time{});
+    assert(tick(0,0) == Result::Wait && prompt.tick(Time{}+Choice::limit,true,{}, {}) == Result::Interrupted);
+
+    prompt = Choice(Time{});
+    assert(prompt.remaining(Time{}) == 45 && prompt.remaining(Time{}+Choice::limit) == 0);
+    assert(prompt.remaining(Time{}+std::chrono::milliseconds(44999)) == 1);
+    assert(tick(0,0) == Result::Wait);
+    assert(tick(x,0,true,false,true,2) == Result::Wait);  // Different port, same pad type.
+    assert(tick(0,0,true,false,true,2) == Result::Wait);
+    assert(tick(x,0,true,false,true,2) == Result::Save);
+    // A buffered press sampled before the decision screen must never save.
+    prompt = Choice(Time{} + std::chrono::milliseconds(1));
+    driver::Pads current{};
+    current.player[0].kind = os::PadKind::Pro;
+    play::InputTiming::Frame sample;
+    const auto now = Time{} + std::chrono::milliseconds(2);
+    sample.reads[0] = play::InputTiming::Read{now,false};
+    assert(prompt.tick(now,true,current,sample) == Result::Wait);
+    current.player[0].buttons = x;
+    sample.reads[0] = play::InputTiming::Read{Time{},false};
+    assert(prompt.tick(now,true,current,sample) == Result::Wait);
+
+    // Same bounded capture, settings and explicit X save as the actual player.
+    // Menu input cannot add a tick to the replay.
+    const auto reference = modes::ReplayDirectory("live").read("replay-000001");
+    assert(reference);
+    for (bool save_it : {false,true}) {
+        const char* folder = save_it ? "prompt-save" : "prompt-discard";
+        const Request request{folder,nullptr,"previous"};
+        auto o = options();
+        o.start_time = 0x100000002ull;
+        Run capture;
+        uint64_t id = 0;
+        std::string problem;
+        assert(capture.start(request,o,profile(),length,id,problem) && !capture.save_mode().automatic);
+        for (uint64_t f=0; f<length; ++f)
+            assert(capture.next_live(f,[&]{ return sampled(f,false); }));
+        modes::ReplayDirectory saved(folder);
+        assert(saved.names().empty());
+        prompt = Choice(Time{});
+        assert(tick(x,0) == Result::Wait && tick(0,0) == Result::Wait);
+        auto choice = tick(0,save_it ? x : b);
+        assert(choice == (save_it ? Result::Save : Result::Discard));
+        if (choice == Result::Save) assert(capture.finish(end,pictures));
+        assert(saved.names().size() == size_t(save_it));
+        if (save_it) assert(saved.read("replay-000001") == reference);
+    }
+}
+
 // The presentation layer must also be able to load the recovered file,
 // save it with X when autosave is off and select it with A for playback.
 void menu_previous() {
@@ -313,6 +391,7 @@ int main(int argc, char** argv) {
         unavailable();
         run(save);
         window_pair(true,false,false);
+        replay_choice();
     } else if (phase == "previous") {
         run(previous,true,false);
     } else if (phase == "recover") {

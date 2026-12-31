@@ -31,6 +31,8 @@ uint32_t quota(uint32_t node);
 void flushed(ppc::Context& c, uint32_t folder);
 void rollback(ppc::Context& c, uint32_t folder);
 bool pending();
-bool load(ppc::Context& c, const char* folder, std::string& problem);   // makes the folder if needed
+// Read-only mounts import a snapshot into guest memory. They never create a
+// directory or marker, and store() cannot write guest changes back to them.
+bool load(ppc::Context& c, const char* folder, std::string& problem, bool read_only = false);
 bool store(std::string& problem);
 }  // namespace disk

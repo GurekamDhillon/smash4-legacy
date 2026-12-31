@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // US v304 offline two-player selection recording. Keep logs and dash.txt private.
-// roster_match IMAGE PADS GAME stock|dash|movement SCRIPT_ID_HEX KIND1 KIND2 TICKS1 TICKS2 [--timing-batch]
+// roster_match IMAGE PADS GAME stock|dash|movement SCRIPT_ID_HEX KIND1 KIND2 TICKS1 TICKS2 [--timing-batch] [--saves EXISTING_PROFILE]
 // TICKS are independently expected startup counts. Do not derive them from the run.
 // The optional sweep shares the boot and neutral capture. Extra observations
 // have IDs >= 42 and timing_trial ID NAME LENGTH CHECKPOINT before their rows.
 // timing_done EXTRA_TRIALS CORRECTIONS DISTINCT precedes the standard footer.
 #include "motion_probe.h"
 #include "roster_timing.h"
+#include "../../runtime/files/disk.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -170,7 +171,8 @@ float checkJump(const Event *events, U seat, float floor, U start, U up, bool sh
 } // namespace
 int main(int argc, char **argv) {
     using namespace driver;
-    const auto batch = roster_timing::parse(argc, argc == 11 ? argv[10] : "");
+    const auto selection = roster_timing::selection(argc, argv);
+    const auto batch = selection.mode;
     if (batch == roster_timing::Mode::invalid)
         return 2;
     const U extra = batch == roster_timing::Mode::extended ? roster_timing::count : 0;
@@ -194,12 +196,27 @@ int main(int argc, char **argv) {
     need(script.read(argv[2], why) && script.id == id, "recording");
     os::Options opt{};
     opt.game = argv[3];
+    opt.saves = selection.saves;
+    opt.read_only_saves = opt.saves != nullptr;
     if (mode != "stock") {
         opt.legacy_profile = true;
         opt.legacy_jump_startup = mode == "movement";
         opt.legacy_dash = "dash.txt";
     }
     need(start(argv[1], opt), "boot");
+    if (selection.saves) {
+        // Refuse blank, one-sided and incomplete snapshots before the first
+        // tick. Only the observed match identifies the selected fighters.
+        const auto present = [](const char *quota, const char *leaf) {
+            const int q = disk::find(disk::ROOT, quota);
+            const int d = q < 0 ? -1 : disk::find(U(q), "save_data");
+            const int f = d < 0 ? -1 : disk::find(U(d), leaf);
+            return f >= 0 && disk::kind(U(f)) == disk::FILE_ && disk::size(U(f)) > 0;
+        };
+        need(present("common", "system_data.bin") && present("80000001", "account_data.bin"),
+             "incomplete roster profile");
+        std::fputs("roster source: read-only profile\n", stderr);
+    }
     for (U i = 0; i < base; i++)
         need(frame() == i && step(script.at(i)) == Step::Done && frame() == i + 1, "warmup");
     capture_window_start();

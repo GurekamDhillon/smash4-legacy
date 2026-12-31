@@ -47,6 +47,14 @@ public:
   void pump() { MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } }
   void title(const std::string& text) { SetWindowTextW(window_, std::wstring(text.begin(), text.end()).c_str()); }   // plain letters only
   bool focused() const { return GetForegroundWindow() == window_; }
+  // Used only after releasing the swap chain. The client area remains
+  // visible in borderless fullscreen where a title-bar question would vanish.
+  void replay_prompt(unsigned seconds, bool adapter) {
+    if (!seconds || (seconds == seconds_ && adapter == adapter_)) return;
+    seconds_ = seconds;
+    adapter_ = adapter;
+    InvalidateRect(window_, nullptr, FALSE);
+  }
   // The first two controllers play. Without one, the keyboard is player 1. Only while the window is in front.
   driver::Pads pads(InputTiming::Frame* timing = nullptr) {
     return slots_.poll(focused(), Clock::now(),
@@ -56,7 +64,41 @@ public:
 
 private:
   HWND window_ = nullptr;
-  bool full_ = false;
+  bool full_ = false, adapter_ = false;
+  unsigned seconds_ = 0;
+  void paint_choice() const {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(window_, &paint);
+    RECT r{};
+    GetClientRect(window_, &r);
+    const int w = int(r.right), h = int(r.bottom);
+    const int unit = std::max(1, std::min(w / 42, h / 14));
+    auto band = [&](int y, int height, COLORREF color) {
+      RECT zone{0, y, w, y + height};
+      SetDCBrushColor(dc, color);
+      FillRect(dc, &zone, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    };
+    band(0, h, RGB(10,16,34));
+    band(h/2, 3*unit, RGB(20,46,76));
+    band(h/2, std::max(1,unit/12), RGB(72,218,228));
+    SetBkMode(dc, TRANSPARENT);
+    auto line = [&](int y, int size, COLORREF ink, const std::wstring& text) {
+      HFONT font = CreateFontW(-size,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+          OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+      auto old = font ? SelectObject(dc, font) : nullptr;
+      RECT bounds{0,y,w,y+size*2};
+      SetTextColor(dc, ink);
+      DrawTextW(dc,text.c_str(),-1,&bounds,DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+      if (old) SelectObject(dc,old);
+      if (font) DeleteObject(font);
+    };
+    line(h/2-6*unit,unit,RGB(72,218,228),L"LEGACY    /    REPLAY");
+    line(h/2-4*unit,2*unit,RGB(255,255,255),L"Save this replay?");
+    line(h/2+unit/2,unit,RGB(255,255,255),adapter_ ? L"[X]  Save        [B]  Discard"
+                                                  : L"[X]  Save        [B]  Discard      /      Keys I and K");
+    line(h/2+4*unit,unit,RGB(204,220,240),L"Closes without saving in " + std::to_wstring(seconds_) + L" s");
+    EndPaint(window_, &paint);
+  }
   WINDOWPLACEMENT before_{sizeof(WINDOWPLACEMENT)};
   PadSlots<XUSER_MAX_COUNT> slots_;
   static os::Pad keyboard() {
@@ -90,7 +132,8 @@ private:
     auto* self = (Window*)GetWindowLongPtrW(w, GWLP_USERDATA);
     switch (m) {
       case WM_CLOSE: if (self) self->closing = true; return 0;
-      case WM_SIZE: if (self) { self->width = LOWORD(b); self->height = HIWORD(b); self->resized = true; } return 0;
+      case WM_SIZE: if (self) { self->width = LOWORD(b); self->height = HIWORD(b); self->resized = true; if (self->seconds_) InvalidateRect(w, nullptr, FALSE); } return 0;
+      case WM_PAINT: if (self && self->seconds_) { self->paint_choice(); return 0; } break;
       case WM_ERASEBKGND: return 1;
       case WM_SYSKEYDOWN: if (self && a == VK_RETURN && !(b & (1 << 30))) { self->whole_screen(); return 0; } break;
       case WM_SYSCHAR: if (a == VK_RETURN) return 0; break;       // no beep for Alt+Enter

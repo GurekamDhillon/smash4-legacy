@@ -9,6 +9,25 @@ static_assert(parse(10, "") == Mode::standard);
 static_assert(parse(11, "--timing-batch") == Mode::extended);
 static_assert(parse(9, "") == Mode::invalid && parse(12, "--timing-batch") == Mode::invalid);
 static_assert(parse(11, "") == Mode::invalid && parse(11, "--timing-batch=1") == Mode::invalid);
+constexpr const char *args[] = {nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
+                                "--timing-batch","--saves","local"};
+constexpr const char *standard[] = {nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
+                                    "--saves","local"};
+constexpr bool selectionCases() {
+    if (selection(10, args).saves || selection(11, args).saves || selection(12, args).mode != Mode::invalid ||
+        selection(11, standard).mode != Mode::invalid || selection(14, args).mode != Mode::invalid ||
+        selection(12, standard).mode != Mode::standard || selection(13, args).mode != Mode::extended ||
+        std::string_view(selection(13, args).saves) != "local") return false;
+    const char *bad[13]{};
+    for (int i=10; i<13; ++i) bad[i]=args[i];
+    for (const auto *v : {"", "--saves", "--timing-batch"}) {
+        bad[12]=v;
+        if (selection(13,bad).mode != Mode::invalid) return false;
+    }
+    bad[12]="local"; bad[10]="--saves";
+    return selection(13,bad).mode == Mode::invalid;
+}
+static_assert(selectionCases());
 static_assert(count == 15);
 static_assert(validSeats(Mode::standard, 3, 8, 4, 3));
 static_assert(!validSeats(Mode::standard, 3, 3, 4, 4));
