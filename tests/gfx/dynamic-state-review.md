@@ -46,3 +46,23 @@ In the full rematch, 1,108 of 1,240 misses first crossed the budget
 when adding drawing. Profile surface handling and vertex uploads around
 13360 before trying another state cache. For the end of combat and results
 the game timer alone already exceeds the budget in these samples.
+
+## Guest range follow-up on 427e072
+
+A local trial checked for guest-only ranges after settling held streams,
+before looking for GPU-owned pieces. The reference for the range check
+was Smash4PC f145e7f (see CREDITS). This trial kept the existing ring
+copy because guest writes may follow command recording.
+
+With the same route and flags, all 2,570,960 draws ran. Headless FPS
+were 51.48 overall, 56.75 combat, 30.82 results and 48.79 rematch.
+6,797 of 12,111 frames exceeded one tick. The final frame log entries
+matched the control. Ten screen rows differed in lit fractions.
+The results did not establish a match speedup. Only the ownership tests
+remain from this experiment.
+
+The continuous run predates the GX2R shader size fallback. A separate
+diagnostic run with both changes and the movie skip at 1150 still showed
+zero lit pixels on both screens at 1130, 1140 and 1149. TV returned at
+1170. GX2R size inference requires a valid buffer address and dimensions.
+It cannot reconstruct an absent program.

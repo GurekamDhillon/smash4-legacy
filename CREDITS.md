@@ -58,7 +58,7 @@ The tracker uses IBM Plex Mono Medium (IBM Corp., reserved name Plex) and variab
 | [decaf-emu](https://github.com/decaf-emu/decaf-emu) | Where the fields of the Miiverse and background download classes are. Numbers and meaning of the graphics chip's instructions and registers, and GX2's starting state. Nothing copied |
 | [WiiUBrew](https://wiiubrew.org/wiki/Error_Codes), [NintendoClients](https://github.com/kinnay/NintendoClients/wiki/Wii-U-Error-Codes) | Meaning of the console's error codes |
 | [wut](https://github.com/devkitPro/wut) (zlib) | Layout and behavior of the console's locks and queues |
-| Smash4PC | Reference for graphics and shaders |
+| Smash4PC | Reference for graphics and shaders, including [guest ranges](https://github.com/josiahg2502-glitch/Smash4PC/blob/f145e7fc14d0be2caf712cc4080f9deb3e7ab6aa/runtime/src/gpu/vulkan/context.cpp#L411-L421) and [GX2R program sizes](https://github.com/josiahg2502-glitch/Smash4PC/blob/f145e7fc14d0be2caf712cc4080f9deb3e7ab6aa/runtime/src/gx2/shader.cpp#L152-L161) |
 | rpxrecomp, melee-hd | Ideas |
 | Legacy TE, Project M | Look, content and gameplay approach |
 | 4XM and 4Glory | [Compatibility targets](docs/ONLINE-COMPATIBILITY.md) and [comparison controls](tests/release/README.md). Profile names and evidence schemas only. Exclude third-party mod packages, source, artwork and client binaries from the release. |

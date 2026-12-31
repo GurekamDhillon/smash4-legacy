@@ -1615,6 +1615,18 @@ void chip_memory() {
   uint8_t data[64];
   for (int i = 0; i < 64; ++i) data[i] = uint8_t(100 + i);
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0x01010101);
+  check(memory.read(at, 64, copy) == ppc::span(at, 64, false), "guest-only span across pages");
+  memory.fetch = [](void*, uint32_t offset, uint32_t n, uint8_t* out) {
+    if (offset != 128 || n != 32) return false;
+    std::memset(out, 42, n);
+    return true;
+  };
+  check(memory.hold(at + 16, 32, 128) && byte(0) == 1 && memory.settled() == 0,
+        "unrelated guest read leaves stream on card");
+  const auto* mixed = memory.read(at, 64, copy);
+  check(mixed && mixed[15] == 1 && mixed[16] == 42 && mixed[47] == 42 && mixed[48] == 1 &&
+        memory.settled() == 1, "stream creates the first page during a mixed read");
+  memory.fetch = nullptr;
   for (uint32_t offset = 0; offset < 32; ++offset) {
     memory.clear();
     bool ok = memory.write(at + offset, data, 64);
