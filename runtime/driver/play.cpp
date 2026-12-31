@@ -1,10 +1,11 @@
-// The original game in a window, with controllers, keyboard and sound. Nothing of Legacy is loaded.
+// The original game in a window, with controllers, keyboard and sound. Legacy pilots require explicit opt-in.
 //
 //     play --image image.bin --game game.wua [--saves folder] [--frames N] [--fast-forward yes]
 //
 // --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
 // nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
+// --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
 // for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
@@ -26,6 +27,7 @@
 #include <vector>
 #include "play_window.h"
 #include "arguments.h"
+#include "landing_jump.h"
 #ifdef S4_PLAYER_GC
 // libusb undefines the Windows interface macro, so include it after audio.
 #include "play_gc.h"
@@ -50,6 +52,7 @@ int main(int argc, char** argv) {
   uint64_t frames = 0;
   bool free_running = false;
   os::Options options;
+  std::optional<driver::landing::Windows> jump_windows;
   bool profile_seen = false;
   const auto args = arguments(argc, argv);
   for (size_t i = 1; i < args.size(); i += 2) {
@@ -64,6 +67,10 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
+    else if (k == "--legacy-jump-window" && !jump_windows) {
+      jump_windows = driver::landing::parse(v);
+      ok = jump_windows.has_value();
+    }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--gc-pads" && !gc_file && *v) gc_file = v;
     else if (k == "--saves") options.saves = v;
@@ -74,6 +81,11 @@ int main(int argc, char** argv) {
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
 
+  if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
+                       options.probe_update_only || options.partial_archives)) {
+    std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
+    return 2;
+  }
   if (!options.valid_outfits()) { std::fputs("outfits require --profile legacy and a complete game\n", stderr); return 2; }
 #ifdef S4_PLAYER_GC
   play::CubePlayer<> cube;
@@ -100,6 +112,7 @@ int main(int argc, char** argv) {
 
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+  if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
 #ifdef S4_PLAYER_GC
   if (mapping && !cube.start(*mapping)) {
     std::fputs("Expected one available GameCube adapter with interface zero.\n",stderr);

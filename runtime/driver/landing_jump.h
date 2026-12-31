@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline US v304 pilot. Only the two independently calibrated neutral-air
+// landings are recognized. The ordinary jump path and all other actions
+// stay in the title. No reads or filtering in a stock session.
+#pragma once
+#include "driver.h"
+#include <array>
+#include <bit>
+#include <optional>
+#include <string_view>
+
+namespace driver::landing {
+using Windows = std::array<unsigned, PLAYERS>;
+
+inline std::optional<Windows> parse(std::string_view text) {
+  const auto pos = text.find(',');
+  if (pos == text.npos) return {};
+  const auto number = [](std::string_view s) -> unsigned {
+    if (s == "10") return 10;
+    return s.size() == 1 && s[0] >= '0' && s[0] <= '9' ? unsigned(s[0]-'0') : 11;
+  };
+  Windows w{number(text.substr(0, pos)), number(text.substr(pos+1))};
+  if (w[0] > 10 || w[1] > 10) return {};
+  return w;
+}
+
+struct Actor {
+  uint32_t entry{}, handle{}, kind{}, status{}, motion{}, clock{}, previous{}, offset{}, rate{};
+  bool operator==(const Actor&) const = default;
+};
+using Actors = std::array<Actor, PLAYERS>;
+
+// The two clocks must be adjacent samples from the installed motion.
+// Elapsed is zero after the contact step. A press read now is for the
+// NEXT step. Never derive an L-cancel decision from these observations.
+inline unsigned early(const Actor& a) {
+  if (a.status != 24 || a.motion != 109 || a.offset != 0) return 0;
+  const unsigned ticks = a.kind == 11 ? 14 : a.kind == 23 ? 16 : 0;
+  if (!ticks || a.rate != (a.kind == 11 ? 0x3fcb2cb3u : 0x3fcf684cu)) return 0;
+  float clock = 0, previous = 0;
+  for (unsigned age = 1; age < ticks; ++age) {
+    if (std::bit_cast<uint32_t>(clock) == a.clock &&
+        std::bit_cast<uint32_t>(previous) == a.previous)
+      return ticks-age;
+    previous = clock;
+    clock += std::bit_cast<float>(a.rate);
+  }
+  return 0;
+}
+
+struct Seat {
+  uint32_t raw{}, held{}, owner{};
+  os::PadKind device = os::PadKind::None;
+  bool operator==(const Seat&) const = default;
+};
+struct History {
+  std::array<Seat,PLAYERS> seats{};
+  bool operator==(const History&) const = default;
+
+  // Only X under the recorded default mapping. A rejected edge stays
+  // consumed until release, so holding it cannot synthesize a later press.
+  template<class Sample>
+  Pads filter(const Pads& input, Windows windows, Sample sample) {
+    const auto first = input.player[0].kind, second = input.player[1].kind;
+    const bool pro = second == os::PadKind::Pro &&
+                     (first == os::PadKind::GamePad || first == os::PadKind::Pro);
+    const bool cube = first == os::PadKind::GameCube && second == os::PadKind::GameCube;
+    Pads result = input;
+    std::optional<Actors> actors;
+    if ((pro || cube) && ((input.player[0].buttons | input.player[1].buttons) & os::PAD_X))
+      actors = sample();
+    for (unsigned i = 0; i < PLAYERS; ++i) {
+      auto& seat = seats[i];
+      const auto device = input.player[i].kind;
+      if (seat.device != device) seat = {};
+      const auto button = input.player[i].buttons & os::PAD_X;
+      if (!button || device == os::PadKind::None) { seat = {}; continue; }
+      if (!actors) {
+        // Losing the other seat or missing one sample cannot turn an
+        // already consumed press into a new edge for this controller.
+        seat.raw = button;
+        seat.device = device;
+        result.player[i].buttons &= ~seat.held;
+        continue;
+      }
+      const Actor& a = (*actors)[i];
+      if (seat.raw && seat.owner != a.handle) seat.held = 0;
+      if (!seat.raw && windows[i] < 10 && early(a) > windows[i]) seat.held = button;
+      seat.device = device;
+      seat.raw = button;
+      seat.owner = a.handle;
+      result.player[i].buttons &= ~seat.held;
+    }
+    return result;
+  }
+};
+
+// Called once after boot before taking any snapshots. Fail closed on
+// incompatible profiles, partial installs or a configuration change.
+bool enable(Windows);
+History history();
+// Practice can adjust one seat between simulation steps while X is up.
+// The new value takes effect at the next step and rewinds with the world.
+bool adjust(unsigned seat, unsigned ticks);
+std::optional<Windows> configured();
+}  // namespace driver::landing

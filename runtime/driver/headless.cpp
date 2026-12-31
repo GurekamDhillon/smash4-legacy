@@ -5,6 +5,7 @@
 //              [--sample-only] [--draw-from-to 2673-3190,13250-13850 [--warm-up 60]]
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
+// --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --new-test-saves: exclusively create a fresh test profile and store on successful completion.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
@@ -34,6 +35,7 @@
 #include <cstring>
 #include <memory>
 #include "arguments.h"
+#include "landing_jump.h"
 #ifndef S4_REVISION
 #define S4_REVISION "unknown"
 #endif
@@ -75,6 +77,7 @@ int main(int argc, char** argv) {
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   driver::DrawWindows windows;
   os::Options options;
+  std::optional<driver::landing::Windows> jump_windows;
   bool profile_seen = false, new_saves = false;
   bool inspect_draws = false, sample_only = false, clear_signed_scene = false, probe_pictures = false;
   std::string draw_with, picture_frames;
@@ -100,6 +103,10 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
+    else if (k == "--legacy-jump-window" && !jump_windows) {
+      jump_windows = driver::landing::parse(v);
+      ok = jump_windows.has_value();
+    }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--probe-base-files") options.partial_archives = v;
     else if (k == "--saves" || k == "--new-test-saves") {
@@ -120,6 +127,11 @@ int main(int argc, char** argv) {
   }
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
+  if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
+                       options.probe_update_only || options.partial_archives)) {
+    std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
+    return 2;
+  }
   if (!options.valid_outfits()) { std::fputs("outfits require --profile legacy and a complete game\n", stderr); return 2; }
   if (!picture_frames.empty() && draw_with.empty()) { std::fputs("--pictures needs --draw\n", stderr); return 2; }
   if (sample_only && picture_frames.empty()) { std::fputs("--sample-only needs --pictures\n", stderr); return 2; }
@@ -161,6 +173,7 @@ int main(int argc, char** argv) {
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+  if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
   hash_commands = gfx::sink;
   if (!draw_with.empty()) {
     pictures = std::make_unique<driver::Pictures>();
@@ -171,6 +184,7 @@ int main(int argc, char** argv) {
   }
   if (inspect_draws) draw_probe = std::make_unique<gfx::DrawProbe>();
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
+  if (jump_windows) std::fprintf(log, "diagnostic Legacy landing jump windows %u %u\n", (*jump_windows)[0], (*jump_windows)[1]);
   if (options.legacy_outfits) std::fputs("diagnostic Legacy outfit overlay\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
@@ -239,6 +253,7 @@ int main(int argc, char** argv) {
     if (f >= from) std::fprintf(log, "%llu %u %016llX %016llX %016llX %016llX\n", (unsigned long long)f, driver::pictures(), (unsigned long long)last.memory, (unsigned long long)last.threads, (unsigned long long)last.drawn, (unsigned long long)last.heard);
     if (f % 600 == 0 || options.probe_update_only || (sample_only && drawing)) std::fflush(log);
     if (checking) {
+      const auto before_replay = driver::landing::history();
       if (!driver::restore(driver::frame() - replay_depth)) { std::fputs("a capture is missing\n", stderr); return 1; }
       // At endpoint F the next restore starts at F + every - replay_depth,
       // at or beyond F. The forward loop captures that boundary, so no
@@ -247,7 +262,8 @@ int main(int argc, char** argv) {
         if (driver::step(script.at(driver::frame())) != driver::Step::Done) break;
       }
       ++restores;
-      if (driver::frame() != f + 1 || !(driver::hashes() == last)) { if (++different <= 3) std::fprintf(stderr, "frame %llu differs after going back 7\n", (unsigned long long)f); }
+      if (driver::frame() != f + 1 || !(driver::hashes() == last) || driver::landing::history() != before_replay ||
+          driver::landing::configured() != jump_windows) { if (++different <= 3) std::fprintf(stderr, "frame %llu differs after going back 7\n", (unsigned long long)f); }
     }
   }
   if (every) std::fprintf(log, "restores %llu different %llu\n", (unsigned long long)restores, (unsigned long long)different);

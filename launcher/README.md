@@ -4,14 +4,30 @@ Open `Smash4Legacy.pyw` at the repository root with Python 3.12 and Tk, or run `
 
 **Legacy** is selected on each normal start. It targets Melee-style movement, defense and landing recovery with the Legacy TE presentation. **Vanilla** selects regular Wii U gameplay with rollback. Its network path sends the stock pad state through without Legacy action, timing, assist, or hitlag callbacks. Both modes agree on the profile before frame one. There is no fallback between them.
 
-The launcher is a development build. It can test native boot, run a local rollback trial, check a peer connection, and synchronize scripted input with a peer. Use **Play offline** to start the local Vulkan player with the selected game and profile. The local preview uses stock match rules. Legacy can additionally stage an outfit pack. The Legacy movement, menus and peer simulation are separate from this preview.
+The launcher is a development build. It can test native boot, run a local rollback trial, check a peer connection, and synchronize scripted input with a peer. Use **Play offline** to start the local Vulkan player with the selected game and profile. Both profiles start with stock rules. Legacy can stage an outfit pack and opt into the two-player jump buffer test below. Other Legacy movement, menus and online play are still in development.
 
 Build the Windows `play` target in `private/full/build/game` with the same generated image as `private/full/generated/image.bin`. The launcher prefers `play-card.exe` when available, then `play.exe`. An independently staged player in `private/full/optimized` is a fallback only. Its `pair.json` must hold the SHA-256 digests of the executable and generated image in the `player` and `image` fields. Pick a game location and switch profiles before pressing Play. Each run writes a separate log. Runs with the same profile reuse a local pipeline cache. Close the player to finish the run and save.
 
 ~~~text
 python -m launcher.client --play-local "<title>" --profile legacy
 python -m launcher.client --play-local "<title>" --profile vanilla
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10
 ~~~
+
+**Test X after neutral air** is an offline Legacy option. Choose a number
+from 0 to 10 for each player, then press **Play offline**. Zero rejects
+early X presses during the calibrated landing. Ten keeps the original
+jump window. The numbers count simulation ticks before the first observed
+jump opportunity. The switch starts off and clears when switching profiles.
+It is never used in the peer tests.
+
+Use the US v304 installation, two local players in seat order and the
+default X mapping. The pilot covers Luigi and Meta Knight after neutral
+air. Keep custom controls off for this test. It does not change landing
+lag. A held press that was rejected stays consumed until release. Other
+aerials and unrecognized motion clocks keep the stock path. The replay
+used GamePad and Pro inputs. Two Pro or two GameCube devices need a
+physical check. See [the test procedure](../docs/evidence/input-buffer.md).
 
 For an optional [two-port adapter](../tests/devices/README.md), add `--gc-pads private/ports.txt` on a USB-enabled build. Both adapter and outfit selection use the command line. Add `--legacy-outfits <folder>` only for a single offline Legacy session. The launcher removes its temporary pack after the player exits. The standalone diagnostic `tools/play.py` keeps its own save locations outside the launcher profiles.
 

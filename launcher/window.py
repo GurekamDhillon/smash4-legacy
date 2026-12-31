@@ -16,7 +16,7 @@ COPY = {
 }
 
 
-def run_action(obj, task, path, args, poll_pads):
+def run_action(obj, task, path, args, poll_pads, jump_windows=None):
     """Use the captured fields for this action. Only Save persists them."""
     if task == "save":
         obj.configure(path, args[0])
@@ -26,7 +26,8 @@ def run_action(obj, task, path, args, poll_pads):
     if task == "session":
         return obj.session(*args, synthetic_pads=poll_pads)
     if task == "local":
-        return obj.play_local(Path(path)) if path else "Select a WUA or title folder first."
+        pilot = {"jump_windows": jump_windows} if jump_windows is not None else {}
+        return obj.play_local(Path(path), **pilot) if path else "Select a WUA or title folder first."
     if task == "boot":
         return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
     if task == "rollback":
@@ -40,8 +41,8 @@ def open_launcher(initial):
     root = tk.Tk()
     root.title("Smash 4 Legacy   /   Launcher")
     root.configure(bg=BG)
-    root.geometry("830x690")
-    root.minsize(760, 660)
+    root.geometry("830x728")
+    root.minsize(760, 698)
     root.option_add("*Font", "{Segoe UI} 10")
     mode = tk.StringVar(value=initial.mode)
     game = tk.StringVar()
@@ -49,6 +50,8 @@ def open_launcher(initial):
     peer = tk.StringVar()
     slot = tk.IntVar(value=0)
     synthetic = tk.BooleanVar(value=False)
+    pilot = tk.BooleanVar(value=False)
+    jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
     invite = tk.StringVar()
     status = tk.StringVar()
     events = SimpleQueue()
@@ -87,6 +90,11 @@ def open_launcher(initial):
             btn.config(bg=(MINT if name == "legacy" else SKY) if name == which else BOX,
                        fg=BG if name == which else WHITE, text=("✓   " if name == which else "") + NAME[name])
         caption.config(text=COPY[which])
+        pilot.set(False)
+        if which == "legacy":
+            options.pack(fill="x", before=card)
+        else:
+            options.pack_forget()
         for val in (peer, invite):
             val.set("")
         slot.set(0)
@@ -121,9 +129,11 @@ def open_launcher(initial):
         obj, path = selected(), game.get().strip()
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
+        windows = (",".join(v.get() for v in jump)
+                   if task == "local" and obj.mode == "legacy" and pilot.get() else None)
         def worker():
             try:
-                answer = run_action(obj, task, path, args, poll_pads)
+                answer = run_action(obj, task, path, args, poll_pads, windows)
             except Exception as exc:
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
@@ -134,7 +144,8 @@ def open_launcher(initial):
         running = True
         status.set(NAME[obj.mode] + "    /    " + {"connect": "Waiting for the other player…", "boot": "Checking native startup…",
                                                  "session": "Synchronizing synthetic inputs and testing a rematch…",
-                                                 "local": "Local preview · stock rules, offline only",
+                                                 "local": (f"Offline landing pilot · P1,P2 = {windows}" if windows
+                                                           else "Local preview · stock rules, offline only"),
                                                  "save": "Saving…", "rollback": "Testing two local peers…"}[task])
         Thread(target=worker, daemon=False).start()
         root.after(180, finish)
@@ -179,6 +190,18 @@ def open_launcher(initial):
     button(line, "WUA", lambda: browse(False)).pack(side="left", padx=6)
     button(line, "Save", lambda: start("save")).pack(side="left")
     button(line, "Play offline", lambda: start("local"), bg=MINT, fg=BG).pack(side="left", padx=(8, 0))
+    options = tk.Frame(content, bg=BG)
+    toggle = tk.Checkbutton(options, text="Test X after neutral air", variable=pilot,
+                            bg=BG, fg=MINT, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
+    toggle.pack(side="left")
+    actions.append(toggle)
+    for i, value in enumerate(jump, 1):
+        label(options, f"P{i}", WHITE, 10, True).pack(side="left", padx=(12, 3))
+        control = tk.Spinbox(options, from_=0, to=10, textvariable=value, width=3,
+                             bg=BOX, fg=WHITE, buttonbackground=SKY, insertbackground=WHITE)
+        control.pack(side="left")
+        actions.append(control)
+    label(options, "Early ticks · Luigi and Meta Knight", MUTED, 9).pack(side="left", padx=10)
     card = row(content, BAR, pady=9)
     panel = tk.Frame(card, bg=BAR)
     panel.pack(fill="x", padx=15, pady=11)
@@ -209,7 +232,7 @@ def open_launcher(initial):
                           activebackground=BAR, activeforeground=MINT, selectcolor=BG)
     poll.pack(side="right", padx=8)
     actions.append(poll)
-    label(content, "Offline preview uses stock rules and separate saves. Peer tests simulate inputs.", SUN, 10, True,
+    label(content, "Offline profiles have separate saves. Peer tests simulate inputs.", SUN, 10, True,
           anchor="w").pack(fill="x", pady=(4, 2))
     label(content, "", MINT, 10, textvariable=status, wraplength=686, justify="left", anchor="w").pack(fill="x")
     root.protocol("WM_DELETE_WINDOW", close)

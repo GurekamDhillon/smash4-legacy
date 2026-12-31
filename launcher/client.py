@@ -23,6 +23,10 @@ PRIVATE = ROOT / "private/launcher"
 NATIVE = ROOT / "private/full"
 
 
+def valid_jump_windows(value):
+    return isinstance(value, str) and re.fullmatch(r"(?:[0-9]|10),(?:[0-9]|10)", value) is not None
+
+
 class Unavailable(Exception):
     """Describe what the player needs to finish setting up."""
 
@@ -283,8 +287,10 @@ class Profile:
         elif Path(game).suffix.lower() != ".wua":
             raise Unavailable("Choose an extracted title folder or WUA.")
 
-    def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None):
-        """Offline Vulkan preview. A profile selects saves and optional content only."""
+    def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, jump_windows=None):
+        """Offline Vulkan preview. The landing jump pilot requires an explicit opt-in."""
+        if jump_windows is not None and (self.mode != "legacy" or not valid_jump_windows(jump_windows)):
+            raise Unavailable("Legacy landing jump windows need two values from 0 to 10, such as 0,10.")
         if outfits is not None and self.mode != "legacy":
             raise Unavailable("Vanilla cannot load Legacy outfits.")
         self.check_title(game)
@@ -326,6 +332,8 @@ class Profile:
         log = report / "play.txt"
         command = [target.resolve(), "--profile", self.mode, "--image", image.resolve(),
                    "--game", Path(game).resolve(), "--saves", child(self.directory, "saves").resolve()]
+        if jump_windows is not None:
+            command.extend(["--legacy-jump-window", jump_windows])
         if gc_pads is not None:
             command.extend(["--gc-pads", Path(gc_pads).resolve()])
         with tempfile.TemporaryDirectory(dir=report, prefix="session-") as tmp:
@@ -406,6 +414,8 @@ def main():
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
     actions.add_argument("--play-local", type=Path, metavar="GAME", help="offline window, stock rules with separate profile saves")
+    parser.add_argument("--legacy-jump-window", action="append", metavar="P1,P2",
+                        help="offline Legacy pilot for X after neutral-air landing, 0 to 10 ticks per player")
     parser.add_argument("--gc-pads", type=Path, metavar="FILE", help="two calibrated ports for --play-local")
     actions.add_argument("--4glory-check", dest="glory_check", type=Path, metavar="DIR",
                          help="check local extracted files against 4Glory setup for Vanilla only")
@@ -422,6 +432,10 @@ def main():
     if args.profile and len(args.profile) != 1:
         parser.error("Choose only one profile")
     args.profile = args.profile[0] if args.profile else "legacy"
+    if args.legacy_jump_window is not None and (
+            args.profile != "legacy" or args.play_local is None or len(args.legacy_jump_window) != 1
+            or not valid_jump_windows(args.legacy_jump_window[0])):
+        parser.error("--legacy-jump-window requires Legacy --play-local and a pair such as 0,10")
     if args.gc_pads is not None and args.play_local is None:
         parser.error("--gc-pads requires --play-local")
     if args.legacy_outfits is not None and (not (args.boot_check or args.play_local) or args.profile != "legacy"):
@@ -441,7 +455,8 @@ def main():
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))
     elif args.play_local:
-        print(client.play_local(args.play_local, outfits=args.legacy_outfits, gc_pads=args.gc_pads))
+        pilot = {"jump_windows": args.legacy_jump_window[0]} if args.legacy_jump_window else {}
+        print(client.play_local(args.play_local, outfits=args.legacy_outfits, gc_pads=args.gc_pads, **pilot))
     elif args.boot_check:
         print(client.boot(args.boot_check, outfits=args.legacy_outfits))
     elif args.connect is not None or args.session is not None:
