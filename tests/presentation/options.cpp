@@ -150,6 +150,40 @@ void resets() {
         CHECK(s.press(me, PAD_Y) == only(me, Event::Preview) && s.standard(me) && s.press(me, PAD_Y) == nothing);
     }
 }
+void deliberate_discard() {
+    for (int me : {0, 1}) {
+        Screen s;
+        s.set(me, "buffer", 4);
+        CHECK(s.menu.save() && s.files.writes == 1);
+        s.set(me, "buffer", 6);
+        auto& pad = s.held.player[me];
+        const auto kind = pad.kind;
+        pad = {};
+        CHECK(s.frame() == nothing);
+        pad = {kind, PAD_ZR | PAD_A};
+        CHECK(s.frame() == nothing && s.frame() == nothing && s.menu.value(me, "buffer") == 6);
+        pad.buttons = PAD_ZR;
+        CHECK(s.frame() == nothing);
+        pad.buttons |= PAD_A;
+        CHECK(s.frame() == only(me, Event::Preview) && s.menu.value(me, "buffer") == 4);
+        CHECK(s.menu.save() && s.files.writes == 1);
+    }
+}
+void discard_after_failure() {
+    Screen s;
+    s.set(0, "a", 1);
+    s.set(0, "buffer", 4);
+    s.files.broken = true;
+    CHECK(s.press(0, PAD_B) == only(0, Event::Back) && s.menu.save_failed());
+    CHECK(s.press(0, PAD_ZR | PAD_A) == only(0, Event::Preview));
+    CHECK(s.menu.save_failed() && s.menu.value(0, "a") == 1 && s.menu.value(0, "buffer") == 0);
+    s.go(0, "a");
+    CHECK(s.press(0, PAD_ZR | PAD_A) == only(0, Event::Preview));
+    CHECK(!s.menu.save_failed() && s.menu.value(0, "a") == 0);
+    s.set(0, "buffer", 2);
+    CHECK(!s.menu.save_failed() && s.files.writes == 1);
+    CHECK(s.press(0, PAD_B) == only(0, Event::Back) && s.menu.save_failed() && s.files.writes == 2);
+}
 void simultaneous_rules() {
     // Both players act on what was drawn before this frame, even though
     // their requests are applied in port order. A toggle is not two edits.
@@ -308,6 +342,8 @@ void vanilla_bypass() {
 int main() {
     return run_cases("option", {{"navigation", navigation}, {"scrolling", scrolling}, {"item and page resets", resets},
         {"held controls on reconnect and controller replacement", held_on_reconnect},
+        {"deliberate page discard after reconnect", deliberate_discard},
+        {"discard clears a failed save before a new edit", discard_after_failure},
         {"simultaneous edits to shared rules", simultaneous_rules},
         {"isolation after restart", isolation_after_restart}, {"damaged and failing files", damaged_and_failing_files},
         {"remapping and rumble", remapping}, {"landing and buffer", landing_and_buffer}, {"Vanilla bypass", vanilla_bypass}});

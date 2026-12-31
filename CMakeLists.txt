@@ -139,6 +139,22 @@ if(S4_GENERATED)
   add_executable(headless "${rt}/driver/headless.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
   # Not part of the usual build: tools/play.py asks for it
   add_executable(play EXCLUDE_FROM_ALL "${rt}/driver/play.cpp" "${fiber}" $<TARGET_OBJECTS:engine> $<TARGET_OBJECTS:game_code>)
+  # Optional Windows player backend. No USB dependency in the engine, network tools or default build.
+  set(S4_PLAYER_LIBUSB "" CACHE PATH "Local libusb source root containing libusb/ and msvc/ for the Windows player")
+  if(S4_PLAYER_LIBUSB)
+    if(NOT WIN32 OR NOT EXISTS "${S4_PLAYER_LIBUSB}/msvc/config.h")
+      message(FATAL_ERROR "S4_PLAYER_LIBUSB needs the Windows libusb source tree")
+    endif()
+    set(usb "${S4_PLAYER_LIBUSB}/libusb")
+    add_library(player_usb STATIC EXCLUDE_FROM_ALL
+      "${usb}/core.c" "${usb}/descriptor.c" "${usb}/hotplug.c" "${usb}/io.c" "${usb}/strerror.c" "${usb}/sync.c"
+      "${usb}/os/events_windows.c" "${usb}/os/threads_windows.c" "${usb}/os/windows_common.c"
+      "${usb}/os/windows_usbdk.c" "${usb}/os/windows_winusb.c")
+    target_include_directories(player_usb PUBLIC "${usb}" PRIVATE "${S4_PLAYER_LIBUSB}/msvc")
+    target_compile_definitions(player_usb PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(play PRIVATE S4_PLAYER_GC)
+    target_link_libraries(play PRIVATE player_usb advapi32 ole32 setupapi)
+  endif()
   set(programs headless play)
   # Tests that use runtime/driver/driver.h: every tests/rollback/*.cpp is a program of its own
   file(GLOB rollback CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/rollback/*.cpp")

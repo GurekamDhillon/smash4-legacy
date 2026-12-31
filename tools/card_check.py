@@ -298,6 +298,14 @@ def configuration(folder):
             if found[1] in values:
                 sys.exit(f"Duplicate CMake setting {found[1]}")
             values[found[1]] = found[2]
+    # Propagate the opt-in controller dependency to --fast without
+    # requiring it in earlier or default caches.
+    usb = [s.partition("=")[2] for s in lines if s.startswith("S4_PLAYER_LIBUSB:PATH=")]
+    if len(usb) > 1:
+        sys.exit("Duplicate S4_PLAYER_LIBUSB")
+    if usb and usb[0]:
+        keys.add("S4_PLAYER_LIBUSB")
+        values["S4_PLAYER_LIBUSB"] = usb[0]
     # Caches created before the local heap experiment lack this option.
     # Never reuse an opted-in build or carry the experiment into --fast.
     if values.setdefault("S4_LOCAL_HEAP_TAIL", "OFF") != "OFF":
@@ -337,21 +345,31 @@ def optimized(folder, fast):
     return new
 
 
+def scheduler_copy():
+    """Resolve quoted headers at the original source before relocating the scheduler."""
+    folder = ROOT / "runtime/sched"
+    source = (folder / "scheduler.cpp").read_text(encoding="utf8")
+
+    def local(match):
+        header = (folder / match[2]).resolve()
+        if not header.is_relative_to(ROOT / "runtime") or not header.is_file():
+            sys.exit(f"Cannot relocate scheduler header {match[2]}")
+        return f'{match[1]}"{header.as_posix()}"'
+
+    source = re.sub(r'(?m)^([ \t]*#[ \t]*include[ \t]*)"([^"\r\n]+)"', local, source)
+    source, found = re.subn(r"\bHOST_STACK\b", "(4u * 1024 * 1024)", source)
+    if found < 4:
+        sys.exit("scheduler.cpp changed: this tool needs a look")
+    return source
+
+
 def build(folder, out, jobs=2, target="headless"):
     """Links headless-card next to headless (or play-card next to play), with its own scheduler. Returns the program."""
     expected = configuration(folder)
     subprocess.run(["cmake", str(folder)], check=True, stdout=subprocess.DEVNULL, creationflags=QUIET)
     if configuration(folder) != expected:
         sys.exit("CMake settings changed during configuration")
-    source = (ROOT / "runtime/sched/scheduler.cpp").read_text(encoding="utf8")
-    for near in ('"scheduler.h"', '"../platform/pages.h"'):
-        if source.count(near) != 1:
-            sys.exit("scheduler.cpp changed: this tool needs a look")
-    source = source.replace('"scheduler.h"', f'"{(ROOT / "runtime/sched/scheduler.h").as_posix()}"')
-    source = source.replace('"../platform/pages.h"', f'"{(ROOT / "runtime/platform/pages.h").as_posix()}"')
-    source, found = re.subn(r"\bHOST_STACK\b", "(4u * 1024 * 1024)", source)
-    if found < 4:
-        sys.exit("scheduler.cpp changed: this tool needs a look")
+    source = scheduler_copy()
     out.mkdir(parents=True, exist_ok=True)
     copy = out / "scheduler.cpp"
     if not copy.is_file() or copy.read_text(encoding="utf8") != source:

@@ -3,6 +3,9 @@
 //   tests/oracle/paired_stores.cpp runtime/ppc/ppc_runtime.cpp -o paired_stores
 // Check both the guest bytes and the pages a subsequent checkpoint sees.
 #include "ppc.h"
+#ifdef S4_LOCAL_PSQ_ZERO
+#include "local_psq_zero.h"
+#endif
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -44,8 +47,15 @@ int main() {
       // Preserve pre-existing dirty neighbors and set all touched pages.
       g_dirty[0] = g_dirty[3] = 1;
       g_dirty[1] = g_dirty[2] = mark;
+#ifdef S4_LOCAL_PSQ_ZERO
+      // Use the generated-unit dispatcher with W=I=0. The reference above
+      // stays independent of the helper shared with the generic fast path.
+      c.gqr[0] = 0x00003f00;
+      psq_store(c, memory.data(), ea, reg, 0, 0);
+#else
       c.gqr[ea % 8] = 0x00003f00; // ignored scale, unquantized lanes
       psq_store(c, memory.data(), ea, reg, 0, ea % 8);
+#endif
       if (std::memcmp(window, expected.data(), expected.size()) ||
           c.f[reg].u0 != bits0 || c.f[reg].u1 != bits1 ||
           g_dirty[0] != 1 || g_dirty[3] != 1 ||

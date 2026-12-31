@@ -41,12 +41,17 @@ struct OptionView {
 class OptionsMenu {
     using Values = std::array<uint8_t, OPTIONS>;
     static constexpr int SHARED = PORTS;                       // the rules are a set of their own, after the players'
-    struct Set { std::string name; Values values{}; bool changed = false; };
+    struct Set {
+        std::string name;
+        Values values{}, saved = values;
+        bool failed = false;
+        bool changed() const { return values != saved; }
+    };
     struct Cursor { int row = 0, age = 0; uint32_t held = 0; };
     OptionStore* store = nullptr;                              // null unless a Legacy session is open
     std::array<Set, PORTS + 1> sets{};
     std::array<Cursor, PORTS> cursors{};
-    std::map<std::string, Values> pending; // unsaved settings of players who left
+    std::map<std::string, Set> pending; // edits and their saved baseline follow the tag
 
     static bool valid_names(const std::array<std::string, PORTS>& names) {
         for (int i = 0; i < PORTS; ++i) {
@@ -87,7 +92,8 @@ class OptionsMenu {
         auto& set = owner(port, row);
         if (set.values[row] == value) return false;
         set.values[row] = uint8_t(value);
-        return set.changed = true;
+        if (!set.changed()) set.failed = false;
+        return true;
     }
     // A held direction repeats after a moment, faster with Z. Switches with two values do not flicker.
     uint32_t presses(int port, const MenuInput& input) {
@@ -99,6 +105,9 @@ class OptionsMenu {
             // Only a fresh directional edit on this screen can start repeats.
             // A reconnect or a controller swap may arrive with the stick held.
             c.held = pressed == held ? held : 0;
+            // Require a fresh A with just Z held. Ignore held chords on reconnect.
+            if (pressed == MENU_CONFIRM && input.held[port] == (MENU_FAST | MENU_CONFIRM))
+                return MENU_FAST | MENU_CONFIRM;
             return pressed;
         }
         if ((held & (MENU_LEFT | MENU_RIGHT)) && options[c.row].count == 2) return 0;
@@ -123,9 +132,12 @@ class OptionsMenu {
         case MENU_LEFT: return put(port, row, (value + at.count - 1) % at.count) ? Event::Preview : Event::None;
         case MENU_RIGHT: return put(port, row, (value + 1) % at.count) ? Event::Preview : Event::None;
         case MENU_NEXT: return put(port, row, at.standard) ? Event::Preview : Event::None;
+        case MENU_FAST | MENU_CONFIRM:
         case MENU_PREVIOUS: {
+            const auto& saved = owner(port, row).saved;
             bool any = false;
-            for (int i = 0; i < OPTIONS; ++i) if (options[i].page == at.page) any |= put(port, i, options[i].standard);
+            for (int i = 0; i < OPTIONS; ++i) if (options[i].page == at.page)
+                any |= put(port, i, pressed == MENU_PREVIOUS ? options[i].standard : saved[i]);
             return any ? Event::Preview : Event::None;
         }
         case MENU_CANCEL: return Event::Back;
@@ -134,7 +146,7 @@ class OptionsMenu {
     }
 
 public:
-    OptionsMenu() { for (auto& set : sets) set.values = standard(); }
+    OptionsMenu() { for (auto& set : sets) set.values = set.saved = standard(); }
 
     // One name per player, such as a tag, so settings follow the player and not the port. An empty name is
     // a guest, who starts from the standard settings and saves nothing. "rules" holds the shared page.
@@ -147,7 +159,7 @@ public:
             for (int i = 0; i <= SHARED; ++i) {
                 auto& set = next.sets[i];
                 set.name = i == SHARED ? SHARED_RULES_NAME : names[i];
-                if (!set.name.empty()) set.values = read(i, source.load(set.name));
+                if (!set.name.empty()) set.values = set.saved = read(i, source.load(set.name));
             }
         }
         *this = std::move(next);
@@ -163,16 +175,16 @@ public:
             const auto& name = names[i];
             const auto& old = sets[i];
             if (old.name == name) continue;
-            if (old.changed && !old.name.empty() && std::find(names.begin(), names.end(), old.name) == names.end())
-                pending[old.name] = old.values;
+            if (old.changed() && !old.name.empty() && std::find(names.begin(), names.end(), old.name) == names.end())
+                pending[old.name] = old;
             cursors[i] = {};
             next[i] = {name, standard()};
             if (name.empty()) continue;
             const auto active = std::find_if(sets.begin(), sets.begin() + PORTS,
                 [&](const Set& s) { return s.name == name; });
             if (active != sets.begin() + PORTS) next[i] = *active;
-            else if (auto saved = pending.extract(name)) next[i] = {name, saved.mapped(), true};
-            else next[i].values = read(i, store->load(name));
+            else if (auto saved = pending.extract(name)) next[i] = std::move(saved.mapped());
+            else next[i].values = next[i].saved = read(i, store->load(name));
         }
         sets = std::move(next);
         return true;
@@ -192,19 +204,25 @@ public:
         }
         return out;
     }
+    bool save_failed() const {
+        for (const auto& set : sets) if (set.failed && set.changed()) return true;
+        for (const auto& entry : pending) if (entry.second.failed) return true;
+        return false;
+    }
     // False if the storage failed. The settings still apply, and the next call tries again.
     bool save() {
-        bool all = true;
-        for (int i = 0; store && i <= SHARED; ++i) {
-            auto& set = sets[i];
-            if (set.changed && (set.name.empty() || store->save(set.name, write(i, set.values)))) set.changed = false;
-            all &= !set.changed;
-        }
+        if (!store) return true;
+        const auto persist = [&](int i, Set& set) {
+            set.failed = set.changed() && !set.name.empty() && !store->save(set.name, write(i, set.values));
+            if (!set.failed) set.saved = set.values;
+            return !set.failed;
+        };
+        for (int i = 0; i <= SHARED; ++i) persist(i, sets[i]);
         for (auto it = pending.begin(); it != pending.end();) {
-            if (store->save(it->first, write(0, it->second))) it = pending.erase(it);
+            if (persist(0, it->second)) it = pending.erase(it);
             else ++it;
         }
-        return all && pending.empty();
+        return !save_failed();
     }
     OptionView view(int port) const {
         if (!store || port < 0 || port >= PORTS) return {};

@@ -53,6 +53,7 @@ int main(int count, char** words) {
     }
     if (!menus.open({fighters, content, options, content}, setup)) return std::fputs("The outfit list cannot be used.\n", stderr), 1;
     const std::pair<const char*, uint32_t> buttons[] = {{".", 0}, {"a", os::PAD_A}, {"b", os::PAD_B}, {"x", os::PAD_X}, {"y", os::PAD_Y},
+        {"zr+a", os::PAD_ZR | os::PAD_A},  // GameCube Z and Pro ZR share one raw bit
         {"l", os::PAD_L}, {"r", os::PAD_R}, {"left", os::PAD_LEFT}, {"right", os::PAD_RIGHT}, {"up", os::PAD_UP}, {"down", os::PAD_DOWN}, {"plus", os::PAD_PLUS}};
     Practice practice;
     MenuPads controls;

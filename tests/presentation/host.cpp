@@ -244,6 +244,35 @@ void storage_that_fails() {
     }
 }
 
+void discard_page() {
+    Folder f;
+    {
+        Run run(f);
+        for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) run.tap(key, 0);
+        run.tap(PAD_R, PAD_R);
+        run.tap(PAD_RIGHT, PAD_DOWN);
+        run.tap(0, PAD_RIGHT);
+        run.tap(PAD_B, 0);
+        const auto saved = run.options.load("a/b");
+        CHECK(!saved.empty());
+        // Fail only the first player's save. The second player's baseline must advance.
+        CHECK(fs::create_directories(run.options.folder / (files::safe("a/b") + ".new")));
+        run.tap(PAD_A, 0);
+        run.tap(PAD_LEFT, PAD_RIGHT);
+        run.tap(PAD_B, 0);
+        CHECK(run.menus.options().save_failed() && run.options.load("a/b") == saved);
+        run.tap(PAD_A, 0);
+        run.tap(0, PAD_RIGHT);
+        run.tap(PAD_ZR | PAD_A, PAD_ZR | PAD_A);
+        CHECK(!run.menus.options().save_failed());
+        run.tap(0, PAD_B);
+        CHECK(!run.menus.options().save_failed() && run.options.load("a/b") == saved);
+    }
+    Run reload(f);
+    CHECK(reload.menus.options().value(0, "manual_landing") == 1);
+    CHECK(reload.menus.options().value(1, "buffer") == 2);
+}
+
 void save_again() {
     // Two tags wait for the disk. Until then they hold for the session, and afterwards nothing older is lost.
     Folder f;
@@ -367,6 +396,6 @@ int main(int argc, char** argv) {
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
         {"mirror tag swap through restart, reconnect and rematch", mirror_tag_swap},
         {"damaged and missing files", damaged_and_missing}, {"names to show", names_to_show}, {"storage that fails", storage_that_fails},
-        {"save again", save_again},
+        {"save again", save_again}, {"discard after partial save", discard_page},
         {"both players on the screen", both_players_on_screen}, {"grid", grid}});
 }

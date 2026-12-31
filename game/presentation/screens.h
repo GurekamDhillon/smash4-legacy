@@ -79,6 +79,7 @@ inline void option_page(Page& p, const Preview& v) {
     p.base("Options", v.tag_shortcuts ?
         "Left/right: edit   X: reset   Y: reset page   L/R: page   Start: tag   B: save" :
         "Left, right: change   X: reset   Y: reset page   L, R: page   B: save");
+    p.text("Hold Z or ZR and press A to discard page edits", 330, 779, 790, 26);
     static constexpr const char* names[] = {"Controls", "Assist", "Rules for both"};
     for (int i = 0; i < PORTS; ++i) {
         const float x = i ? 744 : 112;
@@ -217,6 +218,9 @@ inline std::vector<Sprite> other_screen(const Preview& v, const ScreenInfo& info
     case Place::Results: screens::results(p, v, info); break;
     default: break;
     }
+    if (v.options_save_failed && (v.place == Place::Main || v.place == Place::Options))
+        p.text(v.place == Place::Main ? "Options not saved. Reopen Options to retry." :
+                                        "Options not saved. Press B to retry.", 820, 60, 600, 34);
     return std::move(p.out);
 }
 } // namespace presentation

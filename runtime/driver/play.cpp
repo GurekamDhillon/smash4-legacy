@@ -5,6 +5,7 @@
 // --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
 // nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
+// --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
 // for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
 //
@@ -25,6 +26,12 @@
 #include <vector>
 #include "play_window.h"
 #include "arguments.h"
+#ifdef S4_PLAYER_GC
+// libusb undefines the Windows interface macro, so include it after audio.
+#include "play_gc.h"
+#include <filesystem>
+#include <fstream>
+#endif
 
 static void messages(const char* s, size_t n) { std::fwrite(s, 1, n, stderr); }
 static std::unique_ptr<gfx::DrawBridge> bridge;
@@ -39,6 +46,7 @@ static void listen(sound::Device d, const int16_t* pairs) { speakers->take(d, pa
 
 int main(int argc, char** argv) {
   const char* image = nullptr;
+  const char* gc_file = nullptr;
   uint64_t frames = 0;
   bool free_running = false;
   os::Options options;
@@ -57,6 +65,7 @@ int main(int argc, char** argv) {
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
+    else if (k == "--gc-pads" && !gc_file && *v) gc_file = v;
     else if (k == "--saves") options.saves = v;
     else if (k == "--fast-forward") free_running = !std::strcmp(v, "yes");
     else if (k == "--frames") { const auto r = std::from_chars(v, v + std::strlen(v), frames); ok = r.ec == std::errc{} && !*r.ptr; }
@@ -66,6 +75,21 @@ int main(int argc, char** argv) {
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
 
   if (!options.valid_outfits()) { std::fputs("outfits require --profile legacy and a complete game\n", stderr); return 2; }
+#ifdef S4_PLAYER_GC
+  play::CubePlayer<> cube;
+  std::optional<play::CubeConfig> mapping;
+  if (gc_file) {
+    auto file = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(gc_file)));
+    std::error_code error;
+    if (std::filesystem::is_regular_file(file,error) && std::filesystem::file_size(file,error) <= 1024 && !error) {
+      std::ifstream input(file);
+      if (input) mapping = play::cube_config(input);
+    }
+    if (!mapping) { std::fputs("Invalid GameCube port calibration file. See tests/devices/README.md.\n",stderr); return 2; }
+  }
+#else
+  if (gc_file) { std::fputs("GameCube input requires a Windows build with S4_PLAYER_LIBUSB.\n",stderr); return 2; }
+#endif
   play::Window window;
   if (!window.open()) { std::fputs("no window\n", stderr); return 1; }
   std::string why;
@@ -76,6 +100,12 @@ int main(int argc, char** argv) {
 
   os::print = messages;
   if (!driver::start(image, options)) return 1;
+#ifdef S4_PLAYER_GC
+  if (mapping && !cube.start(*mapping)) {
+    std::fputs("Expected one available GameCube adapter with interface zero.\n",stderr);
+    return 1;
+  }
+#endif
   bridge = std::make_unique<gfx::DrawBridge>();
   bridge->use(card.get());
   bridge->keep_going();
@@ -104,7 +134,13 @@ int main(int argc, char** argv) {
     const auto began = play::Clock::now();
     play::InputTiming::Frame markers;
     const auto pictures = frames ? driver::pictures() : 0;
-    const auto pads = window.pads(frames ? &markers : nullptr);
+    auto* timing = frames ? &markers : nullptr;
+#ifdef S4_PLAYER_GC
+    const auto pads = mapping ? cube.poll(window.focused(),timing) : window.pads(timing);
+    if (mapping && cube.fault()) { lost = true; break; }
+#else
+    const auto pads = window.pads(timing);
+#endif
     const auto sim = frames ? play::Clock::now() : began;
     step = driver::step(pads);
     const auto finished = frames ? play::Clock::now() : began;
@@ -165,5 +201,11 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
   for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
   bridge.reset(); speakers.reset();
+#ifdef S4_PLAYER_GC
+  if (mapping && !cube.finish()) {
+    std::fputs("GameCube adapter unavailable. Reconnect and restart the player.\n",stderr);
+    return 1;
+  }
+#endif
   return lost || (step != driver::Step::Done && step != driver::Step::Ended) ? 1 : 0;
 }

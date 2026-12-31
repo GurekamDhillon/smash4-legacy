@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Memory-only transport. Deliberately reuse the same opaque handle on reopen.
 #include "../../host/gc_inputs.h"
+#include "../../runtime/driver/play_gc.h"
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -57,9 +59,153 @@ struct Fake {
         return 0;
     }
 };
+
+struct Bus {
+    std::atomic<bool> detached{false};
+    std::atomic<int> reads{0};
+    int released=0, closed=0, freed=0, exited=0;
+    libusb_device* device=reinterpret_cast<libusb_device*>(this);
+};
+
+struct Local : Fake {
+    Bus& bus;
+    int init(libusb_context** context) { *context=reinterpret_cast<libusb_context*>(&bus); return 0; }
+    void exit(libusb_context*) { ++bus.exited; }
+    intptr_t devices(libusb_context*, libusb_device*** out) { *out=&bus.device; return 1; }
+    void free_list(libusb_device**, int unref) { CHECK(unref==1); ++bus.freed; }
+    int release(libusb_device_handle*,int port) { CHECK(port==0); ++bus.released; return 0; }
+    void close(libusb_device_handle*) { ++bus.closed; }
+    int transfer(libusb_device_handle* h,unsigned char ep,unsigned char* data,int n,int* got,unsigned ms) {
+        if (n==37) {
+            CHECK(ms==2);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (bus.detached) { *got=0; return LIBUSB_ERROR_NO_DEVICE; }
+            if (++bus.reads==1) { *got=0; return LIBUSB_ERROR_TIMEOUT; }
+        }
+        return Fake::transfer(h,ep,data,n,got,ms);
+    }
+};
+
+void worker(const play::CubeConfig& cfg, bool unplug) {
+    using namespace std::chrono_literals;
+    bool timeout=false;
+    Bus bus;
+    {
+        play::CubePlayer<Local> player(Local{{timeout},bus});
+        CHECK(player.start(cfg) && !player.start(cfg));
+        CHECK(!player.poll(false,nullptr).player[0].buttons && !bus.reads);
+        play::InputTiming::Frame t;
+        const auto end=std::chrono::steady_clock::now()+3s;
+        for (;;) {
+            auto pair=player.poll(true,&t);
+            if (pair.player[0].buttons==os::PAD_B) {
+                CHECK(pair.player[1].buttons==os::PAD_A && t.reads[0] && t.reads[1]);
+                CHECK(t.reads[0]->at==t.reads[1]->at);
+                break;
+            }
+            CHECK(!player.fault() && std::chrono::steady_clock::now()<end);
+            std::this_thread::sleep_for(1ms);
+        }
+        CHECK(bus.reads>=2);
+        CHECK(!player.poll(false,&t).player[0].buttons && !t.reads[0]);
+        if (unplug) {
+            bus.detached=true;
+            auto resumed=player.poll(true,&t);
+            CHECK(!resumed.player[0].buttons && !t.reads[0]);
+            while (!player.fault() && std::chrono::steady_clock::now()<end)
+                std::this_thread::sleep_for(1ms);
+            CHECK(player.fault() && !player.poll(true,&t).player[1].buttons);
+        }
+        CHECK(player.finish()!=unplug);
+    }
+    CHECK(bus.released==1 && bus.closed==1 && bus.freed==1 && bus.exited==1);
+}
+}
+
+// The two local players must sample one coherent packet. Test exactly the
+// values handed to driver::step, without a USB context or a window.
+void local_pads() {
+    using namespace std::chrono_literals;
+    using Clock=std::chrono::steady_clock;
+    const std::string row=" 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155\n";
+    auto parse=[](const std::string& text){
+        std::istringstream input(text);
+        return play::cube_config(input);
+    };
+    const std::string pair="4"+row+"1"+row;
+    const auto cfg=parse(pair);
+    CHECK(cfg && cfg->ports[0]==3 && cfg->ports[1]==0);
+    for (const auto& bad : {"1"+row, "2"+row+"2"+row, "0"+row+"1"+row, "5"+row+"3"+row,
+                            pair+"oops", pair+"2"+row, "11"+row+"2"+row, "1"+row+"2 128\n"})
+        CHECK(!parse(bad));
+    for (const auto* bad : {"0","255","-1","88.1","88X","65536"})
+        CHECK(!parse(std::string(pair).replace(pair.find("80"),2,bad)));
+
+    worker(*cfg,false);
+    worker(*cfg,true);
+    play::CubeBuffer buffer;
+    play::InputTiming::Frame measured;
+    const auto now=Clock::time_point{} + 2s;
+    auto take=[&](int us,bool focused=true) {
+        return buffer.take(focused,now+std::chrono::microseconds(us),&measured);
+    };
+    bool timeout=false;
+    Fake api{timeout};
+    auto* selected=reinterpret_cast<libusb_device*>(&timeout);
+    libusb_device* devices[]={selected,selected};
+    CHECK(!play::unique_cube(api,devices,0));
+    CHECK(play::unique_cube(api,devices,1)==selected);
+    CHECK(!play::unique_cube(api,devices,2));
+    Reader<Fake> reader(api);
+    CHECK(reader.start(selected,0)==Result::Ok);
+    Snapshot snapshot;
+    CHECK(reader.read(cfg->calibration,snapshot)==Result::Ok);
+    CHECK(take(0).player[0].kind==os::PadKind::None);
+    buffer.publish(*cfg,snapshot,now);
+    auto first=take(10);
+    CHECK(first.player[0].buttons==os::PAD_B && first.player[1].buttons==os::PAD_A);
+    for (const auto& r : measured.reads) CHECK(r && r->cube && !r->keyboard && r->at==now);
+    play::InputTiming timing(1);
+    timing.record(measured,now+1ms,now+2ms);
+    CHECK(timing.groups[0][2].begin.size()==1 && timing.groups[1][2].begin[0]==1.f);
+    CHECK(timing.groups[0][0].begin.empty() && timing.groups[0][1].begin.empty());
+
+    CHECK(take(20).player[0].buttons==os::PAD_B);
+    CHECK(!measured.reads[0] && !measured.reads[1]);
+    auto missing=snapshot;
+    missing.status[3]=host::AdapterStatus::Disconnected;
+    buffer.publish(*cfg,missing,now+1ms);
+    buffer.publish(*cfg,snapshot,now+2ms);
+    auto gap=take(3000);
+    CHECK(gap.player[0].kind==os::PadKind::None && !measured.reads[0]);
+    CHECK(gap.player[1].buttons==os::PAD_A && measured.reads[1]->at==now+2ms);
+    CHECK(take(4000).player[0].buttons==os::PAD_B);
+    CHECK(measured.reads[0] && !measured.reads[1]);
+    CHECK(take(22000).player[0].buttons==os::PAD_B);
+    CHECK(take(22001).player[0].kind==os::PadKind::None);
+    CHECK(!measured.reads[0] && !measured.reads[1]);
+    buffer.publish(*cfg,snapshot,now+25ms);
+    CHECK(take(26000).player[0].buttons==os::PAD_B);
+    buffer.publish(*cfg,snapshot,now+50ms);
+    CHECK(take(51000).player[1].kind==os::PadKind::None);
+    CHECK(take(52000).player[1].buttons==os::PAD_A);
+    auto away=take(53000,false);
+    for (auto p : away.player) CHECK(p.kind==os::PadKind::GameCube && !p.buttons);
+    CHECK(!measured.reads[0] && !measured.reads[1]);
+    auto resuming=take(54000);
+    CHECK(!resuming.player[0].buttons && resuming.player[0].kind==os::PadKind::GameCube);
+    CHECK(!measured.reads[0] && !measured.reads[1]);
+    buffer.publish(*cfg,snapshot,now+55ms);
+    CHECK(take(56000).player[0].buttons==os::PAD_B);
+    take(56500,false);
+    CHECK(take(56700).player[1].kind==os::PadKind::GameCube);
+    CHECK(take(76701).player[1].kind==os::PadKind::None);
+    buffer.clear();
+    CHECK(take(77000).player[1].kind==os::PadKind::None);
 }
 
 int main() {
+    local_pads();
     constexpr host::AdapterCalibration cal{{128,128,128,128,0,0},{100,100,100,100},{100,100,100,100,100,100}};
     constexpr Calibration all{cal,cal,cal,cal};
     bool timeout=false;

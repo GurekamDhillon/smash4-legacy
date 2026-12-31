@@ -80,6 +80,20 @@ All 94 commits matched their senders, including 14 attack-to-landing
 transitions. The binding rejected 752 altered records. Timing of the
 optimized runtime was outside this experiment.
 
+### Optimized paired-store comparison
+
+We repeated this Vanilla checkpoint with the paired-store runtime object
+built from `35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1`. The control
+used `6944ccdcd0eba33696ec812d7194119c8d041f39` for that unit. We held
+the observer, other linked units, input and title image fixed. Both runs
+matched 129 control frames and ten 88-tick branches with the same reverse
+repeats. The candidate exited zero with empty stderr. Its complete
+1,790,219-byte observation log matched the control byte for byte, SHA-256
+`328e56651baec5e864f40034ddf4878fbd851a611f6d37f9dfde5264b487b868`.
+
+This comparison checks the optimized store on one route. It provides no
+latency samples, Legacy gameplay verdict or new accepted trials.
+
 ### Independent Legacy buffer windows
 
 The [fighter adapter test](../../tests/game/runtime_adapter.cpp) supplies

@@ -27,6 +27,7 @@ if (now != last) draw(now);               // two equal snapshots look the same
 | `playing` | `Place::Play` | `Game`, `Practice` or `Replay` |
 | `score`, `outcome` | Results | Wins and ties of the session, and how the last game ended |
 | `options` | Options | Each player's page, setting and value |
+| `options_save_failed` | Main menu and Options | Show the retry hint while a failed write still has unsaved edits |
 | `values` | Options | All values of each player, in the order of `presentation::options` |
 | `replays`, `replay` | Replays | The list with the state of each, and the row under the cursor |
 
@@ -70,7 +71,12 @@ Missing for Seimy today: `panel-p2-empty`, `cell-selected-p2`, `token-p2`, and `
 
 ```text
 python tests/presentation/run.py
+python -B tests/presentation/test_screen_script.py
 ```
+
+In a screen preview script, `zr+a` presses GameCube Z or Pro ZR together with A to discard the current page's edits.
+On separate Assist pages, `zr+a,.` restores P1's page, `.,zr+a` restores P2's, and `zr+a,zr+a` restores both.
+The Rules page is shared. B saves the remaining edits. The script test reopens a temporary profile between checks.
 
 `preview.cpp` covers both panels alone and in a mirror match, an unplugged controller on either port, teams, long tags, random
 stages and looks, missing pictures, and 16,000 random frames next to the same menus without a reader. `session.cpp` plays whole

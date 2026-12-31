@@ -9,12 +9,12 @@
 namespace play {
 struct InputTiming {
   using Time = std::chrono::steady_clock::time_point;
-  struct Read { Time at; bool keyboard; };
+  struct Read { Time at; bool keyboard; bool cube = false; };
   struct Group {
     std::vector<float> begin, done, shown;
     uint64_t omitted = 0;
   };
-  Group groups[driver::PLAYERS][2];
+  Group groups[driver::PLAYERS][3];
   size_t limit;
   explicit InputTiming(uint64_t frames) : limit(size_t(std::min<uint64_t>(frames, 65536))) {
     for (auto& seat : groups) for (auto& g : seat) {
@@ -35,7 +35,7 @@ struct InputTiming {
   void record(const Frame& frame, Time begin, Time done) {
     for (int i = 0; i < driver::PLAYERS; ++i) if (frame.reads[i]) {
       const auto& r = *frame.reads[i];
-      auto& g = groups[i][r.keyboard];
+      auto& g = groups[i][r.cube ? 2 : int(r.keyboard)];
       if (g.begin.size() == limit || r.at > begin || done < begin) { ++g.omitted; continue; }
       auto ms = [&](Time t) { return std::chrono::duration<float, std::milli>(t - r.at).count(); };
       g.begin.push_back(ms(begin));
@@ -44,11 +44,11 @@ struct InputTiming {
     }
   }
   void report() const {
-    for (int i = 0; i < driver::PLAYERS; ++i) for (int k = 0; k < 2; ++k) {
+    for (int i = 0; i < driver::PLAYERS; ++i) for (int k = 0; k < 3; ++k) {
       const auto& g = groups[i][k];
       if (g.begin.empty() && !g.omitted) continue;
       std::fprintf(stderr, "HOST READ P%d %s: %zu samples, %llu omitted; to step start %s; to step end %s; "
-                   "to new present return (%zu) %s (no scanout)\n", i+1, k ? "keyboard" : "XInput",
+                   "to new present return (%zu) %s (no scanout)\n", i+1, k == 2 ? "GameCube" : (k ? "keyboard" : "XInput"),
                    g.begin.size(), (unsigned long long)g.omitted, gfx::Spread::of(g.begin).text().c_str(),
                    gfx::Spread::of(g.done).text().c_str(), g.shown.size(), gfx::Spread::of(g.shown).text().c_str());
     }

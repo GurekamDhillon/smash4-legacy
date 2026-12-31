@@ -10,14 +10,22 @@ two players into a fresh match with a reset timer and damage on a new stage.
 
 | Frame | GamePad observation |
 | --- | --- |
-| 1510 | Main menu with Smash highlighted |
-| 1900, 2310 | Two fighter cursors, two player panels and a two-minute time rule |
-| 2495, 2518 | Normal stage grid with Random displayed |
+| 1510 | Red Smash tile selected on the left. Online, Smash Tour and Games & More are readable at right. The footer describes local Smash. |
+| 1900 | Smash, two minutes, Custom Fighters off. Two hand cursors and populated P1 Luigi and P2 Ganondorf panels. |
+| 2310 | Team Battle, three minutes. P1 marker on Luigi. The two player cards show Enter, so this frame cannot confirm both selections. |
+| 2495 | Normal stage grid, question-mark preview and cursor over Random. Custom is inactive. |
+| 2518 | Same preview with cursor partly beyond the bottom edge. Inspect clipping against reference output before sign-off. |
 | 2940, 3880 | Luigi on P1 and Meta Knight on P2 on 75 m, clock moves from 1:59.38 to 1:50.85 |
 | 11800 | Results with the two scores +8 and -8 |
-| 12600 | Ready to Fight with the same players back on the fighter screen |
-| 12980 | The stage grid appears again with Normal and Random visible |
+| 12600 | Ready to Fight with P1 Luigi and P2 Meta Knight portraits on red and blue teams. The clock shows two minutes. |
+| 12980 | Normal stage grid again. Both fighter icons remain visible and the cursor is over Random. |
 | 13490, 13763 | Both seats back in play on a different stage, both at zero damage at 13490, clock moves from 1:58.33 to 1:53.78 |
+
+These are individual GamePad image observations. The two-minute label
+and two visible hands at 1900 do not carry over to 2310. The latter is a
+different state. Darkened fighter panels and the bottom edge at 2518 need
+matching Cemu frames. Screen baselines alone cannot verify the new menu
+layout, costumes, alternate stages or physical controllers.
 
 The script presses A on P1 at 11840, then on both seats at 12180, 12300,
 12420, 12540, 12660 and 12780, releasing after ten ticks each time.

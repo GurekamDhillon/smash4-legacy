@@ -20,6 +20,11 @@ static float f(uint32_t v) { return std::bit_cast<float>(v); }
 void set_pad(int n, const Pad& p) {
   if (n < 0 || n >= MAX_PADS) return;
   const uint32_t at = PADS + (uint32_t)n * STEP;
+  // A missing Cube may never be read. Forget its held mask and sample number
+  // on removal so a replacement gets a fresh edge, even in the same tick.
+  // Leave the connect callback's last notification and other channels alone.
+  if (p.kind != PadKind::GameCube && rd32(at) == uint32_t(PadKind::GameCube))
+    wr64(SEEN + (CUBE * 8 + (uint32_t)n) * STEP, 0);
   auto axis = [](float v, float lo) { return u(v >= lo ? std::min(v, 1.0f) : v < lo ? lo : 0.0f); };      // not a number: 0
   const uint32_t v[8] = {(uint32_t)p.kind, p.buttons, axis(p.left_x, -1), axis(p.left_y, -1), axis(p.right_x, -1), axis(p.right_y, -1), axis(p.left_trigger, 0), axis(p.right_trigger, 0)};
   for (int i = 0; i < 8; ++i) wr32(at + i * 4, v[i]);

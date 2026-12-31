@@ -581,6 +581,18 @@ class Verdict(Folder):
 
 
 class FastBuild(unittest.TestCase):
+    def test_relocated_scheduler_headers(self):
+        source = card_check.scheduler_copy()
+        headers = [line.split('"')[1] for line in source.splitlines() if line.startswith('#include "')]
+        self.assertIn('#include <cstddef>', source)
+        self.assertNotIn("HOST_STACK", source)
+        self.assertIn("(4u * 1024 * 1024)", source)
+        self.assertTrue({"scheduler.h", "arm64_stack.h", "pages.h", "slice_profile.h"}
+                        <= {Path(name).name for name in headers})
+        for name in headers:
+            path = Path(name)
+            self.assertTrue(path.is_absolute() and path.is_file() and path.is_relative_to(ROOT / "runtime"))
+
     @mock.patch.object(card_check.subprocess, "run")
     def test_fast_cache(self, run):
         with tempfile.TemporaryDirectory() as name:
@@ -608,6 +620,22 @@ class FastBuild(unittest.TestCase):
             expected = dict(cfg, S4_BOOT_BUILD="OFF", S4_CHECK_RETURNS="OFF")
             write(dest, expected)
             self.assertEqual(card_check.optimized(source, fast), dest)
+            def usb(folder, path):
+                with (folder / "CMakeCache.txt").open("a") as cache:
+                    cache.write(f"S4_PLAYER_LIBUSB:PATH={path}\n")
+            usb(source, "")
+            self.assertEqual(card_check.optimized(source, fast), dest)
+            write(source, cfg)
+            usb(source, "D:/source with spaces/libusb")
+            with self.assertRaisesRegex(SystemExit, "Incompatible fast"):
+                card_check.optimized(source, fast)
+            usb(dest, "D:/source with spaces/libusb")
+            self.assertEqual(card_check.optimized(source, fast), dest)
+            usb(dest, "D:/other")
+            with self.assertRaisesRegex(SystemExit, "Duplicate S4_PLAYER_LIBUSB"):
+                card_check.optimized(source, fast)
+            write(source, cfg)
+            write(dest, expected)
             for folder, normal in ((source, cfg), (dest, expected)):
                 with self.subTest(heap_cache=folder):
                     write(folder, dict(normal, S4_LOCAL_HEAP_TAIL="ON"))
