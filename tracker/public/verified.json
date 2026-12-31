@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T02:23:35.453Z",
+  "updated": "2026-12-31T02:41:25.899Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1239,10 +1239,10 @@
     },
     "landing-neutral": {
       "state": "active",
-      "at": "2026-12-31T01:56:05.871Z",
-      "note": "On the repeated Vanilla hop, the neutral landing began two ticks after an attack for Luigi and five for Meta Knight at the shortest tested intervals. All 71 writes agreed. The actual flag, Legacy lag and first actionable input remain open.",
-      "proof": "docs/evidence/neutral-contact.md",
-      "revision": "4f9406b92b454deb38308da297f08ab8540834ec",
+      "at": "2026-12-31T02:41:25.899Z",
+      "note": "After neutral-air landing in Vanilla, Luigi started jump squat after 14 ticks and Meta Knight after 16. A single tap at +1 gave neither a jump. Taps at +4 for Luigi and +6 for Meta Knight worked. Legacy recovery and the live landing flag are open.",
+      "proof": "docs/evidence/jump-recovery.md",
+      "revision": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
       "milestone": "partial"
     },
     "landing-forward": {
@@ -2222,11 +2222,11 @@
     },
     "double-jump": {
       "state": "active",
-      "at": "2026-12-28T07:19:42.796Z",
-      "note": "Integrated simulation. On confirmed ordinary jumps, check both impulses, button and stick sources, spent jumps and correction on both controller slots. Character-specific jumps, real action timing and roster comparison remain open.",
-      "revision": "92546a7e71bca04322de547d9c2121845e6036fb",
-      "proof": "tests/game/air_jump.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T02:41:25.899Z",
+      "note": "Twelve repeated-tap recoveries entered a ground jump and an aerial jump on the same tick. Ten single taps produced short hops. Matched first positions hid higher vertical speeds on both seats. Neutral sticks only. Spent jumps, resets and live Legacy still need testing.",
+      "proof": "docs/evidence/jump-recovery.md",
+      "revision": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
+      "milestone": "partial"
     },
     "shield-health": {
       "state": "active",
@@ -7089,6 +7089,22 @@
       "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
       "name": "Hero · Rechecked the 4Glory comparison version",
       "note": "The public feed now lists 0.3.31 as current and 0.3.30 as the online minimum. Our comparison requires the current version. All 16 offline checks passed. Alpha access and independent clients are still required."
+    },
+    {
+      "at": "2026-12-31T02:41:25.899Z",
+      "id": "double-jump",
+      "author": "Hero",
+      "source": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
+      "name": "Hero · Caught two jumps on the same simulation tick",
+      "note": "Twelve repeated-tap recoveries entered a ground jump and an aerial jump on the same tick. Ten single taps produced short hops. Matched first positions hid higher vertical speeds on both seats. Neutral sticks only. Spent jumps, resets and live Legacy still need testing."
+    },
+    {
+      "at": "2026-12-31T02:41:25.899Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
+      "name": "Hero · Isolated single taps after neutral-air landing",
+      "note": "After neutral-air landing in Vanilla, Luigi started jump squat after 14 ticks and Meta Knight after 16. A single tap at +1 gave neither a jump. Taps at +4 for Luigi and +6 for Meta Knight worked. Legacy recovery and the live landing flag are open."
     }
   ]
 }

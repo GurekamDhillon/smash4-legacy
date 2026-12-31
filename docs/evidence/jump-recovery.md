@@ -1,0 +1,69 @@
+# Recovery after landing
+
+## What changed
+
+At the first upward step, a single jump tap and a series of jump taps
+produced the same position. Repeated taps also committed an aerial jump
+on that very step. Their final velocities already differed. Frame-end
+status alone missed the ground jump. Keep every status commit in order
+when comparing the integrated build.
+
+These observations come from the historical US v304 Vanilla diagnostic
+used for [neutral contact](neutral-contact.md). They do not establish
+Legacy gameplay, controller latency or rollback performance.
+
+## Reproduction
+
+Start from the same two-seat checkpoint at tick 3253. Retain the
+recorded inputs, neutral input and a tap of X at tick zero as controls.
+Each set ran ten 88-tick branches in ascending order and repeated them
+twice in reverse order. Each run checked 129 recorded control frames.
+The plain hop returned to its initial height at 52 for Luigi and 35 for
+Meta Knight. For heavy landing, tap A one tick before return. For neutral
+aerial landing, tap A two ticks before return for Luigi and five before
+return for Meta Knight. Use neutral sticks throughout the test branches.
+
+For each landing, tap X every other tick from one or two ticks after
+contact until just before tick 24 after contact. Then compare separate
+single-tap runs. Times below count simulation ticks after contact. They
+describe visible motion and do not give the time of input acceptance.
+
+| Landing | Single tap after contact | Luigi squat / rise | Meta Knight squat / rise |
+|---|---|---|---|
+| Light | 1 | 2 / 7 | 2 / 6 |
+| Heavy | 1 | 4 / 9 | 4 / 8 |
+| Neutral aerial | 1 | No jump | No jump |
+| Neutral aerial | Luigi 4, 5 or 14. Meta Knight 6, 7 or 16 | 14 / 19 | 16 / 20 |
+
+Both repeated-tap schedules agreed with the successful single taps on
+squat and rise for each landing. All ten successful single taps produced
+a short hop. All twelve repeated-tap follow-ups committed ground jump
+then aerial jump in the same tick. Across all six comparisons per seat:
+
+| Fighter | Single-tap vertical speed | Repeated-tap vertical speed |
+|---|---:|---:|
+| Luigi | 1.693882 | 2.526649 |
+| Meta Knight | 1.694714 | 2.200000 |
+
+Horizontal speed stayed at zero. On the next tick the repeated-tap
+branches rose farther. For both input patterns, adding that next tick's
+vertical speed to the previous height matched the observed height at
+binary32 precision. This covers the first aerial jump at neutral stick.
+Directional impulses, the jump limit, reset after landing, the remaining
+roster and the live Legacy build still need separate tests.
+
+## Checks
+
+Run `python -B -m unittest discover -s tests/game -p test_jump_recovery.py`
+for the synthetic regression. The [trace checker](../../tests/game/jump_recovery.py)
+consumes a single actor's continuous post-step observations, starting
+at contact. Check the actor and frame against the original owner's table
+on each simulation pass before using the checker. Compare the action and
+motion name independently. Preserve the full period through return to
+idle for controls.
+
+The repeated and single-tap runs had 114 and 100 ordered writes respectively.
+All matched the corresponding requests and readbacks. The contact binding
+rejected 912 and 800 altered inputs. A separate review rejected 36 changed
+contact, startup or ascent records and 48 missing, swapped or incorrect
+takeoff sequences. The earlier incomplete 64-tick recorder attempt is excluded.
