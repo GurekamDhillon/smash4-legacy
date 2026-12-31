@@ -5,7 +5,7 @@ from threading import Thread
 from pathlib import Path
 from secrets import token_hex
 
-from .client import Profile, PROFILES, Unavailable, jump_settings
+from .client import Profile, PROFILES, Unavailable, jump_settings, local_rules
 
 BG, BAR, BOX, WHITE, MUTED = "#080F20", "#0e1e3e", "#152b52", "#f4f9ff", "#b0c5e2"
 MINT, SKY, SUN = "#36f2c1", "#62c9ff", "#ffbf62"
@@ -16,12 +16,23 @@ COPY = {
 }
 
 
-def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *, auto_landing=False, dash=None):
+LANDING = {
+    "Stock": None,
+    "Auto · all aerials": "all",
+    "Nair · auto / auto": "auto,auto",
+    "Nair · manual / auto": "manual,auto",
+    "Nair · auto / manual": "auto,manual",
+    "Nair · manual / manual": "manual,manual",
+}
+
+
+def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *,
+               auto_landing=False, dash=None, movement=None, neutral_landing=None):
     """Use the captured fields for this action. Only Save persists them."""
-    if type(auto_landing) is not bool or (auto_landing and (task != "local" or obj.mode != "legacy")):
-        raise Unavailable("Experimental auto landing requires offline Legacy play.")
-    if dash is not None and (task != "local" or obj.mode != "legacy"):
-        raise Unavailable("Initial dash parameters require offline Legacy play.")
+    options = local_rules(obj.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
+                          auto_landing=auto_landing)
+    if options and task != "local":
+        raise Unavailable("Movement and landing experiments require offline Legacy play.")
     if task == "save":
         obj.configure(path, args[0], **jump_settings(obj.mode, jump_windows, jump_tags))
         return NAME[obj.mode] + " settings saved."
@@ -31,10 +42,10 @@ def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=No
         return obj.session(*args, synthetic_pads=poll_pads)
     if task == "local":
         pilot = jump_settings(obj.mode, jump_windows, jump_tags)
-        if auto_landing:
-            pilot["auto_landing"] = True
-        if dash is not None:
-            pilot["dash"] = Path(dash)
+        pilot.update(options)
+        for key in ("dash", "movement"):
+            if key in pilot:
+                pilot[key] = Path(pilot[key])
         return obj.play_local(Path(path), **pilot) if path else "Select a WUA or title folder first."
     if task == "boot":
         return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
@@ -59,7 +70,8 @@ def open_launcher(initial):
     slot = tk.IntVar(value=0)
     synthetic = tk.BooleanVar(value=False)
     pilot = tk.BooleanVar(value=False)
-    auto_landing = tk.BooleanVar(value=False)
+    landing = tk.StringVar(value="Stock")
+    startup = tk.BooleanVar(value=False)
     dash_path = None
     jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
     use_tags = tk.BooleanVar(value=False)
@@ -102,7 +114,12 @@ def open_launcher(initial):
     def select_dash(path):
         nonlocal dash_path
         dash_path = Path(path) if path else None
-        dash_button.config(text="Clear dash · " + dash_path.name[:22] if dash_path else "Initial dash file…")
+        dash_button.config(text="Clear · " + dash_path.name[:15] if dash_path else "Movement file…")
+        if not dash_path:
+            startup.set(False)
+            startup_toggle.pack_forget()
+        elif not startup_toggle.winfo_manager():
+            startup_toggle.pack(side="right", padx=6)
 
     def browse_dash():
         if dash_path:
@@ -122,7 +139,7 @@ def open_launcher(initial):
                        fg=BG if name == which else WHITE, text=("✓   " if name == which else "") + NAME[name])
         caption.config(text=COPY[which])
         pilot.set(False)
-        auto_landing.set(False)
+        landing.set("Stock")
         select_dash(None)
         use_tags.set(False)
         for value, name in zip(jump, tags):
@@ -177,12 +194,17 @@ def open_launcher(initial):
         read_pilot = obj.mode == "legacy" and (task == "save" or (task == "local" and pilot.get()))
         windows = ",".join(v.get() for v in jump) if read_pilot and not use_tags.get() else None
         names = tuple(v.get() for v in tags) if read_pilot and use_tags.get() else None
-        automatic = task == "local" and obj.mode == "legacy" and auto_landing.get()
+        choice = LANDING[landing.get()] if task == "local" and obj.mode == "legacy" else None
+        automatic = choice == "all"
+        neutral = None if automatic else choice
         dash = dash_path if task == "local" and obj.mode == "legacy" else None
+        movement = dash if dash and startup.get() else None
+
         def worker():
             try:
                 answer = run_action(obj, task, path, args, poll_pads, windows, names,
-                                    auto_landing=automatic, dash=dash)
+                                    auto_landing=automatic, dash=None if movement else dash,
+                                    movement=movement, neutral_landing=neutral)
             except Exception as exc:
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
@@ -194,8 +216,10 @@ def open_launcher(initial):
         pilots = []
         if automatic:
             pilots.append("experimental auto landing")
+        if neutral:
+            pilots.append("neutral air P1,P2 = " + neutral)
         if dash:
-            pilots.append("experimental initial dash")
+            pilots.append("dash + jump timing" if movement else "initial dash")
         if names:
             pilots.append("loading tag buffers")
         elif windows:
@@ -250,12 +274,17 @@ def open_launcher(initial):
     button(line, "Play offline", lambda: start("local"), bg=MINT, fg=BG).pack(side="left", padx=(8, 0))
     options = tk.Frame(content, bg=BG)
     auto_row = row(options)
-    auto_toggle = tk.Checkbutton(auto_row, text="Experimental auto landing", variable=auto_landing,
-                                 bg=BG, fg=SUN, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
-    auto_toggle.pack(side="left")
-    actions.append(auto_toggle)
-    label(auto_row, "All five aerials · both players · offline only", MUTED, 9).pack(side="left", padx=8)
-    dash_button = button(auto_row, "Initial dash file…", browse_dash, fg=SUN)
+    label(auto_row, "Landing · P1 / P2", SUN, 9).pack(side="left", padx=(0, 6))
+    landing_select = tk.OptionMenu(auto_row, landing, *LANDING)
+    landing_select.config(bg=BOX, fg=WHITE, activebackground=BAR, activeforeground=SUN,
+                          highlightthickness=0, relief="flat", anchor="w", width=22)
+    landing_select["menu"].config(bg=BOX, fg=WHITE, activebackground=MINT, activeforeground=BG)
+    landing_select.pack(side="left")
+    actions.append(landing_select)
+    startup_toggle = tk.Checkbutton(auto_row, text="Include jump timing", variable=startup,
+                                    bg=BG, fg=SUN, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
+    actions.append(startup_toggle)
+    dash_button = button(auto_row, "Movement file…", browse_dash, fg=SUN)
     dash_button.config(padx=8, pady=3)
     dash_button.pack(side="right")
     jumps = row(options)

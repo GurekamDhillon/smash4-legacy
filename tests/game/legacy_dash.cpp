@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// clang++ -std=c++20 -Wall -Wextra -Werror -ffp-contract=off tests/game/legacy_dash.cpp -o dash
+// clang++ -std=c++20 -Wall -Wextra -Werror -Iruntime/ppc -ffp-contract=off tests/game/legacy_dash.cpp -o dash
 // python -B tests/rollback/parameter_test.py ./dash
 // The runner supplies 23 synthetic entries using game/prepare.py.
 #include "../../runtime/os/legacy_parameters.h"
@@ -41,6 +41,8 @@ Bytes stock() {
         word(b, field(i, 0) + 1, i);
         b[field(i, 8)] = 7;
         word(b, field(i, 8) + 1, std::bit_cast<uint32_t>(91.25f));
+        b[field(i, 12)] = 5;
+        word(b, field(i, 12) + 1, 9); // signed integer frames, unlike prepared float words
         for (unsigned k = 28; k <= 32; ++k) {
             b[field(i, k)] = 7;
             word(b, field(i, k) + 1, std::bit_cast<uint32_t>(float(k)));
@@ -156,6 +158,84 @@ void reference(Rule& rule, const std::string& src, const Bytes& expected) {
     CHECK(other.load(swapped));
     exercise(other, expected);
 }
+
+void startup(const char* path, const std::string& src, const gameplay::Table& local, const Bytes& dash) {
+    os::Options cfg{};
+    CHECK(!cfg.legacy_jump_startup && cfg.valid_landing());
+    cfg.game = "game";
+    cfg.legacy_profile = cfg.legacy_jump_startup = true;
+    CHECK(!cfg.valid_landing());
+    cfg.legacy_auto_landing = true;
+    CHECK(!cfg.valid_landing());
+    cfg.legacy_dash = "";
+    CHECK(!cfg.valid_landing());
+    cfg.legacy_dash = path;
+    CHECK(cfg.valid_landing());
+    cfg.legacy_auto_landing = false;
+    CHECK(cfg.valid_landing());
+    cfg.probe_update_only = true;
+    CHECK(!cfg.valid_landing());
+    cfg.probe_update_only = cfg.legacy_profile = false;
+    CHECK(!cfg.valid_landing());
+
+    // The full byte comparison covers all 42 untouched kinds and every
+    // other field, even when the two opt-in fields change on the same row.
+    auto expected = dash;
+    for (const auto& owner : roster) {
+        const auto* p = local.find(owner.code);
+        CHECK(p && p->jump_startup_time >= 1 && p->jump_startup_time <= 9);
+        word(expected, field(owner.row, 12) + 1, uint32_t(p->jump_startup_time));
+    }
+    CHECK(expected != dash);
+    Rule rule;
+    CHECK(rule.load(path, true));
+    exercise(rule, expected);
+    combined(rule, expected);
+
+    // Fe is the last mapped kind. A bad startup there must leave even the
+    // earlier dash values intact. Dash-only must ignore the entire field.
+    const auto jump = field(54, 12);
+    Rule plain;
+    CHECK(plain.load(path));
+    for (auto bits : {0u, 10u, 0xffffffffu, std::bit_cast<uint32_t>(3.0f), 9u}) {
+        auto bytes = stock(), only_dash = dash;
+        for (auto* table : {&bytes, &only_dash}) {
+            word(*table, jump + 1, bits);
+            if (bits == 9) (*table)[jump] = 7; // wrong type with an otherwise valid value
+        }
+        const auto before = bytes;
+        CHECK(!rule.apply(bytes) && bytes == before);
+        CHECK(plain.apply(bytes) && bytes == only_dash);
+    }
+
+    const auto with_startup = [&](float value) {
+        auto text = src;
+        const std::string key = "jump_startup_time ";
+        const auto owner = text.find("fighter Fe\n");
+        const auto at = text.find(key, owner);
+        CHECK(at != text.npos && at < text.find("fighter ", owner + 1));
+        const auto pos = at + key.size();
+        text.replace(pos, text.find('\n', pos) - pos, std::to_string(std::bit_cast<uint32_t>(value)));
+        return std::istringstream(text);
+    };
+    for (float value : {0.f, 1.5f, 10.f, 9999.f}) {
+        auto bad = with_startup(value);
+        CHECK(!rule.load(bad, true));
+        auto bytes = stock();
+        CHECK(rule.apply(bytes) && bytes == expected); // last good table still active
+    }
+    for (unsigned frames : {1u, 9u}) {
+        auto valid = with_startup(float(frames));
+        CHECK(rule.load(valid, true));
+        auto edge = expected;
+        word(edge, jump + 1, frames);
+        exercise(rule, edge);
+    }
+    // A subsequent plain load must clear any previous startup selection.
+    auto ten = with_startup(10.f);
+    CHECK(rule.load(ten));
+    exercise(rule, dash);
+}
 }
 
 int main(int argc, char** argv) {
@@ -181,5 +261,6 @@ int main(int argc, char** argv) {
     invalid_decode(rule);
     combined(rule, expected);
     reference(rule, src, expected);
+    startup(argv[1], src, local, expected);
     std::puts("PASS dash: 23 owners, 42 untouched rows, decode validation, import rollback and landing composition");
 }

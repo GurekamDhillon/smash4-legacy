@@ -221,6 +221,60 @@ class TagPilot(unittest.TestCase):
                     self.profile.play_local(self.game, self.root, dash=path)
             run.assert_not_called()
 
+    def test_combined_movement_and_neutral_air_are_local_only(self):
+        from launcher.window import LANDING
+        values = {v for v in LANDING.values() if v and v != "all"}
+        self.assertEqual(values, set(client.NEUTRAL_LANDING))
+        path = self.root / "private table.txt"
+        path.write_bytes(b"local reference")
+        self.player.touch()
+        cli = ["launcher", "--play-local", "game.wua"]
+        move = ["--legacy-movement", str(path)]
+        seat = ["--legacy-neutral-landing", "manual,auto"]
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            with patch.object(sys, "argv", [*cli, *move, *seat]):
+                client.main()
+            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
+                                         movement=path, neutral_landing="manual,auto")
+            run_action(self.profile, "local", "game.wua", (), False,
+                       movement=str(path), neutral_landing="auto,manual")
+            play.assert_called_with(Path("game.wua"), movement=path, neutral_landing="auto,manual")
+            play.reset_mock()
+            for args in ([*cli, *move, *move], [*cli, *seat, *seat], [*cli, *move, "--legacy-dash", str(path)],
+                         [*cli, *seat, "--legacy-auto-landing", "yes"], [*cli, "--legacy-neutral-landing", "auto"],
+                         [*cli, *move, "--profile", "vanilla"], [*cli, *seat, "--profile", "vanilla"],
+                         ["launcher", "--session", "127.0.0.1:51420", *move], ["launcher", "--rollback-check", *seat]):
+                with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit) as exc:
+                    client.main()
+                self.assertEqual(exc.exception.code, 2)
+            for task in ("boot", "session", "rollback", "save", "connect"):
+                for opts in (dict(movement=path), dict(neutral_landing="auto,auto")):
+                    with self.assertRaises(Unavailable):
+                        run_action(self.profile, task, "game.wua", (), False, **opts)
+            play.assert_not_called()
+        with patch.object(client.subprocess, "run") as play:
+            play.return_value.returncode = 0
+            for pair in client.NEUTRAL_LANDING:
+                self.profile.play_local(self.game, self.root, neutral_landing=pair, movement=path)
+                command = play.call_args.args[0]
+                self.assertEqual(command[command.index("--legacy-neutral-landing")+1], pair)
+                self.assertEqual(command[command.index("--legacy-movement")+1], str(path.resolve()))
+                self.assertNotIn("--legacy-dash", command)
+                self.assertNotIn("--legacy-auto-landing", command)
+            for profile in (self.profile, self.stock):
+                profile.play_local(self.game, self.root)
+                self.assertNotIn("--legacy-movement", play.call_args.args[0])
+                self.assertNotIn("--legacy-neutral-landing", play.call_args.args[0])
+            play.reset_mock()
+            for profile, options in ((self.profile, dict(movement=path, dash=path)),
+                                     (self.profile, dict(neutral_landing="auto,manual", auto_landing=True)),
+                                     (self.profile, dict(neutral_landing="auto")),
+                                     (self.profile, dict(movement=self.root)),
+                                     (self.stock, dict(movement=path)), (self.stock, dict(neutral_landing="auto,auto"))):
+                with self.assertRaises(Unavailable):
+                    profile.play_local(self.game, self.root, **options)
+            play.assert_not_called()
+
     def test_cpp_menu_save_to_native_jump_filter(self):
         compiler = shutil.which("clang++") or shutil.which("g++")
         if not compiler:

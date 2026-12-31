@@ -12,27 +12,36 @@ Build the Windows `play` target in `private/full/build/game` with the same gener
 python -m launcher.client --play-local "<title>" --profile legacy
 python -m launcher.client --play-local "<title>" --profile vanilla
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-dash private/parameters.txt
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-movement private/parameters.txt
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-auto-landing yes
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-neutral-landing manual,auto
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-tags "P1 name" "P2 name"
 ~~~
 
-**Initial dash file…** selects a private [prepared reference table](../game/README.md#private-parameter-import)
-for offline Legacy. It requests only the initial dash speed for the 23
-returning fighters on the US v304 build. Additional fighter modifiers
-can affect measured speed, including Dr. Mario's. Check those in a match.
-Other movement parameters retain their existing values. Click **Clear
-dash** to remove the file before playing. Switching profiles or restarting
-clears the selection. **Save** leaves the path out of preferences. Neither
-Vanilla nor network and boot checks use it. Keep the prepared file outside
-the launcher profile folders and out of source control.
+**Movement file…** selects a private [prepared reference table](../game/README.md#private-parameter-import)
+for offline Legacy on US v304. By default this applies initial dash speed
+for 23 returning fighters. Additional fighter modifiers can affect measured
+speed, including Dr. Mario's. Check **Include jump timing** after selecting
+a file to also use the [ground jump startup counts](../docs/evidence/roster-movement.md).
+Choose **Clear** to remove the file. Use just one of `--legacy-dash` and
+`--legacy-movement`. Keep the file outside the launcher profile folders
+and out of source control.
 
-**Experimental auto landing** requests shorter landing lag on neutral,
-forward, back, up and down aerials for both players. Use a complete US
-installation with update v304. This switch starts unchecked, resets on a
-profile change and stays out of saved settings, boot checks and peer play.
-It can run alone or with the jump test. It does not enable manual
-L-cancel timing or flashes. Test each fighter and aerial separately.
+**Landing · P1 / P2** starts at **Stock**. Select one setting per run.
+
+- **Auto · all aerials** requests shorter landing lag on neutral, forward,
+  back, up and down aerials for both players. It has no manual timing or
+  flashes. Test each fighter and aerial separately.
+- **Nair** choices set automatic or manual L-cancel timing independently
+  for P1 and P2. These [neutral air trials](../docs/evidence/neutral-landing.md)
+  apply only to Luigi and Meta Knight and need a player built with
+  `-DS4_NEUTRAL_LANDING=ON`. The command example above sets manual for P1
+  and automatic for P2. Do not combine this with all-aerial auto landing.
+
+Both movement and landing options are experimental. Use a full US v304
+installation. Switching profiles or restarting resets them. Save, boot
+checks, Vanilla and peer play omit them.
 
 **X after neutral air · Luigi / Meta Knight** is an independent offline
 Legacy option for those two fighters only. Choose a number
