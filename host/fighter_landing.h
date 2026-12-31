@@ -13,6 +13,16 @@ struct AerialDecision {
     gameplay::AerialEntry edge{};
 };
 
+// One status write, sampled in order, not a frame-end snapshot. Another
+// write for this actor can follow in the same tick. Keep both getter
+// observations full-width even when the destination is only 16 bits.
+struct AerialCommit {
+    FighterKey owner{};
+    int frame=-1;
+    std::optional<uint32_t> before{}, source{}, returned{}, stored{}, readback{};
+    std::optional<uint32_t> sender{}; // earlier request, if observed
+};
+
 // Use once on a fresh callback. On a correction the same owner and frame
 // may have a different decision. A carried redraw uses saved effects.
 // Success with no landing keeps ordinary landings and exceptions in guest
@@ -23,5 +33,16 @@ struct AerialDecision {
         frame!=decision.frame || cb.key!=decision.owner) return false;
     cb.event.landing=gameplay::aerial_entry(decision.edge);
     return true;
+}
+
+[[nodiscard]] inline bool bind_aerial_entry(FighterCallback& cb, int frame,
+                                            const AerialDecision& decision,
+                                            const AerialCommit& commit) {
+    const auto& edge=decision.edge;
+    if (commit.owner!=cb.key || commit.frame!=frame ||
+        edge.from>UINT16_MAX || edge.to>UINT16_MAX || commit.before!=edge.from ||
+        commit.source!=edge.to || commit.returned!=edge.to || commit.stored!=edge.to ||
+        commit.readback!=edge.to || (commit.sender && *commit.sender!=edge.to)) return false;
+    return bind_aerial_entry(cb,frame,decision);
 }
 } // namespace host

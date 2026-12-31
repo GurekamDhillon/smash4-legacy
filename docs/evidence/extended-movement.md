@@ -75,3 +75,32 @@ release, so neither result proves grounded run braking.
 Repeat on level ground with more space and both directions. Compare
 against an independent reference, check contact and the first free frame,
 and rerun on the integrated profiles before approval.
+
+## Follow-up on the three missing sender observations
+
+Three additional local runs repeated the same inputs and retained the
+same ordered observations after removing the new fields. These are
+repeats of the same 60 transitions. The first follow-up confirmed the
+return value but did not capture the request field. In the second, the
+earlier sender's staging field already contained an empty sentinel on
+all 60 writes. Using it as the current status would have been incorrect.
+
+The third follow-up sampled the receiver's getter source as dispatch
+began and its full return value immediately before the status store.
+The source, return, store and readback agreed on all 60 writes. For
+57 of those, a separately captured earlier request also agreed.
+The other three were Luigi on tick 14 of the down branch and Meta
+Knight on tick 20 of the held and down branches. The receiver values
+were observable in those cases too. The initiating caller remains
+unknown. Two actor ticks each contained more than one transition,
+so grouping by player and tick alone would lose information.
+
+Replaying those 60 ordered transitions through the checked host binding
+accepted each consistent record and rejected 480 altered records. Each
+fault changed one of the owner, frame, old status, source, return, store,
+readback or sender fields. Five additional bad repeat controls failed.
+The replay used an unknown landing route and emitted no landing effects.
+The capture contains no committed aerial landing with a sampled gate.
+The five-direction common landing tests, including rollback and redraw,
+are still synthetic. Live ground contact, the pre-initialization flag
+and the actual Legacy write remain unverified.
