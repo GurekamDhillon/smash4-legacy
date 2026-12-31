@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T01:39:06.316Z",
+  "updated": "2026-12-31T01:56:05.871Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1239,10 +1239,10 @@
     },
     "landing-neutral": {
       "state": "active",
-      "at": "2026-12-31T00:53:44.288Z",
-      "note": "The full Vanilla title produced seven neutral aerial landings and one ordinary heavy landing after an early attack. The status and motion distinguish them. The decision flag, Legacy lag and first free input remain open.",
+      "at": "2026-12-31T01:56:05.871Z",
+      "note": "On the repeated Vanilla hop, the neutral landing began two ticks after an attack for Luigi and five for Meta Knight at the shortest tested intervals. All 71 writes agreed. The actual flag, Legacy lag and first actionable input remain open.",
       "proof": "docs/evidence/neutral-contact.md",
-      "revision": "95d5e662674715623bd4c1fe54b8519330911254",
+      "revision": "4f9406b92b454deb38308da297f08ab8540834ec",
       "milestone": "partial"
     },
     "landing-forward": {
@@ -2094,10 +2094,10 @@
     },
     "fast-fall": {
       "state": "active",
-      "at": "2026-12-31T00:53:44.288Z",
-      "note": "A post-apex tap brought Meta Knight down eight ticks sooner. The two earlier taps matched the normal 64-tick hop. Luigi changed motion and is excluded. The separate adapter passed 1,288 corrected ticks across 23 parameter rows. Live Legacy timing remains open.",
+      "at": "2026-12-31T01:56:05.871Z",
+      "note": "Meta Knight matched the plain hop with a down tap one tick before peak height. One tick after peak, the tap moved the landing from 35 to 26. Both Luigi taps changed action and were excluded. Live Legacy timing remains open.",
       "proof": "docs/evidence/neutral-contact.md",
-      "revision": "95d5e662674715623bd4c1fe54b8519330911254",
+      "revision": "4f9406b92b454deb38308da297f08ab8540834ec",
       "milestone": "partial"
     },
     "credits": {
@@ -7025,6 +7025,30 @@
       "source": "b73f73669807e92f594ad20bd70116125fb92510",
       "name": "Hero · Cleared stale fall and drift after ordinary contact",
       "note": "The two-seat replay exposed a stale airborne effect on heavy landing. The fixed host handled 74 recorded transitions with simulated ground states and rejected 592 mutations. Live gate timing and first actionable input remain open."
+    },
+    {
+      "at": "2026-12-31T01:56:05.871Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "4f9406b92b454deb38308da297f08ab8540834ec",
+      "name": "Hero · Measured the neutral-air landing boundary on both seats",
+      "note": "On the repeated Vanilla hop, the neutral landing began two ticks after an attack for Luigi and five for Meta Knight at the shortest tested intervals. All 71 writes agreed. The actual flag, Legacy lag and first actionable input remain open."
+    },
+    {
+      "at": "2026-12-31T01:56:05.871Z",
+      "id": "fast-fall",
+      "author": "Hero",
+      "source": "4f9406b92b454deb38308da297f08ab8540834ec",
+      "name": "Hero · Separated taps one tick either side of the apex",
+      "note": "Meta Knight matched the plain hop with a down tap one tick before peak height. One tick after peak, the tap moved the landing from 35 to 26. Both Luigi taps changed action and were excluded. Live Legacy timing remains open."
+    },
+    {
+      "at": "2026-12-31T01:56:05.871Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "4f9406b92b454deb38308da297f08ab8540834ec",
+      "name": "Hero · Matched 221 loop traces across both runtimes",
+      "note": "Compared the original and current runtime on the same loop. All 221 state traces matched and 663 internal comparisons passed per version. The seven-step match deadline is still open."
     }
   ]
 }

@@ -60,3 +60,39 @@ ordinary ticks and 1,288 corrected ticks including the existing cases.
 Those inputs are synthetic. Repeat on the integrated build with the
 pre-landing decision, ground contact, stock identity and input timing
 observed independently before approval.
+
+## Adjacent timing follow-up
+
+A second full-title run reused the historical Vanilla checkpoint, the
+recorded-input branch, neutral pads and unmodified short hop. All three
+controls matched the prior run. Check the 129 recorded control frames,
+then repeat all ten 64-tick branches twice in reverse order. The following
+results describe only this spawn and these two fighters.
+
+Press A for one tick, working backward from the ordinary return to the
+starting position. The attack motion began on the press in all ten cases.
+The positions and velocities through the last airborne tick matched the
+plain hop. The landing motion started at time zero with zero velocity.
+
+| Ticks between A and return | Luigi, tick 52 | Meta Knight, tick 35 |
+|---|---|---|
+| 1 | Heavy | Heavy |
+| 2 | Neutral aerial | Heavy |
+| 3 | Neutral aerial | Heavy |
+| 4 | Neutral aerial | Heavy |
+| 5 | Neutral aerial | Neutral aerial |
+
+For Meta Knight a down tap at 18, one tick before the apex, matched the
+plain hop for all 64 ticks. A tap at 20 first changed movement at 21.
+He descended at 2.656 units per tick through 25 and landed heavy at 26,
+nine ticks earlier than the control. Luigi entered another action on both
+26 and 28. Neither of his taps qualifies as an ordinary fast fall.
+
+The receiver agreed with all 71 writes and earlier requests were visible
+for 69. The observation test rejected 28 plain-hop substitutions. Replaying
+the writes against the PR 158 host with both simulated contact states
+rejected 568 mutations. The host cleared stale air inputs on the ten
+confirmed attack-to-landing transitions when supplied with ground contact.
+This experiment did not sample the live decision flag, test a follow-up
+input or apply a Legacy lag reduction. Never infer the flag from the
+number of ticks above.
