@@ -10,6 +10,10 @@
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
+// --legacy-record DIR: save a successful full-title script from boot in the Legacy replay format.
+// --legacy-replay DIR/replay-NNNNNN: replace --script with the recorded pads. Keep --frames and rules.
+// --legacy-save-mode auto|previous: persist this record directory's automatic or save-previous policy.
+// --legacy-retry DIR: retry the same recording here only if writing failed. Replay runs need a new log.
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --new-test-saves: exclusively create a fresh test profile and store on successful completion.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
@@ -32,6 +36,7 @@
 #include "pictures.h"
 #include "../gfx/draw_probe.h"
 #include "game.h"
+#include "../../host/title_replay.h"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -80,6 +85,7 @@ int main(int argc, char** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 #endif
   const char *image = nullptr, *script_path = nullptr, *log_path = nullptr;
+  host::title_replay::Request replay;
   constexpr uint64_t replay_depth = 7;
   uint64_t frames = 0, from = 0, every = 0, time = 0;
   driver::DrawWindows windows;
@@ -106,6 +112,10 @@ int main(int argc, char** argv) {
     if (!ok) {}
     else if (k == "--image") image = v;
     else if (k == "--script") script_path = v;
+    else if (k == "--legacy-record" && !replay.record && !replay.replay) replay.record = v;
+    else if (k == "--legacy-replay" && !replay.record && !replay.replay) replay.replay = v;
+    else if (k == "--legacy-save-mode" && !replay.mode) replay.mode = v;
+    else if (k == "--legacy-retry" && !replay.retry) replay.retry = v;
     else if (k == "--log") log_path = v;
     else if (k == "--game") options.game = v;
     else if (k == "--profile" && !profile_seen) {
@@ -149,7 +159,13 @@ int main(int argc, char** argv) {
     else ok = false;
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
-  if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
+  if (!image || (!script_path && !replay.replay) || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
+  if (replay && !replay.valid(options, script_path != nullptr, new_saves, frames)) {
+    std::fputs("Use a complete Legacy game, no new saves and at most 216000 frames. "
+               "--legacy-record DIR requires --script and accepts --legacy-save-mode auto|previous and --legacy-retry OTHER_DIR. "
+               "--legacy-replay FILE replaces --script.\n", stderr);
+    return 2;
+  }
   options.start_time = time;
   if (!options.valid_landing()) {
     std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
@@ -191,7 +207,7 @@ int main(int argc, char** argv) {
   driver::Script script;
   std::string problem;
   if (draw_from_to && !windows.read(draw_from_to, frames, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
-  if (!script.read(script_path, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
+  if (script_path && !script.read(script_path, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
   if (new_saves) {
     if (!options.game || options.probe_update_only) {
       std::fputs("--new-test-saves requires a complete game\n", stderr);
@@ -204,7 +220,8 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  FILE* log = std::fopen(log_path, "wb");
+  // Never truncate the recording, policy or a hard link to either as a log.
+  FILE* log = std::fopen(log_path, replay ? "wbx" : "wb");
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }
   os::print = messages;
   if (!driver::start(image, options)) return 1;
@@ -212,6 +229,24 @@ int main(int argc, char** argv) {
   if (modes && !driver::neutral::enable(*modes)) return 1;
 #endif
   if (jump_windows && !driver::landing::enable(*jump_windows)) return 1;
+  std::unique_ptr<host::title_replay::Run> recording;
+  if (replay) {
+    host::title_replay::Start boot{S4_REVISION, S4_BUILD, platform(), driver::hashes(), jump_windows, {}};
+#ifdef S4_NEUTRAL_LANDING
+    boot.manual = modes;
+#endif
+    recording = std::make_unique<host::title_replay::Run>();
+    if (!recording->start(replay, options, boot, frames, script.id, problem)) {
+      std::fprintf(stderr, "%s\n", problem.c_str());
+      std::fclose(log);
+      return 1;
+    }
+    if (replay.record) {
+      const auto& policy = recording->save_mode();
+      std::fprintf(stderr, "Legacy replay mode %s (%s)\n", policy.automatic ? "auto" : "previous",
+                   replay.mode ? "explicit" : policy.persisted ? "persisted" : "default");
+    }
+  }
   hash_commands = gfx::sink;
   if (!draw_with.empty()) {
     pictures = std::make_unique<driver::Pictures>();
@@ -250,7 +285,9 @@ int main(int argc, char** argv) {
     if (pictures) { gfx::sink = probe_pictures ? inspect_and_draw : draw; pictures->drawing = drawing; }
     if (drawing) pictures->before(f);
     const auto start_step = stamp();
-    const driver::Step s = driver::step(script.at(f));
+    const auto pads = recording ? recording->next(f, script) : std::optional{script.at(f)};
+    if (!pads) { std::fputs("unexpected Legacy replay frame\n", stderr); std::fclose(log); return 1; }
+    const driver::Step s = driver::step(*pads);
     const auto end_step = stamp();
     if (profile && !pictures && s == driver::Step::Done) {
       std::fprintf(stderr, "SIMULATION %llu step_ms %.4f\n", (unsigned long long)f,
@@ -307,7 +344,7 @@ int main(int argc, char** argv) {
       // at or beyond F. The forward loop captures that boundary, so no
       // intermediate replay checkpoint can be used by this diagnostic.
       for (uint64_t i = 0; i < replay_depth; ++i) {
-        if (driver::step(script.at(driver::frame())) != driver::Step::Done) break;
+        if (driver::step(recording ? recording->at(driver::frame()) : script.at(driver::frame())) != driver::Step::Done) break;
       }
       ++restores;
       if (driver::frame() != f + 1 || !(driver::hashes() == last) || driver::landing::history() != before_replay ||
@@ -323,6 +360,12 @@ int main(int argc, char** argv) {
     std::fclose(log);
     return 87;
   }
+  if (replay.replay && !recording->finish(last, driver::pictures())) {
+    std::fputs("Legacy playback ended in a different state\n", stderr);
+    std::fputs("Legacy playback mismatch\n", log);
+    std::fclose(log);
+    return 1;
+  }
   std::fputs("complete\n", log);
   const bool written = !std::ferror(log);
   if (std::fclose(log) || !written) { std::fputs("the log could not be written\n", stderr); return 1; }
@@ -330,6 +373,14 @@ int main(int argc, char** argv) {
   if (draw_probe) draw_probe->report();
   std::fprintf(stderr, "\n%llu frames in %.1f s, %u pictures asked for\n", (unsigned long long)frames, seconds, driver::pictures());
   if (pictures && pictures->unwritten) { std::fputs("a picture could not be written\n", stderr); return 1; }
+  if (recording && !different) {
+    if (replay.record && !recording->finish(last, driver::pictures())) {
+      std::fputs(recording->retried() ? "Legacy replay retry failed\n" : "Legacy replay save failed\n", stderr);
+      return 1;
+    }
+    if (recording->retried()) std::fputs("Legacy replay recovered after failed write\n", stderr);
+    std::fputs(replay.record ? "Legacy replay saved\n" : "Legacy playback matched\n", stderr);
+  }
   if (new_saves && !different) {
     const bool pending = disk::pending();
     if (!disk::store(problem)) {

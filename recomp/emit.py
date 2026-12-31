@@ -93,15 +93,39 @@ static inline double wide_mac(double a, double k, double b) {
 
 
 class Emitter:
-    def __init__(self, program, *, widened_single=False, multi_transfer=False):
+    def __init__(self, program, *, widened_single=False, multi_transfer=False, batch_reverse=False):
         self.p = program
         self.widened_single = widened_single
         self.multi_transfer = multi_transfer
+        self.batch_reverse = batch_reverse
+        self.uses_reverse = False
         self.wide = set()
         self.uses_wide_mac = False
         self.used = set()        # functions named in the current file
         self.used_imports = set()
         self.float_records = 0   # fadd. and friends: they read status bits we do not track
+
+    def _reverse_prefix(self, code, pos):
+        # Only recognize an in-place word swap with three independent
+        # registers and a direct, non-linking CR0.NE branch back by 12.
+        if pos + 4 > len(code):
+            return None
+        (_, load), (_, dec), (_, store), (pc, branch) = code[pos:pos+4]
+        if not dec or not store or not branch:
+            return None
+        if (load.op, dec.op, store.op, branch.op) != ("lwzu", "addic_rc", "stwbrx", "bc"):
+            return None
+        base, scratch, count = load.f["ra"], load.f["rd"], dec.f["rd"]
+        if not base or len({base, scratch, count}) != 3:
+            return None
+        if load.f["simm"] != 4 or dec.f["simm"] != -1 or dec.f["ra"] != count:
+            return None
+        if store.f["ra"] or store.f["rb"] != base or store.f["rs"] != scratch or store.f["rc"]:
+            return None
+        if branch.raw != 0x4082fff4 or self.p.branch_target(pc, branch.raw) != code[pos][0]:
+            return None
+        self.uses_reverse = True
+        return f"ppc::reverse_lc_prefix(c, {R(base)}, {R(count)});"
 
     # ---- one function ----
     def function(self, index):
@@ -143,6 +167,10 @@ class Emitter:
                     bad.append(a)
                 out.append("  ppc::fatal(c, \"undecodable instruction\", %s);" % hexs(a))
                 continue
+            if self.batch_reverse and a in labels and i.op == "lwzu":
+                prefix = self._reverse_prefix(code, (a - lo) // 4)
+                if prefix:
+                    out.append("  " + prefix)
             text = self.insn(a, i)
             if self.widened_single:
                 # Update after emission. The destination may alias an input.

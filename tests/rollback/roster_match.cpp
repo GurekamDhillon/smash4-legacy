@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // US v304 offline two-player selection recording. Keep logs and dash.txt private.
-// roster_match IMAGE PADS GAME stock|dash|movement SCRIPT_ID_HEX KIND1 KIND2 TICKS1 TICKS2
+// roster_match IMAGE PADS GAME stock|dash|movement SCRIPT_ID_HEX KIND1 KIND2 TICKS1 TICKS2 [--timing-batch]
 // TICKS are independently expected startup counts. Do not derive them from the run.
+// The optional sweep shares the boot and neutral capture. Extra observations
+// have IDs >= 42 and timing_trial ID NAME LENGTH CHECKPOINT before their rows.
+// timing_done EXTRA_TRIALS CORRECTIONS DISTINCT precedes the standard footer.
 #include "motion_probe.h"
+#include "roster_timing.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -126,20 +130,50 @@ void supply(os::Pad &v, U s, U trial, U k) {
         }
     }
 }
-Event tick(U j, U k, bool predict = false) {
+Event tick(U j, U k, const U (&frames)[2], bool predict = false) {
     need(frame() == base + k, "step boundary");
     auto p = script.at(base + k);
     need(p.player[0].kind == os::PadKind::GamePad && p.player[1].kind == os::PadKind::Pro, "pads");
-    for (U s = 0; s < 2; s++)
-        supply(p.player[s], s, predict ? 0 : j, k);
+    for (U s = 0; s < 2; s++) {
+        if (j < count)
+            supply(p.player[s], s, predict ? 0 : j, k);
+        else
+            p.player[s] = roster_timing::trials[j-count].pad(p.player[s].kind, s, frames[s], k, predict);
+    }
     need(step(p) == Step::Done && frame() == base + k + 1, "step");
     return sample();
+}
+
+// Use the same kinetic, status and motion checks for immediate and delayed X.
+float checkJump(const Event *events, U seat, float floor, U start, U up, bool shortHop) {
+    for (U k = 0; k <= up; k++) {
+        const auto &b = events[k].fighters[seat];
+        need(!b.gate, "kinetic gate");
+        float dy = 0;
+        for (U i = 0; i < 8; i++)
+            if (b.mask & (1u << i))
+                dy += std::bit_cast<float>(b.slots[2 * i + 1]);
+        const float y = std::bit_cast<float>(b.y);
+        if (k < start) {
+            need(b.a.status == 0 && y == floor && dy == 0, "delayed jump idle");
+        } else if (k < up) {
+            need(b.a.status == 10 && b.a.motion == 24 && y == floor && dy == 0, "startup");
+        } else {
+            need(b.a.status == 11 && b.a.motion == (shortHop ? 26u : 25u) && y > floor &&
+                     std::isfinite(dy) && dy > 0,
+                 "takeoff");
+            return dy;
+        }
+    }
+    return 0;
 }
 } // namespace
 int main(int argc, char **argv) {
     using namespace driver;
-    if (argc != 10)
+    const auto batch = roster_timing::parse(argc, argc == 11 ? argv[10] : "");
+    if (batch == roster_timing::Mode::invalid)
         return 2;
+    const U extra = batch == roster_timing::Mode::extended ? roster_timing::count : 0;
     auto number = [](std::string_view token, uint64_t limit, int radix = 10) {
         uint64_t value = 0;
         const auto end = token.data() + token.size();
@@ -151,7 +185,7 @@ int main(int argc, char **argv) {
     const auto id = number(argv[5], std::numeric_limits<uint64_t>::max(), 16);
     const U kinds[] = {U(number(argv[6], 57)), U(number(argv[7], 57))};
     const U frames[] = {U(number(argv[8], 9)), U(number(argv[9], 9))};
-    if (kinds[0] == kinds[1] || !frames[0] || !frames[1])
+    if (!roster_timing::validSeats(batch, kinds[0], kinds[1], frames[0], frames[1]))
         return 2;
     const auto mode = std::string_view(argv[4]);
     if (mode != "stock" && mode != "movement" && mode != "dash")
@@ -178,21 +212,28 @@ int main(int argc, char **argv) {
         need(begin.fighters[s].a.status == 0, "not idle");
     }
     need(begin.fighters[0].a.handle != begin.fighters[1].a.handle, "same owner");
-    static Event all[count][spanTicks];
-    U corrected = 0, distinct = 0;
+    static_assert(spanTicks <= roster_timing::longest);
+    static Event all[count + roster_timing::count][roster_timing::longest];
+    U corrected = 0, distinct = 0, extraCorrected = 0, extraDistinct = 0;
     for (U pass = 0; pass < 2; pass++)
-        for (U n = 0; n < count; n++) {
-            const U j = pass ? count - 1 - n : n;
-            const U at = ((j >= 26 && j <= 33) || j == 39 || j == 40) ? 7u : 0u;
+        for (U n = 0; n < count + extra; n++) {
+            const U j = pass ? count + extra - 1 - n : n;
+            const auto *timing = j < count ? nullptr : &roster_timing::trials[j-count];
+            const U at = timing ? timing->checkpoint() :
+                         ((j >= 26 && j <= 33) || j == 39 || j == 40) ? 7u : 0u;
+            const U length = timing ? timing->length() : spanTicks;
             need(restore(base) && frame() == base && sample() == begin, "rewind");
             if (!pass) {
-                std::printf("trial %u %s\n", j, names[j]);
+                if (timing)
+                    std::printf("timing_trial %u %s %u %u\n", j, timing->name, length, at);
+                else
+                    std::printf("trial %u %s\n", j, names[j]);
                 report(pass, j, -1, begin);
             }
-            for (U k = 0; k < spanTicks; k++) {
+            for (U k = 0; k < length; k++) {
                 if (pass && k && k == at)
                     capture();
-                auto e = tick(j, k);
+                auto e = tick(j, k, frames);
                 for (U s = 0; s < 2; s++)
                     need(e.fighters[s].a.handle == begin.fighters[s].a.handle &&
                              e.fighters[s].a.kind == begin.fighters[s].a.kind,
@@ -212,18 +253,24 @@ int main(int argc, char **argv) {
                 reset();
                 bool changed = false;
                 for (U k = at; k < at + 7; k++)
-                    if (!(tick(j, k, true) == all[j][k]))
+                    if (!(tick(j, k, frames, true) == all[j][k]))
                         changed = true;
                 if (!j)
                     need(!changed, "idle prediction");
-                if (changed)
+                if (timing) {
+                    need(changed, "timing prediction");
+                    ++extraDistinct;
+                } else if (changed)
                     ++distinct;
                 reset();
                 for (U k = at; k < at + 7; k++) {
-                    auto e = tick(j, k);
+                    auto e = tick(j, k, frames);
                     need(e == all[j][k], "correction");
                     report(2, j, int(k), e);
-                    ++corrected;
+                    if (timing)
+                        ++extraCorrected;
+                    else
+                        ++corrected;
                 }
             }
             std::fflush(stdout);
@@ -238,32 +285,27 @@ int main(int argc, char **argv) {
             auto &b = all[0][k].fighters[s];
             need(b.a.status == 0 && std::bit_cast<float>(b.y) == floor, "idle control");
         }
-        for (U j = 1; j <= 10; j++) {
-            for (U k = 0; k <= up; k++) {
-                const auto &b = all[j][k].fighters[s];
-                need(!b.gate, "kinetic gate");
-                float dy = 0;
-                for (U i = 0; i < 8; i++)
-                    if (b.mask & (1u << i))
-                        dy += std::bit_cast<float>(b.slots[2 * i + 1]);
-                const float y = std::bit_cast<float>(b.y);
-                if (k < up) {
-                    need(b.a.status == 10 && b.a.motion == 24 && y == floor && dy == 0, "startup");
-                    continue;
-                }
-                const bool shortHop = j <= up;
-                need(b.a.status == 11 && b.a.motion == (shortHop ? 26u : 25u) && y > floor &&
-                         std::isfinite(dy) && dy > 0,
-                     "takeoff");
-                if (shortHop)
-                    maxShort = std::max(maxShort, dy);
-                else
-                    minFull = std::min(minFull, dy);
-            }
+        auto recordJump = [&](U j, U start, bool shortHop) {
+            const float dy = checkJump(all[j], s, floor, start, start + up, shortHop);
+            if (shortHop)
+                maxShort = std::max(maxShort, dy);
+            else
+                minFull = std::min(minFull, dy);
+        };
+        for (U j = 1; j <= 10; j++)
+            recordJump(j, 0, j <= up);
+        for (U t = 0; t < extra; ++t) {
+            const auto &trial = roster_timing::trials[t];
+            if (trial.action == roster_timing::Action::jump)
+                recordJump(count + t, roster_timing::takeoff - up, !trial.full(s));
         }
         need(maxShort > 0 && minFull > maxShort && minFull < std::numeric_limits<float>::max(),
              "hop separation");
     }
     need(distinct >= 10 && distinct < count, "prediction controls");
+    if (extra) {
+        need(extraCorrected == 7 * extra && extraDistinct == extra, "timing counts");
+        std::printf("timing_done %u %u %u\n", extra, extraCorrected, extraDistinct);
+    }
     std::printf("done %u %u %u %u\n", count, spanTicks, corrected, distinct);
 }

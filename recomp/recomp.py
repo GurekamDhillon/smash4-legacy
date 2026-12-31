@@ -38,8 +38,11 @@ def _write_file(job):
     # Private comparison scripts also pass the original four-field jobs.
     if len(job) == 4:
         job = (*job, False)
-    number, first, last, widened_single, multi_transfer = job
-    e = Emitter(program, widened_single=widened_single, multi_transfer=multi_transfer)
+    if len(job) == 5:
+        job = (*job, False)
+    number, first, last, widened_single, multi_transfer, batch_reverse = job
+    e = Emitter(program, widened_single=widened_single, multi_transfer=multi_transfer,
+                batch_reverse=batch_reverse)
     body, bad, own = [], [], set()
     for i in range(first, last):
         text, b = e.function(i)
@@ -50,6 +53,8 @@ def _write_file(job):
     decls = "".join("void %s(ppc::Context&, uint8_t*);\n" % fname(a) for a in sorted(e.used | own))
     name = "code_%04d.cpp" % number
     helper = WIDE_MAC if e.uses_wide_mac else ""
+    if e.uses_reverse:
+        helper += '#include "reverse_words.h"\n'
     changed = write_if_changed(out_dir / name, HEAD + helper + decls + "\n" + "\n".join(body))
     return name, changed, bad, e.float_records, e.used_imports
 
@@ -65,6 +70,8 @@ def main():
                     help="experimental: omit redundant 25-bit rounding on proven single factors")
     ap.add_argument("--multi-transfer", action="store_true",
                     help="experimental: batch main RAM bounds and page marks for lmw and stmw")
+    ap.add_argument("--batch-reverse", action="store_true",
+                    help="experimental: batch in-place locked-cache word reversals between scheduler polls")
     args = ap.parse_args()
     t0 = time.time()
     folder = pathlib.Path(args.out)
@@ -86,7 +93,7 @@ def main():
     for i in range(count):
         size += (p.end[i] - p.start[i]) // 4
         if size >= args.words_per_file or i == count - 1:
-            jobs.append((len(jobs), first, i + 1, args.widened_single, args.multi_transfer))
+            jobs.append((len(jobs), first, i + 1, args.widened_single, args.multi_transfer, args.batch_reverse))
             first, size = i + 1, 0
     # Every worker holds its own copy of the game, so the default stays small.
     n = min(args.jobs or min(4, os.cpu_count() or 1), len(jobs))
@@ -152,6 +159,7 @@ void register_functions();
     report = {
         "widened_single": args.widened_single,
         "multi_transfer": args.multi_transfer,
+        "batch_reverse": args.batch_reverse,
         "sha1": rpx.sha1, "functions": count, "instructions": words,
         "functions_from_symbols": count - sum(p.guessed), "functions_from_analysis": sum(p.guessed),
         "entries_inside_functions": sum(map(len, p.entries.values())),

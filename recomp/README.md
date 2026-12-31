@@ -39,3 +39,12 @@ compare against the same inputs with this flag off. Run
 `python -B tests/oracle/test_multi_transfer.py -v` with clang++ on PATH
 for the synthetic differential checks. Full replay agreement and matched
 timings are still required to judge the experiment.
+
+The experimental `--batch-reverse` option recognizes in-place word reversal
+loops confined to a single locked-cache bank. The generated fast path
+stops before the next scheduler poll and leaves the final iteration to
+the original scalar instructions. Invalid or partial ranges use the
+original accesses, including their fault order. The generator records
+`batch_reverse` in `report.json`. Test with clang++ on PATH using
+`python -B tests/oracle/test_reverse_words.py -v`. Keep it off in release
+builds pending matched full-game results.
