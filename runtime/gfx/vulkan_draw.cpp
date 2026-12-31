@@ -103,7 +103,7 @@ public:
     if (profile_tiles_) {
       static constexpr const char* names[] = {"TO", "TO_DEPTH_STENCIL", "TO_DEPTH_STENCIL_FROM_FLOAT", "TO_FLOAT_STENCIL",
           "TO_FROM_SNORM", "TO_FROM_HALF", "TO_THIRD", "TO_EXPANDED", "FROM", "FROM_DEPTH_FLOAT", "FROM_DEPTH_STENCIL_AS_FLOAT", "FROM_STENCIL",
-          "FROM_FIRST_FLOAT", "FROM_SECOND_STENCIL", "FROM_TO_SNORM", "FROM_TO_HALF", "ROUND_SNORM", "ROUND_IMAGE"};
+          "FROM_FIRST_FLOAT", "FROM_SECOND_STENCIL", "FROM_TO_SNORM", "FROM_TO_HALF", "ROUND_SNORM", "ROUND_IMAGE", "FROM_D24S8"};
       static_assert(std::size(names) == retile::KINDS);
       for (unsigned i = 0; i < retile::KINDS; ++i) if (tile_counts_[i])
         std::fprintf(stderr, "TILE %s: %llu moves, %.3f ms total\n", names[i], tile_counts_[i], tile_ms_[i]);
@@ -1654,14 +1654,22 @@ private:
     areas_.push_back(made);
     return &areas_.back();
   }
-  // All of a picture into the rows. at: in bytes
-  void out_of(const Image& i, VkImageAspectFlags aspect, uint32_t at, bool compact = false) {
+  // Depth words start at zero. Stencil bytes, if present, follow them.
+  static std::array<VkBufferImageCopy, 2> copy_regions(const Image& i, uint32_t marks) {
+    std::array<VkBufferImageCopy, 2> parts{};
+    const VkImageAspectFlags first = i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    parts[0].imageSubresource = {first, 0, 0, 1};
+    parts[1].imageSubresource = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
+    parts[1].bufferOffset = marks;
+    parts[0].imageExtent = parts[1].imageExtent = {i.width, i.height, 1};
+    return parts;
+  }
+  void out_of(const Image& i, uint32_t marks = 0, bool compact = false) {
     end_drawing();
     barrier();
-    VkBufferImageCopy c{};
-    c.bufferOffset = at; c.imageSubresource = {aspect, 0, 0, 1}; c.imageExtent = {i.width, i.height, 1};
-    if (compact) { c.imageExtent.width = scaled(i.width); c.imageExtent.height = scaled(i.height); }
-    vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, rows_.buffer, 1, &c);
+    auto parts = copy_regions(i, marks);
+    if (compact) parts[0].imageExtent = {scaled(i.width), scaled(i.height), 1};
+    vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, rows_.buffer, marks ? 2 : 1, parts.data());
   }
   // From the rows to tiles or back. place: where the tiles begin, in bytes. other: where the rows of stencil begin
   bool arrange(retile::Kind kind, const aperture::Slice& slice, uint32_t height, const Buffer& tiles, uint32_t place_at, uint32_t other = 0, VkImageView storage = VK_NULL_HANDLE) {
@@ -1764,8 +1772,7 @@ private:
     // Expand RGBA8 texels into guest pixels during the tile
     // conversion rather than reading untouched parts of the backing image.
     const bool expand = i.reduced_scene && i.format == VK_FORMAT_R8G8B8A8_UNORM && p.kind == retile::TO;
-    out_of(i, i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, expand);
-    if (p.marks) out_of(i, VK_IMAGE_ASPECT_STENCIL_BIT, p.marks);
+    out_of(i, p.marks, expand);
     const auto kind = divisor_ == 3 ? retile::TO_THIRD : retile::TO_EXPANDED;
     if (!arrange(expand ? kind : p.kind, p.slice, p.slice.rows, a->buffer, p.at - a->start, p.marks)) return false;
     ++count_.laid;
@@ -1817,6 +1824,17 @@ private:
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
     const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
+    if (kind == 3 && d24_ && !(slice.pitch % 4)) {
+      // Both aspects use one source word per texel. Keep their destinations
+      // disjoint in the staging buffer, then copy both with one barrier.
+      if (!arrange(retile::FROM_D24S8, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
+      barrier();
+      const auto parts = copy_regions(i, marks);
+      vkCmdCopyBufferToImage(command_, rows_.buffer, i.image, VK_IMAGE_LAYOUT_GENERAL, 2, parts.data());
+      stale_ = true;
+      ++count_.taken;
+      return true;
+    }
     if (!arrange(kind == 7 ? retile::FROM_FIRST_FLOAT : kind == 6 ? retile::FROM_DEPTH_FLOAT : kind == 3 && !d24_ ? retile::FROM_DEPTH_STENCIL_AS_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
     if (marks && !arrange(kind == 7 ? retile::FROM_SECOND_STENCIL : retile::FROM_STENCIL, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
     rows_into(i, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, i.width, i.height);
@@ -1844,7 +1862,7 @@ private:
       return true;
     }
     if (!rounding && !big_enough(turned_, c.s.bytes(), any_use, false)) return false;
-    out_of(from, VK_IMAGE_ASPECT_COLOR_BIT, 0);
+    out_of(from);
     if (rounding) {
       if (!arrange(retile::ROUND_SNORM, c.s.slice(), c.s.rows, snorm_, 0)) return false;
     } else if (!arrange(!from.stand_in ? retile::TO : fixed ? retile::TO_FROM_SNORM : retile::TO_FROM_HALF, c.s.slice(), c.s.rows, turned_, 0) ||

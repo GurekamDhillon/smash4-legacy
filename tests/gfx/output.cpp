@@ -2751,11 +2751,35 @@ void memory_as_textures() {
       call("GX2DrawEx", {6, 4, 0, 1});
       s.expect(0x400000FF, R, "a depth buffer with its tiles turned around, height " + std::to_string(height), SECOND); } }
   // More depth buffers than fit: the first goes to memory, stencil and all, and comes back
+  auto evict_depth = [](uint32_t format) {
+    for (uint32_t i = 0; i < 10; ++i) { surface_at(DEPTH, format, 4, 0x19060000 + i * 0x4000, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 1, 3}, {.125}); }
+    surface_at(DEPTH, format, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+  };
+  {
+    Stage s;
+    depth_buffer(0x11);
+    auto column = [](uint32_t x) {
+      call("GX2SetScissor", {x, 0, 1, SIDE});
+      call("GX2SetStencilMask", {255, 255, x + 1, 255, 255, x + 1});
+    };
+    call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0});
+    for (uint32_t x = 0; x < SIDE; ++x) {
+      column(x);
+      s.full(RED, (x + 1) / 16.f);
+    }
+    evict_depth(0x11);
+    // A swapped byte or a depth word from another lane leaves a red column.
+    call("GX2SetDepthStencilControl", {1, 0, 2, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0});
+    for (uint32_t x = 0; x < SIDE; ++x) {
+      column(x);
+      s.full(GREEN, (x + 1) / 16.f);
+    }
+    s.expect(G, G, "D24S8 preserves every packed stencil byte and its depth");
+  }
   for (const uint32_t format : {0x11u, 0x81Cu}) {
     Stage s; depth_buffer(format, 5); call("GX2SetStencilMask", {0xFF, 0xFF, 9, 0xFF, 0xFF, 9});
     call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0}); s.left(RED, .25f);
-    for (uint32_t i = 0; i < 10; ++i) { surface_at(DEPTH, format, 4, 0x19060000 + i * 0x4000, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 1, 3}, {.125}); }
-    surface_at(DEPTH, format, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+    evict_depth(format);
     call("GX2SetDepthStencilControl", {1, 0, 1, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0}); s.full(GREEN, .2f);
     s.expect(G, K, "a stencil that was put aside, format " + std::to_string(format));
     call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5}); s.full(BLUE, .5f);

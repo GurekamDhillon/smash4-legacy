@@ -69,3 +69,41 @@ A separate native-resolution run used --sample-only --check-restore 400
 with the nine capture frames. All 36 seven-frame restores matched. The
 18 TV and GamePad images and final frame state matched the unindexed
 native PGO reference. Native throughput was not measured.
+
+## Packed Vulkan depth and stencil transfers
+
+On devices with D24_UNORM_S8_UINT and a pitch divisible by four, a
+single compute invocation reads four tiled words, writes the depth
+words, and packs their stencil bytes. Other depth formats retain the
+existing unpackers. The two disjoint staging regions share a copy
+command on upload for this path and on readback for images with
+stencil. The eviction test varies both depth and stencil by column.
+
+With S4_GPU_PASSES=1 and S4_FRAME_PHASES=1, drawing only 11201-12378
+after 60 warm-up frames, the upload change alone reduced the median GPU
+time from 27.07 to 25.78 ms and p95 from 31.32 to 29.56 ms. Total time
+in FROM and the stencil extraction or combined kernel went from
+3988.723 to 2364.129 ms. This includes unrelated FROM calls. Both
+runs restored stencil 1176 times.
+
+Continuous route, same setup as above, one run per build. The upload-only
+trial had a spike in game and driver cost during results (19.585 ms
+mean vs 16.344 ms on 5cc1ddc). These measurements include run-to-run
+variation.
+
+| Build | Combat FPS | Results FPS | Rematch FPS | Results p95 ms | Rematch p95 ms |
+|---|---:|---:|---:|---:|---:|
+| 5cc1ddc | 70.20 | 36.40 | 59.34 | 30.432 | 19.142 |
+| Packed upload | 70.00 | 32.47 | 59.61 | 43.577 | 18.934 |
+| Packed upload and grouped readback | 68.31 | 35.70 | 58.20 | 32.280 | 19.751 |
+
+The final run completed 2,570,960 draws. GPU p95 across the route fell
+from 26.29 to 25.58 ms but the median rose from 10.74 to 11.14 ms.
+End-to-end throughput fell from 63.03 to 61.71 FPS. The late frame
+counts were 823/7908 in combat, 1176/1178 in results and 898/1438 in
+the rematch. The packed kernel ran only 1178 times across the route.
+There is no demonstrated rematch speedup or stable 60 FPS.
+
+Against 5cc1ddc the final state, screen change flags and all 18 sampled
+BMPs matched. Lit fractions differed in 14 rows. This comparison does
+not measure agreement with Cemu.
