@@ -91,6 +91,33 @@ class Mount(unittest.TestCase):
             with self.subTest(game=game.name):
                 run(self.exe, expectation, game, self.pack, cwd=self.root)
 
+    def test_stock_title_routes(self):
+        def check(root, expected, flat=False):
+            archive = self.root / (root.name + ".wua")
+            run(sys.executable, "-B", HERE / "os/make_wua.py", root, archive, cwd=self.root)
+            for path in ([archive] if flat else [root, archive]):
+                with self.subTest(route=path.name):
+                    run(self.exe, "stock", path, expected, cwd=self.root)
+
+        # A flat WUA without any title ID folders remains a supported format.
+        flat = self.root / "flat"
+        write(flat / "code/cross_f.rpx", b"flat")
+        check(flat, "flat", flat=True)
+        for mask in range(1, 8):
+            root = self.root / f"layers-{mask}"
+            for bit, kind, version in ((1, "00050000", 16), (2, "0005000E", 304), (4, "0005000C", 96)):
+                if not mask & bit:
+                    continue
+                identity = kind + "10144F00"
+                folder = root / f"{identity}_v{version}"
+                write(folder / "code/app.xml", f"<app><title_id>{identity}</title_id></app>".encode())
+                if bit == 4:
+                    write(folder / "content/0010/dummy_content.txt", b"synthetic")
+                else:
+                    write(folder / "content/file", b"synthetic")
+                    write(folder / "code/cross_f.rpx", b"update" if bit == 2 else b"base")
+            check(root, "missing" if not mask & 1 else "update" if mask & 2 else "base")
+
     def test_freeze_precedence_and_stock_reopen(self):
         title(self.game)
         self.check_both("accept")

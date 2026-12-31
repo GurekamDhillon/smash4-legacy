@@ -193,14 +193,19 @@ bool open(const char* path, std::string& problem, bool probe_update_only, const 
   if (!raw(0, root) || root.file || !entries(root, top)) return bad("the .wua is damaged");
   // Cemu names the folders inside <title id>_v<version>: 00050000... is the game, 0005000E... its update
   Raw game{}, update{}; long game_version = -1, update_version = -1; uint64_t game_id = 0, update_id = 0;
+  bool has_addon = false;
   for (const Raw& r : top) {
     if (r.file || r.name.size() < 19 || r.name[16] != '_' || (r.name[17] | 32) != 'v') continue;
     const uint64_t id = std::strtoull(r.name.substr(0, 16).c_str(), nullptr, 16); const long v = std::strtol(r.name.c_str() + 18, nullptr, 10);
+    if (id >> 32 == 0x0005000C && r.name.find_first_not_of("0123456789abcdefABCDEF") == 16 &&
+        r.name.find_first_not_of("0123456789", 18) == std::string::npos) has_addon = true;
     if (id >> 32 == 0x00050000 && v > game_version) { game = r; game_version = v; game_id = id; }
     if (id >> 32 == 0x0005000E && v > update_version) { update = r; update_version = v; update_id = id; }
   }
   std::vector<Raw> from;
   if (update_version >= 0 && game_version < 0) return bad("the .wua has the update but not the game");
+  // A nested add-on without its base is not a flat game archive.
+  if (has_addon && game_version < 0) return bad("the .wua has add-on content but no base game");
   if (update_version >= 0 && (uint32_t)update_id != (uint32_t)game_id) return bad("the update in the .wua is for another game");
   if (legacy_outfits && (game_id != outfits::us || update_version != 304 ||
       lower(update.name) != "0005000e10144f00_v304" ||

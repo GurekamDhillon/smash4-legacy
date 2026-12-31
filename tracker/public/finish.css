@@ -29,6 +29,8 @@
 .batch span{color:var(--accent);display:flex;justify-content:space-between;font:750 12px Oxanium,sans-serif;text-transform:uppercase;letter-spacing:.05em}
 .batch strong{font:800 italic 17px/1.2 Oxanium,sans-serif}
 .batch small{font:550 12px/1.45 Manrope,sans-serif;color:#cedbf2}
+.batch-points{color:var(--accent);font:750 14px/1.3 Oxanium,sans-serif;font-variant-numeric:tabular-nums;margin-top:4px}
+.work-value{color:#cedbf2;font-size:12px;flex:1 0 100%}
 @media(max-width:880px){.work-batches{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.work-batches{grid-template-columns:1fr}#finish a.batch{padding:10px 12px}}
 @media(max-width:980px){

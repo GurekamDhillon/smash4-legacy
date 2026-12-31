@@ -46,6 +46,27 @@ export function teamScore(board,signals={},reported=null){
   return calculate(board,signals,reported)
 }
 
+// Allocate only the unearned part of each workstream for planning. An
+// earlier progress report can cover several checks without naming them.
+// Spread that adjustment over the outstanding work, never over passes.
+// This estimate is downstream of calculate and cannot award credit.
+export function remainingPoints(board,signals={},reported=null){
+  const rows=new Map()
+  const {people}=calculate(board,signals,reported,(owner,label,cap,checks)=>{
+    const list=rows.get(owner)||[]
+    for(const c of checks)list.push([c.id,cap*(100-checkShare(c,signals?.[c.id]))/(100*checks.length)])
+    rows.set(owner,list)
+  })
+  const points=new Map()
+  for(const {name,cap,raw} of people){
+    const list=rows.get(name)
+    const gap=list.reduce((sum,[,amount])=>sum+amount,0)
+    const factor=gap?Math.max(0,cap-raw)/gap:0
+    for(const [id,amount] of list)points.set(id,amount*factor)
+  }
+  return points
+}
+
 // Keep the public score payload unchanged. Capture the groups from the same
 // scoring pass, before the historical adjustment and per-owner flooring.
 export function teamBreakdown(board,signals={},reported=null){
