@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T02:41:25.899Z",
+  "updated": "2026-12-31T05:04:49.276Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -7105,6 +7105,54 @@
       "source": "e95c1b0ec47de851c8bd54326d3fd28a6fc0cdf8",
       "name": "Hero · Isolated single taps after neutral-air landing",
       "note": "After neutral-air landing in Vanilla, Luigi started jump squat after 14 ticks and Meta Knight after 16. A single tap at +1 gave neither a jump. Taps at +4 for Luigi and +6 for Meta Knight worked. Legacy recovery and the live landing flag are open."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Guarded aerial landing recovery across the roster",
+      "note": "A missing duration could erase recovery on a manual miss. Rejected 4,860 malformed combinations before changing either seat. All 1,640,250 scripted roster cases passed. Live Legacy timing remains open."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "double-jump",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Cleared stale jumps and launch motion on contact",
+      "note": "Reproduced an airborne request surviving ground contact. Both players now pass 16 corrected-tick cases covering ordinary and lagged landings. This is a host test."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "te-outfits",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Kept saved outfits with their players",
+      "note": "Fixed eight incorrect assignments on seat swaps and a guest selection overwriting a blocked preference. Tested both orders, confirmation, restart and rematch in the local host. Live verification remains open."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "te-friendlies",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Corrected the next stage after an alternate pick",
+      "note": "An alternate appearance could restart the rotation. The menu and friendlies tests now pass 2,975 checks, including both menu orders and serialized rematches. Live rotation still needs testing."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Reduced memory writes in the simulation",
+      "note": "Optimized paired stores and dirty-page tracking. Passed 524,288 byte and page checks plus 4,608 scalar comparisons. The faster store alone does not establish a seven-step timing result."
+    },
+    {
+      "at": "2026-12-31T05:04:49.276Z",
+      "id": "online-0ms",
+      "author": "Hero",
+      "source": "35a43be8efb1c940cf4599eb5a2ec34a6e6d25f1",
+      "name": "Hero · Serviced peer input during replays",
+      "note": "Recorded Vanilla peers can opt into overlapping reads over a direct connection. Local synthetic peers matched reference output with 0, 40, 80 and 120 ms of one-way delay and in a separate packet-loss test. Two-PC play remains open."
     }
   ]
 }
