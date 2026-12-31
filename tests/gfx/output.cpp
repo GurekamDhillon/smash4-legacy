@@ -219,6 +219,27 @@ void blending() {
     s.expect(0x336699FF, 0x64C800FF, "separate alpha rule"); }
   { Stage s(gray); rule(13, 14, 0); call("GX2SetBlendConstantColor", {}, {.5, .25, 1, 1}); s.left({1, 1, 1, 1});
     s.expect(0xB2D6FFFF, 0x64C800FF, "blend with a fixed color"); }   // 177.5, 213.75, 255
+  {
+    Stage s;
+    rule(13, 0, 0);
+    const Color white{1, 1, 1, 1};
+    call("GX2SetScissor", {0, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {1, 0, 0, 1});
+    s.full(white);
+    s.full(white);
+    call("GX2SetScissor", {4, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {0, 1, 0, 1});
+    s.full(white);
+    s.expect(R, G, "scissor and constant changes after repeated draws");
+    // Reading the result submits the previous commands. The following
+    // draw must set the same scissor and constants on a fresh buffer.
+    s.full({1, .5f, 1, 1});
+    s.expect(R, 0x008000FFu, "dynamic state on a fresh command buffer");
+    call("GX2SetScissor", {0, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {0, 0, 1, 1});
+    s.full(white);
+    s.expect(0x0000FFFFu, 0x008000FFu, "dynamic state after submission and rebinding");
+  }
   { Stage s(gray); rule(13, 14, 0); s.full(RED); s.refused("blend color never set"); }
   { Stage s(gray); rule(15, 0, 0); s.full(RED); s.refused("unsupported blend equation"); }
   { Stage s(gray); rule(4, 5, 3); s.full(RED); s.refused("minimum or maximum blend with factors"); }
