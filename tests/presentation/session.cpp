@@ -44,9 +44,17 @@ void whole_way() {
         shared(PAD_PLUS);
         shared(PAD_RIGHT);
         shared(PAD_X);
+        const StagePick selected{"harbor", "alt1", "harbor-alt1-picture"};
+        CHECK(preview(h.menus).stage.pick == selected);
         CHECK(shared(PAD_A) == Go::Game && h.started == 1 && h.ended == 0);
+        CHECK(h.match && h.match->stage == selected);
+        CHECK(h.menus.game().stage == selected);
+        // A catalog refresh must not change the selected stage by slot on rematch.
+        std::reverse(content.list.begin(), content.list.end());
         CHECK(h.descriptor.action_buffer[0] == 0 && h.descriptor.action_buffer[1] == 1);
         CHECK(h.finish(Outcome::PlayerTwo) == Go::Moved && shared(PAD_A) == Go::Game && h.started == 2);
+        CHECK(h.match && h.match->stage == selected);
+        CHECK(h.menus.game().stage == selected);
         CHECK(h.finish(Outcome::PlayerOne) == Go::Moved && h.ended == 2 && content.games.size() == 2);
         for (uint32_t b : {PAD_B, PAD_B, PAD_B, PAD_B}) shared(b);
         return h.renderer.log;
