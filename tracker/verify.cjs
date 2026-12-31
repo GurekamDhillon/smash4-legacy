@@ -146,9 +146,12 @@ const expected=Object.values(report.results).filter(r=>r.state==='pass').length
       assert.equal(await actions.nth(i).getAttribute('aria-pressed'),'true')
       const counts=await finish.locator('#work-next .work-owner b').allTextContents()
       assert.equal(counts.reduce((sum,n)=>sum+Number(n),0),openCounts[i])
+      if(openCounts[i])assert.match(await finish.locator('.work-value').innerText(),/\d+\.\d{2} project points left/)
+      await fit()
     }
     assert.equal(await page.locator('#coverage-link').count(),0)
     const batch=finish.locator('a.batch').first()
+    assert.match(await batch.locator('.batch-points').innerText(),/\d+\.\d{2} pts left/)
     const title=await batch.locator('strong').innerText()
     const size=Number((await batch.locator('span').textContent()).match(/\d+/)[0])
     await batch.click()

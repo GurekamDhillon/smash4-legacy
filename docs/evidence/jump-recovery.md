@@ -52,10 +52,33 @@ binary32 precision. This covers the first aerial jump at neutral stick.
 Directional impulses, the jump limit, reset after landing, the remaining
 roster and the live Legacy build still need separate tests.
 
+## Flat-floor returns
+
+We checked the two recordings above for a stationary return to the
+original floor. For each actor, retain the tick before contact, the
+contact tick and its successor. Require an approach from above at the
+reference vertical speed, the expected landing action and exactly one
+landing transition. The horizontal coordinate stays fixed. On contact
+and the next tick the height must equal the initial height and both
+velocity components must be zero.
+
+| Recording | Light | Heavy | Neutral aerial | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated taps | 6 | 8 | 6 | 20 |
+| Single taps | 9 | 2 | 10 | 21 |
+
+All 41 contacts passed, including 32 initial landings and nine later
+returns. Some branches share the same approach. These are observations
+within two recordings, not 41 independent matches. The incoming vertical
+speeds included −1.25, −1.605286 and −1.66. The [contact checker](../../tests/game/floor_contact.py)
+rejected 697 altered samples. Slopes, platform edges, the independent
+grounded flag and Legacy contact behavior remain unverified.
+
 ## Checks
 
 Run `python -B -m unittest discover -s tests/game -p test_jump_recovery.py`
-for the synthetic regression. The [trace checker](../../tests/game/jump_recovery.py)
+and `python -B -m unittest discover -s tests/game -p test_floor_contact.py`
+for the synthetic regressions. The [trace checker](../../tests/game/jump_recovery.py)
 consumes a single actor's continuous post-step observations, starting
 at contact. Check the actor and frame against the original owner's table
 on each simulation pass before using the checker. Compare the action and

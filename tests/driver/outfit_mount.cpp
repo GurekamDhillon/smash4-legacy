@@ -35,6 +35,24 @@ bool equals(const std::string& path, const std::string& expected) {
     return true;
 }
 
+// Exercise the ordinary title path without an outfit pack (which has its own stricter checks).
+bool stock_route(const char* game, const std::string& expected) {
+    std::string problem;
+    if (expected == "missing") {
+        CHECK(!content::open(game, problem));
+        CHECK(!problem.empty() && !content::count() && !content::title());
+        return true;
+    }
+    CHECK(content::open(game, problem));
+    CHECK(content::title() == (expected == "flat" ? 0 : 0x0005000010144f00ull));
+    CHECK(equals("code/cross_f.rpx", expected));
+    CHECK(lookup("content/0010/dummy_content.txt") < 0);
+    CHECK(lookup("0005000C10144F00_v96") < 0);
+    content::close();
+    CHECK(!content::count() && !content::title());
+    return true;
+}
+
 bool mounted(bool legacy) {
     CHECK(content::title() == 0x0005000010144f00ull);
     int children = 0;
@@ -162,6 +180,7 @@ int main(int argc, char** argv) {
         return overlay(argv[2], argv[3], argv[4]) ? 0 : 1;
     if (argc != 4) return 2;
     const std::string mode = argv[1];
+    if (mode == "stock") return stock_route(argv[2], argv[3]) ? 0 : 1;
     if (mode != "accept" && mode != "reject" && mode != "packed") return 2;
     return test(mode != "reject", argv[2], argv[3], mode == "packed") ? 0 : 1;
 }

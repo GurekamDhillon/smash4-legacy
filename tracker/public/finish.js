@@ -8,8 +8,12 @@ const focus={
   'repeat-match':'Compare two full matches',
   'live-crossplay':'Check 4Glory compatibility'
 }
-export function renderFinish(root,plan,checks,escape,icon){
+export function renderFinish(root,plan,checks,escape,icon,points){
   const {bins,total,leads}=plan
+  const left=ids=>{
+    const n=ids.reduce((sum,id)=>sum+points.get(id),0)
+    return n>0&&n<0.005?'&lt;0.01':n.toFixed(2)
+  }
   const names=new Map(checks.map(c=>[c.id,c.name]))
   const selected=root.querySelector('[aria-pressed="true"]')?.dataset.work
   const current=selected||panes.find(k=>bins[k].length)||'build'
@@ -29,9 +33,9 @@ export function renderFinish(root,plan,checks,escape,icon){
       const ids=plan.groups[key]
       if(!ids.length)return ''
       const lead=leads.get(ids[0])
-      return `<a class="batch" data-lead="${lead}" href="${route(k,lead)}&amp;batch=${key}"><span>${lead} · ${ids.length} open ${icon('arrow')}</span><strong>${escape(title)}</strong><small>${escape(task)}</small></a>`
+      return `<a class="batch" data-lead="${lead}" href="${route(k,lead)}&amp;batch=${key}"><span>${lead} · ${ids.length} open ${icon('arrow')}</span><strong>${escape(title)}</strong><small>${escape(task)}</small><b class="batch-points">≈ ${left(ids)} pts left</b></a>`
     }).join(''):''
-    return `${rows}<a class="work-list" href="${route(k)}">View all ${bins[k].length} ${icon('right')}</a>${cards?'<div class="work-batches">'+cards+'</div>':''}`
+    return `${rows}<a class="work-list" href="${route(k)}">View all ${bins[k].length} ${icon('right')}</a><span class="work-value">≈ ${left(bins[k])} project points left · Based on remaining evidence</span>${cards?'<div class="work-batches">'+cards+'</div>':''}`
   })
   const key=JSON.stringify([html,content])
   if(key===root.dataset.rendered)return

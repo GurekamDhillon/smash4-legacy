@@ -1,7 +1,7 @@
 import {activityHours,activityTimeline,pullActivity,workSummary,contributor} from './pulls.mjs'
 import {describeBuild} from './build-status.mjs'
 import {startRefresh,feedState,checkScoreModel} from './refresh.mjs'
-import {teamScore,teamBreakdown,checkShare} from './team-score.mjs'
+import {teamScore,teamBreakdown,checkShare,remainingPoints} from './team-score.mjs'
 import {queues,leadFor} from './queues.mjs'
 import {finishPlan,titles,workFilter,batches} from './finish.mjs'
 import {renderFinish} from './finish.js'
@@ -122,7 +122,7 @@ function overview(){
   const {totals:t,checks}=board
   const {current:{people,percent,assignments},retained,details}=teamBreakdown(board,signals,latest.seimyOriginalPercent)
   const plan=finishPlan(checks,assignments)
-  renderFinish($('#finish'),plan,checks,escape,icon)
+  renderFinish($('#finish'),plan,checks,escape,icon,remainingPoints(board,signals,latest.seimyOriginalPercent))
   const dispatch=$('#dispatch')
   const lanes=queues(board.checks,assignments)
   const html=Object.entries(lanes).map(([lead,lane])=>{

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {score,fingerprint} from './public/rules.mjs'
-import {teamScore,checkShare} from './public/team-score.mjs'
+import {teamScore,checkShare,remainingPoints} from './public/team-score.mjs'
 import {finishPlan,workFilter} from './public/finish.mjs'
 const [course,report]=['course','verified'].map(k=>JSON.parse(readFileSync(new URL('./public/'+k+'.json',import.meta.url))))
 const board=score(course,report,await fingerprint(course))
@@ -22,6 +22,24 @@ for(const [batch,items] of Object.entries(plan.groups)){
 assert.deepEqual([...workFilter(plan,'build',null,'constructor')],bins.build)
 assert.ok(plan.groups.fighters.includes('legacy-match')||!bins.build.includes('legacy-match'))
 assert.deepEqual(team,teamScore(board,{},report.seimyOriginalPercent))
+const before=JSON.stringify(board)
+for(const input of [board,{checks:board.checks.map(c=>({...c,state:'pass'}))}]){
+  for(const reported of [null,20,44,70,72]){
+    const signals=Object.fromEntries(input.checks.map(c=>[c.id,c.state==='pending'?20:70]))
+    const estimate=teamScore(input,signals,reported)
+    const left=remainingPoints(input,signals,reported)
+    assert.equal(left.size,total)
+    for(const {name,cap,raw} of estimate.people){
+      const allocated=estimate.assignments[name].reduce((sum,id)=>sum+left.get(id),0)
+      assert.ok(Math.abs(cap-raw-allocated)<1e-8)
+    }
+    for(const c of input.checks){
+      assert.ok(Number.isFinite(left.get(c.id))&&left.get(c.id)>=0)
+      if(c.state==='pass')assert.equal(left.get(c.id),0)
+    }
+  }
+}
+assert.equal(JSON.stringify(board),before)
 assert.equal(leads.get('legacy-match'),'Hero')
 assert.equal(leads.get('te-replays'),'Seimy')
 const fixture=[
