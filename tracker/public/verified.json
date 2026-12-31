@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T00:06:06.826Z",
+  "updated": "2026-12-31T00:27:29.247Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1223,18 +1223,18 @@
     },
     "short-hop": {
       "state": "active",
-      "at": "2026-12-28T02:16:36.342Z",
-      "note": "Short-hop launch velocity tested with 23 reference rows across run speeds and sticks. Release timing, apex and landing need paired traces. Bound 23 veteran rows in both slots and compared takeoff velocity for nine ground speeds, 201 stick positions and both hop heights. The harness selects the hop. Real startup, trajectories and landing remain open.",
-      "proof": "tests/game/roster_motion.cpp",
-      "revision": "2cd1e7b0cc54e22b589fb12e18ec6e7f7c791727",
-      "milestone": "integration"
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "On the full title Luigi and Meta Knight entered short hop on ticks 5 and 4. Their peaks were 19.984274 and 13.915417. Light landing began on ticks 52 and 35. Reverse-facing and independent Legacy comparison remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "milestone": "partial"
     },
     "full-hop": {
       "state": "active",
-      "at": "2026-12-30T22:33:08.558Z",
-      "note": "After checking 23 adapter rows, tested held X and Y through takeoff in the instrumented title. A different checkpoint predicted all 36 early vertical speeds and heights across 16 held presses. No apex, descent, release timing or Legacy comparison yet.",
-      "proof": "docs/evidence/movement-traces.md",
-      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "The full-title held jump for Luigi peaked at 43.997549 on tick 38 and entered light landing at 49. Meta Knight changed motion at 20. The complete reference comparison is still open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
       "milestone": "partial"
     },
     "landing-neutral": {
@@ -2086,11 +2086,11 @@
     },
     "normal-fall": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Both ports exercised gravity, speed caps and the Legacy gate with 23 veteran rows. The shared fall suite passed 16,698 ordinary ticks and 322 corrections. Live position, first ground contact and reference timing remain open.",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/game/fall.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "With no down input the observed vertical speed decreases were 0.075 and 0.110 per tick before contact or a plateau. Luigi held -1.25 for seven ticks. Meta Knight reached the floor before a plateau. Independent ground contact and reference checks remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "milestone": "partial"
     },
     "fast-fall": {
       "state": "active",
@@ -2158,10 +2158,10 @@
     },
     "walk-traction": {
       "state": "active",
-      "at": "2026-12-30T23:38:05.349Z",
-      "note": "Compared both seats with neutral controls at frame 3253. At 0.67 stick magnitude both entered slow walk and accelerated. All 28 horizontal steps matched. Seven planted errors rejected. This title sample does not cover release, top speed, a Legacy override or reference parity.",
-      "proof": "docs/evidence/walk-traction.md",
-      "revision": "ae84e547a67165d4797f44d1131cc5e4f60789bb",
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "At 0.35 tilt both players entered slow walk and returned to idle on release at tick 16. Luigi coasted 3.107414 units and stopped at 32. Meta Knight coasted 0.687065 and stopped at 21. More surfaces and reference comparison remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
       "milestone": "partial"
     },
     "special-moves": {
@@ -2206,19 +2206,19 @@
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-29T03:58:49.033Z",
-      "note": "192 seven-frame corrections passed, including 184 with 23 locally prepared parameter sets. Both seats and facings, forward thresholds, entry speed, continued run, braking, interrupted actions and duplicate commits. The host supplies the action windows and floor.",
-      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
-      "proof": "tests/host/dash_rewind.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "Full inward stick put both fighters in dash at tick 0 with velocities +1.28 and -1.75. Neither moved until tick 1. Duration on this route was ten and four ticks. Need both directions on level terrain against a reference.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "milestone": "partial"
     },
     "run-stop": {
       "state": "active",
-      "at": "2026-12-30T04:16:59.468Z",
-      "note": "The separate calculation matched 1,840 dash, 1,840 run and 17,200 braking samples including 1,416 stopped samples. Five tests check the comparison itself. These scripted cases supply the floor and action windows.",
-      "revision": "148c74366e7a10887a8337776cec726c2bbe8a3d",
-      "proof": "tests/game/compare_roster_trace.py",
-      "milestone": "integration"
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "At 0.75 and 1.00 Luigi switched from dash to run on tick 10. He exited run before release in both branches. A level-ground braking comparison is still required.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "milestone": "partial"
     },
     "double-jump": {
       "state": "active",
@@ -2334,10 +2334,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-30T21:48:45.694Z",
-      "note": "On the full title at 2611fb9, all 32 isolated presses changed the intended motion. Kinetic sums predicted position on all 100 moving steps and 456 of 460 stationary steps. Meta Knight had +1 vertical speed with no displacement at B startup in all four windows. The update order, remaining roster and Legacy parity are open.",
-      "proof": "docs/evidence/movement-traces.md",
-      "revision": "3f2964009a5fab9f96d037e0373e023be279b5f9",
+      "at": "2026-12-31T00:27:29.247Z",
+      "note": "Both replay orders matched the recorded branch outputs and the reader reproduced 1,300 velocity pairs. 33 of 1,280 steps differed from a simple position sum. Three status changes lacked an incoming value. Dispatch attribution and Legacy writes remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -6913,6 +6913,62 @@
       "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
       "name": "Hero · Stopped private singles invitations from dropping team selections",
       "note": "One or both players could enter with a team pick that the invitation lost. The new guard rejected all twelve failing cases and kept local play intact. All 2,131 simulated host checks passed."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "short-hop",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Compared one-tick jump taps with held jumps",
+      "note": "On the full title Luigi and Meta Knight entered short hop on ticks 5 and 4. Their peaks were 19.984274 and 13.915417. Light landing began on ticks 52 and 35. Reverse-facing and independent Legacy comparison remain open."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "normal-fall",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Measured descent through two light landings",
+      "note": "With no down input the observed vertical speed decreases were 0.075 and 0.110 per tick before contact or a plateau. Luigi held -1.25 for seven ticks. Meta Knight reached the floor before a plateau. Independent ground contact and reference checks remain open."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Separated first dash speed from first displacement",
+      "note": "Full inward stick put both fighters in dash at tick 0 with velocities +1.28 and -1.75. Neither moved until tick 1. Duration on this route was ten and four ticks. Need both directions on level terrain against a reference."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "run-stop",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Observed Luigi entering run at two stick strengths",
+      "note": "At 0.75 and 1.00 Luigi switched from dash to run on tick 10. He exited run before release in both branches. A level-ground braking comparison is still required."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "walk-traction",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Tracked braking after stick release on both seats",
+      "note": "At 0.35 tilt both players entered slow walk and returned to idle on release at tick 16. Luigi coasted 3.107414 units and stopped at 32. Meta Knight coasted 0.687065 and stopped at 21. More surfaces and reference comparison remain open."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "full-hop",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Followed the held jump past takeoff",
+      "note": "The full-title held jump for Luigi peaked at 43.997549 on tick 38 and entered light landing at 49. Meta Knight changed motion at 20. The complete reference comparison is still open."
+    },
+    {
+      "at": "2026-12-31T00:27:29.247Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "name": "Hero · Replayed ten 64-tick branches on the full title",
+      "note": "Both replay orders matched the recorded branch outputs and the reader reproduced 1,300 velocity pairs. 33 of 1,280 steps differed from a simple position sum. Three status changes lacked an incoming value. Dispatch attribution and Legacy writes remain open."
     }
   ]
 }
