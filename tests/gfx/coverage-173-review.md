@@ -26,7 +26,7 @@ This is a window comparison. The launcher checked both exit codes.
 The log audit did not independently verify executable fingerprints.
 No differing output was found to trace to a draw or attachment.
 Intermediate attachments were not compared. The [older eight differences](uhd630-handoff.md)
-among 32 pairs at one-third scale with wide blend remain open. That test
+among 32 pairs at one-third scale with wide blend prompted the separate repeat below. That test
 compared default against default, with a different draw schedule.
 Neither comparison establishes Cemu parity.
 
@@ -79,3 +79,32 @@ restart. Synthetic timing and video grouping passed 11 checks and the
 save destination test passed seven. Physical rumble, opening playback
 with sound, in-title edits and discard, and independent hardware remain
 unverified. These checks used synthetic controls, not physical pads.
+
+## Repeat of the old scaled capture schedule
+
+Two more fresh processes on 2f1486c used the original 13e6a35 test
+input, default coverage, one-third scenes and wide blend. Both used
+the same executable fingerprint, recomputed input ID and tick zero.
+Both exited with code zero and reported no missing system functions.
+
+```text
+--draw card --frames 14601 --from 14599 --sample-only --pictures 2490,2940,3050,3700,5500,8500,10580,11480,11800,12600,12980,13351,13430,13540,13763,14600
+```
+
+Each process issued 10656 of 10656 draws. All 48 drawn frames were
+fresh on both screens. All 32 nonblank TV and GamePad pairs agreed
+between the two runs, including 13430. The former eight mismatches
+did not recur in this pair. No divergent output was available to
+trace to an attachment. The two state rows at 14599 and 14600 agreed
+with each other and the old reference. This deliberately limited
+state logging, so the result is a picture comparison only.
+
+Across revisions, 28 of 32 RGB pairs differed against each of the old
+runs, first on both screens at 2940. The older build is not a visual
+reference for correctness. Compare with independent Cemu captures
+before deciding whether these changes improve fidelity.
+
+The separate stage identity test in d6c6ae0 checked both controllers
+with a reordered catalog. The selected stage, variant and preview
+survived rematch. All 1030 session checks passed. The stage harness
+also accepted two controls and rejected 25 malformed synthetic cases.
