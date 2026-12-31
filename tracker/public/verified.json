@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T01:56:05.871Z",
+  "updated": "2026-12-31T02:23:35.453Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1020,12 +1020,12 @@
       "proof": "tests/presentation/options.cpp"
     },
     "te-access": {
-      "at": "2026-12-28T02:48:37.954Z",
-      "note": "Peace’s menu controls and stored options passed the Windows presentation checks. Physical devices and accessibility still need an in-game pass.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
-      "proof": "tests/presentation/options.cpp"
+      "at": "2026-12-31T02:23:35.453Z",
+      "note": "Start cycles free player tags in Options. Controls follow each name into rematches. Simultaneous requests for a single tag keep both players on guest. The host and layout tests passed 2,350 checks. Verify on controllers in the title.",
+      "proof": "tests/host/menu_bridge.cpp",
+      "revision": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "milestone": "integration"
     },
     "te-friendlies": {
       "state": "active",
@@ -2310,10 +2310,10 @@
     },
     "ledge-options": {
       "state": "active",
-      "at": "2026-12-29T03:58:49.033Z",
-      "note": "56 seven-frame corrections and 448 confirmations matched. A changed release lets the second claimant catch in the same tick. Both facings and slots, 99 and 100 percent, attack, roll, jump, climb, drop, timeout and regrab lock. Synthetic contacts and supplied traversal order.",
-      "revision": "c630b820d757b74fbd7656073ffd6a9506ffef10",
-      "proof": "tests/host/ledge_rewind.cpp",
+      "at": "2026-12-31T02:23:35.453Z",
+      "note": "Before the fix a one-unit revision could switch a climb to a drop without immediate notification. All 1,978 decision changes across both facings now signal immediately in the host test. Live ledge timing remains open.",
+      "proof": "tests/session/subframe.cpp",
+      "revision": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
       "milestone": "integration"
     },
     "fixed-hit": {
@@ -2466,10 +2466,10 @@
     },
     "video-playback": {
       "state": "active",
-      "at": "2026-12-31T00:06:06.826Z",
-      "note": "Windows decoded 3,141 opening pictures twice across 60 groups. Every NV12 checksum matched FFmpeg in presentation order. Tested cancellation at the simulated tick 370 boundary after 185 pictures and clean restart. In-game playback, sound, menu return and live replay remain open.",
+      "at": "2026-12-31T02:23:35.453Z",
+      "note": "Reused one decoder buffer across 13 pictures instead of allocating 27. All pictures, skip, restart and 13 successive prefixes passed on the short clip. Live playback and sound still need a match build.",
       "proof": "tests/os/video_checks.md",
-      "revision": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "revision": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
       "milestone": "integration"
     },
     "linux": {
@@ -7049,6 +7049,46 @@
       "source": "4f9406b92b454deb38308da297f08ab8540834ec",
       "name": "Hero · Matched 221 loop traces across both runtimes",
       "note": "Compared the original and current runtime on the same loop. All 221 state traces matched and 663 internal comparisons passed per version. The seven-step match deadline is still open."
+    },
+    {
+      "at": "2026-12-31T02:23:35.453Z",
+      "id": "jump-squat",
+      "author": "Hero",
+      "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "name": "Hero · Stopped repeated takeoffs during jump recovery",
+      "note": "The host now rejects a second takeoff after launch, cancel or interruption. Hitlag preserves a paused short hop. Passed 1,524 parameter-backed traces and 46 corrections. The live recovery check remains open."
+    },
+    {
+      "at": "2026-12-31T02:23:35.453Z",
+      "id": "ledge-options",
+      "author": "Hero",
+      "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "name": "Hero · Fixed a missed ledge input at the drop angle",
+      "note": "Before the fix a one-unit revision could switch a climb to a drop without immediate notification. All 1,978 decision changes across both facings now signal immediately in the host test. Live ledge timing remains open."
+    },
+    {
+      "at": "2026-12-31T02:23:35.453Z",
+      "id": "te-access",
+      "author": "Hero",
+      "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "name": "Hero · Connected player tags to the Options screen",
+      "note": "Start cycles free player tags in Options. Controls follow each name into rematches. Simultaneous requests for a single tag keep both players on guest. The host and layout tests passed 2,350 checks. Verify on controllers in the title."
+    },
+    {
+      "at": "2026-12-31T02:23:35.453Z",
+      "id": "video-playback",
+      "author": "Hero",
+      "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "name": "Hero · Reused video memory across decoded pictures",
+      "note": "Reused one decoder buffer across 13 pictures instead of allocating 27. All pictures, skip, restart and 13 successive prefixes passed on the short clip. Live playback and sound still need a match build."
+    },
+    {
+      "at": "2026-12-31T02:23:35.453Z",
+      "id": "live-crossplay",
+      "author": "Hero",
+      "source": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
+      "name": "Hero · Rechecked the 4Glory comparison version",
+      "note": "The public feed now lists 0.3.31 as current and 0.3.30 as the online minimum. Our comparison requires the current version. All 16 offline checks passed. Alpha access and independent clients are still required."
     }
   ]
 }
