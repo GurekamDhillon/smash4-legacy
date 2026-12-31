@@ -5,7 +5,7 @@ from threading import Thread
 from pathlib import Path
 from secrets import token_hex
 
-from .client import Profile, PROFILES, Unavailable
+from .client import Profile, PROFILES, Unavailable, jump_settings
 
 BG, BAR, BOX, WHITE, MUTED = "#080F20", "#0e1e3e", "#152b52", "#f4f9ff", "#b0c5e2"
 MINT, SKY, SUN = "#36f2c1", "#62c9ff", "#ffbf62"
@@ -16,17 +16,25 @@ COPY = {
 }
 
 
-def run_action(obj, task, path, args, poll_pads, jump_windows=None):
+def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *, auto_landing=False, dash=None):
     """Use the captured fields for this action. Only Save persists them."""
+    if type(auto_landing) is not bool or (auto_landing and (task != "local" or obj.mode != "legacy")):
+        raise Unavailable("Experimental auto landing requires offline Legacy play.")
+    if dash is not None and (task != "local" or obj.mode != "legacy"):
+        raise Unavailable("Initial dash parameters require offline Legacy play.")
     if task == "save":
-        obj.configure(path, args[0])
+        obj.configure(path, args[0], **jump_settings(obj.mode, jump_windows, jump_tags))
         return NAME[obj.mode] + " settings saved."
     if task == "connect":
         return obj.connect(*args)
     if task == "session":
         return obj.session(*args, synthetic_pads=poll_pads)
     if task == "local":
-        pilot = {"jump_windows": jump_windows} if jump_windows is not None else {}
+        pilot = jump_settings(obj.mode, jump_windows, jump_tags)
+        if auto_landing:
+            pilot["auto_landing"] = True
+        if dash is not None:
+            pilot["dash"] = Path(dash)
         return obj.play_local(Path(path), **pilot) if path else "Select a WUA or title folder first."
     if task == "boot":
         return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
@@ -41,8 +49,8 @@ def open_launcher(initial):
     root = tk.Tk()
     root.title("Smash 4 Legacy   /   Launcher")
     root.configure(bg=BG)
-    root.geometry("830x728")
-    root.minsize(760, 698)
+    root.geometry("830x756")
+    root.minsize(760, 726)
     root.option_add("*Font", "{Segoe UI} 10")
     mode = tk.StringVar(value=initial.mode)
     game = tk.StringVar()
@@ -51,7 +59,11 @@ def open_launcher(initial):
     slot = tk.IntVar(value=0)
     synthetic = tk.BooleanVar(value=False)
     pilot = tk.BooleanVar(value=False)
+    auto_landing = tk.BooleanVar(value=False)
+    dash_path = None
     jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
+    use_tags = tk.BooleanVar(value=False)
+    tags = [tk.StringVar(), tk.StringVar()]
     invite = tk.StringVar()
     status = tk.StringVar()
     events = SimpleQueue()
@@ -82,6 +94,25 @@ def open_launcher(initial):
     def selected():
         return Profile(mode.get(), initial.storage)
 
+    def show_source():
+        manual.pack_forget()
+        named.pack_forget()
+        (named if use_tags.get() else manual).pack(side="left")
+
+    def select_dash(path):
+        nonlocal dash_path
+        dash_path = Path(path) if path else None
+        dash_button.config(text="Clear dash · " + dash_path.name[:22] if dash_path else "Initial dash file…")
+
+    def browse_dash():
+        if dash_path:
+            select_dash(None)
+            return
+        path = filedialog.askopenfilename(parent=root, title="Choose a prepared Legacy parameter file",
+                                          filetypes=[("Prepared parameters", "*.txt"), ("All files", "*")])
+        if path:
+            select_dash(path)
+
     def choose(which):
         if running:
             return
@@ -91,6 +122,13 @@ def open_launcher(initial):
                        fg=BG if name == which else WHITE, text=("✓   " if name == which else "") + NAME[name])
         caption.config(text=COPY[which])
         pilot.set(False)
+        auto_landing.set(False)
+        select_dash(None)
+        use_tags.set(False)
+        for value, name in zip(jump, tags):
+            value.set("0")
+            name.set("")
+        show_source()
         if which == "legacy":
             options.pack(fill="x", before=card)
         else:
@@ -105,6 +143,13 @@ def open_launcher(initial):
             values = selected().settings()
             game.set(values.get("game", ""))
             local.set(str(values.get("port", 51420)))
+            for value, saved in zip(jump, values.get("jump_windows", "0,0").split(",")):
+                value.set(saved)
+            if "jump_tags" in values:
+                use_tags.set(True)
+                for name, saved in zip(tags, values["jump_tags"]):
+                    name.set(saved)
+                show_source()
             status.set(NAME[which] + " selected. Only peers using the same mode can connect.")
         except (OSError, Unavailable) as exc:
             status.set(str(exc))
@@ -129,11 +174,15 @@ def open_launcher(initial):
         obj, path = selected(), game.get().strip()
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
-        windows = (",".join(v.get() for v in jump)
-                   if task == "local" and obj.mode == "legacy" and pilot.get() else None)
+        read_pilot = obj.mode == "legacy" and (task == "save" or (task == "local" and pilot.get()))
+        windows = ",".join(v.get() for v in jump) if read_pilot and not use_tags.get() else None
+        names = tuple(v.get() for v in tags) if read_pilot and use_tags.get() else None
+        automatic = task == "local" and obj.mode == "legacy" and auto_landing.get()
+        dash = dash_path if task == "local" and obj.mode == "legacy" else None
         def worker():
             try:
-                answer = run_action(obj, task, path, args, poll_pads, windows)
+                answer = run_action(obj, task, path, args, poll_pads, windows, names,
+                                    auto_landing=automatic, dash=dash)
             except Exception as exc:
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
@@ -142,10 +191,19 @@ def open_launcher(initial):
         for btn in actions:
             btn.config(state="disabled")
         running = True
+        pilots = []
+        if automatic:
+            pilots.append("experimental auto landing")
+        if dash:
+            pilots.append("experimental initial dash")
+        if names:
+            pilots.append("loading tag buffers")
+        elif windows:
+            pilots.append(f"jump windows P1,P2 = {windows}")
+        preview = "Offline · " + (" · ".join(pilots) if pilots else "stock rules")
         status.set(NAME[obj.mode] + "    /    " + {"connect": "Waiting for the other player…", "boot": "Checking native startup…",
                                                  "session": "Synchronizing synthetic inputs and testing a rematch…",
-                                                 "local": (f"Offline landing pilot · P1,P2 = {windows}" if windows
-                                                           else "Local preview · stock rules, offline only"),
+                                                 "local": preview,
                                                  "save": "Saving…", "rollback": "Testing two local peers…"}[task])
         Thread(target=worker, daemon=False).start()
         root.after(180, finish)
@@ -191,17 +249,37 @@ def open_launcher(initial):
     button(line, "Save", lambda: start("save")).pack(side="left")
     button(line, "Play offline", lambda: start("local"), bg=MINT, fg=BG).pack(side="left", padx=(8, 0))
     options = tk.Frame(content, bg=BG)
-    toggle = tk.Checkbutton(options, text="Test X after neutral air", variable=pilot,
+    auto_row = row(options)
+    auto_toggle = tk.Checkbutton(auto_row, text="Experimental auto landing", variable=auto_landing,
+                                 bg=BG, fg=SUN, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
+    auto_toggle.pack(side="left")
+    actions.append(auto_toggle)
+    label(auto_row, "All five aerials · both players · offline only", MUTED, 9).pack(side="left", padx=8)
+    dash_button = button(auto_row, "Initial dash file…", browse_dash, fg=SUN)
+    dash_button.config(padx=8, pady=3)
+    dash_button.pack(side="right")
+    jumps = row(options)
+    toggle = tk.Checkbutton(jumps, text="X after neutral air · Luigi / Meta Knight", variable=pilot,
                             bg=BG, fg=MINT, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
     toggle.pack(side="left")
     actions.append(toggle)
+    source = tk.Checkbutton(jumps, text="Use tag buffers", variable=use_tags, command=show_source,
+                            bg=BG, fg=WHITE, activebackground=BG, activeforeground=MINT, selectcolor=BOX)
+    source.pack(side="left", padx=(8, 0))
+    actions.append(source)
+    manual, named = tk.Frame(jumps, bg=BG), tk.Frame(jumps, bg=BG)
     for i, value in enumerate(jump, 1):
-        label(options, f"P{i}", WHITE, 10, True).pack(side="left", padx=(12, 3))
-        control = tk.Spinbox(options, from_=0, to=10, textvariable=value, width=3,
+        label(manual, f"P{i}", WHITE, 10, True).pack(side="left", padx=(8, 3))
+        control = tk.Spinbox(manual, from_=0, to=10, textvariable=value, width=3,
                              bg=BOX, fg=WHITE, buttonbackground=SKY, insertbackground=WHITE)
         control.pack(side="left")
         actions.append(control)
-    label(options, "Early ticks · Luigi and Meta Knight", MUTED, 9).pack(side="left", padx=10)
+        label(named, f"P{i}", WHITE, 10, True).pack(side="left", padx=(8, 3))
+        tag = field(named, tags[i - 1], width=8)
+        tag.pack(side="left")
+        actions.append(tag)
+    label(manual, "Early ticks", MUTED, 9).pack(side="left", padx=8)
+    label(named, "Blank = guest", MUTED, 9).pack(side="left", padx=8)
     card = row(content, BAR, pady=9)
     panel = tk.Frame(card, bg=BAR)
     panel.pack(fill="x", padx=15, pady=11)

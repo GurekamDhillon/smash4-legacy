@@ -59,6 +59,37 @@ int main(){
     changed[key]=(key==pool+28?0:key==pool+4?58:changed[key]+1);
     assert(!resolve(changed));
   }
+  // Auto landing doubles neutral-air motion rates on both measured fighters.
+  // A held edge remains suppressed across recovery. A fresh edge on the
+  // actual recovery tick must still pass even when the window is zero.
+  for (unsigned side=0; side<2; ++side) {
+    auto fast=*observed;
+    auto& a=fast[side];
+    a.rate=side?0x404f684cu:0x404b2cb3u;
+    const unsigned duration=side?8:7;
+    for (unsigned age=0; age<=duration; ++age) {
+      at(a,age);
+      const unsigned distance=age+1>=duration?0:duration-age-1;
+      assert(early(a)==distance);
+      for(unsigned w=0;w<=10;++w){
+        History h;
+        Windows windows{10,10};
+        windows[side]=w;
+        Pads p{{{os::PadKind::GamePad,os::PAD_X},{os::PadKind::Pro,os::PAD_X}}};
+        const auto sample_fast=[&]{return std::optional{fast};};
+        auto filtered=h.filter(p,windows,sample_fast);
+        assert(filtered.player[side].buttons==(distance>w?0u:unsigned(os::PAD_X)));
+        assert(filtered.player[1-side].buttons==os::PAD_X);
+        at(a,duration);
+        assert(h.filter(p,windows,sample_fast).player[side].buttons==filtered.player[side].buttons);
+        at(a,age);
+      }
+    }
+    at(a,0);
+    assert(early(a)==duration-1);
+    a.rate^=1;
+    assert(early(a)==0);
+  }
   auto pair=*observed;
   auto sample=[&]{return std::optional{pair};};
   unsigned tested=0;

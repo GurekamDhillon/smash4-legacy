@@ -5,6 +5,7 @@
 // of Huffman trees, return codes, sizes asked of zalloc) follow zlib 1.2.5 to 1.3.1 by Jean-loup Gailly and Mark Adler, so
 // the result is the same bytes. Everything a stream remembers is in the game's memory, without host addresses.
 #include "os.h"
+#include "legacy_parameters.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -445,6 +446,11 @@ OS(inflate) {
     if (!s->window_size) { s->window_size = 1u << s->window_bits; s->window_next = s->window_have = 0; part<uint8_t>(c, s->window, s->window_size); }
     remember(*s, f.out, made);
   }
+  // Apply the optional title rule only after the decoder has finished
+  // verifying the original stream and recording its original dictionary.
+  // The output span has already been marked dirty above.
+  if (r == Z_STREAM_END && made == auto_landing::size && (auto_landing::enabled || legacy_dash::enabled))
+    legacy_parameters::apply(f.first, made, rd32(z+TOTAL_OUT), s->check, crc);
   if (((!used && !made) || flush == FINISH) && r == Z_OK) r = Z_BUF_ERROR;
   ret(c, (uint32_t)r);
 }
