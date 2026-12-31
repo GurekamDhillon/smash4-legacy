@@ -152,6 +152,11 @@ public:
         if (!host && (!edits.empty() || !s.edits.empty())) return Loaded::Failed;
         const bool quick = active && s.checkpoint && driver::restore(s.inputs.size()) && matches(s);
         if (quick) {
+            // restore() discards every later capture. A new branch may
+            // recapture its frame number with the same visible hashes,
+            // but only the saved tape can recover the original branch.
+            for (auto& slot : slots)
+                if (slot.inputs.size() > s.inputs.size()) slot.checkpoint = false;
             // Checkpoint memory already contains the actual damage, which
             // can differ from the last menu choice. Only sync host switches.
             if (host) for (int i = 0; i < driver::PLAYERS; ++i)

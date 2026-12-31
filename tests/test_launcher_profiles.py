@@ -70,6 +70,41 @@ class LauncherTests(unittest.TestCase):
                 client.main()
             self.assertEqual(err.exception.code, 2)
 
+    def test_landing_pilot_is_explicit_local_and_legacy_only(self):
+        with patch.object(Profile, "play_local") as local, patch("builtins.print"), \
+                patch.object(sys, "argv", ["launcher", "--play-local", "game.wua",
+                                          "--legacy-jump-window", "0,10"]):
+            client.main()
+            local.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, jump_windows="0,10")
+            local.reset_mock()
+            run_action(self.legacy, "local", "game.wua", (), False, "7,2")
+            local.assert_called_once_with(Path("game.wua"), jump_windows="7,2")
+        for args in (["--play-local", "game.wua", "--profile", "vanilla"],
+                     ["--boot-check", "game.wua"], ["--rollback-check"],
+                     ["--play-local", "game.wua", "--legacy-jump-window", "0,0"]):
+            with patch.object(sys, "argv", ["launcher", *args, "--legacy-jump-window", "0,10"]), \
+                    patch.object(sys, "stderr"), self.assertRaises(SystemExit) as err:
+                client.main()
+            self.assertEqual(err.exception.code, 2)
+        title = self.store / "sample.wua"
+        for bad in ("0,11", "01,0", "1,２", "1,1,1", "2,", "9,+1", "", 2):
+            with self.assertRaisesRegex(Unavailable, "Legacy landing jump"):
+                self.legacy.play_local(title, self.store, jump_windows=bad)
+        with self.assertRaisesRegex(Unavailable, "Legacy landing jump"):
+            self.stock.play_local(title, self.store, jump_windows="1,1")
+        title.touch()
+        for file in ("generated/image.bin", "build/game/play" + client.EXT):
+            path = self.store / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        with patch.object(client.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            self.legacy.play_local(title, self.store, jump_windows="5,7")
+            command = launch.call_args.args[0]
+            self.assertEqual(command[command.index("--legacy-jump-window")+1], "5,7")
+            self.stock.play_local(title, self.store)
+            self.assertNotIn("--legacy-jump-window", launch.call_args.args[0])
+
     def test_offline_player_separates_profiles_and_cleans_overlay(self):
         from types import SimpleNamespace
         title = self.store / "title with spaces.wua"

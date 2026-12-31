@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "driver.h"
+#include "landing_reader.h"
 #include "../gfx/commands.h"
 #include "../sound/output.h"
 #include "../state/save.h"
@@ -9,7 +10,10 @@
 namespace driver {
 static bool started;
 static uint64_t number, drawn, heard;
-struct Capture { uint64_t frame, drawn, heard; };
+static bool pilot_allowed;
+static std::optional<landing::Windows> jump_windows;
+static landing::History jump_history;
+struct Capture { uint64_t frame, drawn, heard; landing::History history; std::optional<landing::Windows> windows; };
 static std::deque<Capture> captures;                     // what state:: does not know about each of its saves
 
 static void draw(const uint32_t* w, size_t n) { for (size_t i = 0; i < n; ++i) { drawn = (drawn ^ w[i]) * 0x100000001B3ull; drawn ^= drawn >> 31; } }
@@ -19,17 +23,48 @@ static uint64_t end_of(uint64_t frame) { return (frame + 1) * sched::TICKS_PER_S
 bool start(const char* image, const os::Options& options) {
   started = false; number = 0; drawn = heard = 0;
   captures.clear();
+  pilot_allowed = false;
+  jump_windows.reset();
+  jump_history = {};
   gfx::sink = gfx::driver_digest = draw; sound::sink = sound::driver_digest = listen;
   if (!os::boot(image, options)) return false;
   state::keep(MOST_CAPTURES);
   for (int i = 0; i < os::MAX_PADS; ++i) os::set_pad(i, {});
   os::set_pad(PLAYERS, {os::PadKind::GamePad});           // the console always has its GamePad. This one lies on the table
+  pilot_allowed = options.legacy_profile && options.game && *options.game &&
+                  !options.probe_update_only && !options.partial_archives;
   return started = true;
+}
+bool landing::enable(Windows windows) {
+  if (!started || !pilot_allowed || number || !captures.empty() || jump_windows ||
+      windows[0] > 10 || windows[1] > 10) return false;
+  jump_windows = windows;
+  return true;
+}
+landing::History landing::history() { return jump_history; }
+std::optional<landing::Windows> landing::configured() { return jump_windows; }
+bool landing::adjust(unsigned seat, unsigned ticks) {
+  if (!jump_windows || seat >= PLAYERS || ticks > 10 || jump_history.seats[seat].raw) return false;
+  (*jump_windows)[seat] = ticks;
+  return true;
+}
+
+static std::optional<landing::Actors> sample_actors() {
+  return landing::observe([](uint32_t address) -> std::optional<uint32_t> {
+    const auto* p = ppc::span(address,4,false);
+    if (!p) return {};
+    return (uint32_t(p[0])<<24) | (uint32_t(p[1])<<16) | (uint32_t(p[2])<<8) | p[3];
+  },ppc::RAM_SIZE);
 }
 Step step(const Pads& pads) {
   if (!started) return Step::Not_started;
   if (os::finished(nullptr)) return Step::Ended;
-  for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
+  if (jump_windows) {
+    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors);
+    for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, effective.player[i]);
+  } else {
+    for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
+  }
   drawn = heard = 0;
   const sched::Ran ran = sched::run(end_of(number));
   if (os::finished(nullptr)) return Step::Ended;
@@ -50,7 +85,7 @@ void capture() {
   if (!started) return;
   while (!captures.empty() && captures.back().frame >= number) captures.pop_back();
   state::save(number);
-  captures.push_back({number, drawn, heard});
+  captures.push_back({number, drawn, heard, jump_history, jump_windows});
   while (captures.size() > MOST_CAPTURES) captures.pop_front();
 }
 void capture_window_start() {
@@ -71,6 +106,8 @@ bool restore(uint64_t frame, RestoredRange emit, void* userdata) {
   for (const Capture& k : captures) found |= k.frame == frame;
   if (!found || !state::load(frame, emit, userdata)) return false;
   while (captures.back().frame != frame) captures.pop_back();
+  jump_history = captures.back().history;
+  jump_windows = captures.back().windows;
   number = frame; drawn = captures.back().drawn; heard = captures.back().heard;
   return true;
 }

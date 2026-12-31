@@ -52,7 +52,12 @@ uint64_t frame() { return toy::now.frame; }
 uint32_t pictures() { return uint32_t(toy::now.frame); }
 Hashes hashes() { return {toy::now.sum, 0, 0, 0}; }
 void capture() { toy::kept[toy::now.frame] = toy::now; while (toy::kept.size() > size_t(MOST_CAPTURES)) toy::kept.erase(toy::kept.begin()); }
-bool restore(uint64_t n) { if (!toy::kept.contains(n)) return false; toy::now = toy::kept[n]; return true; }
+bool restore(uint64_t n) {
+    if (!toy::kept.contains(n)) return false;
+    toy::now = toy::kept[n];
+    toy::kept.erase(toy::kept.upper_bound(n), toy::kept.end());
+    return true;
+}
 }
 
 using namespace presentation;
@@ -326,6 +331,36 @@ void ordered_edits() {
     CHECK(r.host.clean());
 }
 
+void rewind_branches() {
+    // Both two-seat samples contribute 248 to the toy digest. Y changes
+    // damage on different ports, which that digest cannot see until later.
+    for (int port : {0, 1}) {
+        Room r;
+        auto branch = [&](int hit) {
+            for (int n = 0; n < 6; ++n) CHECK(r.frame(PAD_A, PAD_B) == Step::Played);
+            const uint32_t three = PAD_A | PAD_B | PAD_X;
+            CHECK((hit ? r.frame(three, three | PAD_Y | PAD_L) : r.frame(PAD_Y)) == Step::Played);
+            CHECK(toy::now.percent[hit] == 1 && toy::now.percent[1 - hit] == 0);
+        };
+        CHECK(r.practice.save(0));
+        branch(port);
+        CHECK(r.practice.save(1));
+        const auto before = driver::hashes();
+        CHECK(r.frame() == Step::Played);
+        const auto expected = driver::hashes();
+        CHECK(r.practice.load(0) == Loaded::Checkpoint);
+        CHECK(r.practice.load(0) == Loaded::Checkpoint);
+        branch(1 - port);
+        CHECK(driver::hashes() == before && r.practice.save(2));
+        CHECK(r.practice.load(2) == Loaded::Checkpoint);
+        CHECK(r.practice.load(1) == Loaded::Replayed);
+        CHECK(toy::now.percent[port] == 1 && toy::now.percent[1 - port] == 0);
+        CHECK(r.frame() == Step::Played && driver::hashes() == expected);
+        CHECK(r.practice.load(2) == Loaded::Replayed);
+        CHECK(toy::now.percent[1 - port] == 1 && toy::now.percent[port] == 0);
+    }
+}
+
 void edit_failures() {
     Room r;
     r.go("shield_1"); r.press(0, PAD_RIGHT);
@@ -432,6 +467,6 @@ void competitive_and_vanilla() {
 int main() {
     return run_cases("practice", {{"preview isolation", preview_isolation}, {"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
         {"saved positions after a change", slots_after_a_change}, {"ordered edits", ordered_edits},
-        {"failed edited replay", edit_failures}, {"replay profile", replay_profile},
+        {"rewound two-seat branches", rewind_branches}, {"failed edited replay", edit_failures}, {"replay profile", replay_profile},
         {"competitive and Vanilla", competitive_and_vanilla}});
 }

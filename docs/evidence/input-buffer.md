@@ -1,0 +1,37 @@
+# Per-player jump timing after neutral air
+
+The US v304 offline pilot accepts a shorter X buffer on each of two known landings. The title handles takeoff. The host suppresses a fresh early X edge until release when it falls outside that player's window. Window 10 leaves the stock press intact. Window 0 accepts the first actionable tick. This changes which presses take effect, without changing landing lag.
+
+## Reproduce
+
+Use the full base installation and matching local reference files. Build the optimized native host with the [integration check](../../tests/rollback/landing_jump_match.cpp) at `ce144cbb098f5a6c687f98ab8126a3aae9fb6284`. Use fresh processes and isolated saves for each run. The input route and original reference capture stay local. The integration executable was built just before the source commit. The compiler flag still named the parent 78c974d. Only the regular headless entry point consumes that flag. We verified the integration sources against the cited commit using file hashes and a direct source comparison.
+
+```
+landing_jump_match IMAGE SCRIPT TRACE GAME stock
+landing_jump_match IMAGE SCRIPT TRACE GAME 0,10
+landing_jump_match IMAGE SCRIPT TRACE GAME 10,0
+```
+
+For a manual check use **Legacy**, select **Test X after neutral air**, set P1 to 0 and P2 to 10, then select **Play offline**. Use default controls. Swap the values to test the opposite assignment. The switch defaults off and clears on a profile change. Vanilla does not enable it.
+
+The native test warms up through tick 3260, checking 129 intact reference rows. Restore tick 3253. Use the recorded GamePad and Pro inputs with Luigi in seat one and Meta Knight in seat two. Jump together at offset 0 and tap A at offsets 50 and 30 respectively. Neutral-air landing starts at offsets 52 and 35. The first jump squat occurs at 66 and 51 and the first rising animation at 71 and 55. Test the second X press on time, one through eleven ticks early, absent and held.
+
+## Evidence for `input-buffer`
+
+Each receipt is the SHA-256 of a separate process's original standard output. All three runs used one native test executable with digest `689fc76433ccaaaf09e81c3ba94d7f2acbe537ce99b53dc2f6e43a8910aebaeb`.
+
+| Profile | Starting windows | Receipt |
+| --- | --- | --- |
+| Legacy | 0,10 | `9f53248a5c207882a2cbc5bd785c5fd1691dc7939886284d161e14da9f174119` |
+| Legacy | 10,0 | `145f9cc1ddb82c9046aa214e86ee3a0f2ffbf156522202b34292a3e13aef1211` |
+| Stock control | Unfiltered | `6f1c4c20dc942f789d09b7879797ade7ba01d023ca17272a7d2cca351379dd9a` |
+
+Both Legacy launches reproduced the original immediate squat and rise times. At ten ticks early only the seat set to ten jumped. Swapping the windows swapped the result. Across 1,232 reported branch ticks per launch, all 4,928 fighter status and motion pairs matched the expected stock tap or no-tap branch. These ticks include repeated branches from the same checkpoint.
+
+Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run. This includes the coincident on-time and boundary cases at zero. We restored the earlier setting after changing a future window. Each launch also matched 24 seven-step input corrections and 24 seven-step post-press replays. Holding a rejected press never created a late jump.
+
+## Limits and follow-up
+
+An independent review checked the build, the two captures and the control comparison. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately. Seat swaps and an interactive match also remain open. The tests do not establish an L-cancel, a latency budget, general rollback acceptance or complete Legacy gameplay. Recheck against the next candidate before carrying the demonstration forward.
+
+Separate practice tests reproduced stale saved damage after a rewind and recapture at the same frame. Abandoned future slots now rebuild from their own input histories. The corrected practice suite passed 2,586 assertions. This is a synthetic regression check and still needs a live training session.
