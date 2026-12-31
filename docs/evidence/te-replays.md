@@ -29,3 +29,9 @@ The complete US installation ran in four fresh headless processes with the optim
 Each receipt is the digest of an original standard error stream. The first and last streams identify the two reviewed operations. The three serialized recordings were byte-identical, with digest `827fe8c6edbebb8a0242a84a293ba1bd397c3d631ea478ab58e827aeea37dd15`. The four frame logs share digest `bae556e7bd9fe38a88834544eeeebc1b9a7934c098bee5ae9bbf992d693293f4`. The blocked primary directory still contained only its original two recordings. No test wrote to the user's save or replay folder.
 
 The headless demonstration covers file controls, persistence, recovery and playback. The optimized Windows player linked with GameCube and neutral landing support. Ten invalid configurations returned before window or device initialization. A separate synthetic test exercised both controller paths and restart compatibility. Live menu interaction, real controller recording, actual display and speaker output, longer matches and end-to-end windowed playback remain open.
+
+## Tracker review for te-replays
+
+Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence.
+
+The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.

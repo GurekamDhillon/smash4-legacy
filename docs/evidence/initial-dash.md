@@ -14,3 +14,9 @@ Compare a held forward stick, one forward tick followed by release, and an oppos
 The attack experiment used a separate A press after starting the dash. On the four expanded routes, the observed dash attacks occurred at offsets 6, 7 and 8. The early attacks at offsets 2 to 5 produced a different move. An action transition alone cannot establish hitbox timing. The longer jab trials also found King Dedede's second jab at tick 19 when the second press came at 8, 12 or 16. The previous observation ended at 17. Pikachu and Meta Knight did not show the same second-jab motion in these runs.
 
 The demonstration covers Luigi's imported start speed. Other fighters, start and end times beyond the sampled windows, all position exceptions, drift, run braking, attacks, collision and roster parity still require independent validation.
+
+## Tracker review for initial-dash
+
+Luigi reached the imported 1.30 initial speed in opposite directions against a stock magnitude of 1.28. The first displacement followed one tick later. Both runs preserved ownership. All 42 dash corrections and 798 total corrected steps matched.
+
+Complete the other fighters and positions, compare duration beyond the sampled windows, and validate the remaining turn, collision and release cases.

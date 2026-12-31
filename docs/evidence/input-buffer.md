@@ -39,3 +39,9 @@ Both launches started each sweep at zero for both seats. Changing only one windo
 An independent review checked the build, the two captures and the control comparison. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately. Seat swaps and an interactive match also remain open. The tests do not establish an L-cancel, a latency budget, general rollback acceptance or complete Legacy gameplay. Recheck against the next candidate before carrying the demonstration forward.
 
 Separate practice tests reproduced stale saved damage after a rewind and recapture at the same frame. Abandoned future slots now rebuild from their own input histories. The corrected practice suite passed 2,586 assertions. This is a synthetic regression check and still needs a live training session.
+
+## Tracker review for input-buffer
+
+A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten.
+
+The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open.

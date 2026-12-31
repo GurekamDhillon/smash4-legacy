@@ -26,3 +26,9 @@ Pikachu and Marth took off one tick sooner than stock. Bowser and King Dedede we
 A further Luigi mirror reproduced the four short/full combinations with distinct owners. The Luigi / Meta Knight run also agreed with all 798 original control observations from the earlier short schedule. Both extra runs matched all 399 corrected steps each.
 
 These results cover a specific offline profile, two recorded controller types and a subset of the roster. Remaining validation includes other fighters, full vertical trajectories and landings, reversed facing, mappings, interruptions, respawn and real peer play. The cross-game motion comparison and roster-wide checks remain open.
+
+## Tracker review for jump-squat
+
+Pikachu jumped after three ticks and Marth after four, each one tick earlier than stock. Bowser stayed at eight and Dedede at six. Across the two runs, 196 jump corrections and all 798 total corrected steps matched.
+
+Other fighters, complete trajectories, interruptions, mapping changes and real peer sessions still need validation.
