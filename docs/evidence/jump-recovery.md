@@ -80,6 +80,23 @@ All 94 commits matched their senders, including 14 attack-to-landing
 transitions. The binding rejected 752 altered records. Timing of the
 optimized runtime was outside this experiment.
 
+### Independent Legacy buffer windows
+
+The [fighter adapter test](../../tests/game/runtime_adapter.cpp) supplies
+the two observed squat offsets, +14 and +16, as scripted eligibility
+ticks. It swaps the offsets between seats, varies each player's window
+independently from 0 through 10, and places one tap per seat from 0
+through 11 ticks before eligibility. With the action still available on
+the next step, a consumed edge must never fire twice.
+
+For each of 34,848 combinations, run uninterrupted inputs, predict no taps
+and correct from tick 3 through 17. Check the button, age, controller
+and original stick direction on both seats. Of 69,696 corrected taps,
+34,848 were accepted, including all 5,808 immediate taps. Every expired
+tap was rejected. This isolates the adapter. The live Legacy match must
+still establish when the actions are available and whether each input
+produces the expected jump.
+
 ## Flat-floor returns
 
 We checked the first two recordings for a stationary return to the
