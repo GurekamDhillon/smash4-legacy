@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T07:52:30.937Z",
+  "updated": "2026-12-31T08:29:47.929Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -590,11 +590,41 @@
     },
     "input-buffer": {
       "state": "active",
-      "at": "2026-12-31T05:42:32.713Z",
-      "note": "The two-seat adapter passed 34,848 combinations of independent 0-10 windows, including all 5,808 immediate taps after prediction. Action availability was scripted from the two Vanilla offsets. Live Legacy eligibility remains open.",
-      "proof": "docs/evidence/jump-recovery.md",
-      "revision": "dab7f3dd815447f5f2fc2e66082f4267018051ad",
-      "milestone": "partial"
+      "at": "2026-12-31T08:29:47.929Z",
+      "note": "Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately.",
+      "proof": "docs/evidence/input-buffer.md",
+      "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+      "milestone": "demonstrated",
+      "kind": "match",
+      "environment": "target",
+      "review": "Independent review of build, actor ownership, input masks, boundary sweep and 4928 fighter samples against stock controls.",
+      "demo": {
+        "check": "input-buffer",
+        "scope": "full-title",
+        "profile": "legacy",
+        "proofRevision": "dab969141ca8450df546439fa3ae7aaa27a07049",
+        "completeBase": true,
+        "implemented": true,
+        "failures": 0,
+        "observed": "Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run.",
+        "remaining": "The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately.",
+        "runs": [
+          {
+            "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+            "check": "input-buffer",
+            "observed": true,
+            "frames": 1232,
+            "receipt": "9f53248a5c207882a2cbc5bd785c5fd1691dc7939886284d161e14da9f174119"
+          },
+          {
+            "revision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284",
+            "check": "input-buffer",
+            "observed": true,
+            "frames": 1232,
+            "receipt": "145f9cc1ddb82c9046aa214e86ee3a0f2ffbf156522202b34292a3e13aef1211"
+          }
+        ]
+      }
     },
     "gesture-fixture": {
       "state": "pass",
@@ -1921,11 +1951,11 @@
     },
     "legacy-match": {
       "state": "active",
-      "at": "2026-12-28T04:16:15.009Z",
-      "note": "Integrated restored fighter callbacks and replayed landing feedback over two processes. Legacy and Vanilla matched all 2,400 confirmed ticks in 20 simulated games, including rematches. The production host still needs real fighter reads and writes, physical controls and profile switching.",
-      "revision": "799cc07f293047e972253055974f68826a7a6f35",
-      "proof": "tests/session/session_trial.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T08:29:47.929Z",
+      "note": "In two optimized, headless US v304 matches, an opt-in Legacy setting changed the actual jump outcome for both seats. A stock control reproduced the original jump window. Interactive play, menus, different matchups and rematches still need review.",
+      "proof": "docs/evidence/input-buffer.md",
+      "revision": "dab969141ca8450df546439fa3ae7aaa27a07049",
+      "milestone": "partial"
     },
     "windows": {
       "state": "active",
@@ -7369,6 +7399,39 @@
       "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
       "name": "Hero · Checked the contact adjustment on 2560 coordinate samples",
       "note": "An independent bitwise comparison confirmed the requested coordinate and delta on both axes for 1280 calls. The contact adjustment changed one axis on 14 of 33 exceptional ticks. Six exceptional ticks had another setter afterwards. Earlier motion and live Legacy collision behavior remain open."
+    },
+    {
+      "at": "2026-12-31T08:29:47.929Z",
+      "id": "legacy-match",
+      "author": "Hero",
+      "source": "dab969141ca8450df546439fa3ae7aaa27a07049",
+      "name": "Hero · Changed jump timing in the full game",
+      "note": "In two optimized, headless US v304 matches, an opt-in Legacy setting changed the actual jump outcome for both seats. A stock control reproduced the original jump window. Interactive play, menus, different matchups and rematches still need review."
+    },
+    {
+      "at": "2026-12-31T08:29:47.929Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "dab969141ca8450df546439fa3ae7aaa27a07049",
+      "name": "Hero · Swapped per-player windows and checked both landings",
+      "note": "Both launches started each sweep at zero for both seats. Changing only one window through 10 preserved immediate jumps and the other seat. All 66 boundary checks and 462 replay steps matched in each run. The demo covers default X after neutral air for Luigi P1 and Meta Knight P2 with recorded GamePad and Pro input. Test other actions, mappings, fighters, real controllers, respawns and peer play separately."
+    },
+    {
+      "at": "2026-12-31T08:29:47.929Z",
+      "id": "te-training",
+      "author": "Hero",
+      "source": "dab969141ca8450df546439fa3ae7aaa27a07049",
+      "name": "Hero · Fixed stale practice damage after rewinding",
+      "note": "A practice slot could restore the wrong damage when a new branch reused the same frame. Discarding abandoned checkpoints fixed eight failures. All 2586 synthetic assertions passed. A live training test remains open."
+    },
+    {
+      "at": "2026-12-31T08:29:47.929Z",
+      "id": "windows",
+      "author": "Hero",
+      "source": "dab969141ca8450df546439fa3ae7aaa27a07049",
+      "name": "Hero · Added per-player controls to the offline launcher",
+      "note": "Both optimized executables linked. The staged launcher selected the new local player, cleared the experiment on profile change and kept it out of Vanilla. Command routing passed with process startup mocked. The separate headless build rejected five invalid configurations. Window and device checks remain open."
     }
-  ]
+  ],
+  "demoRevision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284"
 }
