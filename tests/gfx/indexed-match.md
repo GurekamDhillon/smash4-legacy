@@ -138,3 +138,37 @@ neither interval sustained 60 FPS.
 A separate native sample run matched all 18 reference BMPs and final
 state, with 36 restores and zero differences. This was not a native
 throughput run.
+
+## Rematch uploads on x86-64-v3
+
+In a diagnostic rematch frame one 32 KiB uniform block appeared 104
+times. Only 193124 of 4935468 vertex bytes repeated at an address
+already seen with sufficient length. AVX2 builds compare all uniform
+bytes in groups of 128 before reusing a binding, and use streaming
+stores for aligned cache lines of vertex uploads of at least 64 KiB.
+Other builds continue using the standard library. A local boundary
+test checked 704 size/alignment combinations with both builds, including
+edits to the first, middle and last bytes.
+
+Same continuous settings as above. The isolated run drew 13163-14600
+after 60 warm-up frames with S4_GPU_PASSES=1. Use
+`python tools/match_pacing.py <folder> --window rematch --costs` for
+that interval. Omitting --window still requires the complete route.
+
+| Run | FPS | p95 ms | Late / 1438 | Game ms | Draw ms |
+|---|---:|---:|---:|---:|---:|
+| Continuous rematch aa21539 | 57.79 | 19.950 | 946 | 9.898 | 7.193 |
+| Continuous rematch AVX2 | 58.64 | 19.348 | 853 | 9.950 | 6.882 |
+| Isolated AVX2 | 59.27 | 19.286 | 791 | 9.910 | 6.785 |
+| Isolated aa21539 | 53.16 | 23.977 | 1198 | 10.747 | 7.846 |
+
+One pair in each order. Game and GPU times also varied in the isolated
+pair, so the entire gap cannot be attributed to uploads. On the full
+route results stayed near 46 FPS (46.02), combat fell to 68.98, and
+overall throughput fell from 65.07 to 64.43 FPS. Stable 60 remains open.
+
+The continuous pair matched all 18 BMPs and final state, with identical
+change flags and 11 different lit-fraction rows. The isolated pair
+matched all 10 BMPs and every screen row. The native sample matched
+18 BMPs and final state with 36 successful restores. No Cemu comparison
+or physical presentation measurement was performed.

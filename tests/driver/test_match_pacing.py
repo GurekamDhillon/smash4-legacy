@@ -3,9 +3,10 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from match_pacing import costs, measure
+from match_pacing import costs, main, measure
 
 
 class Pacing(unittest.TestCase):
@@ -31,6 +32,21 @@ class Pacing(unittest.TestCase):
         rows[12] = (18., 13., 3., 3.)
         with self.assertRaises(ValueError):
             costs(rows, 10, 13)
+
+    def test_isolated_rematch(self):
+        rows = dict.fromkeys(range(13163, 14601), (15., 10., 4., 1.))
+        screens = dict.fromkeys(rows, self.screens[10])
+        with patch("match_pacing.read_timing_rows", return_value=rows), \
+             patch("match_pacing.read_screens", return_value=screens), \
+             patch("builtins.print") as output, patch("sys.stderr"), \
+             patch.object(sys, "argv", ["match_pacing", ".", "--window", "rematch", "--costs"]):
+            main()
+            self.assertIn("rematch 13163-14600  66.67 FPS", output.call_args_list[-2].args[0])
+            with patch.object(sys, "argv", ["match_pacing", "."]), self.assertRaises(SystemExit):
+                main()
+            rows.pop(14600)
+            with self.assertRaises(SystemExit):
+                main()
 
     def test_missing_data(self):
         for rows in (self.times, self.screens):

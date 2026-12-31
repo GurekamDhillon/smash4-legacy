@@ -55,19 +55,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--costs", action="store_true", help="show average timer costs and cumulative deadline misses")
+    parser.add_argument("--window", choices=[name for name, _, _ in WINDOWS],
+                        help="report just one complete interval, e.g. an isolated rematch")
     args = parser.parse_args()
+    windows = [w for w in WINDOWS if not args.window or w[0] == args.window]
     rows, screens = read_timing_rows(args.folder), read_screens(args.folder)
     times = {f: row[0] for f, row in (rows or {}).items()}
     try:
-        results = [measure(times, screens, a, b) for _, a, b in WINDOWS]
+        results = [measure(times, screens, a, b) for _, a, b in windows]
         if args.costs:
-            details = {a: costs(rows, a, b) for _, a, b in WINDOWS}
+            details = {a: costs(rows, a, b) for _, a, b in windows}
     except ValueError as error:
         parser.error(str(error))
     print("Headless throughput only. Screen changes are signature counts, not presentation rates.")
     if args.costs:
         print("Cost order is game incl. driver, drawing, waiting. Misses count the first cumulative overrun.")
-    for (label, a, b), (fps, p95, late, streak, start, tv, pad) in zip(WINDOWS, results):
+    for (label, a, b), (fps, p95, late, streak, start, tv, pad) in zip(windows, results):
         print(f"{label} {a}-{b}  {fps:.2f} FPS  p95 {p95:.3f} ms  late {late}/{b-a+1}  "
               f"longest {streak} at {start if start is not None else '-'}  TV {tv}  GamePad {pad}")
         if args.costs:

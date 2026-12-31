@@ -18,6 +18,9 @@
 #include "lines.h"
 #include "retile_spirv.h"
 #include <chrono>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
@@ -2766,6 +2769,48 @@ private:
     }
     return true;
   }
+  // Equality only: combine four comparisons before checking for differences.
+  static bool same_block(const uint8_t* a, const uint8_t* b, size_t bytes) {
+#if defined(__AVX2__)
+    while (bytes >= 128) {
+      __m256i different = _mm256_setzero_si256();
+      for (unsigned i = 0; i < 128; i += 32) {
+        const auto lhs = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
+        const auto rhs = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
+        different = _mm256_or_si256(different, _mm256_xor_si256(lhs, rhs));
+      }
+      if (!_mm256_testz_si256(different, different)) return false;
+      a += 128; b += 128; bytes -= 128;
+    }
+#endif
+    return !bytes || !std::memcmp(a, b, bytes);
+  }
+  uint32_t place_vertices(const uint8_t* p, size_t bytes) {
+#if defined(__AVX2__)
+    // Stream whole cache lines without reading them first. Stay inside
+    // the original reservation even when the ring starts unaligned.
+    if (bytes >= 65536) {
+      used_ = (used_ + 3) & ~uint64_t(3);
+      const auto at = uint32_t(used_);
+      auto* out = ring_.data + at;
+      const size_t head = (64 - (uintptr_t(out) & 63)) & 63;
+      std::memcpy(out, p, head);
+      size_t i = head;
+      for (; i + 64 <= bytes; i += 64) {
+        if (i + 512 < bytes) _mm_prefetch(reinterpret_cast<const char*>(p + i + 512), _MM_HINT_T0);
+        for (unsigned k : {0u, 32u}) {
+          const auto v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + k));
+          _mm256_stream_si256(reinterpret_cast<__m256i*>(out + i + k), v);
+        }
+      }
+      _mm_sfence();
+      std::memcpy(out + i, p + i, bytes - i);
+      used_ += bytes;
+      return at;
+    }
+#endif
+    return place(p, bytes);
+  }
   bool upload(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, const VertexSpans& spans, std::array<uint32_t, latte::TABLE_WORDS>& table, bool& from_card) {
     const auto& b = packet.bindings;
     for (unsigned i = 0; i < 16; ++i) if (vertex.from.buffers[i]) {
@@ -2791,7 +2836,7 @@ private:
       if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at, true) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");
-      table[latte::VERTEX_BUFFERS + i] = place(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back
+      table[latte::VERTEX_BUFFERS + i] = place_vertices(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back
     }
     for (unsigned stage = 0; stage < (pixel ? 2u : 1u); ++stage) {
       const auto& s = (stage ? *pixel : vertex).from;
@@ -2805,7 +2850,7 @@ private:
         auto& last = last_block_[stage][i];
         auto& index = table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i];
         if (last.offset && last.address == from.blocks[i].address && last.bytes == bytes &&
-            last.there == there && (!there || !std::memcmp(p, ring_.data + last.offset, there))) {
+            last.there == there && (!there || same_block(p, ring_.data + last.offset, there))) {
           index = last.offset / 4;
           continue;
         }
