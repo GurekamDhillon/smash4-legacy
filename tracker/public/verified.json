@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T07:13:45.181Z",
+  "updated": "2026-12-31T07:52:30.937Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2434,11 +2434,11 @@
     },
     "clean-install": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-30T09:31:05.398Z",
-      "revision": "ec7051d2493d1a57000ea79610afb6641d6afa00",
-      "note": "The source package completed four scripted starts and rejected four truncated traces and four process failures. Both layouts and profiles preserved settings and save files. Custom replays now work without the missing bundled input. The runner is simulated. Native boot, saves and match checks remain open.",
-      "proof": "tests/release/first_run.py"
+      "at": "2026-12-31T07:52:30.937Z",
+      "note": "The reviewed 747-file package at 55ee520 ran against the local full US title. Four missing-input checks passed. Both fresh profiles started natively and produced identical 60-frame logs. The Vanilla start preserved the Legacy files. A full playable match, gameplay saves and a real save upgrade remain open.",
+      "proof": "docs/evidence/optimized-launch.md",
+      "revision": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "milestone": "partial"
     },
     "high-refresh": {
       "state": "active",
@@ -7321,6 +7321,54 @@
       "source": "5323e68f4fe0c0be2b34b52904b8fdd91ce3768f",
       "name": "Hero · Located the stage cursor edge on both displays",
       "note": "Six stored images matched their digests. At frame 2518 the same lower-edge break is visible around 35.7% of screen width on both TV and GamePad. Neither display shows it there at 2495. Compare the reference before treating it as a rendering error."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "clean-install",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Verified both startup paths from a fresh install",
+      "note": "The reviewed 747-file package at 55ee520 ran against the local full US title. Four missing-input checks passed. Both fresh profiles started natively and produced identical 60-frame logs. The Vanilla start preserved the Legacy files. A full playable match, gameplay saves and a real save upgrade remain open."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "driver-traces",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Matched 478 restores and 220 title frames",
+      "note": "The optimized host reached frame 3352 using the full local title. All 478 seven-frame restores matched, and all 220 recorded frames matched the reference. The median forward step in that window was 6.9006 ms on a loaded host. This checks stock gameplay with the Legacy profile selected. It does not time corrections."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "windows",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Staged the paired Windows player and verified launch routing",
+      "note": "The launcher verified the local executable and image, selected both profile paths and kept their caches separate. Two synthetic headless runs matched across 700 frames. Actual window output, hardware and sound remain open."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Compared a shared finite check across all exponent pairs",
+      "note": "Both CPU paths passed 1048576 paired load comparisons and the mapped memory tests. Default object bytes matched apart from the timestamp. In the full-title diagnostic, 1920 corrected points matched. The candidate won 74 of 120 pairs, a 2.6% median paired reduction. Median times were 48.4673 and 46.3476 ms. All 240 corrections missed 12 ms. The experimental switch remains off by default."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Found where the 33 position predictions diverged",
+      "note": "A repeated full-title capture matched the original endpoints and recorded 1320 XY writes over 1280 actor ticks. Of 33 exceptions, 14 had continuous observations, 18 already differed at the first setter and one changed between setters. Three initial dash samples had speed at the endpoint but no displacement on that tick. Keep the unresolved gaps open."
+    },
+    {
+      "at": "2026-12-31T07:52:30.937Z",
+      "id": "floor-contact",
+      "author": "Hero",
+      "source": "7f09ee9096a8b04998e4ae9f5bb6fa696f48a375",
+      "name": "Hero · Checked the contact adjustment on 2560 coordinate samples",
+      "note": "An independent bitwise comparison confirmed the requested coordinate and delta on both axes for 1280 calls. The contact adjustment changed one axis on 14 of 33 exceptional ticks. Six exceptional ticks had another setter afterwards. Earlier motion and live Legacy collision behavior remain open."
     }
   ]
 }

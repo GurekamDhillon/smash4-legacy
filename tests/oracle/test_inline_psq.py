@@ -15,6 +15,13 @@ class InlinePSQ(unittest.TestCase):
     def test_default_vs_words(self):
         self.check_candidate("paired_memory", [])
 
+    def test_load_exponents_and_rounding(self):
+        self.check_candidate("paired_loads", [])
+        self.check_candidate("paired_loads", [], paired_load=True)
+
+    def test_shared_finite_check_vs_words(self):
+        self.check_candidate("paired_memory", [], paired_load=True)
+
     def test_store_exponents_and_pages(self):
         self.check_candidate("paired_stores", [])
 
@@ -30,7 +37,7 @@ class InlinePSQ(unittest.TestCase):
     def test_four_argument_dispatch(self):
         self.check_candidate("psq_zero", ["-DS4_LOCAL_PSQ_ZERO"], "diagnostics/psq_zero.cpp")
 
-    def check_candidate(self, name, definitions, helper=None):
+    def check_candidate(self, name, definitions, helper=None, *, paired_load=False):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)
             opts = dict(cwd=td, timeout=90, check=True, stdin=subprocess.DEVNULL,
@@ -39,12 +46,14 @@ class InlinePSQ(unittest.TestCase):
                         env=dict(os.environ, TEMP=td, TMP=td, TMPDIR=td))
             flags = ["clang++", "-std=c++20", "-O3", "-ffp-contract=off",
                      "-fno-strict-aliasing", "-I", ROOT / "runtime/ppc"]
-            # Never enable either local flag for the reference object.
+            # Only the opt-in runtime object changes. Keep the scalar oracle
+            # and generic lane reference independent of its feature switch.
             runtime = path / "scalar.obj"
             source = ROOT / "runtime/ppc/ppc_runtime.cpp"
             if "-DS4_TEST_GENERIC_LANES" in definitions:
                 source = Path(__file__).with_name("psq_reference.cpp").resolve()
-            subprocess.run([*flags, "-c", source,
+            runtime_flags = ["-DS4_LOCAL_PAIRED_LOAD"] if paired_load else []
+            subprocess.run([*flags, *runtime_flags, "-c", source,
                             "-o", runtime], **opts)
             objects = [runtime]
             if helper:

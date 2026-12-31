@@ -72,10 +72,25 @@ void psq_load(Context& c, uint8_t* m, uint32_t ea, uint32_t rd, uint32_t w, uint
   c.f[rd].ps0 = from_single(uint32_t(pair >> 32));
   c.f[rd].ps1 = from_single(uint32_t(pair));
 #else
+#ifdef S4_LOCAL_PAIRED_LOAD
+  const uint32_t a = ld32(c, m, ea);
+  const uint32_t b = ld32(c, m, ea + 4);
+  // Discard the sign, then check both exponents with one unsigned bound.
+  // Only finite lanes can use the host conversion. Any special requires
+  // bit-preserving handling, including the signaling bit of either NaN.
+  if (S4_LIKELY((std::max)(a << 1, b << 1) < 0xff000000u)) {
+    c.f[rd].ps0 = static_cast<double>(std::bit_cast<float>(a));
+    c.f[rd].ps1 = static_cast<double>(std::bit_cast<float>(b));
+    return;
+  }
+  c.f[rd].ps0 = from_single(a);
+  c.f[rd].ps1 = from_single(b);
+#else
   const double a = from_single(ld32(c, m, ea));
   const double b = from_single(ld32(c, m, ea + 4));
   c.f[rd].ps0 = a;
   c.f[rd].ps1 = b;
+#endif
 #endif
 }
 

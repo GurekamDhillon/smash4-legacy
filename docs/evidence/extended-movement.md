@@ -133,3 +133,93 @@ Three dash entries had new speed without displacement. The next capture
 should record each position write around movement, action changes and
 contact, along with the grounded flag and any supporting platform's
 movement. Endpoint coordinates alone cannot attribute these differences.
+
+## Which position change did the end-of-frame speed miss?
+
+A second passive run followed both coordinate stores in two verified
+position setters, with no gameplay writes by the observer. It repeated
+the ten 64-tick branches at 3253. The original event and endpoint rows
+were identical after removing the extra observations. For each seat,
+check that the actor, posture object and motion component table still
+belong together. Reject mismatched X and Y stores, missing rows or
+differing observations on the second replay.
+
+For each tick, compare the preceding position with the old value at
+the first setter, each written position with the next old value, and
+the last written position with the tick endpoint. Compare raw words
+for continuity. The prediction uses each component of the preceding
+position plus the final velocity, rounded to binary32.
+
+| First uncovered boundary | All actor ticks | Original prediction exceptions |
+| --- | ---: | ---: |
+| None detected | 594 | 14 |
+| Before first observed write | 673 | 18 |
+| Between observed writes | 13 | 1 |
+| After final observed write | 0 | 0 |
+| Total | 1280 | 33 |
+
+The observer logged 1,320 XY pairs. On every tick the final pair matched
+the endpoint. Continuity only checks boundaries. It cannot rule out
+an unobserved change that is reversed before the next sample.
+
+The 14 exceptions with continuous observations fell into four groups.
+
+- Seven were P1 on branch 9 at offsets 15 through 21. The first position
+  matched the endpoint-speed prediction. Subsequent writes changed it.
+  The monitored motion sum was zero at every write.
+- Three were the first tick of a transition from status 0 to 3, both
+  seats on branch 8 and P1 on branch 7. Speed was zero at the setter
+  and the position stayed put. Applying the later speed moved the model
+  one tick too early.
+- Three occurred during status 123. A single horizontal position change
+  occurred with a zero motion sum.
+- One was P2 on branch 0 at offset 7 during status 40. The position
+  stayed fixed while the predicted horizontal delta was below 0.0001.
+
+All 686 discontinuities first appeared at the same caller of a
+position setter. That caller appeared on all 1,280 ticks, including
+594 continuous cases. None of the 40 other observed calls began at a
+discontinuity. Among the 673 gaps before the first setter, 655 started
+with the predicted position already in place and kept it through that
+write. These are gaps in observation, even when the final prediction
+matches.
+
+The 13 gaps between setters also share one preceding caller. Twelve
+finish on the predicted position. The exception is P1 on branch 9 at
+offset 34. Compare one matching pair with that pair at the same two
+call boundaries, and check the incoming position before the common
+caller. A shared caller narrows the search without identifying which
+earlier write changed the position.
+
+Observe the old coordinates earlier in the tick for the 18 first-write
+gaps and between setters for the remaining gap. Compare action changes
+and support contact separately. Do not infer a particular platform,
+collision rule or self-motion mask from these counts. The 33 exceptions
+remain excluded from movement acceptance.
+
+## Contact and position at the shared caller
+
+A second capture kept the setter observations and added the two inputs
+and the recorded delta for each axis at the common call. Removing those
+six fields recovered all earlier observations in order. Use each axis's
+own requested word. The Y store precedes X, so the X value at the Y
+store still represents the previous horizontal position.
+
+Subtract the ground object's offset from the contact coordinate and
+round to binary32. Subtract the prior coordinate from that result and
+round again. An independent bitwise check matched the requested word
+and recorded delta on both axes of all 1,280 calls. The last observed
+setter for each axis also matched the recorded endpoint.
+
+| Velocity model outcome | X changed here | Y changed here | Neither changed here |
+| --- | ---: | ---: | ---: |
+| Predicted endpoint | 0 | 0 | 1247 |
+| Exception with continuous observations | 3 | 0 | 11 |
+| Exception with an observation gap | 1 | 10 | 8 |
+
+The common call changed one axis on 14 of the 33 exceptions. A later
+setter ran on six exceptional ticks. Keep the earlier input to this
+calculation separate from the setter's own delta. Inferring movement
+from the setter alone would miss motion already present on entry.
+This is a full-title Vanilla observation. No Legacy collision behavior,
+support identity or live movement write is certified.
