@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T05:28:12.091Z",
+  "updated": "2026-12-31T05:42:32.713Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -590,10 +590,10 @@
     },
     "input-buffer": {
       "state": "active",
-      "at": "2026-12-31T05:28:12.091Z",
-      "note": "A single tap ten ticks before jump squat worked on both seats. Eleven ticks before did not. Vanilla checkpoint only. The host tests cover independent settings. A live Legacy sweep from zero to ten on both ports remains open.",
+      "at": "2026-12-31T05:42:32.713Z",
+      "note": "The two-seat adapter passed 34,848 combinations of independent 0-10 windows, including all 5,808 immediate taps after prediction. Action availability was scripted from the two Vanilla offsets. Live Legacy eligibility remains open.",
       "proof": "docs/evidence/jump-recovery.md",
-      "revision": "995cdbfb28f504de5cde134d6757910b35476b58",
+      "revision": "dab7f3dd815447f5f2fc2e66082f4267018051ad",
       "milestone": "partial"
     },
     "gesture-fixture": {
@@ -7217,6 +7217,14 @@
       "source": "995cdbfb28f504de5cde134d6757910b35476b58",
       "name": "Hero · Checked page tracking after texture reads",
       "note": "Tested the memory helper with clear and previously seen pages. All 1,048,576 paired stores matched the reference bytes and touched the expected pages. No new real-match timing result."
+    },
+    {
+      "at": "2026-12-31T05:42:32.713Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "dab7f3dd815447f5f2fc2e66082f4267018051ad",
+      "name": "Hero · Checked both players across every buffer setting",
+      "note": "The two-seat adapter passed 34,848 combinations of independent 0-10 windows, including all 5,808 immediate taps after prediction. Action availability was scripted from the two Vanilla offsets. Live Legacy eligibility remains open."
     }
   ]
 }
