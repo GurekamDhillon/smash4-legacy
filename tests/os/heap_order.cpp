@@ -196,6 +196,34 @@ void choices() {
     CHECK(ram == completed);
 }
 
+// Free-list lengths straddle two eight-entry groups. Only one hole is
+// large enough, including when it falls in the final partial group.
+void grouped_search() {
+    for (unsigned count : {7u, 8u, 9u, 16u, 19u}) {
+        for (unsigned fit = 0; fit < count; ++fit) {
+            reset();
+            std::vector<uint32_t> holes, live;
+            for (unsigned j = 0; j < count; ++j) {
+                holes.push_back(alloc(j == fit ? 256 : 24));
+                live.push_back(alloc(24));
+            }
+            live.push_back(alloc(end - live.back() - 24 - header));
+            for (auto addr : holes) release(addr);
+            check_heap(count, live);
+            for (bool nearest : {false, true}) for (int align : {4, -4}) {
+                cpu.r[3] = heap;
+                cpu.r[4] = nearest;
+                os::MEMSetAllocModeForExpHeap(cpu, nullptr);
+                CHECK(!os::heap_alloc(cpu, heap, 260, align));
+                const auto chosen = alloc(256, align);
+                CHECK(chosen == holes[fit]);
+                release(chosen);
+                check_heap(count, live);
+            }
+        }
+    }
+}
+
 // Exercise both search directions and the meeting point. Equal-sized
 // blocks make the expected free runs independent of the allocator.
 void shuffled_frees() {
@@ -368,6 +396,7 @@ Cost fragmented(unsigned holes) {
 int main() {
     scan_coverage();
     choices();
+    grouped_search();
     shuffled_frees();
     small_gaps();
     for (bool merge_left : {false, true}) {

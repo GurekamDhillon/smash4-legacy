@@ -1709,6 +1709,21 @@ void shared_memory() {
   const auto left = memory.stamp(at + 0x7000, 4096), right = memory.stamp(at + 0x9000, 4096);
   check(memory.own(at + 0x7100, 0x2000) && memory.stamp(at + 0x7000, 4096) != left &&
         memory.stamp(at + 0x9000, 4096) != right, "repeat upload changes both edge versions");
+  // A whole-page replacement can discard an older stream and old card
+  // contents even after a guest edit. Neither requires a readback.
+  check(memory.own(at + 0xA000, 0x4000) && memory.hold(at + 0xB100, 256, 128),
+        "seed a stream inside resident pages");
+  fetched = 0;
+  const auto previous = memory.stamp(at + 0xC000, 4096);
+  check(memory.own(at + 0xA000, 0x4000) && !memory.holds(at + 0xB100, 256) &&
+        memory.stamp(at + 0xC000, 4096) != previous && !fetched, "fully covered stream is discarded");
+  wr32(at + 0xA000, 0x11111111);
+  wr32(at + 0xDFFC, 0x22222222);
+  memory.guest.touched(at + 0xA000, 0x4000);
+  check(memory.own(at + 0xA000, 0x4000) && !fetched && complete(0xA000, 0x4000) && sent.empty() &&
+        byte(0xA000) == 60 && byte(0xDFFC) == 60, "full pages supersede guest changes at both ends");
+  check(memory.own(at + 0xA100, 0x100) && memory.owns(at + 0xA200, 0x100),
+        "single partial page retains the next piece");
   memory.fetch_copy = [](void*, uint32_t, uint32_t, uint8_t*) { return false; };
   check(memory.own(at + 0x6000, 0x100) && byte(0x6000) == -1, "nothing is made up when the card does not answer");
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0);

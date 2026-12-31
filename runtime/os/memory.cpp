@@ -191,9 +191,23 @@ uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
   auto* blocks = free_blocks(heap);
   if (blocks) {
     const auto& holes = blocks->holes;
-    for (size_t i = 0; i < holes.size(); ++i) {
-      const auto h = holes[from_end ? holes.size() - 1 - i : i];
-      if (candidate(h.at, h.room)) break;
+    // Skip a group only when none of its blocks can hold the payload.
+    // Alignment, ties and nearest fit still use the ordered scalar test.
+    constexpr size_t group = 8;
+    for (size_t i = 0; i < holes.size();) {
+      const size_t n = std::min(group, holes.size() - i);
+      const auto* first = holes.data() + (from_end ? holes.size() - i - n : i);
+      i += n;
+      if (n == group) {
+        uint32_t largest = 0;
+        for (size_t j = 0; j < group; ++j) largest = std::max(largest, first[j].room);
+        if (largest < size) continue;
+      }
+      for (size_t j = 0; j < n; ++j) {
+        const auto h = first[from_end ? n - 1 - j : j];
+        if (candidate(h.at, h.room)) break;
+      }
+      if (best && (!nearest || best_size == size)) break;
     }
   } else {
     for (uint32_t b = rd32(heap + H_FREE + (from_end ? 4 : 0)); b; b = scan_word(b + (from_end ? 8 : 12)))
