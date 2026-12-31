@@ -2,6 +2,7 @@
 // One synthetic driver, two real sessions over a socket-free message queue.
 #include "../../net/driver_match.h"
 #include "../../host/fighter_kinetics.h"
+#include "../../host/fighter_landing.h"
 #include <limits>
 #include <cstdio>
 #include <cstdlib>
@@ -43,7 +44,7 @@ std::array<State,2*end> saved;
 int restores, steps, captures;
 bool paired;
 enum class Fault { None, Restore, Hidden, Submit, Carry, Persistent, Divergence, Late, Detached,
-                   ChangedDuringRead, MissingCallbacks, UnannouncedReplacement, MigratedHandles };
+                   ChangedDuringRead, MissingCallbacks, StaleLanding, UnannouncedReplacement, MigratedHandles };
 struct Bridge;
 Bridge* renderer;
 struct Bridge {
@@ -133,6 +134,52 @@ Step step(const Pads& pads) {
 }
 
 namespace {
+void check_aerial_decisions() {
+    using namespace gameplay;
+    const host::FighterKey key{{0,11},0};
+    for (unsigned side=0; side<5; ++side) {
+        host::FighterCallback cb{key,{}};
+        cb.event.present=true;
+        const host::AerialDecision landing{key,7,
+            {AirRoute::Common,0x34,0x18,0x68+side,0x6d+side,true,true}};
+        for (int fault=0; fault<8; ++fault) {
+            auto observed=landing;
+            auto& e=observed.edge;
+            switch (fault) {
+            case 0: e.to=0x16; e.flag_at_decision=false; break;
+            case 1: e.flag_at_decision=false; break;
+            case 2: e.grounded=false; break;
+            case 3: e.from=e.to; break;
+            case 4: ++e.landing_motion; break;
+            case 5: e.route=AirRoute::Unknown; break;
+            case 6: e.to=0xe; break;
+            case 7: e.route=AirRoute::PelletSequence; break;
+            }
+            CHECK(bind_aerial_entry(cb,7,observed) && !cb.event.landing);
+        }
+        for (int fault=0; fault<4; ++fault) {
+            auto stale=landing;
+            switch (fault) {
+            case 0: ++stale.frame; break;
+            case 1: ++stale.owner.handle; break;
+            case 2: ++stale.owner.fighter.kind; break;
+            case 3: ++stale.owner.fighter.entry; break;
+            }
+            CHECK(!bind_aerial_entry(cb,7,stale) && !cb.event.landing);
+        }
+        cb.event.present=false;
+        CHECK(!bind_aerial_entry(cb,7,landing) && !cb.event.landing);
+        cb.event.present=true;
+        cb.event.new_stock=true;
+        CHECK(!bind_aerial_entry(cb,7,landing) && !cb.event.landing);
+        cb.event.new_stock=false;
+        CHECK(bind_aerial_entry(cb,7,landing) && cb.event.landing==static_cast<Aerial>(side));
+        auto conflicting=landing;
+        conflicting.edge.flag_at_decision=false;
+        CHECK(!bind_aerial_entry(cb,7,conflicting) && cb.event.landing==static_cast<Aerial>(side));
+    }
+}
+
 void check_kinetics() {
     host::FighterCallback cb{{{0,11},0},{}};
     cb.event.present=true;
@@ -371,6 +418,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             for (int slot : {0,1}) {
                 cfg.players[slot].flick=.7f;
                 cfg.players[slot].stats.landingairn_lag=20.f;
+                cfg.players[slot].stats.landingairf_lag=16.f;
             }
             CHECK(actor.start(local.descriptor(),cfg));
         }
@@ -403,7 +451,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 gameplay::Events input{};
                 for (auto& e : input) {
                     e.present=true;
-                    if (n==8) e.landing=gameplay::Aerial::Neutral;
+                    if (!keyed && n==8) e.landing=gameplay::Aerial::Neutral;
                 }
                 return input;
             };
@@ -451,11 +499,23 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
                 e[0].new_stock=n==10;
                 if (fault==Fault::MigratedHandles && restores && n==2)
                     e[0].new_stock=e[1].new_stock=true;
-                e[1].landing.reset();
                 host::FighterCallbacks rows{};
                 auto keys=owners(n);
                 for (int i : {0,1}) {
                     auto& cb=rows[i^(reads&1)].emplace(*keys[i],e[i]);
+                    // This fixture revises seat 1's ordinary landing on
+                    // replay. Seat 0's landing is also carried on redraw.
+                    const bool stale=fault==Fault::StaleLanding && steps==7 && i==0;
+                    if (stale || (i==1 && n==7) || (i==0 && n==8)) {
+                        // The scripted resolver uses rewound guest state,
+                        // independent of the number of simulation passes.
+                        const bool lagged=i==0 || guest.score==oracle(n-1).score;
+                        host::AerialDecision observed{*keys[i],n,
+                            {gameplay::AirRoute::Common,0x34,lagged ? 0x18u : 0x16u,
+                             0x68u+unsigned(i),0x6du+unsigned(i),true,lagged}};
+                        if (stale) ++observed.owner.handle;
+                        if (!bind_aerial_entry(cb,n,observed)) return {};
+                    }
                     host::KineticSample sample{*keys[i],n,false,3};
                     // Re-sample the current simulation pass, even when a
                     // correction has the same frame and fighter identity.
@@ -468,7 +528,10 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             };
             auto write = [&](int n, const gameplay::Controls& c, const host::FighterOwners& keys,
                              const gameplay::Effects& effects, uint32_t& digest) {
-                CHECK(keys==owners(n) && !effects[1].landing_lag);
+                CHECK(keys==owners(n));
+                CHECK(effects[1].landing_lag.has_value()==(n==7 && restores>0));
+                if (n==7 && restores>0) CHECK(*effects[1].landing_lag==8.f);
+                if (n==8) CHECK(effects[0].landing_lag==10.f);
                 return apply(n,c,effects,digest);
             };
             bool ok;
@@ -529,7 +592,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
             CHECK(resolutions==18 && actor.frame()==1);
             return;
         }
-        if (fault==Fault::ChangedDuringRead || fault==Fault::MissingCallbacks) {
+        if (fault==Fault::ChangedDuringRead || fault==Fault::MissingCallbacks || fault==Fault::StaleLanding) {
             // On the first corrected frame the original keys still match
             // the returned callbacks. Only a fresh lookup detects recycling.
             const auto before_read=actor.picture();
@@ -630,6 +693,7 @@ void run(int seat,GameplayProfile profile,bool mismatch=false,bool graphics=fals
 }
 }
 int main() {
+    check_aerial_decisions();
     check_kinetics();
     check_owner_tables();
     for (int seat : {0,1}) for (auto p : {GameplayProfile::Legacy,GameplayProfile::Vanilla}) {
@@ -646,6 +710,7 @@ int main() {
             run(seat,p,false,false,Fault::None,true,true);
             run(seat,p,false,false,Fault::ChangedDuringRead,true,true);
             run(seat,p,false,false,Fault::MissingCallbacks,true,true);
+            run(seat,p,false,false,Fault::StaleLanding,true,true);
             run(seat,p,false,false,Fault::UnannouncedReplacement,true,true);
             run(seat,p,false,false,Fault::MigratedHandles,true,true);
             run(seat,p,false,true,Fault::Carry,true,true);

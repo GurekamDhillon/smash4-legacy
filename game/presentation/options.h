@@ -94,9 +94,11 @@ class OptionsMenu {
         auto& c = cursors[port];
         constexpr uint32_t sides = MENU_UP | MENU_DOWN | MENU_LEFT | MENU_RIGHT;
         const uint32_t held = input.held[port] & sides, pressed = input.pressed[port];
-        if (pressed || held != c.held || !std::has_single_bit(held)) {
+        if (input.initial[port] || pressed || held != c.held || !std::has_single_bit(held)) {
             c.age = 0;
-            c.held = held;
+            // Only a fresh directional edit on this screen can start repeats.
+            // A reconnect or a controller swap may arrive with the stick held.
+            c.held = pressed == held ? held : 0;
             return pressed;
         }
         if ((held & (MENU_LEFT | MENU_RIGHT)) && options[c.row].count == 2) return 0;
@@ -180,7 +182,11 @@ public:
         if (!store) return out;
         for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) out[i] = act(i, presses(i, input));
             else cursors[i].age = 0, cursors[i].held = 0;
-        if (std::find(out.begin(), out.end(), Event::Back) != out.end()) save();
+        if (std::find(out.begin(), out.end(), Event::Back) != out.end()) {
+            // Either player can close Options while the other is scrolling.
+            for (auto& cursor : cursors) cursor.held = 0, cursor.age = 0;
+            save();
+        }
         return out;
     }
     // False if the storage failed. The settings still apply, and the next call tries again.

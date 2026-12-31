@@ -88,6 +88,10 @@ inline std::optional<modes::Singles> singles(
     std::span<const modes::SinglesStage> approved) {
     const auto d = versus(menus,event,raw,ids,base);
     if (!d) return {};
+    // The singles invitation carries character and costume, but no team
+    // assignment or glow. Reject a committed team pick before issuing it.
+    for (const auto& player : menus.game().players)
+        if (player.team != presentation::Team::None || player.glow) return {};
     return modes::Singles::resolve(*d,approved);
 }
 } // namespace host::menu

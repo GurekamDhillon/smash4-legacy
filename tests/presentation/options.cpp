@@ -108,7 +108,34 @@ void scrolling() {
         CHECK(s.frame() == nothing);
         pad = {kind};
         pad.left_y = 1;
-        for (int i = 0; i < 24; ++i) CHECK(s.frame() == nothing);
+        for (int i = 0; i < 31; ++i) CHECK(s.frame() == nothing);
+    }
+}
+void held_on_reconnect() {
+    for (int me : {0, 1}) for (bool swap : {false, true}) {
+        Screen s;
+        auto& pad = s.held.player[me];
+        // The original owner explicitly sets A to B and holds to one
+        // tick short of repeating. A replacement must not inherit that edit.
+        pad.buttons = PAD_RIGHT;
+        CHECK(s.frame() == only(me, Event::Preview));
+        for (int i = 1; i < 24; ++i) CHECK(s.frame() == nothing);
+        const auto kind = pad.kind;
+        if (swap) {
+            pad.kind = me ? PadKind::GameCube : PadKind::Pro;
+        } else {
+            pad = {};
+            CHECK(s.frame() == nothing);
+            pad = {kind};
+        }
+        pad.buttons = PAD_RIGHT | PAD_ZR;
+        int edits = 0;
+        for (int i = 0; i < 34; ++i) edits += s.frame() != nothing;
+        CHECK(edits == 0 && s.menu.value(me, "a") == 1);
+        CHECK(s.press(1-me, PAD_B) == only(1-me, Event::Back));
+        pad.buttons = 0;
+        CHECK(s.start() && s.menu.value(me, "a") == 1 && s.menu.value(1-me, "a") == 0);
+        CHECK(s.press(me, PAD_RIGHT) == only(me, Event::Preview) && s.menu.value(me, "a") == 2);
     }
 }
 void resets() {
@@ -237,6 +264,7 @@ void vanilla_bypass() {
 
 int main() {
     return run_cases("option", {{"navigation", navigation}, {"scrolling", scrolling}, {"item and page resets", resets},
+        {"held controls on reconnect and controller replacement", held_on_reconnect},
         {"isolation after restart", isolation_after_restart}, {"damaged and failing files", damaged_and_failing_files},
         {"remapping and rumble", remapping}, {"landing and buffer", landing_and_buffer}, {"Vanilla bypass", vanilla_bypass}});
 }

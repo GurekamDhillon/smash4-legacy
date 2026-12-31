@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-30T23:38:05.349Z",
+  "updated": "2026-12-31T00:06:06.826Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2466,11 +2466,11 @@
     },
     "video-playback": {
       "state": "active",
-      "at": "2026-12-30T10:23:15.177Z",
-      "note": "Opening metadata has 987 adjacent timestamp reversals in decode order. A simulated menu tested normal completion and skip with one fresh confirmation each. Both paths matched over 35 replay ticks each. Decoder, sound, real skip and menu return remain unverified.",
-      "proof": "tests/driver/opening_timeline.py",
-      "revision": "f74d16955e2e488bd1b357681079313d9e2c245f",
-      "milestone": "fixture"
+      "at": "2026-12-31T00:06:06.826Z",
+      "note": "Windows decoded 3,141 opening pictures twice across 60 groups. Every NV12 checksum matched FFmpeg in presentation order. Tested cancellation at the simulated tick 370 boundary after 185 pictures and clean restart. In-game playback, sound, menu return and live replay remain open.",
+      "proof": "tests/os/video_checks.md",
+      "revision": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "milestone": "integration"
     },
     "linux": {
       "state": "active",
@@ -6865,6 +6865,54 @@
       "source": "ae84e547a67165d4797f44d1131cc5e4f60789bb",
       "name": "Hero · Verified both players starting to walk in a match",
       "note": "Compared both seats with neutral controls at frame 3253. At 0.67 stick magnitude both entered slow walk and accelerated. All 28 horizontal steps matched. Seven planted errors rejected. This title sample does not cover release, top speed, a Legacy override or reference parity."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Located landing-flag writes across 290 aerials",
+      "note": "The roster binder matched 576 attack sites and two landing sites for 58 fighters. It rejected 1,156 mismatched observations. Static command locations do not prove execution, and 76 scripts remain unresolved."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "te-access",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Protected saved controls on reconnect",
+      "note": "Fixed a delayed repeat that changed a binding without a fresh press. Passed 3,546 checks across 19 menu and host cases, including device swaps, reopening and both seats. Hardware remains open."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Removed the temporary page set from repeated saves",
+      "note": "The allocation probe measured 52,360 calls before and one after across 40 same-frame replacements. All 797 synthetic differential states passed. The real match timing result has not changed."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "video-playback",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Decoded the complete opening in display order",
+      "note": "Windows decoded 3,141 opening pictures twice across 60 groups. Every NV12 checksum matched FFmpeg in presentation order. Tested cancellation at the simulated tick 370 boundary after 185 pictures and clean restart. In-game playback, sound, menu return and live replay remain open."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Bound a landing decision to its fighter and simulation frame",
+      "note": "The host checkpoint test corrected one seat from ordinary landing to eight ticks of lag and preserved ten ticks on the other seat at redraw. Invalid owners and stale samples were rejected. The title still needs a direct pre-initialization sample."
+    },
+    {
+      "at": "2026-12-31T00:06:06.826Z",
+      "id": "fighter-select",
+      "author": "Hero",
+      "source": "a91e84d0be16a1ae90bff91978e2effa56f0964f",
+      "name": "Hero · Stopped private singles invitations from dropping team selections",
+      "note": "One or both players could enter with a team pick that the invitation lost. The new guard rejected all twelve failing cases and kept local play intact. All 2,131 simulated host checks passed."
     }
   ]
 }

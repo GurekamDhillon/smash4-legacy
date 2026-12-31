@@ -85,6 +85,38 @@ These are model ticks relative to the movie. The game may use a different
 skip policy or transition time. The check does not start a title, play
 audio, render frames or establish any real menu behavior.
 
+## Windows picture order and restart
+
+Build the `video_group_check` target alongside `video_check` on Windows.
+Use FFmpeg and FFprobe from PATH. The default case creates 13 small
+pictures in memory with B pictures between reference frames. The optional
+full run expects the local US opening and its original timing tables.
+
+~~~sh
+python -B tests/os/video_group.py path/to/video_group_check.exe --movie path/to/crs-f_mov_01_OP_EN.mp4 --full
+~~~
+
+The host decodes each independent group in coded order, draining the
+Windows software decoder through a display-order callback. FFmpeg
+separately decodes the original container to NV12 frame checksums.
+The check requires every output index and checksum in sequence, interrupts
+delivery, then starts the group again from its sync picture. The simulated
+Plus input at tick 370 determines the exact stop inside the relevant group.
+Other groups stop after the first two pictures or at the end if shorter.
+The test rejects invalid indices, repeated indices and missing order
+entries. A build without Media Foundation returns 77 and cannot pass.
+
+The installed 1280 by 720 opening had 60 independent groups and 3,141
+pictures. 2,339 had different coded and display indices. All pictures
+matched twice, with 3,054 distinct reference checksums. The skip point
+was after picture 185, 21 pictures into the second group. The check
+streams compressed data and retains no movie or decoded image files.
+
+This covers the host decoder and simulated transition. The guest still
+uses immediate decoding. This does not establish the title's callback
+timing, visible output, audio synchronization, input handling, menu
+return or replay after a live transition.
+
 ## Compression
 
 The video contract also exercises split inflation, the all-ones output

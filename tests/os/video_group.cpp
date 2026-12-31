@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Input from video_group.py. Read compressed access units and separate
+// per-picture reference checksums. Never open a window or audio device.
+#include "../../runtime/os/video_mf.h"
+#include <cstdio>
+#include <cstdlib>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace {
+void require(bool ok, const char* reason) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL %s\n", reason);
+        std::exit(1);
+    }
+}
+uint32_t word() {
+    uint8_t b[4];
+    require(std::fread(b, 1, sizeof b, stdin) == sizeof b, "short field");
+    return b[0] | b[1] << 8 | b[2] << 16 | uint32_t(b[3]) << 24;
+}
+uint32_t framecrc(const std::vector<uint8_t>& data) {
+    // FFmpeg framecrc uses Adler-32 with an initial value of zero.
+    uint32_t a = 0, b = 0;
+    for (size_t pos = 0; pos < data.size();) {
+        const size_t end = data.size() - pos < 4096 ? data.size() : pos + 4096;
+        while (pos < end) {
+            a += data[pos++];
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+    }
+    return (b << 16) | a;
+}
+}
+
+int main() {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    using namespace s4_video;
+    const uint32_t w = word(), h = word(), count = word();
+    require(w && h && w <= 2800 && h <= 1408 && count && count <= 256, "dimensions or count");
+    const uint32_t stop = word();
+    require(stop && stop <= count, "invalid stop position");
+    std::vector<std::vector<uint8_t>> data(count);
+    std::vector<Packet> packets;
+    std::vector<uint32_t> order, expected;
+    size_t total = 0;
+    for (auto& bytes : data) {
+        order.push_back(word());
+        expected.push_back(word());
+        uint32_t n = word();
+        total += n;
+        require(n && total <= 32u << 20, "packet size");
+        bytes.resize(n);
+        require(std::fread(bytes.data(), 1, n, stdin) == n, "short access unit");
+        packets.push_back({bytes.data(), n});
+    }
+    require(std::getc(stdin)==EOF, "unexpected suffix");
+    uint32_t received = 0;
+    auto verify = [&](uint32_t i, const std::vector<uint8_t>& pixels) {
+        require(i == received && i < count && pixels.size() == size_t(w) * h * 3 / 2, "frame order or layout");
+        const auto got = framecrc(pixels);
+        if (got != expected[i]) std::fprintf(stderr, "frame %u got %08x expected %08x\n", i, got, expected[i]);
+        require(got == expected[i], "NV12 comparison");
+        ++received;
+        return true;
+    };
+    auto bad = order;
+    if (count > 1) {
+        bad.front() = bad.back();
+        require(!present_group(packets, w, h, bad, verify) && !received, "duplicate index");
+    }
+    bad.front() = count;
+    require(!present_group(packets, w, h, bad, verify) && !received, "index past end");
+    bad = order;
+    bad.pop_back();
+    require(!present_group(packets, w, h, bad, verify) && !received, "short order");
+    auto run = [&] {
+        received = 0;
+        const bool ok = present_group(packets, w, h, order, verify);
+        if (!ok) std::fprintf(stderr, "received %u/%u\n", received, count);
+        require(ok && received == count, "group output");
+    };
+#ifdef S4_HAS_MF_VIDEO
+    run();
+    // A skip must abandon references and allow a clean restart.
+    received = 0;
+    auto skip = [&](uint32_t i, const auto& pixels) { return verify(i, pixels) && received < stop; };
+    require(!present_group(packets, w, h, order, skip) && received == stop, "cancel delivery");
+    run();
+    if (count <= 16) {
+        std::vector<uint8_t> first(1, 1);
+        require(decode({packets.front()}, w, h, first) && framecrc(first) == expected[0], "immediate mode");
+        require(!decode({}, w, h, first) && first.empty(), "stale picture");
+    }
+    std::printf("PASS %u frames twice, cancel after %u and restart, invalid order rejected\n", count, stop);
+#else
+    (void)run;
+    require(!present_group(packets, w, h, order, verify) && !received, "backend unavailable");
+    std::puts("SKIP unavailable decoder");
+    return 77;
+#endif
+}

@@ -18,6 +18,7 @@ struct MenuInput {
     std::array<bool, PORTS> plugged{};
     std::array<uint32_t, PORTS> pressed{};    // MenuButton bits that went down in this frame, without MENU_FAST
     std::array<uint32_t, PORTS> held{};       // and all that are down
+    std::array<bool, PORTS> initial{};        // first sample or change of controller kind
 };
 
 class MenuPads {
@@ -57,6 +58,7 @@ public:
             const bool known = pad.kind == held[i].kind;
             const uint32_t before = known ? held[i].buttons : 0, now = down(pad, before);
             out.plugged[i] = true;
+            out.initial[i] = !known;
             out.held[i] = now;
             if (known) out.pressed[i] = now & ~before & ~MENU_FAST;
             held[i] = {pad.kind, now};

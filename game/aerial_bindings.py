@@ -45,6 +45,15 @@ class DamageProbe:
 
 
 @dataclass(frozen=True)
+class FlagSite:
+    """Physical landing-flag instruction. A site says nothing about execution."""
+    motion: int
+    script_digest: str
+    word: int
+    enabled: bool
+
+
+@dataclass(frozen=True)
 class Pair:
     side: Aerial
     attack: int
@@ -52,6 +61,9 @@ class Pair:
     landing_script: bool
     script_digest: str | None = None
     damage_probe: DamageProbe | None = None
+    # None if no verified command table was supplied. Empty means neither
+    # script contains a direct flag instruction at a physical boundary.
+    flag_sites: tuple[FlagSite, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,18 @@ class Bindings:
             return None
         return next((p.damage_probe for p in self.pairs if p.side == side and p.damage_probe and
                      p.script_digest == script_digest and p.damage_probe.word == word), None)
+
+    def match_flag_write(self, actor, table_digest, attack, landing, motion, script_digest, word, enabled):
+        """Match a direct write reported by an observer. Never infer a clear
+        at end, a timer, a call target, or a landing from this lookup.
+        """
+        side = self.match_body(actor, table_digest, attack, landing)
+        if (side is None or type(motion) is not int or type(script_digest) is not str
+                or type(word) is not int or type(enabled) is not bool):
+            return None
+        site = FlagSite(motion, script_digest, word, enabled)
+        return next((p.side for p in self.pairs if p.side == side and p.flag_sites
+                     and site in p.flag_sites), None)
 
 
 def require(valid, reason):

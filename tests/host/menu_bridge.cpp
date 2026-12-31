@@ -250,6 +250,36 @@ void players() {
     CHECK(h.frame(0, PAD_A) == Go::Stay && !h.launch());
 }
 
+void singles_teams() {
+    std::vector<uint8_t> plain;
+    for (int mask = 0; mask < 4; ++mask) for (bool glow : {false, true}) {
+        Host h;
+        h.open();
+        h.select();
+        for (int port = 0; port < 2; ++port)
+            if (mask & (1 << port)) CHECK(h.menus.fighters().set_team(port, Team::Blue, glow));
+        CHECK(h.frame(PAD_A) == Go::Game);
+        const auto local = h.launch();
+        CHECK(local.has_value());
+        if (!local) continue;
+        // Changing glow alone does not affect the outfit. These bytes cannot
+        // distinguish a team match from the ordinary singles selection.
+        if (plain.empty()) plain = bytes(*local);
+        if (glow) CHECK(bytes(*local) == plain);
+        const modes::SinglesStage allowed[] = {{local->stage, local->alt_stage}};
+        const auto preset = [&] {
+            return host::menu::singles(h.menus, h.event, h.raw, h.ids, h.base, allowed);
+        };
+        CHECK(preset().has_value() == (mask == 0));
+        // A later edit of either panel must not rewrite the committed pick.
+        for (int port = 0; port < 2; ++port)
+            CHECK(h.menus.fighters().set_team(port, mask ? Team::None : Team::Red, true));
+        CHECK(preset().has_value() == (mask == 0));
+        const auto unchanged = h.launch();
+        CHECK(unchanged && bytes(*unchanged) == bytes(*local));
+    }
+}
+
 void second_port() {
     Host h;
     h.open();
@@ -436,6 +466,34 @@ void unsaved_tags() {
     const Pad a{PadKind::Pro, PAD_A};
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
     CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_X);
+}
+
+void options_repeat() {
+    Host h;
+    h.open();
+    h.tap(PAD_A);
+    h.tap(PAD_DOWN);
+    h.tap(PAD_DOWN);
+    CHECK(h.frame(PAD_A) == Go::Moved && h.menus.place() == Place::Options);
+    CHECK(h.frame(0, PAD_RIGHT) == Go::Moved); // P2 deliberately maps A to B
+    for (int tick = 1; tick < 23; ++tick) h.frame(0, PAD_RIGHT);
+    CHECK(h.frame(PAD_B, PAD_RIGHT) == Go::Moved && h.menus.place() == Place::Main);
+    CHECK(h.frame(PAD_A, PAD_RIGHT) == Go::Moved && h.menus.place() == Place::Options);
+    for (int tick = 0; tick < 30; ++tick) h.frame(0, PAD_RIGHT);
+    CHECK(h.menus.options().value(1, "a") == 1);
+    h.connected[1] = false;
+    h.frame();
+    h.connected[1] = true;
+    h.now += 2s;
+    for (int tick = 0; tick < 36; ++tick) h.frame(0, PAD_RIGHT);
+    CHECK(h.menus.options().value(1, "a") == 1);
+    h.tap(PAD_B);
+    h.open();
+    h.select();
+    CHECK(h.frame(PAD_A) == Go::Game && h.launch());
+    const Pad a{PadKind::Pro, PAD_A};
+    CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(host::menu::local_pad(h.menus, 1, a).buttons == PAD_B);
 }
 
 uint64_t elapsed;
@@ -657,10 +715,12 @@ void seeded() {
 int main() {
     return run_cases("host menu", {{"main menu from device slots through screen layers", main_screen},
         {"two ports, readiness and ID binding", players},
+        {"singles preset checks committed teams without changing local play", singles_teams},
         {"P2 disconnect and conflicting inputs", second_port},
         {"both device orders, reconnect deadline and restore", arrival_order},
         {"timestamped reports, timeout and reconnect", reports},
         {"preview caller, rematch and replay isolation", session},
         {"unsaved profiles survive guest play and a seat swap", unsaved_tags},
+        {"held P2 input through options reopen, reconnect and launch", options_repeat},
         {"persisted options and Vanilla isolation", settings}, {"seeded restore and wire roundtrip", seeded}});
 }

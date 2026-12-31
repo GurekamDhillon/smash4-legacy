@@ -7,8 +7,6 @@
 #include <cstdlib>
 #include <deque>
 #include <new>
-#include <optional>
-#include <unordered_set>
 #include <vector>
 #ifdef S4_WATCH_PAGE_DIGESTS
 #include "../platform/page_watch.h"
@@ -167,13 +165,17 @@ void save(uint64_t frame) {
     saves.pop_back();
   }
   Save* last = saves.empty() ? nullptr : &saves.back();
-  std::optional<std::unordered_set<uint32_t>> recorded;
-  if (last && replacing) recorded.emplace(last->pages.begin(), last->pages.end());
+  // During this synchronous replacement, mark only dirty pages whose
+  // predecessor already owns the original bytes. each_dirty clears the
+  // temporary marker before any guest execution resumes.
+  constexpr uint8_t recorded = 2;
+  if (last && replacing) for (uint32_t p : last->pages)
+    if (ppc::g_dirty[p]) ppc::g_dirty[p] = recorded;
   if (last && !replacing) { last->pages.clear(); last->old.clear(); }
   stats.pages_saved = 0;
   each_dirty([&](uint32_t p) {
     const size_t at = (size_t)p * PAGE;
-    if (last && (!recorded || !recorded->count(p))) {
+    if (last && ppc::g_dirty[p] != recorded) {
       last->pages.push_back(p);
       last->old.insert(last->old.end(), shadow + at, shadow + at + PAGE);
     }
