@@ -132,6 +132,12 @@ on mounted bytes, not authenticity or DLC coverage. No partial boot, rematch
 or Legacy mode here. The optional Windows XInput provider and stress mode
 are loopback only.
 
+For a recorded Vanilla run on two machines, both `s4_direct_title` peers
+can add `--overlap-input` to the command above. Use the same build and
+mode on both ends. Omit `--full-ticks`, `--gesture-probe`, `--stress` and
+`--delay-ms` (even zero). The CPU and output fixtures still require
+loopback. A recording does not measure physical controller latency.
+
 The process returns a headless receipt only after peer agreement. It hashes
 confirmed guest draw output and checks muted PCM, without presenting pictures.
 `depth7_call_ns` includes transport, restore, replay, confirmation and any
@@ -455,6 +461,11 @@ Expect exactly two provisional reads per frame after the first, zero
 input changes between phases, and the same offline state and output.
 Count the samples actually used for prediction separately. Receipt of
 a sample alone cannot establish a timing benefit or device latency.
+During ordinary title overlap the worker also services incoming messages
+once per provisional read. `overlap_receive_polls` counts those calls,
+including calls with no packets available. Expect twice the number of
+frames after the first, or zero with loopback fault injection or fixed
+nonzero delay. The separate gesture test reports `probe_worker_polls`.
 The ordinary sampling path remains the default. After each final
 controller read, a worker takes the next two provisional readings at
 the existing deadlines, 10 and 4 ms before the next tick, even while

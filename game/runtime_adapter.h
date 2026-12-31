@@ -280,7 +280,13 @@ class RuntimeAdapter {
             e.pre_hit > crouch::Pose::SquatRv ||
             (e.cancel && (*e.cancel < Cancel::JumpGrab || *e.cancel > Cancel::DashAttackUpSmash)))
             return false;
-        if (e.landing && (*e.landing < Aerial::Neutral || *e.landing > Aerial::Down)) return false;
+        if (e.landing) {
+            if (*e.landing < Aerial::Neutral || *e.landing > Aerial::Down) return false;
+            // Only a mapped, lagged aerial can enter this policy. A missing
+            // duration would give a manual miss zero frames and a hit one.
+            const float full = 2.f * landing(setup.players[port].stats,*e.landing);
+            if (!(full >= 1.f && full <= 255.f)) return false;
+        }
         if (!shield::valid(e.guard) || (e.guard.tick != shield::Tick::None &&
             e.damage != DamageTick::None && e.damage != DamageTick::Interrupt)) return false;
         if (e.damage == DamageTick::Impact && (!(e.base_knockback >= 0) || !std::isfinite(e.base_knockback) ||

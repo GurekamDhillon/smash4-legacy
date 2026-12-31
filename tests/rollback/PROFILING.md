@@ -422,7 +422,12 @@ at that frame and do not count as additional independent confirmations.
 The runtime handles unquantized two-word RAM transfers directly. Other
 accesses use the lane loop. Run `tests/oracle/test_inline_psq.py -v` with
 Clang on PATH to compare against the loop and independent scalar reads
-and writes before timing. The fast path retains both dirty-page marks.
+and writes before timing. The suite checks 524,288 unquantized paired
+stores across sign, exponent, fraction and page offset combinations.
+Compare the bytes and dirty marks, including both pages of a crossing
+store. The fast path uses one mark per endpoint of the eight-byte range.
+These checks cover the memory operation. The seven-step deadline still
+requires a full correction run.
 
 For a local comparison, link the same `tests/oracle/paired_memory.cpp`
 object separately against the runtime from 9285d82 (A) and the new

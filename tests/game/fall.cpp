@@ -133,6 +133,7 @@ int main(int argc, char** argv) {
         p.fast_fall_velocity = 3;
         p.jump_v_initial_velocity = 4;
         p.hop_v_initial_velocity = 1.5f;
+        p.landingairn_lag = 19;
         for (int port : {0,1}) exercise(p,port);
     }
     std::printf("PASS fall: %u ordinary adapter ticks, %u corrected ticks, gameplay_accepted=0\n",ticks,corrections);

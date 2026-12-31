@@ -48,6 +48,12 @@ void results_and_rematch() {
 void round_robin() {
     Night n({Rotation::RoundRobin, true}, pool[2]);
     for (int i = 3; i < 43; ++i) CHECK(n.end() == Next::Game && n.games.stage() == pool[size_t(i) % 4]);
+    // Catalog paths can change without changing the identity of a stage or variant.
+    Night local_art({Rotation::RoundRobin, true}, {"arena", "alt1", "local-picture"});
+    CHECK(local_art.end() == Next::Game && local_art.games.stage() == pool[2]);
+    // The menu offers only legal looks in the rotation pool, even after an alternate pick.
+    Night alternate({Rotation::RoundRobin, true}, pick("harbor", "evening"));
+    CHECK(alternate.end() == Next::Game && alternate.games.stage() == pool[3]);
     Night outside({Rotation::RoundRobin, true}, pick("cellar", "secret"));
     CHECK(outside.games.stage().stage == "cellar" && outside.end() == Next::Game && outside.games.stage() == pool[0]);
     Night same({Rotation::Same, true}, pick("cellar", "secret"));

@@ -92,13 +92,14 @@ class OutfitSelect {
         const int outfit = at == list.end() ? list.front() : *at;
         return outfit == p.outfit || wear(port, p, outfit);
     }
+    int saved_outfit(const Port& p) const {
+        if (p.tag.empty()) return -1;
+        const auto& f = fighters[p.fighter];
+        return find_id(f.outfits, catalog->saved(p.tag, f.id));
+    }
     bool restore(int port, Port& p) const {
-        if (!p.tag.empty()) {
-            const auto& f = fighters[p.fighter];
-            const int own = find_id(f.outfits, catalog->saved(p.tag, f.id));
-            if (own >= 0 && wear(port, p, own)) return true;
-        }
-        return settle(port, p);
+        const int own = saved_outfit(p);
+        return (own >= 0 && wear(port, p, own)) || settle(port, p);
     }
     bool focus(int port, Port& p, int fighter) const {
         p.fighter = fighter;
@@ -235,7 +236,23 @@ public:
         return change(port, [&](Port& p) {
             if (p.tag == tag) return true;
             p.tag = tag;
-            return restore(port, p);
+            const int own = saved_outfit(p);
+            if (own < 0) return settle(port, p);
+            if (wear(port, p, own)) return true;
+            // This tag already has a preference. A blocked restore must not
+            // save the previous guest's choice on automatic reconfirmation.
+            p.chosen = false;
+            // A mirror swap passes through guest, which keeps its outfit.
+            // Exchange both only when each saved choice is blocked by the
+            // other. Never displace a manual pick or override team colors.
+            auto& other = ports[1 - port];
+            if (p.fighter == other.fighter && own == other.outfit && own != p.outfit &&
+                !p.limited() && !other.limited() && !other.chosen && saved_outfit(other) == p.outfit) {
+                std::swap(p.outfit, other.outfit);
+                if (other.confirmed) confirm(1 - port);
+                return true;
+            }
+            return settle(port, p);
         });
     }
     // Without glow only outfits in the team's color can be worn. False if the fighter has none.

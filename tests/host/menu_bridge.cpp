@@ -777,6 +777,37 @@ void session() {
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
 }
 
+void alternate_rotation() {
+    for (bool reverse : {false, true}) for (bool skip : {false, true}) {
+        Host h;
+        if (reverse) std::reverse(h.data.list.begin(), h.data.list.end());
+        h.setup.friendlies = {Rotation::RoundRobin, skip};
+        h.open();
+        h.select();
+        h.tap(0, PAD_X);
+        CHECK(h.frame(PAD_A) == Go::Game);
+        const auto first = h.launch();
+        CHECK(first && first->stage == (reverse ? 301 : 511) && first->alt_stage == 7);
+        if (!first) return;
+        // Keep the fighters, advance to the next stage's legal look, then wrap.
+        for (int next : {1, 0}) {
+            h.frame();
+            h.event = h.menus.ended(Outcome::Tie, h.raw);
+            if (!skip) {
+                CHECK(h.event == Go::Moved && h.menus.place() == Place::Results);
+                h.frame(0, PAD_A);
+            }
+            const auto again = h.launch();
+            CHECK(again.has_value());
+            if (!again) return;
+            auto expected = *first;
+            expected.stage = h.data.list[next].id == "arena" ? 511 : 301;
+            expected.alt_stage = 0;
+            CHECK(bytes(*again) == bytes(expected));
+        }
+    }
+}
+
 void seeded() {
     for (uint32_t seed : {0u, 27u, 123456u}) {
         std::vector<uint8_t> canonical;
@@ -822,6 +853,7 @@ int main() {
         {"both device orders, reconnect deadline and restore", arrival_order},
         {"timestamped reports, timeout and reconnect", reports},
         {"preview caller, rematch and replay isolation", session},
+        {"alternate stage through round-robin rematch and skip", alternate_rotation},
         {"unsaved profiles survive guest play and a seat swap", unsaved_tags},
         {"held P2 input through options reopen, reconnect and launch", options_repeat},
         {"controller tag shortcuts, next match and rematch", tag_shortcuts},

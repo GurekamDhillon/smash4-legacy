@@ -100,6 +100,18 @@ template <typename T> static uint32_t quantize(double v, float k) {
   }
 }
 
+#ifndef S4_LOCAL_STEP_MATH
+// Same encoding as to_single(d, true). The paired store always flushes
+// tiny inputs to signed zero, so zero needs no exception and there is no
+// gradual-underflow path. Keep both lanes as integer bits, including NaNs.
+static uint32_t flushed_single(double d) {
+  const uint64_t x = bits(d);
+  const uint32_t hi = uint32_t(x >> 32);
+  const uint32_t lane = (hi & 0xC0000000u) | (uint32_t(x >> 29) & 0x3FFFFFFFu);
+  return (hi & 0x7FF00000u) > (896u << 20) ? lane : hi & 0x80000000u;
+}
+#endif
+
 void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uint32_t i) {
   if ((c.gqr[i] & 7) || w || ea > RAM_SIZE - 8)
     return store_lanes(c, m, ea, rs, w, i);
@@ -107,11 +119,13 @@ void psq_store(Context& c, uint8_t* m, uint32_t ea, uint32_t rs, uint32_t w, uin
   const uint64_t hi = to_single(c.f[rs].ps0, true);
   st64(c, m, ea, (hi << 32) | to_single(c.f[rs].ps1, true));
 #else
-  // Snapshot both lanes first. Keep both dirty marks even for an
-  // unaligned pair spanning two checkpoint pages.
-  const auto a = c.f[rs].ps0, b = c.f[rs].ps1;
-  st32(c, m, ea, to_single(a, true));
-  st32(c, m, ea + 4, to_single(b, true));
+  // Both words are in RAM. Snapshot both lanes before writing. Only the
+  // endpoints of the eight-byte span can touch distinct checkpoint pages.
+  const auto a = swapped(flushed_single(c.f[rs].ps0));
+  const auto b = swapped(flushed_single(c.f[rs].ps1));
+  std::memcpy(m + ea, &a, sizeof a);
+  std::memcpy(m + ea + 4, &b, sizeof b);
+  g_dirty[ea >> PAGE_SHIFT] = g_dirty[(ea + 7) >> PAGE_SHIFT] = 1;
 #endif
 }
 }  // namespace ppc

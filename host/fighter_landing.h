@@ -33,11 +33,14 @@ struct AerialCommit {
         frame!=decision.frame || cb.key!=decision.owner) return false;
     const auto& edge=decision.edge;
     // A normal landing has no aerial lag event, so the adapter's landing
-    // branch cannot suppress an earlier fall sample. Retire both axes on
+    // branch cannot suppress earlier airborne requests. Retire them on
     // confirmed contact independently of the pre-initialization lag gate.
+    // Leave any new impact or damage release to its own resolver.
     if (edge.grounded && edge.from==0x34 && (edge.to==0x16 || edge.to==0x18)) {
         cb.event.fall.reset();
         cb.event.drift_limit.reset();
+        cb.event.basic_air_jump.reset();
+        cb.event.continue_launch=false;
     }
     cb.event.landing=gameplay::aerial_entry(edge);
     return true;

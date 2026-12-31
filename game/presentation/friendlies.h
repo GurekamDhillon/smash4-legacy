@@ -58,9 +58,19 @@ public:
                     return a.stage == b.stage ? a.variant < b.variant : a.stage < b.stage;
                 });
             next.current = first;
-            // From a stage outside the pool, such as a hidden one, the round starts at the beginning.
-            next.place = int(std::find(next.pool.begin(), next.pool.end(), first) - next.pool.begin());
-            if (next.place == int(next.pool.size())) next.place = -1;
+            // StageSelect::offered lists only legal looks. An alternate starts
+            // at its stage's slot unless the pool lists that variant itself.
+            // Local preview files never affect rotation. Hidden stages start at the beginning.
+            next.place = -1;
+            for (int i = 0; i < int(next.pool.size()); ++i) {
+                const auto& entry = next.pool[i];
+                if (entry.stage != first.stage) continue;
+                if (entry.variant == first.variant) {
+                    next.place = i;
+                    break;
+                }
+                if (entry.variant == "legal") next.place = i;
+            }
             if (!competitive) next.active = settings;
             next.random.seed(seed);
         }
