@@ -5,6 +5,8 @@
 //              [--sample-only] [--draw-from-to 2673-3190,13250-13850 [--warm-up 60]]
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
+// --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
+// --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --saves is only read: this program never changes it. Without it the game finds no save data.
 // --new-test-saves: exclusively create a fresh test profile and store on successful completion.
@@ -103,6 +105,11 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
+    else if (k == "--legacy-dash" && !options.legacy_dash && *v) options.legacy_dash = v;
+    else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
+      options.legacy_auto_landing = !std::strcmp(v, "yes");
+      ok = options.legacy_auto_landing;
+    }
     else if (k == "--legacy-jump-window" && !jump_windows) {
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
@@ -127,6 +134,10 @@ int main(int argc, char** argv) {
   }
   if (!image || !script_path || !log_path || !frames || from >= frames || frames > 100000000) { std::fputs("needs --image, --script, --log and --frames, with --from below --frames\n", stderr); return 2; }
   options.start_time = time;
+  if (!options.valid_landing()) {
+    std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
+    return 2;
+  }
   if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
                        options.probe_update_only || options.partial_archives)) {
     std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
@@ -186,6 +197,8 @@ int main(int argc, char** argv) {
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
   if (jump_windows) std::fprintf(log, "diagnostic Legacy landing jump windows %u %u\n", (*jump_windows)[0], (*jump_windows)[1]);
   if (options.legacy_outfits) std::fputs("diagnostic Legacy outfit overlay\n", log);
+  if (options.legacy_auto_landing) std::fputs("diagnostic Legacy automatic landing requested\n", log);
+  if (options.legacy_dash) std::fputs("diagnostic Legacy initial dash requested\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);
   std::fprintf(log, "s4 frame log 1\nrevision %s\nbuild %s\nplatform %s\nstart_memory %016llX\nscript %016llX\nstart_time %llu\nfrom %llu\nframes %llu\nsystem_functions_missing %d\nframe pictures memory threads drawn heard\n", S4_REVISION, S4_BUILD, platform(),

@@ -1,5 +1,7 @@
 // Connects the game to our system functions and starts it. SPDX-License-Identifier: GPL-3.0-or-later
 #include "os.h"
+#include "auto_landing.h"
+#include "legacy_dash.h"
 #include "../ppc/image.h"
 #include "../state/save.h"
 #include "../files/content.h"
@@ -101,8 +103,16 @@ static void first_thread(Context& c, uint8_t* m) {       // on core 1, as on the
 }
 
 bool boot(const char* image, const Options& options) {
+  auto_landing::enabled = false;
+  legacy_dash::enabled = false;
+  legacy_dash::active = {};
   if (!state::init()) return false;
   content::close();
+  if (!options.valid_landing()) { std::fputs("invalid Legacy parameter request\n", stderr); return false; }
+  if (options.legacy_dash && !legacy_dash::active.load(options.legacy_dash)) {
+    std::fputs("invalid Legacy dash parameter file\n", stderr);
+    return false;
+  }
   if (!options.valid_outfits()) { std::fputs("invalid Legacy outfit request\n", stderr); return false; }
   if (const char* wrong = ppc::load_image(image, allowed)) { std::fprintf(stderr, "%s\n", wrong); return false; }
   game::register_functions();
@@ -133,6 +143,8 @@ bool boot(const char* image, const Options& options) {
   for (uint32_t k = 0; k < 3; ++k)                       // the main threads of cores 0 and 2 exist but have nothing to do
     if (!make_thread(host, DEFAULT_THREADS + k * THREAD_STEP, native(first_thread), 1, PROGRAM_ARGS, STACKS + (k + 1) * STACK_STEP, game::stack_size, 16, 1u << k)) return false;
   for (uint32_t i = 0; i < sched::state().used; ++i) { Context& c = sched::state().threads[i].c; c.r[13] = game::sda; c.r[2] = game::sda2; }
+  auto_landing::enabled = options.legacy_auto_landing;
+  legacy_dash::enabled = options.legacy_dash != nullptr;
   sched::resume(DEFAULT_THREADS + THREAD_STEP);
   return true;
 }

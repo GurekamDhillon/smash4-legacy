@@ -35,8 +35,12 @@ using Actors = std::array<Actor, PLAYERS>;
 // NEXT step. Never derive an L-cancel decision from these observations.
 inline unsigned early(const Actor& a) {
   if (a.status != 24 || a.motion != 109 || a.offset != 0) return 0;
-  const unsigned ticks = a.kind == 11 ? 14 : a.kind == 23 ? 16 : 0;
-  if (!ticks || a.rate != (a.kind == 11 ? 0x3fcb2cb3u : 0x3fcf684cu)) return 0;
+  // Use the installed rate, including the shorter auto-landing animation.
+  // Recognize only pairs measured with actual first-action input probes.
+  unsigned ticks = 0;
+  if (a.kind == 11) ticks = a.rate == 0x3fcb2cb3u ? 14 : a.rate == 0x404b2cb3u ? 7 : 0;
+  if (a.kind == 23) ticks = a.rate == 0x3fcf684cu ? 16 : a.rate == 0x404f684cu ? 8 : 0;
+  if (!ticks) return 0;
   float clock = 0, previous = 0;
   for (unsigned age = 1; age < ticks; ++age) {
     if (std::bit_cast<uint32_t>(clock) == a.clock &&

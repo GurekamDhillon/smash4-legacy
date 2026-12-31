@@ -5,6 +5,8 @@
 // --saves: a folder of its own for this program. It is read at the start and written when the window closes. Without it
 // nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
+// --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
+// --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
@@ -67,6 +69,11 @@ int main(int argc, char** argv) {
       options.legacy_profile = !std::strcmp(v, "legacy");
       ok = options.legacy_profile || !std::strcmp(v, "vanilla");
     }
+    else if (k == "--legacy-dash" && !options.legacy_dash && *v) options.legacy_dash = v;
+    else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
+      options.legacy_auto_landing = !std::strcmp(v, "yes");
+      ok = options.legacy_auto_landing;
+    }
     else if (k == "--legacy-jump-window" && !jump_windows) {
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
@@ -81,6 +88,10 @@ int main(int argc, char** argv) {
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
 
+  if (!options.valid_landing()) {
+    std::fputs("Legacy parameters require --profile legacy and a complete game\n", stderr);
+    return 2;
+  }
   if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
                        options.probe_update_only || options.partial_archives)) {
     std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);

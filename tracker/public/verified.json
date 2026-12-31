@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T08:29:47.929Z",
+  "updated": "2026-12-31T09:35:44.995Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -854,12 +854,12 @@
       "note": "Both controller slots passed 10,768 checks for ordered landing feedback across 32 synthetic seven-frame corrections. The test rejects duplicate playback and discarded predictions. Live fighter events and visible green success or red miss flashes are still unverified."
     },
     "auto-l-cancel": {
-      "at": "2026-12-27T02:32:15.107Z",
-      "note": "Automatic is the default. Test a fresh profile in a match, including autocancel and stock resets.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "c8440044bc92c5d113b8a33a99d1fc7a261b55df",
-      "proof": "tests/session/pair.py"
+      "at": "2026-12-31T09:35:44.995Z",
+      "note": "The opt-in Legacy rule shortened all 325 aerial lag fields in memory. Eight live fighter and aerial combinations agreed with the new rates. Three autocancels and two no-attack controls retained their landing behavior. Luigi up and down took another route. Defaults, shoulder presses, other fighters and flashes are still open.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "milestone": "partial"
     },
     "launcher-profiles": {
       "state": "pass",
@@ -1828,10 +1828,10 @@
       "milestone": "integration"
     },
     "roster-catalog": {
-      "at": "2026-12-29T14:33:23.931Z",
+      "at": "2026-12-31T09:35:44.995Z",
       "revision": "18a7841d9f75e5a7f2db4fa3e49c5e8159c51ecc",
       "proof": "tools/roster_reconcile.py",
-      "note": "The full command check found 99 aerials requiring review. Reading bounded repeats resolved 20. Of 290 moves, 211 have a decoded landing flag pair, 76 stop at unknown commands and 3 lack a later clear. Across all categories, all 58 fighters still have open checks.",
+      "note": "Across 58 fighters and 290 aerial scripts, 211 have paired landing flag requests and 3 lack a later clear. Of the remaining 76, 70 have unsupported operations, 2 have unresolved damage assignments and 4 have backwards timer requests. The observed landing outcomes do not establish which operation executed. Every fighter still has open checks.",
       "state": "active",
       "milestone": "integration"
     },
@@ -1959,11 +1959,11 @@
     },
     "windows": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "e9a4f9d389038538e7e9dffc91645d94b118a7eb",
-      "proof": "CMakeLists.txt",
-      "milestone": "partial",
-      "note": "Windows x64 linked both host targets with the optimized generated code. A preceding partial-data run reached frame 12,100 on Windows. Physical controls, audio, complete match and release packaging remain open."
+      "at": "2026-12-31T09:35:44.995Z",
+      "note": "The launcher reads both saved tag windows and honors explicit overrides. All 32 checks passed. Both options together completed 3,329 real headless frames with 221 seven-step restores and no differences. Windows linked both optimized targets and rejected eight invalid invocations in the headless host. Window, device and interactive menu checks remain open.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "milestone": "partial"
     },
     "distribution-privacy": {
       "at": "2026-12-30T03:09:13.277Z",
@@ -2228,18 +2228,18 @@
     },
     "shffl": {
       "state": "active",
-      "at": "2026-12-28T05:53:52.471Z",
-      "note": "92 traces on 23 fighter rows covered both seats, automatic landing reduction, manual success and misses, fast fall and corrected descent. Aerial eligibility, tilt age and contact came from the test. Actual aerial and first actionable frame still need a match.",
-      "revision": "9c6e756d372fca23f23dafce0d0a5507ffb41c97",
-      "proof": "tests/game/shffl.cpp",
-      "milestone": "integration"
+      "at": "2026-12-31T09:35:44.995Z",
+      "note": "Both Legacy player orders and Vanilla completed an actual short hop, neutral aerial, down tap and timed jump. Contact moved from tick 52 to 38 for Luigi and 35 to 26 for Meta Knight. Follow-up jumps after contact took 7 and 8 ticks in Legacy versus 14 and 16 in Vanilla. All 672 replay steps matched. Verify the native fast-fall flag and other moves separately.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "milestone": "partial"
     },
     "initial-dash": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "Full inward stick put both fighters in dash at tick 0 with velocities +1.28 and -1.75. Neither moved until tick 1. Duration on this route was ten and four ticks. Need both directions on level terrain against a reference.",
-      "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "at": "2026-12-31T09:35:44.995Z",
+      "note": "In the complete offline US v304 match, the privately prepared initial dash option moved Luigi from 1.28 to 1.30 in both directions. Meta Knight stayed at 1.75. Each process repeated 12 branches and matched 84 corrected steps. Fifteen of the 23 returning fighters already had matching values. Verify the other seven changed fighters in matches and compare complete dash duration and distance.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
       "milestone": "partial"
     },
     "run-stop": {
@@ -7431,6 +7431,54 @@
       "source": "dab969141ca8450df546439fa3ae7aaa27a07049",
       "name": "Hero · Added per-player controls to the offline launcher",
       "note": "Both optimized executables linked. The staged launcher selected the new local player, cleared the experiment on profile change and kept it out of Vanilla. Command routing passed with process startup mocked. The separate headless build rejected five invalid configurations. Window and device checks remain open."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Shortened lag on aerial contact",
+      "note": "The opt-in Legacy rule shortened all 325 aerial lag fields in memory. Eight live fighter and aerial combinations agreed with the new rates. Three autocancels and two no-attack controls retained their landing behavior. Luigi up and down took another route. Defaults, shoulder presses, other fighters and flashes are still open."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "initial-dash",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Applied the local movement reference in a match",
+      "note": "In the complete offline US v304 match, the privately prepared initial dash option moved Luigi from 1.28 to 1.30 in both directions. Meta Knight stayed at 1.75. Each process repeated 12 branches and matched 84 corrected steps. Fifteen of the 23 returning fighters already had matching values. Verify the other seven changed fighters in matches and compare complete dash duration and distance."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "shffl",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Jumped out of an aerial after accelerated descent",
+      "note": "Both Legacy player orders and Vanilla completed an actual short hop, neutral aerial, down tap and timed jump. Contact moved from tick 52 to 38 for Luigi and 35 to 26 for Meta Knight. Follow-up jumps after contact took 7 and 8 ticks in Legacy versus 14 and 16 in Vanilla. All 672 replay steps matched. Verify the native fast-fall flag and other moves separately."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "windows",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Connected saved tag settings to local play",
+      "note": "The launcher reads both saved tag windows and honors explicit overrides. All 32 checks passed. Both options together completed 3,329 real headless frames with 221 seven-step restores and no differences. Windows linked both optimized targets and rejected eight invalid invocations in the headless host. Window, device and interactive menu checks remain open."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Measured the seven-step simulation separately",
+      "note": "The experimental filter was faster in 84 of 120 pairs with all 1,920 comparison points intact. Median restore plus seven steps was 45.01 ms, down from 46.71 ms. All 240 measurements missed 12 ms. This is a private optimization experiment. The full 10,000 correction test remains open on a faster build."
+    },
+    {
+      "at": "2026-12-31T09:35:44.995Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "662c476b8defe57fe5eaa4be95a8f362dc703373",
+      "name": "Hero · Separated three kinds of unfinished aerial scripts",
+      "note": "Across 58 fighters and 290 aerial scripts, 211 have paired landing flag requests and 3 lack a later clear. Of the remaining 76, 70 have unsupported operations, 2 have unresolved damage assignments and 4 have backwards timer requests. The observed landing outcomes do not establish which operation executed. Every fighter still has open checks."
     }
   ],
   "demoRevision": "ce144cbb098f5a6c687f98ab8126a3aae9fb6284"

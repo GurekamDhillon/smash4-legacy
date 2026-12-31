@@ -1,0 +1,242 @@
+"""Offline menu-to-launcher checks with temporary profiles and scripted pads."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from launcher import client
+from launcher.client import Profile, Unavailable
+from launcher.window import run_action
+
+
+class TagPilot(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.profile = Profile("legacy", self.root)
+        self.stock = Profile("vanilla", self.root)
+        self.game = self.root / "test.wua"
+        self.game.touch()
+        self.player = self.root / "build/game" / ("play" + client.EXT)
+        image = self.root / "generated/image.bin"
+        for path in (self.player, image):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        image.touch()
+
+    def write(self, name, n):
+        path = self.profile.directory / "options" / (name.encode().hex() + ".txt")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"s4-options-1\na 0\nb 1\nx 2\ny 3\nl 4\nr 5\nzl 6\nzr 7\nmanual_landing 1\n"
+                         + f"buffer {n}\nrumble 0\n".encode())
+        return path
+
+    def launch_pair(self, profile=None, **kwargs):
+        self.player.touch()
+        with patch.object(client.subprocess, "run") as play:
+            play.return_value.returncode = 0
+            (profile or self.profile).play_local(self.game, self.root, **kwargs)
+            args = play.call_args.args[0]
+            if "--legacy-jump-window" not in args:
+                return None
+            self.assertEqual(args.count("--legacy-jump-window"), 1)
+            self.assertNotIn("--legacy-jump-tags", args)
+            return args[args.index("--legacy-jump-window")+1]
+
+    def test_save_and_restart_only_keeps_source(self):
+        p1, p2 = "team/蓝", "Con"
+        self.write(p1, 5)
+        self.write(p2, 10)
+        run_action(self.profile, "save", self.game, ("51421",), False, jump_tags=(p1, p2))
+        fresh = Profile("legacy", self.root)
+        self.assertEqual(fresh.settings(), dict(game=str(self.game), port=51421, jump_tags=[p1, p2]))
+        self.assertIsNone(self.launch_pair(fresh))
+        self.assertEqual(self.launch_pair(fresh, jump_tags=fresh.settings()["jump_tags"]), "5,10")
+        self.write(p1, 2)
+        self.assertEqual(self.launch_pair(fresh, jump_tags=(p2, p1)), "10,2")
+        self.assertEqual(self.launch_pair(fresh, jump_tags=(p1, p2), jump_windows="0,4"), "0,4")
+        self.assertEqual(fresh.settings()["jump_tags"], [p1, p2])
+        run_action(fresh, "save", self.game, ("51422",), False, "1,10")
+        self.assertEqual(self.profile.settings(), dict(game=str(self.game), port=51422, jump_windows="1,10"))
+        self.assertEqual(self.stock.settings(), {})
+
+    def test_fresh_guest_and_damaged_records(self):
+        self.assertEqual(self.launch_pair(jump_tags=("New", "")), "0,0")
+        self.assertFalse((self.profile.directory / "options").exists())
+        self.write("Second", 6)
+        path = self.write("First", 9)
+        valid = path.read_bytes()
+        for damaged in (valid + b"x", valid[:-1], valid.replace(b"9", b"09"), valid.replace(b"9", b"11"),
+                        valid.replace(b"1\n", b"1\r\n"), valid.replace(b"rumble 0", b"rumble 8"), b"x" * 1024):
+            path.write_bytes(damaged)
+            self.assertEqual(self.launch_pair(jump_tags=("First", "Second")), "0,6")
+            self.assertEqual(path.read_bytes(), damaged)
+        for button in (b"x 2", b"l 4"):
+            path.write_bytes(valid.replace(button, button[:2] + b"0"))
+            with self.assertRaisesRegex(Unavailable, "default controls"):
+                self.launch_pair(jump_tags=("First", "Second"))
+            self.assertEqual(self.launch_pair(jump_tags=("First", "Second"), jump_windows="1,3"), "1,3")
+
+    def test_isolation_and_invalid_seats(self):
+        with patch.object(client, "tag_buffer", side_effect=AssertionError):
+            self.assertIsNone(self.launch_pair(self.stock))
+            with self.assertRaises(Unavailable):
+                self.launch_pair(self.stock, jump_tags=("P1", "P2"))
+            with self.assertRaises(Unavailable):
+                self.stock.configure("test", 51420, jump_tags=("P1", "P2"))
+            for names in (("A", "A"), ("", "rules"), "AB", [0, 1], ("A",), ["a"*126, ""], ["", "x\0"]):
+                with self.assertRaises(Unavailable):
+                    self.launch_pair(jump_tags=names)
+
+    def test_cli_and_window_resolve_the_same_source(self):
+        tags = ["Tag One", ""]
+        args = ["--play-local", "game.wua", "--legacy-jump-tags", *tags]
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            with patch.object(sys, "argv", ["launcher", *args]):
+                client.main()
+            self.assertEqual(play.call_args.kwargs["jump_tags"], tags)
+            run_action(self.profile, "local", "game.wua", (), False, jump_tags=tags)
+            play.assert_called_with(Path("game.wua"), jump_tags=tags)
+            with patch.object(sys, "argv", ["launcher", *args, "--legacy-jump-window", "9,5"]):
+                client.main()
+            self.assertNotIn("jump_tags", play.call_args.kwargs)
+            self.assertEqual(play.call_args.kwargs["jump_windows"], "9,5")
+            play.reset_mock()
+            for command in ([*args, "--profile", "vanilla"], [*args, "--legacy-jump-tags", "A", "B"],
+                            ["--rollback-check", *args[2:]], ["--boot-check", "game.wua", *args[2:]]):
+                with patch.object(sys, "argv", ["launcher", *command]), patch.object(sys, "stderr"), \
+                        self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+            play.assert_not_called()
+
+    def test_auto_landing_is_a_separate_explicit_offline_option(self):
+        cli = ["launcher", "--play-local", "game.wua"]
+        flag = ["--legacy-auto-landing", "yes"]
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            with patch.object(sys, "argv", [*cli, *flag]):
+                client.main()
+            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, auto_landing=True)
+            with patch.object(sys, "argv", [*cli, *flag, "--legacy-jump-window", "0,8"]):
+                client.main()
+            play.assert_called_with(Path("game.wua"), outfits=None, gc_pads=None,
+                                    jump_windows="0,8", auto_landing=True)
+            run_action(self.profile, "local", "game.wua", (), False, jump_tags=("One", "Two"), auto_landing=True)
+            play.assert_called_with(Path("game.wua"), jump_tags=["One", "Two"], auto_landing=True)
+            play.reset_mock()
+            for command in ([*cli, *flag, "--profile", "vanilla"], [*cli, *flag, *flag],
+                            [*cli, flag[0]], [*cli, flag[0], "true"], [*cli, flag[0], "no"],
+                            ["launcher", "--boot-check", "game.wua", *flag],
+                            ["launcher", "--rollback-check", *flag],
+                            ["launcher", "--session", "127.0.0.1:51420", *flag]):
+                with patch.object(sys, "argv", command), patch.object(sys, "stderr"), \
+                        self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+            play.assert_not_called()
+        for task in ("save", "boot", "rollback", "connect", "session"):
+            with self.assertRaises(Unavailable):
+                run_action(self.profile, task, "game.wua", (), False, auto_landing=True)
+        for invalid in (None, 0, 1, "yes", "false"):
+            with self.assertRaises(Unavailable):
+                self.launch_pair(auto_landing=invalid)
+        with self.assertRaises(Unavailable):
+            self.launch_pair(self.stock, auto_landing=True)
+
+    def test_auto_landing_does_not_change_tag_files_or_follow_a_restart(self):
+        tags = ["Alpha", "Beta"]
+        files = [self.write(tags[0], 4), self.write(tags[1], 2)]
+        self.profile.configure(self.game, 51420, jump_tags=tags)
+        files.append(self.profile.directory / "settings.json")
+        before = [p.read_bytes() for p in files]
+        self.player.touch()
+        incomplete = self.root / "update_only"
+        incomplete.mkdir()
+        with patch.object(client.subprocess, "run") as start:
+            start.return_value.returncode = 0
+            with self.assertRaises(Unavailable):
+                self.profile.play_local(incomplete, self.root, auto_landing=True)
+            start.assert_not_called()
+            self.profile.play_local(self.game, self.root, jump_tags=tags, auto_landing=True)
+            command = start.call_args.args[0]
+            self.assertEqual(command.count("--legacy-auto-landing"), 1)
+            self.assertEqual(command[command.index("--legacy-auto-landing") + 1], "yes")
+            self.assertEqual(command[command.index("--legacy-jump-window") + 1], "4,2")
+            self.assertEqual(before, [p.read_bytes() for p in files])
+            for profile in (Profile("legacy", self.root), self.stock):
+                profile.play_local(self.game, self.root)
+                self.assertNotIn("--legacy-auto-landing", start.call_args.args[0])
+                self.assertNotIn("--legacy-jump-window", start.call_args.args[0])
+
+    def test_dash_file_requires_explicit_offline_legacy_selection(self):
+        path = self.root / "prepared parameters.txt"
+        path.write_text("test table awaiting native validation", encoding="ascii")
+        flag = ["--legacy-dash", str(path)]
+        cli = ["launcher", "--play-local", "game.wua"]
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            with patch.object(sys, "argv", [*cli, *flag]):
+                client.main()
+            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, dash=path)
+            run_action(self.profile, "local", "game.wua", (), False, dash=str(path))
+            play.assert_called_with(Path("game.wua"), dash=path)
+            play.reset_mock()
+            for command in ([*cli, *flag, "--profile", "vanilla"], [*cli, *flag, *flag],
+                            ["launcher", "--boot-check", "game.wua", *flag], ["launcher", "--rollback-check", *flag],
+                            ["launcher", "--session", "127.0.0.1:51420", *flag]):
+                with patch.object(sys, "argv", command), patch.object(sys, "stderr"), \
+                        self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+            play.assert_not_called()
+        for task in ("save", "boot", "rollback", "connect", "session"):
+            with self.assertRaises(Unavailable):
+                run_action(self.profile, task, "game.wua", (), False, dash=path)
+        self.player.touch()
+        self.profile.configure(self.game, 51420)
+        with patch.object(client.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.profile.play_local(self.game, self.root, dash=path, auto_landing=True, jump_windows="3,9")
+            command = run.call_args.args[0]
+            for name, value in (("--legacy-dash", str(path.resolve())), ("--legacy-auto-landing", "yes"),
+                                ("--legacy-jump-window", "3,9")):
+                self.assertEqual(command.count(name), 1)
+                self.assertEqual(command[command.index(name)+1], value)
+            self.assertNotIn(path.name, (self.profile.directory / "settings.json").read_text("utf-8"))
+            for profile in (Profile("legacy", self.root), self.stock):
+                profile.play_local(self.game, self.root)
+                self.assertNotIn("--legacy-dash", run.call_args.args[0])
+            run.reset_mock()
+            with self.assertRaises(Unavailable):
+                self.stock.play_local(self.game, self.root, dash=path)
+            for invalid in (self.root, self.root / "missing", self.profile.directory / "settings.json"):
+                with self.assertRaises(Unavailable):
+                    self.profile.play_local(self.game, self.root, dash=invalid)
+            for size in (0, 65536):
+                path.write_bytes(b"x" * size)
+                with self.assertRaises(Unavailable):
+                    self.profile.play_local(self.game, self.root, dash=path)
+            run.assert_not_called()
+
+    def test_cpp_menu_save_to_native_jump_filter(self):
+        compiler = shutil.which("clang++") or shutil.which("g++")
+        if not compiler:
+            self.skipTest("C++20 compiler required for menu and jump filter test")
+        source = Path(__file__).with_name("tag_pilot.cpp").resolve()
+        extra = dict(creationflags=client.FLAGS, stdin=subprocess.DEVNULL, check=True, timeout=60)
+        subprocess.run([compiler, "-std=c++20", "-ffp-contract=off", "-I", str(client.ROOT / "runtime/ppc"),
+                        str(source), "-o", str(self.player)], cwd=self.root, **extra)
+        self.profile.prepare()
+        subprocess.run([str(self.player), "save-menu", "."], cwd=self.profile.directory, **extra)
+        for tags, override, expected in (
+            (("Left/Tag", "Right Tag"), None, "3,9 -> 0,1"),
+            (("Right Tag", "Left/Tag"), None, "9,3 -> 1,0"),
+            (("", "Right Tag"), None, "0,9 -> 0,1"),
+            (("Left/Tag", "Right Tag"), "5,5", "5,5 -> 1,1"),
+        ):
+            report = self.profile.play_local(self.game, self.root, jump_tags=tags, jump_windows=override)
+            name = report.split("Report in ")[-1].removesuffix(".")
+            self.assertEqual((self.profile.directory / "reports" / name / "play.txt").read_text().strip(), expected)
