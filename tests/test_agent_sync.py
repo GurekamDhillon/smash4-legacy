@@ -245,6 +245,9 @@ class AgentSyncTests(unittest.TestCase):
             self.assertEqual(len(transfer["checks"]), size)
             expected = "per-seat settings snapshot" if key == "peace" else "Hold new implementation"
             self.assertIn(expected, r["lanes"][key]["next_action"])
+            if key == "peace":
+                for item in ("costume-selection", "te-outfits", "outfit_binding.h"):
+                    self.assertIn(item, r["lanes"][key]["next_action"])
             ids.extend(transfer["checks"])
         self.assertEqual(len(set(ids)), 19)
         guide = (Path(__file__).resolve().parents[1] / "docs/agents/SEIMY.md").read_text(encoding="utf8")

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T21:13:17.846Z",
+  "updated": "2027-01-01T21:34:31.323Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1069,12 +1069,15 @@
       "milestone": "partial"
     },
     "portrait-art": {
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "The first ten sources in all 58 rows passed four portrait checks and the stock icon check. No repeated payloads within each row and category. A rendered review must still confirm appearance and colors.",
-      "state": "active",
-      "milestone": "integration",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/host/verify_layer.py"
+      "state": "pass",
+      "at": "2027-01-01T21:34:31.323Z",
+      "note": "Every changed portrait traced to original donor artwork. Four regional indexes resolved 2,232 new picture references with no missing entries or unexpected changes. The 692 distinct color comparisons preserved layout, alpha and selectors. Mii kit previews were checked separately. Visual approval and in-game outfit matching remain open.",
+      "proof": "docs/evidence/portrait-art.md",
+      "revision": "098be0442f7980332a4387774bae386564d38745",
+      "kind": "source",
+      "environment": "local",
+      "review": "Hero checked the mounted regions and compared the complete source history with the independent review of the recipe, texture operations, regeneration receipts and 1,758 slot component digests.",
+      "proofRevision": "2b8dc8bba1e5dee597d6d504af27b6c9377035cc"
     },
     "defense-rollback": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -8063,6 +8066,14 @@
       "author": "Hero",
       "name": "Hero · Matched normal descent through first contact",
       "note": "With no down input, both Luigis matched the reference gravity of 0.069 and held terminal speed from tick 62 through 76 at −1.6. Both first landed on tick 77 with zero vertical speed. The control landed at 81. This comparison uses the recorded air settings on the Windows diagnostic."
+    },
+    {
+      "id": "portrait-art",
+      "at": "2027-01-01T21:34:31.323Z",
+      "source": "098be0442f7980332a4387774bae386564d38745",
+      "author": "Hero",
+      "name": "Hero · Verified donor artwork and pose preservation",
+      "note": "Every changed portrait traced to original donor artwork. Four regional indexes resolved 2,232 new picture references with no missing entries or unexpected changes. The 692 distinct color comparisons preserved layout, alpha and selectors. Mii kit previews were checked separately. Visual approval and in-game outfit matching remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
