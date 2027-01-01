@@ -11,6 +11,8 @@ enum class Show { Status, Inputs, Hitboxes, Collision, Ledges, Camera, Trails, R
 struct PracticeHost : gameplay::TrainingHost {
     virtual void lock_camera(bool on) = 0;
     virtual void show(Show what, bool on) = 0;
+    // Drop cached trails and timing samples after a restore or on teardown.
+    virtual void clear_practice_history() {}
 };
 struct Control { const char* id; int count; };
 // The rows of the practice menu. The last eight are Show, in its order.
@@ -36,7 +38,7 @@ private:
     std::array<uint32_t, PORTS> blocked{};
     bool sampled = false;
     int row = 0, slow = 0;
-    bool stopped = false, guard_z = false;
+    bool stopped = false;
 
     bool set(int at, int value) {
         if (preview) {
@@ -87,17 +89,21 @@ public:
     }
     // Turns off everything that is on, so nothing of it is left for a match.
     void close() {
-        if (training) for (int i = SHIELD; i < ROWS; ++i) if (i != TECH && values[i]) {
+        if (training) for (int i = SHIELD; i < ROWS; ++i) if (values[i]) {
             // After a failed step no more edits can be recorded.
             if (!set(i, 0) && i < TECH) {
                 host->endless_shield(i - SHIELD, false);
                 training->state.shield[i - SHIELD] = false;
             }
         }
+        if (host) host->clear_practice_history();
         *this = {};
     }
     bool opened() const { return training || preview; }
     bool frozen() const { return stopped; }
+    bool showing(Show what) const {
+        return what >= Show::Status && what <= Show::Rate && values[SHOWS + int(what)] != 0;
+    }
 
     // Every display frame, in place of Training::step. Start freezes and goes on. While frozen Z plays one frame,
     // and held it plays slowly. The game never sees that Start, nor the Z that moved the frame.
@@ -121,16 +127,17 @@ public:
             before[i] = now;
         }
         sampled = true;
-        if (start) {
-            stopped = !stopped;
-            guard_z = true;
-        }
+        if (start) stopped = !stopped;
         constexpr int wait = 20, every = 4;
         slow = stopped && held && !start ? slow + 1 : 0;
         if (z) slow = 0;
-        if (!held && !stopped) guard_z = false;
         if (stopped && (start || !(z || (slow >= wait && (slow - wait) % every == 0)))) return Step::Frozen;
-        for (auto& pad : pads.player) pad.buttons &= ~(os::PAD_PLUS | (guard_z ? os::PAD_ZR : 0u));
+        for (int i = 0; i < PORTS; ++i) {
+            auto& buttons = pads.player[i].buttons;
+            // A held step button must not suppress the other seat's next Z.
+            if (start) blocked[i] |= buttons & os::PAD_ZR;
+            buttons &= ~(os::PAD_PLUS | (stopped ? uint32_t(os::PAD_ZR) : blocked[i]));
+        }
         return training->practice(pads, 1, tech_now) ? Step::Played : Step::Failed;
     }
     bool save(unsigned slot) { return training && training->save(slot); }
@@ -138,7 +145,12 @@ public:
         using Loaded = gameplay::Training::Loaded;
         if (!training) return Loaded::Missing;
         const auto result = training->load(slot, host);
-        if (result != Loaded::Missing) reread();
+        if (result != Loaded::Missing) {
+            slow = 0;
+            for (int i = 0; i < PORTS; ++i) blocked[i] |= before[i];
+            host->clear_practice_history();
+            reread();
+        }
         return result;
     }
 

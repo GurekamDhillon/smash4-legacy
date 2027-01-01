@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The real Training on a tiny made-up driver, so each step, save and replay can be counted.
 #include "../../game/presentation/practice_screen.h"
+#include "../../game/presentation/practice_session.h"
 #include "cases.h"
 #include <map>
 
@@ -67,6 +68,8 @@ using Loaded = gameplay::Training::Loaded;
 namespace {
 struct Host final : PracticeHost {
     int calls = 0;
+    int history_clears = 0;
+    void clear_practice_history() override { ++history_clears; }
     bool camera = false, shows[8] = {};
     void percent(int port, int v) override { ++calls; CHECK(port == 0 || port == 1); toy::now.percent[port & 1] = v;
         toy::writes.push_back({driver::frame(), port, v, false});
@@ -442,6 +445,99 @@ void preview_isolation() {
     CHECK(!r.practice.value("percent_1") && r.practice.load(0) == Loaded::Missing);
     CHECK(r.practice.open(r.training, r.host, false) && r.practice.value("percent_1") == 1);
 }
+constexpr PracticeMode offline{.profile = Profile::Legacy, .offline_training = true};
+void session_controls() {
+    for (int port : {0, 1}) {
+        Room r(false);
+        PracticeSession session;
+        CHECK(session.open(r.training, r.host, offline));
+        auto& pad = r.held.player[port];
+        auto& other = r.held.player[1 - port];
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        pad.buttons = PAD_R;
+        CHECK(session.menu(offline, r.held) == Event::Preview);
+        CHECK(session.menu(offline, r.held) == Event::None && toy::now.percent[0] == 10);
+        CHECK(session.save(offline, 0) && !session.save(offline, 4));
+        pad.left_x = 1;
+        CHECK(session.menu(offline, r.held) == Event::Preview && toy::now.percent[0] == 11);
+        pad.buttons = PAD_B | PAD_ZR;
+        CHECK(session.menu(offline, r.held) == Event::Back && driver::frame() == 1);
+        other.buttons = PAD_A;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        CHECK(!toy::last.player[port].buttons && toy::last.player[port].left_x == 0);
+        CHECK(toy::last.player[1 - port].buttons == PAD_A);
+        pad.left_x = 0;
+        pad.buttons = 0;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        pad.buttons = PAD_PLUS;
+        CHECK(session.frame(offline, r.held) == Step::Frozen);
+        pad.buttons = PAD_ZR;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        CHECK(session.load(offline, 3) == Loaded::Missing && !r.host.history_clears);
+        // Stepping with a different percent replaced the original capture.
+        CHECK(session.load(offline, 0) == Loaded::Replayed && r.host.history_clears == 1);
+        CHECK(toy::now.percent[0] == 10 && session.controls().frozen());
+        for (int n = 0; n < 32; ++n) CHECK(session.frame(offline, r.held) == Step::Frozen);
+        CHECK(driver::frame() == 1);
+        CHECK(session.save(offline, 1));
+        pad.buttons = 0;
+        CHECK(session.frame(offline, r.held) == Step::Frozen);
+        pad.buttons = PAD_ZR;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        pad.buttons |= PAD_PLUS;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        other.buttons = PAD_ZR;
+        CHECK(session.frame(offline, r.held) == Step::Played);
+        CHECK(!toy::last.player[port].buttons && toy::last.player[1 - port].buttons == PAD_ZR);
+        CHECK(session.load(offline, 1) == Loaded::Checkpoint && driver::frame() == 1);
+        CHECK(r.host.history_clears == 2);
+        session.close();
+        CHECK(r.host.clean() && r.host.history_clears == 3);
+    }
+}
+void session_modes() {
+    auto online = offline, tournament = offline, competitive = offline;
+    online.online = tournament.tournament = competitive.competitive = true;
+    for (auto denied : {PracticeMode{}, PracticeMode{Profile::Legacy}, PracticeMode{Profile::Vanilla, true},
+                        PracticeMode{Profile(2), true}, online, tournament, competitive}) {
+        Room r(false);
+        PracticeSession session;
+        CHECK(!session.open(r.training, r.host, denied) && !r.host.calls);
+        CHECK(session.open(r.training, r.host, offline));
+        const auto press = [&](uint32_t button) {
+            r.held.player[0].buttons = button;
+            CHECK(session.menu(offline, r.held) == Event::Preview);
+            r.held.player[0].buttons = 0;
+            CHECK(session.menu(offline, r.held) == Event::None);
+        };
+        CHECK(session.menu(offline, r.held) == Event::None);
+        for (int i = 0; i < int(std::size(practice_controls)); ++i) {
+            if (i != 6) press(PAD_RIGHT); // Status starts enabled.
+            press(PAD_DOWN);
+        }
+        CHECK(r.host.camera && toy::shield[0] && toy::shield[1]);
+        CHECK(r.training.state.cpu == gameplay::Tech::InPlace);
+        for (int i = 0; i < 8; ++i) CHECK(session.controls().showing(Show(i)) && r.host.shows[i]);
+        CHECK(!session.controls().showing(Show(8)));
+        CHECK(session.save(offline, 0));
+        r.held.player[1].buttons = PAD_PLUS;
+        CHECK(session.frame(offline, r.held) == Step::Frozen);
+        CHECK(session.frame(denied, r.held) == Step::Closed);
+        CHECK(r.host.clean() && r.training.state.cpu == gameplay::Tech::Miss && !session.controls().frozen());
+        CHECK(practice_screen(session.controls()).empty());
+        const auto calls = r.host.calls;
+        CHECK(session.menu(denied, r.held) == Event::None && !session.save(denied, 0));
+        CHECK(session.load(denied, 0) == Loaded::Missing && session.frame(offline, r.held) == Step::Closed);
+        CHECK(!driver::frame() && r.host.calls == calls && r.host.history_clears == 1);
+        // A mode change may also first be observed during a menu or slot action.
+        CHECK(session.open(r.training, r.host, offline));
+        CHECK(session.load(denied, 0) == Loaded::Missing && !session.controls().opened());
+        CHECK(session.open(r.training, r.host, offline));
+        CHECK(!session.save(denied, 1) && !session.controls().opened());
+        CHECK(session.open(r.training, r.host, offline));
+        CHECK(session.menu(denied, r.held) == Event::None && !session.controls().opened());
+    }
+}
 void competitive_and_vanilla() {
     for (int kind = 0; kind < 3; ++kind) {
         Room r;                                               // practice was on just before
@@ -468,5 +564,6 @@ int main() {
     return run_cases("practice", {{"preview isolation", preview_isolation}, {"practice screen", practice_page}, {"held practice controls on reconnect", reconnect}, {"single step", single_step}, {"practice menu", menu}, {"CPU and saved positions", cpu_and_slots},
         {"saved positions after a change", slots_after_a_change}, {"ordered edits", ordered_edits},
         {"rewound two-seat branches", rewind_branches}, {"failed edited replay", edit_failures}, {"replay profile", replay_profile},
-        {"competitive and Vanilla", competitive_and_vanilla}});
+        {"competitive and Vanilla", competitive_and_vanilla}, {"session controls", session_controls},
+        {"session modes", session_modes}});
 }
