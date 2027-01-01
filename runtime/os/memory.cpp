@@ -218,12 +218,25 @@ uint32_t heap_alloc(Context& c, uint32_t heap, uint32_t size, int32_t align) {
   // Both fragments occupy the gap left by best. Nothing can be inserted
   // between them during this allocation, so neither needs a second walk.
   auto gap = unlink(heap + H_FREE, best);
-  if (blocks) blocks->erase(best);
-  if (block - start >= SMALLEST) {
+  const bool prefix = block - start >= SMALLEST, suffix = end - tail >= SMALLEST;
+  if (blocks) {
+    if (prefix != suffix) {
+      // A single remainder stays between the same two neighbors. Free
+      // extents are already coalesced, so narrowing this one cannot
+      // create a new adjacency. Avoid shifting the vector twice.
+      auto it = blocks->find(best);
+      *it = prefix ? FreeBlocks::Hole{start, block - start - HEAD}
+                   : FreeBlocks::Hole{tail, end - tail - HEAD};
+      blocks = nullptr;  // insert_free still updates the guest links
+    } else {
+      blocks->erase(best);
+    }
+  }
+  if (prefix) {
     gap.before = insert_free(heap, start, block, gap, blocks);
     start = block;
   }
-  if (end - tail >= SMALLEST) {
+  if (suffix) {
     insert_free(heap, tail, end, gap, blocks);
     end = tail;
   }

@@ -119,6 +119,31 @@ void reset() {
     check_heap(1, {});
 }
 
+// Narrow the middle free extent from alternating ends. Neither
+// neighboring hole is large enough, including for reverse first fit.
+void single_remainders() {
+    reset();
+    const auto low = alloc(8), left = alloc(16), mid = alloc(256), right = alloc(16);
+    constexpr auto used = 8 + 16 + 256 + 16 + 4 * header;
+    const auto tail = alloc(capacity - used - header - 8);
+    release(low);
+    release(mid);
+    check_heap(3, {left, right, tail});
+    const auto front = alloc(32);
+    CHECK(front == mid);
+    check_heap(3, {left, right, tail, front});
+    const auto back = alloc(32, -4);
+    CHECK(back == mid + 256 - 32);
+    check_heap(3, {left, right, tail, front, back});
+    release(front);
+    release(back);
+    check_heap(3, {left, right, tail});
+    release(left);
+    release(right);
+    release(tail);
+    check_heap(1, {});
+}
+
 void scan_coverage() {
     // Big-endian and unaligned loads. A word crossing RAM's end or in a
     // translated region must use the normal rd32 path with the exact address.
@@ -395,6 +420,7 @@ Cost fragmented(unsigned holes) {
 
 int main() {
     scan_coverage();
+    single_remainders();
     choices();
     grouped_search();
     shuffled_frees();

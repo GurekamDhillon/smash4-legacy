@@ -21,6 +21,15 @@
 #include <tuple>
 #include <vector>
 
+// pictures.h now reaches the Windows SDK through movement_files.h.
+// Leave the SDK annotations out of the synthetic shader fixtures.
+#ifdef _WIN32
+#undef near
+#undef far
+#undef small
+#undef OUT
+#endif
+
 namespace {
 using gfx::DrawIssue;
 using os::wr32;

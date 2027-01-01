@@ -178,3 +178,45 @@ Mean host drawing ms went from 3.742 to 3.450, 6.662 to 6.584 and
 The results phase still needs about 5.81 ms less per frame on average.
 Profile game and driver work in 11201-12378 before changing the shader
 again. None of the three intervals meets a steady 16.67 ms budget.
+
+### Rerun after #196
+
+Based on 2978466, same isolated windows and script as above with
+S4_FRAME_PHASES and S4_GPU_PASSES unset. Third scene, wide blend
+and heap index remain optional. The control drew all 739127 draws.
+A trial omitting per-move GPU timestamps matched all 14 BMPs and
+the screen log but fell to 65.77 / 43.73 / 56.29 FPS. It was removed.
+Windows SDK macros introduced via movement_files.h collided with
+fixture names. Undefining them locally in output.cpp restored both
+2509 CPU and 7659 Vulkan checks.
+
+A separate control used the same input and image without drawing
+through frame 12378, with S4_FRAME_PHASES=1. The SIMULATION step
+averaged 6.386 ms over 2673-3190 and 7.119 ms over 11201-12378.
+The results step p95 was 8.096 ms with two late steps. The rendered
+control averaged 20.207 ms per results frame, including 6.255 ms
+recorded as drawing. The difference includes driver work, memory
+contention and measurement overhead. It cannot isolate a single cause.
+
+With S4_HEAP_INDEX=1 the allocator now narrows a free slot in place
+when an allocation leaves exactly one remainder. The guest linked
+list is updated as before. Run the standalone tests/os/heap_order.cpp
+with the flag unset and set to 1. Both passed, including alternating
+allocations at opposite ends of a middle hole and coalescing it again.
+
+A local Clang -O2 fixture timed 200000 repeated 32-byte allocations
+and releases in the first 256-byte hole before 384 separated 8-byte
+holes. Six batches per process, control/change/change/control. Median
+batch time fell from 69.23 to 50.50 ms. This is a synthetic workload.
+
+| Interval | Control FPS | In place FPS | p95 ms before / after | Late before / after |
+|---|---:|---:|---:|---:|
+| Combat sample | 71.00 | 72.81 | 16.447 / 17.164 | 25 / 31 of 518 |
+| Results | 49.49 | 50.79 | 22.991 / 22.482 | 1172 / 1157 of 1178 |
+| Rematch opening | 60.17 | 60.93 | 18.865 / 18.393 | 585 / 574 of 1438 |
+
+One headless pair on UHD 630. All 739127 draws, 14 private BMPs,
+screen rows and final frame hashes matched. Combat p95 regressed.
+The opening sample ends before scripted rematch movement. Results
+still need about 3.02 ms less per frame on average. No stable 60 FPS
+or external visual parity claim.
