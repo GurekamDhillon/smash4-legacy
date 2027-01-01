@@ -4,7 +4,7 @@ Open `Smash4Legacy.pyw` at the repository root with Python 3.12 and Tk, or run `
 
 **Legacy** is selected on each normal start. It targets Melee-style movement, defense and landing recovery with the Legacy TE presentation. **Vanilla** selects regular Wii U gameplay with rollback. Its network path sends the stock pad state through without Legacy action, timing, assist, or hitlag callbacks. Both modes agree on the profile before frame one. There is no fallback between them.
 
-The launcher is a development build. It can test native boot, run a local rollback trial, check a peer connection, and synchronize scripted input with a peer. Use **Play offline** to start the local Vulkan player with the selected game and profile. Both profiles start with stock rules. Legacy can stage an outfit pack and opt into the offline movement experiments below. Other Legacy movement, menus and online play are still in development.
+The launcher is a development build. It can test native boot, run a local rollback trial, check a peer connection, and synchronize scripted input with a peer. Use **Play offline** to start the local Vulkan player with the selected game and profile. Vanilla starts with stock rules. Legacy applies automatic landing recovery and the limited jump filter described below. Legacy can also stage an outfit pack and load a movement file. Other Legacy movement, menus and online play are still in development.
 
 Build the Windows `play` target in `private/full/build/game` with the same generated image as `private/full/generated/image.bin`. The launcher prefers `play-card.exe` when available, then `play.exe`. An independently staged player in `private/full/optimized` is a fallback only. Its `pair.json` must hold the SHA-256 digests of the executable and generated image in the `player` and `image` fields. Pick a game location and switch profiles before pressing Play. Each run writes a separate log. Runs with the same profile reuse a local pipeline cache. Close the player to finish the run and save.
 
@@ -14,6 +14,7 @@ python -m launcher.client --play-local "<title>" --profile vanilla
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-dash private/parameters.txt
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-movement private/parameters.txt
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-auto-landing yes
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-stock-landing --legacy-stock-buffer
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-neutral-landing manual,auto
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10 --legacy-jump-buttons x,y
@@ -29,7 +30,10 @@ Choose **Clear** to remove the file. Use just one of `--legacy-dash` and
 `--legacy-movement`. Keep the file outside the launcher profile folders
 and out of source control.
 
-**Landing · P1 / P2** starts at **Stock**. Select one setting per run.
+Offline Legacy starts with **Auto · all aerials** and jump windows of **0,0**.
+To compare with unmodified timing, select **Stock** and uncheck **After
+nair · only if X jumps for both**. The CLI equivalents are `--legacy-stock-landing` and
+`--legacy-stock-buffer`. Each switch controls only its own setting.
 
 - **Auto · all aerials** requests shorter landing lag on neutral, forward,
   back, up and down aerials for both players. It has no manual timing or
@@ -41,22 +45,24 @@ and out of source control.
   and automatic for P2. Do not combine this with all-aerial auto landing.
 
 Both movement and landing options are experimental. Use a full US v304
-installation. Switching profiles or restarting resets them. Save, boot
-checks, Vanilla and peer play omit them.
+installation. Switching profiles or restarting clears the file selection and
+restores the landing default. Boot checks, Vanilla and peer play omit both.
 
-**X after neutral air · Luigi / Meta Knight** is an independent offline
-Legacy option for those two fighters only. Choose a number
+**After nair · only if X jumps for both** is an independent offline
+Legacy option for Luigi and Meta Knight. Choose a number
 from 0 to 10 for each player, then press **Play offline**. Zero rejects
 early X presses during the calibrated landing. Ten keeps the original
 jump window. The numbers count simulation ticks before the first observed
-jump opportunity. The switch starts off and clears when switching profiles.
+jump opportunity. The switch starts on in offline Legacy.
 It is never used in the peer tests.
 
 For the same test, turn on **Use tag buffers** and enter the two
 names in seat order. Leave a guest seat blank. **Save** remembers the
-selected names or manual pair in the Legacy launcher settings. Enable
-**X after neutral air** again after switching profiles or restarting.
-The command line requires an explicit option on every run. An explicit
+selected names or manual pair in the Legacy launcher settings. The window
+restores these values on return to Legacy. The CLI uses its own arguments.
+If X has been remapped in the title, uncheck the filter and **Save** to
+keep it off. The pair stays available when you turn it back on. The CLI
+needs `--legacy-stock-buffer` on each run with custom controls. An explicit
 `--legacy-jump-window` overrides `--legacy-jump-tags` for that run.
 
 The optional CLI flag `--legacy-jump-buttons` selects X or Y independently

@@ -70,12 +70,13 @@ class LauncherTests(unittest.TestCase):
                 client.main()
             self.assertEqual(err.exception.code, 2)
 
-    def test_landing_pilot_is_explicit_local_and_legacy_only(self):
+    def test_landing_override_is_local_and_legacy_only(self):
         with patch.object(Profile, "play_local") as local, patch("builtins.print"), \
                 patch.object(sys, "argv", ["launcher", "--play-local", "game.wua",
                                           "--legacy-jump-window", "0,10"]):
             client.main()
-            local.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, jump_windows="0,10")
+            local.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
+                                          jump_windows="0,10", auto_landing=True)
             local.reset_mock()
             run_action(self.legacy, "local", "game.wua", (), False, "7,2")
             local.assert_called_once_with(Path("game.wua"), jump_windows="7,2")

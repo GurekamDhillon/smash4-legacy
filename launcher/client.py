@@ -55,6 +55,17 @@ NEUTRAL_LANDING = ("auto,auto", "manual,auto", "auto,manual", "manual,manual")
 JUMP_BUTTONS = ("x,x", "x,y", "y,x", "y,y")
 
 
+def offline_defaults(mode):
+    """Apply player-facing defaults only at the offline launcher boundary."""
+    return {"auto_landing": True, "jump_windows": "0,0"} if mode == "legacy" else {}
+
+
+def buffer_preference(mode, stock):
+    if type(stock) is not bool or (stock and mode != "legacy"):
+        raise Unavailable("Only Legacy can save a jump filter preference.")
+    return {"stock_buffer": True} if stock else {}
+
+
 def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_landing=False):
     """Session-only offline choices. Call before creating a report or launching."""
     if type(auto_landing) is not bool or (auto_landing and mode != "legacy"):
@@ -263,13 +274,15 @@ class Profile:
             if not isinstance(val, dict) or val.get("profile") != self.mode:
                 raise ValueError
             return {"game": str(val.get("game", "")), "port": port(val.get("port", 51420)),
+                    **buffer_preference(self.mode, val.get("stock_buffer", False)),
                     **jump_settings(self.mode, val.get("jump_windows"), val.get("jump_tags"))}
         except (ValueError, TypeError) as e:
             raise Unavailable("Invalid or cross-profile settings. Check this profile’s settings file.") from e
 
-    def configure(self, game, local_port, *, jump_windows=None, jump_tags=None):
-        # Save the chosen source only. Never persist pilot activation, peer or invite.
+    def configure(self, game, local_port, *, jump_windows=None, jump_tags=None, stock_buffer=False):
+        # Keep the source even while disabled. Never persist a peer or invite.
         values = {"profile": self.mode, "game": str(game), "port": port(local_port),
+                  **buffer_preference(self.mode, stock_buffer),
                   **jump_settings(self.mode, jump_windows, jump_tags)}
         self.prepare()
         dest = child(self.directory, "settings.json")
@@ -353,7 +366,7 @@ class Profile:
     def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, jump_windows=None,
                    jump_tags=None, auto_landing=False, dash=None, movement=None, neutral_landing=None,
                    jump_buttons=None):
-        """Offline Vulkan preview. Each experimental change requires its own opt-in."""
+        """Offline Vulkan preview. Use only the supplied settings, including for control runs."""
         local_rules(self.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
                     auto_landing=auto_landing)
         if movement is not None:
@@ -506,11 +519,16 @@ def main():
     actions.add_argument("--rollback-check", action="store_true")
     actions.add_argument("--full-check", action="store_true")
     actions.add_argument("--boot-check", type=Path)
-    actions.add_argument("--play-local", type=Path, metavar="GAME", help="offline window, stock rules with separate profile saves")
-    parser.add_argument("--legacy-auto-landing", action="append", choices=("yes",),
-                        help="experimental offline Legacy landing lag reduction for all five aerials")
-    parser.add_argument("--legacy-neutral-landing", action="append", choices=NEUTRAL_LANDING,
-                        help="experimental offline neutral air timing per player, requires the pilot build")
+    actions.add_argument("--play-local", type=Path, metavar="GAME", help="offline window with separate profile saves")
+    landing = parser.add_mutually_exclusive_group()
+    landing.add_argument("--legacy-auto-landing", action="append", choices=("yes",),
+                         help="shorter landing lag for all five aerials (offline Legacy default)")
+    landing.add_argument("--legacy-stock-landing", action="count",
+                         help="use original aerial landing lag in offline Legacy")
+    landing.add_argument("--legacy-neutral-landing", action="append", choices=NEUTRAL_LANDING,
+                         help="experimental offline neutral air timing per player, requires the pilot build")
+    parser.add_argument("--legacy-stock-buffer", action="count",
+                        help="disable the offline Legacy landing jump filter (default windows 0,0)")
     parser.add_argument("--legacy-movement", action="append", type=Path, metavar="FILE",
                         help="offline Legacy initial dash and jump timing from a private game/prepare.py file")
     parser.add_argument("--legacy-dash", action="append", type=Path, metavar="FILE",
@@ -537,6 +555,13 @@ def main():
     if args.profile and len(args.profile) != 1:
         parser.error("Choose only one profile")
     args.profile = args.profile[0] if args.profile else "legacy"
+    if args.legacy_stock_landing and (
+            args.profile != "legacy" or args.play_local is None or args.legacy_stock_landing != 1):
+        parser.error("Specify --legacy-stock-landing once with Legacy --play-local")
+    if args.legacy_stock_buffer and (
+            args.profile != "legacy" or args.play_local is None or args.legacy_stock_buffer != 1
+            or args.legacy_jump_window or args.legacy_jump_tags or args.legacy_jump_buttons):
+        parser.error("Specify --legacy-stock-buffer once with Legacy --play-local and no jump options")
     if args.legacy_auto_landing is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_auto_landing) != 1):
         parser.error("--legacy-auto-landing yes requires Legacy --play-local and can only be specified once")
@@ -584,7 +609,10 @@ def main():
                               args.legacy_jump_tags and args.legacy_jump_tags[0])
         if args.legacy_jump_buttons:
             pilot["jump_buttons"] = args.legacy_jump_buttons[0]
-        if args.legacy_auto_landing:
+        defaults = offline_defaults(args.profile)
+        if not args.legacy_stock_buffer and not pilot and "jump_windows" in defaults:
+            pilot["jump_windows"] = defaults["jump_windows"]
+        if not args.legacy_stock_landing and not args.legacy_neutral_landing and defaults.get("auto_landing"):
             pilot["auto_landing"] = True
         if args.legacy_movement:
             pilot["movement"] = args.legacy_movement[0]

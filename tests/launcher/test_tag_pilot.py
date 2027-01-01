@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from launcher import client
 from launcher.client import Profile, Unavailable
-from launcher.window import run_action
+from launcher.window import LANDING, offline_controls, run_action
 
 
 class TagPilot(unittest.TestCase):
@@ -92,6 +92,80 @@ class TagPilot(unittest.TestCase):
                 with self.assertRaises(Unavailable):
                     self.launch_pair(jump_tags=names)
 
+    def test_offline_defaults_reach_native_command_and_leave_vanilla_clean(self):
+        self.player.touch()
+        cli = ["launcher", "--play-local", str(self.game)]
+        original = Profile.play_local
+
+        def local(profile, game, **choices):
+            return original(Profile(profile.mode, self.root), game, self.root, **choices)
+
+        with patch.object(Profile, "play_local", local), patch("builtins.print"), \
+                patch.object(client.subprocess, "run") as start:
+            start.return_value.returncode = 0
+            for mode in ("legacy", "vanilla", "legacy"):
+                with patch.object(sys, "argv", [*cli, "--profile", mode]):
+                    client.main()
+                native = start.call_args.args[0]
+                choice, enabled, windows = offline_controls(mode)
+                run_action(self.profile if mode == "legacy" else self.stock, "local",
+                           self.game, (), False, windows if enabled else None, auto_landing=LANDING[choice] == "all")
+                for command in (native, start.call_args.args[0]):
+                    for flag, value in (("--legacy-auto-landing", "yes"), ("--legacy-jump-window", "0,0")):
+                        self.assertEqual(command.count(flag), int(mode == "legacy"))
+                        if mode == "legacy":
+                            self.assertEqual(command[command.index(flag)+1], value)
+                    self.assertNotIn("--legacy-neutral-landing", command)
+            self.assertEqual(start.call_count, 6)
+
+    def test_save_preserves_stock_buffer_and_restores_pair_when_reenabled(self):
+        for disabled in (True, False):
+            run_action(self.profile, "save", self.game, ("51421",), False, "1,9", stock_buffer=disabled)
+            saved = Profile("legacy", self.root).settings()
+            self.assertEqual(saved["jump_windows"], "1,9")
+            choice, enabled, windows = offline_controls("legacy", saved)
+            self.assertEqual(enabled, not disabled)
+            self.assertEqual(windows, "1,9")
+            self.assertEqual(LANDING[choice], "all")
+            with patch.object(Profile, "play_local") as play:
+                run_action(self.profile, "local", self.game, (), False,
+                           windows if enabled else None, auto_landing=LANDING[choice] == "all")
+                self.assertEqual(play.call_args.kwargs, {"auto_landing": True} if disabled else
+                                 {"auto_landing": True, "jump_windows": "1,9"})
+        for bad in (1, "true", None):
+            with self.assertRaises(Unavailable):
+                self.profile.configure(self.game, 51421, stock_buffer=bad)
+        with self.assertRaises(Unavailable):
+            self.stock.configure(self.game, 51421, stock_buffer=True)
+
+    def test_legacy_stock_controls_are_independent_and_offline_only(self):
+        cli = ["launcher", "--play-local", "game.wua"]
+        lag, buffer = "--legacy-stock-landing", "--legacy-stock-buffer"
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            for flags, wanted in (([], dict(auto_landing=True, jump_windows="0,0")),
+                                  ([lag], dict(jump_windows="0,0")), ([buffer], dict(auto_landing=True)),
+                                  ([lag, buffer], {}), ([lag, "--legacy-jump-window", "1,9"], dict(jump_windows="1,9")),
+                                  ([buffer, "--legacy-neutral-landing", "auto,manual"],
+                                   dict(neutral_landing="auto,manual"))):
+                with patch.object(sys, "argv", cli + flags):
+                    client.main()
+                play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, **wanted)
+                play.reset_mock()
+            invalid = [[*cli, lag, "--legacy-auto-landing", "yes"],
+                       [*cli, lag, "--legacy-neutral-landing", "manual,auto"],
+                       [*cli, buffer, "--legacy-jump-window", "0,1"],
+                       [*cli, buffer, "--legacy-jump-tags", "A", "B"],
+                       [*cli, buffer, "--legacy-jump-buttons", "x,y"]]
+            for flag in (lag, buffer):
+                invalid.extend(([*cli, flag, flag], [*cli, flag, "--profile", "vanilla"],
+                                ["launcher", "--boot-check", "game.wua", flag],
+                                ["launcher", "--session", "localhost:1234", flag]))
+            for args in invalid:
+                with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+            play.assert_not_called()
+
     def test_cli_and_window_resolve_the_same_source(self):
         tags = ["Tag One", ""]
         args = ["--play-local", "game.wua", "--legacy-jump-tags", *tags]
@@ -127,7 +201,7 @@ class TagPilot(unittest.TestCase):
                     with patch.object(sys, "argv", [*cli, flag, pair, *source]):
                         client.main()
                     play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
-                                                 jump_buttons=pair, **expected)
+                                                 jump_buttons=pair, auto_landing=True, **expected)
                     play.reset_mock()
         buttons = [flag, "x,y"]
         invalid = [[*cli, *window, flag, value] for value in
@@ -197,7 +271,8 @@ class TagPilot(unittest.TestCase):
         with patch.object(Profile, "play_local") as play, patch("builtins.print"):
             with patch.object(sys, "argv", [*cli, *flag]):
                 client.main()
-            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, auto_landing=True)
+            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
+                                         auto_landing=True, jump_windows="0,0")
             with patch.object(sys, "argv", [*cli, *flag, "--legacy-jump-window", "0,8"]):
                 client.main()
             play.assert_called_with(Path("game.wua"), outfits=None, gc_pads=None,
@@ -257,7 +332,8 @@ class TagPilot(unittest.TestCase):
         with patch.object(Profile, "play_local") as play, patch("builtins.print"):
             with patch.object(sys, "argv", [*cli, *flag]):
                 client.main()
-            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, dash=path)
+            play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None, dash=path,
+                                         auto_landing=True, jump_windows="0,0")
             run_action(self.profile, "local", "game.wua", (), False, dash=str(path))
             play.assert_called_with(Path("game.wua"), dash=path)
             play.reset_mock()
@@ -312,7 +388,7 @@ class TagPilot(unittest.TestCase):
             with patch.object(sys, "argv", [*cli, *move, *seat]):
                 client.main()
             play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
-                                         movement=path, neutral_landing="manual,auto")
+                                         movement=path, neutral_landing="manual,auto", jump_windows="0,0")
             run_action(self.profile, "local", "game.wua", (), False,
                        movement=str(path), neutral_landing="auto,manual")
             play.assert_called_with(Path("game.wua"), movement=path, neutral_landing="auto,manual")

@@ -5,7 +5,7 @@ from threading import Thread
 from pathlib import Path
 from secrets import token_hex
 
-from .client import Profile, PROFILES, Unavailable, jump_settings, local_rules
+from .client import Profile, PROFILES, Unavailable, jump_settings, local_rules, offline_defaults
 
 BG, BAR, BOX, WHITE, MUTED = "#080F20", "#0e1e3e", "#152b52", "#f4f9ff", "#b0c5e2"
 MINT, SKY, SUN = "#36f2c1", "#62c9ff", "#ffbf62"
@@ -26,15 +26,23 @@ LANDING = {
 }
 
 
+def offline_controls(mode, settings=None):
+    defaults = offline_defaults(mode)
+    saved = settings or {}
+    return ("Auto · all aerials" if defaults.get("auto_landing") else "Stock",
+            mode == "legacy" and not saved.get("stock_buffer", False),
+            saved.get("jump_windows", defaults.get("jump_windows")) if mode == "legacy" else None)
+
+
 def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *,
-               auto_landing=False, dash=None, movement=None, neutral_landing=None):
+               auto_landing=False, dash=None, movement=None, neutral_landing=None, stock_buffer=False):
     """Use the captured fields for this action. Only Save persists them."""
     options = local_rules(obj.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
                           auto_landing=auto_landing)
     if options and task != "local":
         raise Unavailable("Movement and landing experiments require offline Legacy play.")
     if task == "save":
-        obj.configure(path, args[0], **jump_settings(obj.mode, jump_windows, jump_tags))
+        obj.configure(path, args[0], stock_buffer=stock_buffer, **jump_settings(obj.mode, jump_windows, jump_tags))
         return NAME[obj.mode] + " settings saved."
     if task == "connect":
         return obj.connect(*args)
@@ -158,9 +166,12 @@ def open_launcher(initial):
         local.set("51420")
         try:
             values = selected().settings()
+            choice, enabled, windows = offline_controls(which, values)
+            pilot.set(enabled)
+            landing.set(choice)
             game.set(values.get("game", ""))
             local.set(str(values.get("port", 51420)))
-            for value, saved in zip(jump, values.get("jump_windows", "0,0").split(",")):
+            for value, saved in zip(jump, (windows or "0,0").split(",")):
                 value.set(saved)
             if "jump_tags" in values:
                 use_tags.set(True)
@@ -192,6 +203,7 @@ def open_launcher(initial):
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
         read_pilot = obj.mode == "legacy" and (task == "save" or (task == "local" and pilot.get()))
+        stock_buffer = obj.mode == "legacy" and task == "save" and not pilot.get()
         windows = ",".join(v.get() for v in jump) if read_pilot and not use_tags.get() else None
         names = tuple(v.get() for v in tags) if read_pilot and use_tags.get() else None
         choice = LANDING[landing.get()] if task == "local" and obj.mode == "legacy" else None
@@ -204,7 +216,7 @@ def open_launcher(initial):
             try:
                 answer = run_action(obj, task, path, args, poll_pads, windows, names,
                                     auto_landing=automatic, dash=None if movement else dash,
-                                    movement=movement, neutral_landing=neutral)
+                                    movement=movement, neutral_landing=neutral, stock_buffer=stock_buffer)
             except Exception as exc:
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
@@ -288,7 +300,7 @@ def open_launcher(initial):
     dash_button.config(padx=8, pady=3)
     dash_button.pack(side="right")
     jumps = row(options)
-    toggle = tk.Checkbutton(jumps, text="X after neutral air · Luigi / Meta Knight", variable=pilot,
+    toggle = tk.Checkbutton(jumps, text="After nair · only if X jumps for both", variable=pilot,
                             bg=BG, fg=MINT, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
     toggle.pack(side="left")
     actions.append(toggle)
