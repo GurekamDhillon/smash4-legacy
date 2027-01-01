@@ -4,6 +4,8 @@ Run python -B tools/roster_reconcile.py ROSTER MOVES GROUND SPECIALS
 with the four JSON reports under private/. Add --aerial-revision REPORT to
 compare the v304 actions to a separate aerial_revision audit. An older
 signature-only move inventory can use the same command evidence that way.
+Add --ground-sources BASE UPDATE REFERENCE IMAGE for an independent source check
+of the exact body gaps. Supplemental counts never change the roster score.
 Exit 1 means review is still
 required, 2 means invalid evidence. Use hero_specials.py --report for exact
 slot overlap. Older special-family histograms give bounds only. Native sets
@@ -14,6 +16,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import struct
 import sys
 
 import hero_ground as ground
@@ -228,14 +231,20 @@ def main():
     for name in ("roster", "moves", "ground", "specials"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--aerial-revision", type=Path)
+    parser.add_argument("--ground-sources", nargs=4, metavar=("BASE", "UPDATE", "REFERENCE", "IMAGE"),
+                        type=Path)
     args = parser.parse_args()
     try:
         revision = read(args.aerial_revision) if args.aerial_revision else None
         if args.aerial_revision:
             require(isinstance(revision, dict), "invalid aerial revision")
-        result = reconcile(*(read(p) for p in (args.roster, args.moves, args.ground, args.specials)),
-                           aerial_revision=revision)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
+        reports = [read(p) for p in (args.roster, args.moves, args.ground, args.specials)]
+        result = reconcile(*reports, aerial_revision=revision)
+        if args.ground_sources:
+            from ground_routes import inspect_sources
+            result["ground_routes"], _ = inspect_sources(*args.ground_sources, reports[2])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError,
+            RecursionError, struct.error):
         print("Roster audit unavailable or inconsistent.", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True))

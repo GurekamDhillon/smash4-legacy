@@ -11,6 +11,33 @@ selected fighter before comparing positions. It rejected 48 altered
 samples. The 2,058 corrected steps cover the full branch sets, including
 checks unrelated to jumping.
 
+## Ground routes outside the exact body count
+
+The US v304 source review matched 1,034 of the 1,044 requested ground
+actions to a single body motion and script. The remaining ten need
+different checks. The supplemental audit keeps the original counts and
+the 74 parameter fields awaiting review.
+
+| Fighter | Actions | Observed | Still needed |
+| --- | ---: | --- | --- |
+| Ryu | 3 | Each action has separate weak and strong scripts with bounded hit intervals. | Record which strength each input selects and the resulting active ticks. |
+| Olimar | 5 | Six pummel scripts and 18 throw scripts share four article motions. There are four throw timer patterns across three directions. The pivot grab has animation and cues. | Confirm article selection, target contact and throw application. Trace the pivot grab through dispatch. |
+| Mega Man | 1 | Two motion slots have the same jab key. | Identify the slot the fighter actually uses. |
+| Meta Knight | 1 | Six recorded input branches began with the rapid-jab start and continued into the loop. A single press reached the finisher. | Check each transition against actual hit, release and recovery ticks. |
+
+Rechecking the six branches covered 192 observed ticks within an existing
+57-branch capture. The reader checked all 399 corrected rows in that
+capture and rejected changes to the motion selector, finisher, fighter
+order and tick index. These rows belong to the existing recording.
+
+To reproduce the source counts, add `--ground-sources BASE UPDATE REFERENCE IMAGE`
+to the [roster reconciliation command](../../tools/roster_reconcile.py).
+Use the local base and update directories, the independent command
+reference folder and the generated image for that update. The report
+prints counts only. Exit 1 keeps the audit open for review. Exit 2
+indicates invalid evidence. The physical boundary of a command alone
+does not establish when a hit or throw takes effect.
+
 ## First aerial jump
 
 Compare two branches of the same recording. Start from neutral, jump

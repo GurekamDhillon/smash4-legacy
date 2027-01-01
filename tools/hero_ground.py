@@ -86,7 +86,7 @@ ANCHORS = ("Attack11", "AttackDash", "AttackLw3", "AttackLw4", "CatchAttack",
            "DownAttackU", "DownAttackD", "CliffAttackQuick", "SlipAttack", "ThrowB", "ThrowHi", "ThrowLw")
 
 
-def linear(data, *, terminal_momentum=None, selective=False):
+def linear(data, *, terminal_momentum=None, selective=False, variable_clear=False):
     """Return intervals, names and throw application ticks for a complete linear body."""
     pos, tick, active = 0, 1, None
     intervals, names, applications = [], [], []
@@ -102,6 +102,14 @@ def linear(data, *, terminal_momentum=None, selective=False):
                 return None
             names.append("Add/Set_Momentum")
             pos += 16
+            continue
+        if variable_clear and op == moves.CLEAR[0]:
+            # Only the separate variant audit opts in. The independent
+            # down-air command reference in verify_node anchors this width.
+            if moves.LINEAR.get(op) != 2 or pos+8 > len(data):
+                return None
+            names.append("Bit_Variable_Clear")
+            pos += 8
             continue
         if op not in OPS:
             return None
