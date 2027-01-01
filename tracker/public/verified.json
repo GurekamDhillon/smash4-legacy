@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T03:36:20.294Z",
+  "updated": "2027-01-01T04:18:50.399Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1308,35 +1308,39 @@
     },
     "landing-forward": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+      "milestone": "partial",
+      "at": "2027-01-01T04:18:50.398Z",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "proof": "docs/evidence/landing-windows.md",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 22 and 16 ticks after forward air contact. All 14 corrected steps matched. Moving in both directions and autocancel boundaries and automatic reduction remain open.",
+      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
     },
     "landing-back": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+      "milestone": "partial",
+      "at": "2027-01-01T04:18:50.399Z",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "proof": "docs/evidence/landing-windows.md",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 16 and 18 ticks after back air contact. All 14 corrected steps matched. Reverse aerial rush and movement comparisons and automatic reduction remain open.",
+      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
     },
     "landing-up": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+      "milestone": "partial",
+      "at": "2027-01-01T04:18:50.399Z",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "proof": "docs/evidence/landing-windows.md",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 12 and 18 ticks after up air contact. All 14 corrected steps matched. Comparisons during and after the active phase and automatic reduction remain open.",
+      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
     },
     "landing-down": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Compared automatic recovery with manual misses and hits on all five aerials after correction. Checked green and red feedback. Fighter-specific timing remains open. Scripted fighter events on both ports and facings. Real match verification pending."
+      "milestone": "partial",
+      "at": "2027-01-01T04:18:50.399Z",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "proof": "docs/evidence/landing-windows.md",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 20 and 22 ticks after down air contact. All 14 corrected steps matched. Fast-fall comparison and landing hit effects and automatic reduction remain open.",
+      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
     },
     "perfect-pivot": {
       "state": "active",
@@ -7862,6 +7866,46 @@
       "source": "9d04765d88de459381896e86e20fb472b2b932f6",
       "name": "Hero · Stopped held buttons from retriggering after a fighter change",
       "note": "The original manual landing and fighter adapter tests failed with a held shoulder. Both passed after the change. The offline launcher and replay fixtures also checked independent X and Y selections. Actual Y jumps, respawn timing, live hitlag and physical controllers need in-game verification."
+    },
+    {
+      "at": "2027-01-01T04:18:50.398Z",
+      "id": "landing-neutral",
+      "author": "Hero",
+      "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
+      "name": "Hero · Measured both stock neutral aerial landings",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 14 and 16 ticks after neutral air contact. All 14 corrected steps matched. Autocancel boundaries and automatic reduction remain open."
+    },
+    {
+      "at": "2027-01-01T04:18:50.398Z",
+      "id": "landing-forward",
+      "author": "Hero",
+      "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
+      "name": "Hero · Measured both stock forward aerial landings",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 22 and 16 ticks after forward air contact. All 14 corrected steps matched. Moving in both directions and autocancel boundaries and automatic reduction remain open."
+    },
+    {
+      "at": "2027-01-01T04:18:50.399Z",
+      "id": "landing-back",
+      "author": "Hero",
+      "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
+      "name": "Hero · Measured both stock back aerial landings",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 16 and 18 ticks after back air contact. All 14 corrected steps matched. Reverse aerial rush and movement comparisons and automatic reduction remain open."
+    },
+    {
+      "at": "2027-01-01T04:18:50.399Z",
+      "id": "landing-up",
+      "author": "Hero",
+      "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
+      "name": "Hero · Measured both stock up aerial landings",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 12 and 18 ticks after up air contact. All 14 corrected steps matched. Comparisons during and after the active phase and automatic reduction remain open."
+    },
+    {
+      "at": "2027-01-01T04:18:50.399Z",
+      "id": "landing-down",
+      "author": "Hero",
+      "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
+      "name": "Hero · Measured both stock down aerial landings",
+      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 20 and 22 ticks after down air contact. All 14 corrected steps matched. Fast-fall comparison and landing hit effects and automatic reduction remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
