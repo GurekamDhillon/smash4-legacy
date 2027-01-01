@@ -597,11 +597,16 @@ void conflicting_records() {
     CHECK(put(path, "s4-parts-1", records()));
     Run run(f, {"", ""});
     run.to_fighters();
-    CHECK(run.menus.fighters().choose(0, "Fx", "c01") && run.menus.fighters().choose(1, "Fx", "c02"));
+    // Move both cursors away from Fx before selecting its first two alternates.
+    auto& select = run.menus.fighters();
+    CHECK(select.choose(0, "Fc") && select.choose(1, "Fc"));
+    CHECK(select.choose(0, "Fx", "c01"));
+    CHECK(select.choose(1, "Fx", "c02"));
     run.tap(PAD_A, PAD_A);
     run.tap(PAD_PLUS, 0);
     run.tap(PAD_A, 0);
     const auto saved = OutfitBinding(run.fighters.installed()).bind(run.menus);
+    CHECK(saved.pair && saved.pair->seat(0).outfit == "c01" && saved.pair->seat(1).outfit == "c02");
     CHECK(saved.pair && run.fighters.load(*saved.pair).files.size() == 6);
     if (!saved.pair) return;
     for (const std::string first : {"select", "results", "model", "stock"}) {

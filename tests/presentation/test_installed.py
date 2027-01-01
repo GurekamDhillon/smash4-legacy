@@ -117,6 +117,13 @@ class Installed(unittest.TestCase):
         self.assertEqual(say("load"), self.loaded())
         return say
 
+    def test_windows_lists(self):
+        for name in ("outfits", "teams", "parts"):
+            path = self.root / (name + ".txt")
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertEqual(self.roster(), [])
+        self.start()
+
     def test_regular_files_swapped_between_slots(self):
         for part in FILES:
             with self.subTest(part):

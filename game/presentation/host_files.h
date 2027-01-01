@@ -99,6 +99,11 @@ inline std::vector<std::string> split(const std::string& line, char at) {
     for (char c : line) if (c == at) parts.emplace_back(); else parts.back() += c;
     return parts;
 }
+inline bool next_row(std::istream& in, std::string& line) {
+    if (!std::getline(in, line)) return false;
+    if (line.ends_with('\r')) line.pop_back();
+    return true;
+}
 // A list with this first line and so many columns. Nothing if it is damaged, and no rows if there is no such file.
 inline std::optional<std::vector<std::vector<std::string>>> rows(const fs::path& path, const std::string& first, size_t columns) {
     std::error_code error;
@@ -106,13 +111,8 @@ inline std::optional<std::vector<std::vector<std::string>>> rows(const fs::path&
     if (fs::symlink_status(path, error).type() == fs::file_type::not_found) return all;
     std::istringstream in(read(path));
     std::string line;
-    const auto next = [&] {
-        if (!std::getline(in, line)) return false;
-        if (line.ends_with('\r')) line.pop_back();          // written by hand on Windows
-        return true;
-    };
-    if (!next() || line != first) return {};
-    while (next()) {
+    if (!next_row(in, line) || line != first) return {};
+    while (next_row(in, line)) {
         all.push_back(split(line, '\t'));
         if (all.back().size() != columns) return {};
     }
@@ -236,14 +236,14 @@ public:
         std::vector<Fighter> all;
         std::istringstream in(files::read(list));
         std::string line;
-        if (!std::getline(in, line) || line != "s4-outfits-1") return damaged("outfits.txt is damaged");
+        if (!files::next_row(in, line) || line != "s4-outfits-1") return damaged("outfits.txt is damaged");
         std::error_code ec;
         const auto parent = files::fs::canonical(list.parent_path() / ".", ec);
         if (ec) return damaged("outfits.txt is damaged");
         const auto review = parent / "review" / "fighters";
         std::map<std::string, std::string> parsed;
         std::set<Slot> listed, twice;
-        while (std::getline(in, line)) {                // "Fx<tab>Fox<tab>c03"
+        while (files::next_row(in, line)) {             // "Fx<tab>Fox<tab>c03"
             const auto parts = files::split(line, '\t');
             if (parts.size() != 3 || !files::component(parts[0]) || parts[1].empty() || !files::component(parts[2]))
                 return damaged("outfits.txt is damaged");
