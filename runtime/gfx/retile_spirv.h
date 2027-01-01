@@ -30,6 +30,7 @@ enum Kind : unsigned {
   FROM_TO_SNORM, FROM_TO_HALF,                  // the way back of TO_FROM_SNORM and TO_FROM_HALF
   ROUND_SNORM,                                  // round a wide signed picture in place through RGB10A2
   ROUND_IMAGE,                                  // same quantizers on a mutable integer view
+  FROM_D24S8,                                   // depth words and packed stencil bytes in one pass
   KINDS
 };
 inline constexpr bool to_tiles(Kind k) { return k < FROM; }
@@ -47,7 +48,7 @@ inline constexpr uint32_t rounded_snorm(uint16_t bits) {
   return round_trip(511) | (round_trip(1) << 16);
 }
 // Words of tiles that one turn of the program looks at
-inline constexpr uint32_t step(Kind k) { return k == FROM_STENCIL ? 4 : k == FROM_FIRST_FLOAT ? 2 : k == FROM_SECOND_STENCIL ? 8 : 1; }
+inline constexpr uint32_t step(Kind k) { return (k == FROM_STENCIL || k == FROM_D24S8) ? 4 : k == FROM_FIRST_FLOAT ? 2 : k == FROM_SECOND_STENCIL ? 8 : 1; }
 struct Push { uint32_t rows_at, place, table, pattern, width, height, across, wide, tall, other; };   // wide, tall: as shifts
 
 // The lists for one layout.
@@ -251,9 +252,16 @@ private:
         v = either(either(both(c[0], u(1023)), shl(both(c[1], u(1023)), u(10))), either(shl(both(c[2], u(1023)), u(20)), shl(both(c[3], u(3)), u(30))));
       }
       store(TILES, tile_place(x, y), v);
-    } else if (kind == FROM_STENCIL) {
+    } else if (kind == FROM_STENCIL || kind == FROM_D24S8) {
+      // Each invocation owns four depth words and one packed stencil
+      // word. The depth copy ignores the high byte of X8_D24_UNORM_PACK32.
       Id v = u(0);
-      for (unsigned k = 0; k < 4; ++k) { const Id s = shr(load(TILES, tile_place(add(x, u(k)), y)), u(24)); v = k ? either(v, shl(s, u(8 * k))) : s; }
+      for (unsigned k = 0; k < 4; ++k) {
+        const Id raw = load(TILES, tile_place(add(x, u(k)), y));
+        if (kind == FROM_D24S8) store(ROWS, add(row, u(k)), raw);
+        const Id s = shr(raw, u(24));
+        v = k ? either(v, shl(s, u(8 * k))) : s;
+      }
       store(ROWS, add(given(9), shr(n, u(2))), v);
     } else if (kind == FROM_SECOND_STENCIL) {
       Id v = u(0);

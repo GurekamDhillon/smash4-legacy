@@ -196,6 +196,34 @@ void choices() {
     CHECK(ram == completed);
 }
 
+// Free-list lengths straddle two eight-entry groups. Only one hole is
+// large enough, including when it falls in the final partial group.
+void grouped_search() {
+    for (unsigned count : {7u, 8u, 9u, 16u, 19u}) {
+        for (unsigned fit = 0; fit < count; ++fit) {
+            reset();
+            std::vector<uint32_t> holes, live;
+            for (unsigned j = 0; j < count; ++j) {
+                holes.push_back(alloc(j == fit ? 256 : 24));
+                live.push_back(alloc(24));
+            }
+            live.push_back(alloc(end - live.back() - 24 - header));
+            for (auto addr : holes) release(addr);
+            check_heap(count, live);
+            for (bool nearest : {false, true}) for (int align : {4, -4}) {
+                cpu.r[3] = heap;
+                cpu.r[4] = nearest;
+                os::MEMSetAllocModeForExpHeap(cpu, nullptr);
+                CHECK(!os::heap_alloc(cpu, heap, 260, align));
+                const auto chosen = alloc(256, align);
+                CHECK(chosen == holes[fit]);
+                release(chosen);
+                check_heap(count, live);
+            }
+        }
+    }
+}
+
 // Exercise both search directions and the meeting point. Equal-sized
 // blocks make the expected free runs independent of the allocator.
 void shuffled_frees() {
@@ -299,6 +327,29 @@ unsigned clustered_tail(unsigned holes) {
     return cost;
 }
 
+// Keep three free blocks above the insertion, including the final
+// extent. A long prefix should not increase the warm traversal cost.
+unsigned high_gap(unsigned prefix) {
+    reset();
+    std::vector<uint32_t> active, later;
+    for (unsigned i = 0; i < prefix; ++i) {
+        later.push_back(alloc(24));
+        active.push_back(alloc(24));
+    }
+    const auto middle = alloc(32);
+    for (unsigned i = 0; i < 2; ++i) {
+        active.push_back(alloc(24));
+        later.push_back(alloc(24));
+    }
+    active.push_back(alloc(24));
+    for (auto it = later.rbegin(); it != later.rend(); ++it) release(*it);
+    reads = 0;
+    release(middle);
+    const auto cost = reads;
+    check_heap(prefix + 4, active);
+    return cost;
+}
+
 struct Cost { unsigned split, tail_free, both, rejoin; };
 Cost fragmented(unsigned holes) {
     reset();
@@ -345,6 +396,7 @@ Cost fragmented(unsigned holes) {
 int main() {
     scan_coverage();
     choices();
+    grouped_search();
     shuffled_frees();
     small_gaps();
     for (bool merge_left : {false, true}) {
@@ -360,6 +412,17 @@ int main() {
     const auto near = clustered_tail(15), miss = clustered_tail(16), far = clustered_tail(256);
     std::printf("clustered tail: 15/16/256 intervening holes %u/%u/%u reads\n", near, miss, far);
     CHECK(miss <= near + 2 && far == miss && far <= 32);
+    const auto short_prefix = high_gap(8), long_prefix = high_gap(384);
+    std::printf("high gap: 8/384 earlier holes %u/%u reads\n", short_prefix, long_prefix);
+    // The default forward scan is the comparison baseline. The bounded
+    // tail probe and the warm index should avoid the full prefix.
+#ifdef S4_LOCAL_HEAP_TAIL
+    constexpr bool tail_probe = true;
+#else
+    constexpr bool tail_probe = false;
+#endif
+    if (tail_probe || os::free_blocks(heap))
+        CHECK(long_prefix <= short_prefix + 2 && long_prefix <= 32);
     const auto small = fragmented(8), large = fragmented(384);
     std::printf("8/384 holes: end split %u/%u reads, tail free %u/%u reads, "
                 "double split %u/%u reads, rejoin %u/%u reads\n",

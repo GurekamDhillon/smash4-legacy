@@ -80,3 +80,40 @@ format 37 at 282.8 ms. Tile operations totaled 2155.1 ms, led by
 FROM (473.6 ms), TO_THIRD (368.9 ms) and TO_DEPTH_STENCIL (257.7 ms).
 These are cumulative GPU diagnostics including warm-up. Do not add
 them to CPU timings or interpret the bucket labels as display sizes.
+
+## High-gap insertion trial on 5522873
+
+The new heap_order case frees a block with three holes above it and
+8 or 384 holes below it. The default walk used 19 and 395 reads.
+S4_LOCAL_HEAP_TAIL used 13 in both cases and the warm S4_HEAP_INDEX
+used 8. All four combinations passed the standalone checks.
+
+A separate experimental walk alternated two forward links with one
+reverse link after checking the first gap. It used 16 reads in both
+cases. In a local differential test of 32 seeds with 4096 operations
+each, allocator reads fell from 7,872,784 to 7,736,239. Allocation
+addresses and 512 periodic memory snapshots matched.
+
+### Full route
+
+Windows x64, Intel UHD 630, Clang 23.1.7 Release O3, local PSQ zero
+units, same US base and update, same scripted input from boot. Ran
+control first, trial second, separate processes with warm pipelines.
+S4_FIXED_COVERAGE=1, S4_THIRD_SCENE=1, S4_WIDE_BLEND=1,
+S4_SCENE_CLEARS=0, S4_HEAP_INDEX=0. Used --draw card --frames 14601
+--from 14600 --draw-from-to 2490-14600 --warm-up 60 and measured
+with tools/match_pacing.py --costs. Rates are headless throughput.
+
+| Window | Control FPS | Trial FPS | Control late | Trial late |
+|---|---:|---:|---:|---:|
+| Whole route |48.21|47.30|7679/12111|8651/12111|
+| Combat |54.78|53.35|4307/7908|5227/7908|
+| Results |26.69|26.45|1178/1178|1178/1178|
+| Rematch |47.19|48.51|1381/1438|1383/1438|
+
+Both runs issued all 2,570,960 draws. Final state and screen change
+flags matched. Lit fractions differed on 11 rows. There was no Cemu
+reference. One pair cannot isolate system load. The results game timer
+including driver work rose from 28.595 to 29.277 ms. Both rematches
+first crossed the deadline on adding drawing in 1273 frames. The
+experiment did not improve overall pacing and was removed.

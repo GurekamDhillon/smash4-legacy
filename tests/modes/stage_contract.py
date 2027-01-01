@@ -43,10 +43,13 @@ def expected(one, counts):
 
 
 def run(program, game, update, scratch):
+    return probe(program, Dump(game, update), scratch)
+
+
+def probe(program, dump, scratch):
     program = program.resolve(strict=True)
     scratch = scratch.resolve(strict=True)
     need(scratch.is_relative_to(stages.ROOT / "private"), "scratch", "private directory required")
-    dump = Dump(game, update)
     names = stages.stages(dump)
     need(len(names) == len({stages.stage_id(k) for k in names}) == 110, "stages", "unexpected scope")
     counts = Counter(stages=len(names))

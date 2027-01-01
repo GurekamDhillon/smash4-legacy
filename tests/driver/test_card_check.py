@@ -39,6 +39,20 @@ class PhaseTests(unittest.TestCase):
             self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_WIDE_BLEND"], "1")
             self.assertNotIn("S4_WIDE_BLEND", card_check.os.environ)
 
+    def test_heap_index_can_be_controlled_per_run(self):
+        args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, heap_index=None)
+        with mock.patch.dict(card_check.os.environ, {}, clear=True):
+            self.assertNotIn("S4_HEAP_INDEX", card_check.pipeline_environment(args, Path("private")))
+            args.heap_index = True
+            self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_HEAP_INDEX"], "1")
+            self.assertNotIn("S4_HEAP_INDEX", card_check.os.environ)
+        with mock.patch.dict(card_check.os.environ, {"S4_HEAP_INDEX": "1"}, clear=True):
+            args.heap_index = None
+            self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_HEAP_INDEX"], "1")
+            args.heap_index = False
+            self.assertEqual(card_check.pipeline_environment(args, Path("private"))["S4_HEAP_INDEX"], "0")
+            self.assertEqual(card_check.os.environ["S4_HEAP_INDEX"], "1")
+
     def test_half_scene_is_opt_in_and_implies_wide_blend(self):
         args = argparse.Namespace(fast=True, fixture=False, cold_pipelines=False, wide_blend=True, half_scene=False)
         with mock.patch.dict(card_check.os.environ, {}, clear=True):

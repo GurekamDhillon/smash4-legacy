@@ -18,6 +18,9 @@
 #include "lines.h"
 #include "retile_spirv.h"
 #include <chrono>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
@@ -103,7 +106,7 @@ public:
     if (profile_tiles_) {
       static constexpr const char* names[] = {"TO", "TO_DEPTH_STENCIL", "TO_DEPTH_STENCIL_FROM_FLOAT", "TO_FLOAT_STENCIL",
           "TO_FROM_SNORM", "TO_FROM_HALF", "TO_THIRD", "TO_EXPANDED", "FROM", "FROM_DEPTH_FLOAT", "FROM_DEPTH_STENCIL_AS_FLOAT", "FROM_STENCIL",
-          "FROM_FIRST_FLOAT", "FROM_SECOND_STENCIL", "FROM_TO_SNORM", "FROM_TO_HALF", "ROUND_SNORM", "ROUND_IMAGE"};
+          "FROM_FIRST_FLOAT", "FROM_SECOND_STENCIL", "FROM_TO_SNORM", "FROM_TO_HALF", "ROUND_SNORM", "ROUND_IMAGE", "FROM_D24S8"};
       static_assert(std::size(names) == retile::KINDS);
       for (unsigned i = 0; i < retile::KINDS; ++i) if (tile_counts_[i])
         std::fprintf(stderr, "TILE %s: %llu moves, %.3f ms total\n", names[i], tile_counts_[i], tile_ms_[i]);
@@ -337,7 +340,12 @@ public:
       if (!wide_blend_ && color[i]->rough && (b.color_control >> (8 + i) & 1) && reads_alpha(b.blend[i]) && !smooth(*to.color[i], *color[i])) return false;
       width = std::min(width, color[i]->width); height = std::min(height, color[i]->height);
     }
-    if (to.depth) {
+    // ALWAYS with depth writes and stencil disabled cannot observe the
+    // attachment. Keep a pending restore lazy in case a clear replaces it.
+    // Color must already bound the render area without the depth surface.
+    const bool unused_depth = to.depth && (b.depth_control & 0x77u) == 0x72u &&
+                              width <= to.depth->pixels.width && height <= to.depth->pixels.height;
+    if (to.depth && !unused_depth) {
       if ((b.depth_control & 1) && !to.depth->pixels.has_stencil()) return fail("no stencil in the depth target");
       if (!(depth = target(*to.depth))) return false;
       width = std::min(width, depth->width); height = std::min(height, depth->height);
@@ -1654,14 +1662,22 @@ private:
     areas_.push_back(made);
     return &areas_.back();
   }
-  // All of a picture into the rows. at: in bytes
-  void out_of(const Image& i, VkImageAspectFlags aspect, uint32_t at, bool compact = false) {
+  // Depth words start at zero. Stencil bytes, if present, follow them.
+  static std::array<VkBufferImageCopy, 2> copy_regions(const Image& i, uint32_t marks) {
+    std::array<VkBufferImageCopy, 2> parts{};
+    const VkImageAspectFlags first = i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    parts[0].imageSubresource = {first, 0, 0, 1};
+    parts[1].imageSubresource = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
+    parts[1].bufferOffset = marks;
+    parts[0].imageExtent = parts[1].imageExtent = {i.width, i.height, 1};
+    return parts;
+  }
+  void out_of(const Image& i, uint32_t marks = 0, bool compact = false) {
     end_drawing();
     barrier();
-    VkBufferImageCopy c{};
-    c.bufferOffset = at; c.imageSubresource = {aspect, 0, 0, 1}; c.imageExtent = {i.width, i.height, 1};
-    if (compact) { c.imageExtent.width = scaled(i.width); c.imageExtent.height = scaled(i.height); }
-    vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, rows_.buffer, 1, &c);
+    auto parts = copy_regions(i, marks);
+    if (compact) parts[0].imageExtent = {scaled(i.width), scaled(i.height), 1};
+    vkCmdCopyImageToBuffer(command_, i.image, VK_IMAGE_LAYOUT_GENERAL, rows_.buffer, marks ? 2 : 1, parts.data());
   }
   // From the rows to tiles or back. place: where the tiles begin, in bytes. other: where the rows of stencil begin
   bool arrange(retile::Kind kind, const aperture::Slice& slice, uint32_t height, const Buffer& tiles, uint32_t place_at, uint32_t other = 0, VkImageView storage = VK_NULL_HANDLE) {
@@ -1764,8 +1780,7 @@ private:
     // Expand RGBA8 texels into guest pixels during the tile
     // conversion rather than reading untouched parts of the backing image.
     const bool expand = i.reduced_scene && i.format == VK_FORMAT_R8G8B8A8_UNORM && p.kind == retile::TO;
-    out_of(i, i.aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, expand);
-    if (p.marks) out_of(i, VK_IMAGE_ASPECT_STENCIL_BIT, p.marks);
+    out_of(i, p.marks, expand);
     const auto kind = divisor_ == 3 ? retile::TO_THIRD : retile::TO_EXPANDED;
     if (!arrange(expand ? kind : p.kind, p.slice, p.slice.rows, a->buffer, p.at - a->start, p.marks)) return false;
     ++count_.laid;
@@ -1817,6 +1832,17 @@ private:
     const aperture::Slice slice{d.pixels.width, d.pixels.height, latte::DepthTarget::bytes(kind), d.mode, 0, d.swizzle, 1, 0};
     const uint32_t n = d.pixels.width * d.pixels.height, marks = d.pixels.has_stencil() ? n * 4 : 0;
     if (!a || !rows(slice.size() + (marks ? n : 0))) return false;
+    if (kind == 3 && d24_ && !(slice.pitch % 4)) {
+      // Both aspects use one source word per texel. Keep their destinations
+      // disjoint in the staging buffer, then copy both with one barrier.
+      if (!arrange(retile::FROM_D24S8, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
+      barrier();
+      const auto parts = copy_regions(i, marks);
+      vkCmdCopyBufferToImage(command_, rows_.buffer, i.image, VK_IMAGE_LAYOUT_GENERAL, 2, parts.data());
+      stale_ = true;
+      ++count_.taken;
+      return true;
+    }
     if (!arrange(kind == 7 ? retile::FROM_FIRST_FLOAT : kind == 6 ? retile::FROM_DEPTH_FLOAT : kind == 3 && !d24_ ? retile::FROM_DEPTH_STENCIL_AS_FLOAT : retile::FROM, slice, slice.rows, a->buffer, d.address - a->start)) return false;
     if (marks && !arrange(kind == 7 ? retile::FROM_SECOND_STENCIL : retile::FROM_STENCIL, slice, slice.rows, a->buffer, d.address - a->start, marks)) return false;
     rows_into(i, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, i.width, i.height);
@@ -1844,7 +1870,7 @@ private:
       return true;
     }
     if (!rounding && !big_enough(turned_, c.s.bytes(), any_use, false)) return false;
-    out_of(from, VK_IMAGE_ASPECT_COLOR_BIT, 0);
+    out_of(from);
     if (rounding) {
       if (!arrange(retile::ROUND_SNORM, c.s.slice(), c.s.rows, snorm_, 0)) return false;
     } else if (!arrange(!from.stand_in ? retile::TO : fixed ? retile::TO_FROM_SNORM : retile::TO_FROM_HALF, c.s.slice(), c.s.rows, turned_, 0) ||
@@ -2743,6 +2769,48 @@ private:
     }
     return true;
   }
+  // Equality only: combine four comparisons before checking for differences.
+  static bool same_block(const uint8_t* a, const uint8_t* b, size_t bytes) {
+#if defined(__AVX2__)
+    while (bytes >= 128) {
+      __m256i different = _mm256_setzero_si256();
+      for (unsigned i = 0; i < 128; i += 32) {
+        const auto lhs = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
+        const auto rhs = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
+        different = _mm256_or_si256(different, _mm256_xor_si256(lhs, rhs));
+      }
+      if (!_mm256_testz_si256(different, different)) return false;
+      a += 128; b += 128; bytes -= 128;
+    }
+#endif
+    return !bytes || !std::memcmp(a, b, bytes);
+  }
+  uint32_t place_vertices(const uint8_t* p, size_t bytes) {
+#if defined(__AVX2__)
+    // Stream whole cache lines without reading them first. Stay inside
+    // the original reservation even when the ring starts unaligned.
+    if (bytes >= 65536) {
+      used_ = (used_ + 3) & ~uint64_t(3);
+      const auto at = uint32_t(used_);
+      auto* out = ring_.data + at;
+      const size_t head = (64 - (uintptr_t(out) & 63)) & 63;
+      std::memcpy(out, p, head);
+      size_t i = head;
+      for (; i + 64 <= bytes; i += 64) {
+        if (i + 512 < bytes) _mm_prefetch(reinterpret_cast<const char*>(p + i + 512), _MM_HINT_T0);
+        for (unsigned k : {0u, 32u}) {
+          const auto v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + k));
+          _mm256_stream_si256(reinterpret_cast<__m256i*>(out + i + k), v);
+        }
+      }
+      _mm_sfence();
+      std::memcpy(out + i, p + i, bytes - i);
+      used_ += bytes;
+      return at;
+    }
+#endif
+    return place(p, bytes);
+  }
   bool upload(const DrawPacket& packet, const Shader& vertex, const Shader* pixel, const GpuMemory& memory, const VertexSpans& spans, std::array<uint32_t, latte::TABLE_WORDS>& table, bool& from_card) {
     const auto& b = packet.bindings;
     for (unsigned i = 0; i < 16; ++i) if (vertex.from.buffers[i]) {
@@ -2768,7 +2836,7 @@ private:
       if (memory.on_card(v.address + (uint32_t)from, uint32_t(to - from), at, true) && !(at & 3)) { table[latte::VERTEX_BUFFERS + i] = at - (uint32_t)from; from_card = true; continue; }
       const auto* p = memory.read(v.address + (uint32_t)from, uint32_t(to - from), scratch_);
       if (!p) return fail("unmapped vertex element");
-      table[latte::VERTEX_BUFFERS + i] = place(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back
+      table[latte::VERTEX_BUFFERS + i] = place_vertices(p, to - from) - (uint32_t)from;      // may wrap below zero: the shader adds it back
     }
     for (unsigned stage = 0; stage < (pixel ? 2u : 1u); ++stage) {
       const auto& s = (stage ? *pixel : vertex).from;
@@ -2782,7 +2850,7 @@ private:
         auto& last = last_block_[stage][i];
         auto& index = table[(stage ? latte::PIXEL_BLOCKS : latte::VERTEX_BLOCKS) + i];
         if (last.offset && last.address == from.blocks[i].address && last.bytes == bytes &&
-            last.there == there && (!there || !std::memcmp(p, ring_.data + last.offset, there))) {
+            last.there == there && (!there || same_block(p, ring_.data + last.offset, there))) {
           index = last.offset / 4;
           continue;
         }

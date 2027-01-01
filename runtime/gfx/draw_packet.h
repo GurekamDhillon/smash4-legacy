@@ -253,7 +253,11 @@ private:
     s.sampler_count = word(d + l.mode + 36); s.samplers = word(d + l.mode + 40);
     if (!s.program.address) {
       s.program.address = word(d + l.resource + 12);
-      if (uint64_t(word(d + l.resource + 4)) * word(d + l.resource + 8) < s.program.bytes) problem(l.fault, k);
+      // Some GX2R descriptors specify only the element size and count.
+      // Preserve an explicit shorter program and reject a wrapped capacity.
+      const uint64_t capacity = uint64_t(word(d + l.resource + 4)) * word(d + l.resource + 8);
+      if (!s.program.bytes && capacity <= UINT32_MAX) s.program.bytes = uint32_t(capacity);
+      if (capacity < s.program.bytes) problem(l.fault, k);
     }
     if (!mapped(s.program.address, s.program.bytes) || s.program.bytes % 8) problem(l.fault, k);
     if (k == 2) {

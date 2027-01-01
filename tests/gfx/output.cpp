@@ -219,6 +219,27 @@ void blending() {
     s.expect(0x336699FF, 0x64C800FF, "separate alpha rule"); }
   { Stage s(gray); rule(13, 14, 0); call("GX2SetBlendConstantColor", {}, {.5, .25, 1, 1}); s.left({1, 1, 1, 1});
     s.expect(0xB2D6FFFF, 0x64C800FF, "blend with a fixed color"); }   // 177.5, 213.75, 255
+  {
+    Stage s;
+    rule(13, 0, 0);
+    const Color white{1, 1, 1, 1};
+    call("GX2SetScissor", {0, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {1, 0, 0, 1});
+    s.full(white);
+    s.full(white);
+    call("GX2SetScissor", {4, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {0, 1, 0, 1});
+    s.full(white);
+    s.expect(R, G, "scissor and constant changes after repeated draws");
+    // Reading the result submits the previous commands. The following
+    // draw must set the same scissor and constants on a fresh buffer.
+    s.full({1, .5f, 1, 1});
+    s.expect(R, 0x008000FFu, "dynamic state on a fresh command buffer");
+    call("GX2SetScissor", {0, 0, 4, 8});
+    call("GX2SetBlendConstantColor", {}, {0, 0, 1, 1});
+    s.full(white);
+    s.expect(0x0000FFFFu, 0x008000FFu, "dynamic state after submission and rebinding");
+  }
   { Stage s(gray); rule(13, 14, 0); s.full(RED); s.refused("blend color never set"); }
   { Stage s(gray); rule(15, 0, 0); s.full(RED); s.refused("unsupported blend equation"); }
   { Stage s(gray); rule(4, 5, 3); s.full(RED); s.refused("minimum or maximum blend with factors"); }
@@ -1583,6 +1604,21 @@ void mem1_tracking() {
   const auto before = guest.looked;
   guest.touched(at, 1);
   check(guest.of(page) == zero && guest.looked == before + 4096, "CPU invalidation still forces a complete read");
+  // Change a different part through an already writable pointer on each
+  // frame. Only the page that changed should need a second, full read.
+  bytes = ppc::span(at, 8192, true);
+  uint64_t sums[2] = {guest.of(page), guest.of(page + 1)};
+  for (unsigned frame = 2; frame <= 17; ++frame) {
+    const auto prior = guest.looked;
+    guest.next_frame();
+    const unsigned changed = frame & 1;
+    bytes[4096 * changed + 256 * (frame & 15)] = uint8_t(frame);
+    const auto now = guest.of(page + changed);
+    check(now != sums[changed] && guest.of(page + (1 - changed)) == sums[1 - changed] &&
+          guest.looked == prior + 2 * 256 + 4096, "rolling check isolates a changed page");
+    sums[changed] = now;
+  }
+  std::memset(ppc::span(at, 8192, true), 0, 8192);
   state::forget();
 }
 
@@ -1594,6 +1630,18 @@ void chip_memory() {
   uint8_t data[64];
   for (int i = 0; i < 64; ++i) data[i] = uint8_t(100 + i);
   for (uint32_t i = 0; i < 128; i += 4) wr32(at - 16 + i, 0x01010101);
+  check(memory.read(at, 64, copy) == ppc::span(at, 64, false), "guest-only span across pages");
+  memory.fetch = [](void*, uint32_t offset, uint32_t n, uint8_t* out) {
+    if (offset != 128 || n != 32) return false;
+    std::memset(out, 42, n);
+    return true;
+  };
+  check(memory.hold(at + 16, 32, 128) && byte(0) == 1 && memory.settled() == 0,
+        "unrelated guest read leaves stream on card");
+  const auto* mixed = memory.read(at, 64, copy);
+  check(mixed && mixed[15] == 1 && mixed[16] == 42 && mixed[47] == 42 && mixed[48] == 1 &&
+        memory.settled() == 1, "stream creates the first page during a mixed read");
+  memory.fetch = nullptr;
   for (uint32_t offset = 0; offset < 32; ++offset) {
     memory.clear();
     bool ok = memory.write(at + offset, data, 64);
@@ -1676,6 +1724,21 @@ void shared_memory() {
   const auto left = memory.stamp(at + 0x7000, 4096), right = memory.stamp(at + 0x9000, 4096);
   check(memory.own(at + 0x7100, 0x2000) && memory.stamp(at + 0x7000, 4096) != left &&
         memory.stamp(at + 0x9000, 4096) != right, "repeat upload changes both edge versions");
+  // A whole-page replacement can discard an older stream and old card
+  // contents even after a guest edit. Neither requires a readback.
+  check(memory.own(at + 0xA000, 0x4000) && memory.hold(at + 0xB100, 256, 128),
+        "seed a stream inside resident pages");
+  fetched = 0;
+  const auto previous = memory.stamp(at + 0xC000, 4096);
+  check(memory.own(at + 0xA000, 0x4000) && !memory.holds(at + 0xB100, 256) &&
+        memory.stamp(at + 0xC000, 4096) != previous && !fetched, "fully covered stream is discarded");
+  wr32(at + 0xA000, 0x11111111);
+  wr32(at + 0xDFFC, 0x22222222);
+  memory.guest.touched(at + 0xA000, 0x4000);
+  check(memory.own(at + 0xA000, 0x4000) && !fetched && complete(0xA000, 0x4000) && sent.empty() &&
+        byte(0xA000) == 60 && byte(0xDFFC) == 60, "full pages supersede guest changes at both ends");
+  check(memory.own(at + 0xA100, 0x100) && memory.owns(at + 0xA200, 0x100),
+        "single partial page retains the next piece");
   memory.fetch_copy = [](void*, uint32_t, uint32_t, uint8_t*) { return false; };
   check(memory.own(at + 0x6000, 0x100) && byte(0x6000) == -1, "nothing is made up when the card does not answer");
   for (uint32_t i = 0; i < 0x10000; i += 4) wr32(at + i, 0);
@@ -2637,6 +2700,16 @@ void memory_as_textures() {
   };
   for (uint32_t mode : {1u, 2u, 4u}) {
     const auto name = ", tile mode " + std::to_string(mode);
+    { Stage s;
+      // Reinterpret packed 10:10:10:2 words as four bytes. Rewriting
+      // the same address must refresh the texture, including its alpha.
+      for (const auto& [color, expected] : {std::pair{RED, 0xFF0300C0u}, std::pair{GREEN, 0x00FC0FC0u}}) {
+        draw_at(s, {0x19060000, SIDE, SIDE, 0x19, mode, 0}, color);
+        sampling(0x19060000, 0x1A, mode);
+        textured_full(s);
+        s.expect(expected, expected, "packed words as RGBA8 after rewrite" + name);
+      }
+    }
     { Stage s; const float red = 0xF800 / 65535.f;                   // every pixel of 64 bits is a block of BC1: both ends red, all pixels at the first
       draw_at(s, {0x19060000, SIDE, SIDE, 0x1F, mode, 0}, {red, red, 0, 0});
       sampling(0x19060000, 0x31, mode); textured_full(s); s.expect(R, R, "a drawn picture as compressed blocks" + name); }
@@ -2693,11 +2766,49 @@ void memory_as_textures() {
       call("GX2DrawEx", {6, 4, 0, 1});
       s.expect(0x400000FF, R, "a depth buffer with its tiles turned around, height " + std::to_string(height), SECOND); } }
   // More depth buffers than fit: the first goes to memory, stencil and all, and comes back
+  auto evict_depth = [](uint32_t format) {
+    for (uint32_t i = 0; i < 10; ++i) { surface_at(DEPTH, format, 4, 0x19060000 + i * 0x4000, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 1, 3}, {.125}); }
+    surface_at(DEPTH, format, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+  };
+  {
+    Stage s;
+    depth_buffer(0x11);
+    auto column = [](uint32_t x) {
+      call("GX2SetScissor", {x, 0, 1, SIDE});
+      call("GX2SetStencilMask", {255, 255, x + 1, 255, 255, x + 1});
+    };
+    call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0});
+    for (uint32_t x = 0; x < SIDE; ++x) {
+      column(x);
+      s.full(RED, (x + 1) / 16.f);
+    }
+    evict_depth(0x11);
+    // A swapped byte or a depth word from another lane leaves a red column.
+    call("GX2SetDepthStencilControl", {1, 0, 2, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0});
+    for (uint32_t x = 0; x < SIDE; ++x) {
+      column(x);
+      s.full(GREEN, (x + 1) / 16.f);
+    }
+    s.expect(G, G, "D24S8 preserves every packed stencil byte and its depth");
+  }
+  {
+    Stage s;
+    depth_buffer(0x11, 5, 3, .5);
+    evict_depth(0x11);
+    // A read-only ALWAYS draw can leave depth parked. The next draw
+    // still needs both the original depth and the original stencil.
+    call("GX2SetDepthOnlyControl", {1, 0, 7});
+    s.full(RED, .75f);
+    call("GX2SetStencilMask", {255, 255, 5, 255, 255, 5});
+    call("GX2SetDepthStencilControl", {1, 0, 1, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0});
+    s.full(BLUE, .625f);
+    s.left(GREEN, .25f);
+    s.expect(G, R, "read-only ALWAYS preserves evicted depth and stencil for later testing");
+  }
   for (const uint32_t format : {0x11u, 0x81Cu}) {
     Stage s; depth_buffer(format, 5); call("GX2SetStencilMask", {0xFF, 0xFF, 9, 0xFF, 0xFF, 9});
     call("GX2SetDepthStencilControl", {1, 1, 7, 1, 0, 7, 2, 0, 0, 7, 0, 0, 0}); s.left(RED, .25f);
-    for (uint32_t i = 0; i < 10; ++i) { surface_at(DEPTH, format, 4, 0x19060000 + i * 0x4000, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2ClearDepthStencilEx", {DEPTH, 1, 3}, {.125}); }
-    surface_at(DEPTH, format, 4, ZIMAGE, 4); call("GX2InitDepthBufferRegs", {DEPTH}); call("GX2SetDepthBuffer", {DEPTH});
+    evict_depth(format);
     call("GX2SetDepthStencilControl", {1, 0, 1, 1, 0, 2, 0, 0, 0, 7, 0, 0, 0}); s.full(GREEN, .2f);
     s.expect(G, K, "a stencil that was put aside, format " + std::to_string(format));
     call("GX2SetStencilMask", {0xFF, 0xFF, 5, 0xFF, 0xFF, 5}); s.full(BLUE, .5f);

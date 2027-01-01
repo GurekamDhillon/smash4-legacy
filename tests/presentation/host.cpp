@@ -111,6 +111,50 @@ void restart() {
     CHECK(swapped.menus.fighters().view(1).preview.id != "c02");
 }
 
+void single_tag_claim() {
+    for (int owner : {0, 1}) {
+        Folder f;
+        std::array<std::string, PORTS> names{};
+        names[owner] = "Solo";
+        const auto enter = [](Run& run) {
+            for (uint32_t key : {PAD_A, PAD_DOWN, PAD_DOWN, PAD_A}) run.tap(key, 0);
+            CHECK(run.menus.place() == Place::Options);
+        };
+        {
+            Run save(f, names);
+            enter(save);
+            for (uint32_t key : {PAD_RIGHT, PAD_R, PAD_RIGHT, PAD_DOWN, PAD_RIGHT, PAD_B})
+                save.tap(owner ? 0 : key, owner ? key : 0);
+            CHECK(save.menus.place() == Place::Main && !save.menus.options().save_failed());
+        }
+        Run run(f, names);
+        enter(run);
+        const auto verify = [&](int holder) {
+            for (int seat : {0, 1}) {
+                const bool named = seat == holder;
+                CHECK(run.menus.fighters().tags()[seat] == (named ? "Solo" : ""));
+                for (const char* id : {"a", "manual_landing", "buffer"})
+                    CHECK(run.menus.options().value(seat, id) == int(named));
+                auto pad = run.held.player[seat];
+                pad.buttons = PAD_A;
+                CHECK(run.menus.options().remap(seat, pad).buttons == (named ? PAD_B : PAD_A));
+            }
+        };
+        const auto change = [&](int seat) { run.tap(seat ? 0 : PAD_PLUS, seat ? PAD_PLUS : 0); };
+        verify(owner);
+        change(owner);
+        verify(-1);
+        run.tap(PAD_PLUS, PAD_PLUS);
+        verify(-1);
+        for (int seat : {1 - owner, owner}) {
+            change(seat);
+            verify(seat);
+            change(seat);
+            verify(-1);
+        }
+    }
+}
+
 void mirror_tag_swap() {
     Folder f;
     {
@@ -394,6 +438,7 @@ int main(int argc, char** argv) {
     }
     if (argc != 1) return 2;
     return run_cases("host", {{"settings and tags after a restart", restart}, {"Vanilla makes nothing", vanilla},
+        {"one saved tag claimed by either pad", single_tag_claim},
         {"mirror tag swap through restart, reconnect and rematch", mirror_tag_swap},
         {"damaged and missing files", damaged_and_missing}, {"names to show", names_to_show}, {"storage that fails", storage_that_fails},
         {"save again", save_again}, {"discard after partial save", discard_page},

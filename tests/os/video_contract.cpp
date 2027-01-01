@@ -160,9 +160,16 @@ int main(int argc, char** argv) {
     sample(b, y, 1);
     const auto second = state::hash_memory();
     check(first != second && state::load(100) && state::hash_memory() == first, "rollback");
+    // A flush between dependent packets must preserve the restored IDR.
+    check(!invoke("H264DECEnd", {work}) && !invoke("H264DECBegin", {work}), "resume stream");
     sample(b, y, 1);
     check(state::hash_memory() == second, "replayed output differs");
     check(invoke("H264DECEnd", {work}) == 0 && invoke("H264DECClose", {work}) == 0, "close");
     check(invoke("H264DECExecute", {work, pixels}) == bad, "execute after close");
+    check(!invoke("H264DECOpen", {work}) && !invoke("H264DECBegin", {work}), "reopen stream");
+    upload(b);
+    check(!invoke("H264DECSetBitstream", {work, input, uint32_t(b.size())}), "set dependent packet");
+    check(invoke("H264DECExecute", {work, pixels}) == stream_error && os::rd32(vars + 0x28) == 2,
+          "new stream inherited a reference or issued a callback");
     std::printf("PASS %d checks. Split inflate, synthetic IDR and P, independent NV12, rollback and guest callbacks\n", checks);
 }

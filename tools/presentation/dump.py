@@ -90,6 +90,9 @@ class Dump:
         self.base, self.patch = content(game, ""), content(update, "patch")
         self.layers = [content(overlay, "patch"), self.patch] if overlay else [self.patch]
         self.region = f"({region})" if region else ""
+        self._load_indexes()
+
+    def _load_indexes(self):
         try:
             table = (self.base / "ls").read_bytes()
             self.files = index(self.patched("resource" + self.region).read_bytes())
@@ -141,11 +144,15 @@ class Dump:
         archive, start, end = self.package(path)
         start = 0 if start is None else start + offset
         need(start + stored <= end, path, "outside its package")
+        data = self._read_range(archive, start, stored)
+        need(len(data) == stored, path, "cut short")
+        return data if stored == full else inflate(data, full, path)
+
+    @staticmethod
+    def _read_range(archive, start, size):
         try:
             with archive.open("rb") as stream:
                 stream.seek(start)
-                data = stream.read(stored)
+                return stream.read(size)
         except OSError:
             raise Invalid(f"{archive.name}: cannot be read") from None
-        need(len(data) == stored, path, "cut short")
-        return data if stored == full else inflate(data, full, path)

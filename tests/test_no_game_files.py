@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BAD_ENDINGS = (".wua", ".wud", ".wux", ".rpx", ".rpl", ".iso", ".rvz", ".gcm", ".nut", ".nud", ".vbn", ".nus3bank", ".dat")
+BAD_ENDINGS = (".wua", ".wud", ".wux", ".rpx", ".rpl", ".iso", ".rvz", ".gcm", ".nut", ".nud", ".vbn", ".nus3bank", ".dat", ".profraw", ".profdata")
 BUILD_ENDINGS = (".exe", ".dll", ".pdb", ".obj", ".o")
 MAGIC = {b"\x7fELF": "ELF/RPX", b"GALE01": "Melee disc", b"RVZ\x01": "RVZ disc", b"NTWU": "Wii U texture", b"NTP3": "Wii U texture",
          b"S4IM": "game memory image (recomp.py)", b"S4OUTF1\n": "loose outfit pack", b"S4OUTF2\n": "compiled outfit pack"}

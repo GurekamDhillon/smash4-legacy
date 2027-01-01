@@ -577,6 +577,8 @@ def in_order(*lists):
 
 def pipeline_environment(args, private):
     env = dict(os.environ)
+    if getattr(args, "heap_index", None) is not None:
+        env["S4_HEAP_INDEX"] = "1" if args.heap_index else "0"
     if getattr(args, "fixed_coverage", False):
         env["S4_FIXED_COVERAGE"] = "1"
     if getattr(args, "third_scene", False):
@@ -629,6 +631,9 @@ def arguments(argv=None):
     scale = parser.add_mutually_exclusive_group()
     scale.add_argument("--third-scene", action="store_true", help="experimental Vulkan 640x360 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     scale.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
+    parser.add_argument("--heap-index", action=argparse.BooleanOptionalAction, default=None,
+                        help="compare the experimental expanded heap index with --no-heap-index. "
+                             "Assumes the game uses OS calls for free list changes")
     parser.add_argument("--fixed-coverage", action="store_true",
                         help="diagnostic only: use a single-sample alpha threshold of 0.5 on CPU and Vulkan")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: keep signed RGB10A2 at higher precision between blends, which can change colors")
@@ -769,6 +774,10 @@ def main():
             drawn.update(f - n for f in samples for n in range(3) if f >= n)
         print(f"Drawing every frame of {', '.join(f'{a}-{b}' for a, b in args.windows)}, after a warm-up of {args.warm_up} frames each that is neither judged nor timed: {len(drawn)} frames in all.")
     environment = pipeline_environment(args, private)
+    if environment.get("S4_HEAP_INDEX") == "1":
+        print("Experimental expanded heap index enabled. Check restore hashes against an unindexed run.")
+    elif args.heap_index is False:
+        print("Expanded heap index disabled for this control run.")
     if environment.get("S4_FIXED_COVERAGE") == "1":
         print("Diagnostic single-sample coverage. Do not use for console parity approval.")
     if environment.get("S4_THIRD_SCENE") == "1" and environment.get("S4_WIDE_BLEND") == "1":

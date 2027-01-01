@@ -148,9 +148,20 @@ void collect() {
   expect(DrawIssue::UniformBlock);
   call("GX2SetVertexUniformBlock", {2, 32, UNIFORM});
   expect(DrawIssue::PixelShader);
-  set(PS + 0xA4, {16, 0, 1});
+  set(PS + 0xA4, {0, 0, 1});
   set(PS + 0xD0, {1, TABLE + 16});
   set(TABLE + 16, {0, 1, 3});
+  set(PS + 0xD8, {0, 8, 0x20000002, PROGRAM + 160});
+  expect(DrawIssue::PixelShader);  // 4 GiB + 16 must not wrap into a small shader
+  set(PS + 0xD8, {0, 4, 4, PROGRAM + 160});
+  expect(DrawIssue::Texture);
+  check(bridge.last()->draw.shaders[1].program.bytes == 16, "program size from GX2R elements");
+  set(PS + 0xA4, {16, 0, 1});
+  set(PS + 0xD8, {0, 4, 2, PROGRAM + 160});
+  expect(DrawIssue::PixelShader);
+  set(PS + 0xD8, {0, 4, 8, PROGRAM + 160});
+  expect(DrawIssue::Texture);
+  check(bridge.last()->draw.shaders[1].program.bytes == 16, "explicit program within a larger GX2R buffer");
   set(PS + 0xD8, {0, 4, 4, PROGRAM + 160});
   expect(DrawIssue::Texture);
   check(bridge.last()->draw.stage == 1 && bridge.last()->draw.slot == 3, "texture resource location");
@@ -394,7 +405,10 @@ void raster() {
   const uint32_t before = os::rd32(0x19000004);
   check(invalidated.submit(clear, 6) && invalidated.submit(invalidate, 4), "a flush without a CPU write changes nothing");
   os::wr32(0x19000004, before + 1);
-  check(!invalidated.submit(invalidate, 4), "overlapping CPU write invalidates render state");
+  // Small surfaces merge CPU cache lines on flush. The output suite
+  // checks the merged pixels. Here check that rendering can resume.
+  check(invalidated.submit(invalidate, 4) && invalidated.submit(clear, 6),
+        "overlapping CPU write permits a new clear after the merge");
   os::wr32(0x19000004, before);
   for (unsigned y = 0; y < 8; ++y) for (unsigned x = 0; x < 8; ++x) {
     constexpr unsigned tones[] = {32, 96, 159, 223};
