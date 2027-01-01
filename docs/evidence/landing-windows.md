@@ -22,6 +22,14 @@ launch. Capture the program's stdout into private files STOCK and AUTO
 without changing its ASCII encoding. Keep the report and both traces
 local.
 
+Use the recording below for the neutral control only. A stock launch of
+all five attacks on this route stopped with two missed contacts. For
+both up and down aerials P1 entered the ladder animation at tick 40 and
+kept it through tick 53. P2 still landed. The other eight windows and
+56 corrected steps recorded by the runner cannot qualify the failed set.
+The reader now reports the first interrupted aerial, seat and tick even
+when the fighter never returns to the original floor.
+
 ```text
 landing_window_match IMAGE PADS GAME stock 38B97129C0872D9C 11 23 5 4 n:25:17
 landing_window_match IMAGE PADS GAME auto 38B97129C0872D9C 11 23 5 4 n:25:17

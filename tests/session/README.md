@@ -138,6 +138,24 @@ mode on both ends. Omit `--full-ticks`, `--gesture-probe`, `--stress` and
 `--delay-ms` (even zero). The CPU and output fixtures still require
 loopback. A recording does not measure physical controller latency.
 
+For a direct run, collect one private stdout JSON file from each slot
+after both processes finish successfully. Use the combined original
+two-seat script and a separate uninterrupted trace on the exact revision.
+
+```text
+python -B tests/session/title_reference.py P1.json TRACE SCRIPT --direct-peer P2.json --revision COMMIT --frames 3600 --fight FIRST_FIGHT_FRAME
+```
+
+Use the full 40-character commit ID recorded by the build. Both raw
+reports must identify direct transport and that revision, agree on the
+session transcript and confirmed output, and include chronological
+depth-seven windows. Keep older unlabelled reports as separate evidence.
+The reader compares controls, state and output with the straight trace.
+Zero injected delay describes the test configuration. It says nothing
+about measured network latency. Verify the two machines, build provenance
+and actual devices separately. Keep all captures and invitations private.
+This scripted comparison cannot approve playable matches or crossplay.
+
 The process returns a headless receipt only after peer agreement. It hashes
 confirmed guest draw output and checks muted PCM, without presenting pictures.
 `depth7_call_ns` includes transport, restore, replay, confirmation and any

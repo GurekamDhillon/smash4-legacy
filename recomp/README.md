@@ -48,3 +48,36 @@ original accesses, including their fault order. The generator records
 `batch_reverse` in `report.json`. Test with clang++ on PATH using
 `python -B tests/oracle/test_reverse_words.py -v`. Keep it off in release
 builds pending matched full-game results.
+
+Use `--adjacent-psq-stores` or `--adjacent-psq-loads` in a separate private
+comparison build. The flags work independently and together. Each pair
+contains two consecutive non-updating `psq_st` or two `psq_l` instructions
+with W and I both zero. They must share a base register, differ by eight
+bytes in either direction and have no branch or alternate entry into the
+second instruction. The guest GQR load and store types are checked
+independently at execution time. Only complete unquantized 16-byte spans
+in main RAM use the combined path. All other cases retain scalar execution
+order, including partial writes and complete register pairs before faults.
+
+Each enabled option adds its flag and the number of nonoverlapping sites
+(`adjacent_psq_store_sites` or `adjacent_psq_load_sites`) to `report.json`.
+A separate diagnostic build can define `S4_COUNT_ADJACENT_PSQ` consistently
+across generated units to read the `fast` and `fallback` fields of
+`ppc::adjacent_psq_counts` (stores) and `ppc::adjacent_psq_load_counts`
+on the simulation thread.
+These counters count attempts, including fallbacks that fault. Leave them
+off when timing. Run `python -B tests/oracle/test_adjacent_psq.py -v` with
+clang++ on PATH for the synthetic generator and native differential tests.
+Keep this experiment disabled in release builds pending matched full-game
+replay, seven-step correction and timing comparisons.
+
+For hit counts only, use a private diagnostic copy of the
+[`correction_cost` driver](../tests/rollback/correction_cost.cpp). In
+`window`, sample the counters immediately before and after
+`checked_step(pads[n])` for `trial && n < depth` on the simulation thread.
+Keep deltas in a fixed seven-element array. Exclude predictions, warmups,
+captures, hashes and the eighth check. After every corrected point agrees
+with its reference, write the seven rows to a separate private file with
+start, seat, trial, step and changed-prediction flag. Leave the standard
+driver output unchanged. Discard timings from this instrumented build and
+compare speed only on separate uninstrumented runs.

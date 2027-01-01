@@ -129,21 +129,28 @@ def read(raw, mode, audit):
             floor = body(start, s)[10]
             hit = hits[s]
             base = [body(row, s) for row in trace]
+            context = f"{mode} {side} P{s+1}"
             for k in range(up[s]+1):
                 jump(base[k], k, up[s], floor)
             land = next((k for k in range(up[s]+1, LENGTH) if scalar(base[k][10]) <= scalar(floor)), None)
+            # A ladder can intercept the attack before the fighter ever
+            # gets back to the floor. Report the earliest unexpected state.
+            end = LENGTH if land is None else land
+            for k in range(up[s], min(hit, end)):
+                require(base[k][3] == 11, f"{context} interrupted jump at tick {k}")
+            if j:
+                attack, landing, lag = reference(audit, kinds[s], side)
+                for k in range(hit, end):
+                    state, motion = base[k][3:5]
+                    require((state, motion) == (52, attack),
+                            f"{context} wrong aerial at tick {k}, status {state}, motion {motion}")
             require(land is not None and base[land][10] == floor and dy(base[land]) == 0 and
-                    base[land][5] == 0 and all(base[k][3] == 11 for k in range(up[s], min(hit, land))),
-                    "invalid floor contact")
+                    base[land][5] == 0, f"{context} invalid floor contact")
             if not j:
                 require(base[land][3] in (22, 23) and next(lines, "") == f"plain {s} {land}", "plain landing")
                 observed[side, s] = (base[:land + 1], land, 0)
                 continue
-            attack, landing, lag = reference(audit, kinds[s], side)
-            context = f"{mode} {side} P{s+1}"
             require(hit < land, f"{context} strike tick {hit} at or after contact {land}")
-            for k in range(hit, land):
-                require(base[k][3:5] == (52, attack), f"{context} wrong aerial at tick {k}")
             rate = scalar(base[land][8])
             require(base[land][3:5] == (24, landing) and rate > 0,
                     f"{context} wrong landing motion at tick {land}")

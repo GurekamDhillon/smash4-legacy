@@ -24,6 +24,7 @@
 #include <fstream>
 #include <numeric>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #ifdef _WIN32
 #include "../host/xinput_provider.h"
@@ -272,7 +273,7 @@ int Simulation::check_input(const SessionDescriptor& agreed) const {
 
 int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& test_link,
 #ifdef S4_DIRECT_TITLE
-                    const InputDelay& delay,
+                    const InputDelay& delay, bool loopback,
 #endif
                     int slot,
                     GameplayProfile profile) const {
@@ -290,7 +291,19 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #endif
           << (profile == GameplayProfile::Legacy ? "legacy" : "vanilla")
           << "\",\"slot\":" << slot << ",\"playable\":false,\"input\":\""
-          << (xinput_port >= 0 ? "xinput" : synthetic_pads ? "synthetic" : "script") << "\",\"games\":[";
+          << (xinput_port >= 0 ? "xinput" : synthetic_pads ? "synthetic" : "script") << "\"";
+#ifdef S4_DIRECT_TITLE
+    // Describe the selected transport, never an address or device identity.
+    // Preserve existing loopback receipts. A direct route alone does not
+    // prove that the two participants used separate physical machines.
+    if (!loopback) {
+        const std::string_view revision{S4_REVISION};
+        reply << ",\"transport\":\"direct\"";
+        if (revision.size() == 40 && revision.find_first_not_of("0123456789abcdef") == revision.npos)
+            reply << ",\"source_revision\":\"" << revision << "\"";
+    }
+#endif
+    reply << ",\"games\":[";
     for (int game = 1; game <= games; ++game) {
         if (const int error = check_input(session.descriptor())) return error;
         if (session.state() != SessionState::Ready || session.descriptor().profile != profile)

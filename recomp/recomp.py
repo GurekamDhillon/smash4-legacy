@@ -36,13 +36,12 @@ def _start_worker(rpx_path, folder):
 
 def _write_file(job):
     # Private comparison scripts also pass the original four-field jobs.
-    if len(job) == 4:
-        job = (*job, False)
-    if len(job) == 5:
-        job = (*job, False)
-    number, first, last, widened_single, multi_transfer, batch_reverse = job
+    if 4 <= len(job) < 8:
+        job = (*job, *([False] * (8-len(job))))
+    number, first, last, widened_single, multi_transfer, batch_reverse, adjacent_psq_stores, adjacent_psq_loads = job
     e = Emitter(program, widened_single=widened_single, multi_transfer=multi_transfer,
-                batch_reverse=batch_reverse)
+                batch_reverse=batch_reverse, adjacent_psq_stores=adjacent_psq_stores,
+                adjacent_psq_loads=adjacent_psq_loads)
     body, bad, own = [], [], set()
     for i in range(first, last):
         text, b = e.function(i)
@@ -55,8 +54,11 @@ def _write_file(job):
     helper = WIDE_MAC if e.uses_wide_mac else ""
     if e.uses_reverse:
         helper += '#include "reverse_words.h"\n'
+    if any(e.adjacent_sites.values()):
+        helper += '#include "adjacent_psq.h"\n'
     changed = write_if_changed(out_dir / name, HEAD + helper + decls + "\n" + "\n".join(body))
-    return name, changed, bad, e.float_records, e.used_imports
+    result = name, changed, bad, e.float_records, e.used_imports
+    return (*result, e.adjacent_sites) if e.adjacent_ops else result
 
 
 def main():
@@ -72,6 +74,10 @@ def main():
                     help="experimental: batch main RAM bounds and page marks for lmw and stmw")
     ap.add_argument("--batch-reverse", action="store_true",
                     help="experimental: batch in-place locked-cache word reversals between scheduler polls")
+    ap.add_argument("--adjacent-psq-stores", action="store_true",
+                    help="experimental: combine adjacent unquantized paired stores in main RAM")
+    ap.add_argument("--adjacent-psq-loads", action="store_true",
+                    help="experimental: combine adjacent unquantized paired loads in main RAM")
     args = ap.parse_args()
     t0 = time.time()
     folder = pathlib.Path(args.out)
@@ -93,7 +99,8 @@ def main():
     for i in range(count):
         size += (p.end[i] - p.start[i]) // 4
         if size >= args.words_per_file or i == count - 1:
-            jobs.append((len(jobs), first, i + 1, args.widened_single, args.multi_transfer, args.batch_reverse))
+            jobs.append((len(jobs), first, i + 1, args.widened_single, args.multi_transfer,
+                         args.batch_reverse, args.adjacent_psq_stores, args.adjacent_psq_loads))
             first, size = i + 1, 0
     # Every worker holds its own copy of the game, so the default stays small.
     n = min(args.jobs or min(4, os.cpu_count() or 1), len(jobs))
@@ -172,6 +179,10 @@ void register_functions();
         "imports": collections.Counter(i.module for i in rpx.imports),
         "imports_called_directly": len(set().union(*(r[4] for r in results))) if results else 0,
         "files": len(names), "files_changed": sum(r[1] for r in results), "seconds": round(time.time() - t0, 1)}
+    if args.adjacent_psq_stores:
+        report.update(adjacent_psq_stores=True, adjacent_psq_store_sites=sum(r[5]["psq_st"] for r in results))
+    if args.adjacent_psq_loads:
+        report.update(adjacent_psq_loads=True, adjacent_psq_load_sites=sum(r[5]["psq_l"] for r in results))
     (folder / "report.json").write_text(json.dumps(report, indent=1))
     for k, v in report.items():
         if isinstance(v, list):

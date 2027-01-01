@@ -308,7 +308,7 @@ int run(Options& opts) {
 #ifdef S4_DIRECT_SESSION
     const int result = opts.simulation.run(session, link, test_link,
 #ifdef S4_DIRECT_TITLE
-                                           delay,
+                                           delay, opts.loopback,
 #endif
                                            opts.slot, opts.profile);
     if (session.state() == SessionState::Ready) finish_setup(session);

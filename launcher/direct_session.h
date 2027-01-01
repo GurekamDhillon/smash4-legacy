@@ -24,7 +24,7 @@ struct Simulation {
     int check_input(const mu_net::SessionDescriptor&) const;
     int run(mu_net::RollbackSession&, mu_net::PeerConnector&, mu_net::FaultLink&,
 #ifdef S4_DIRECT_TITLE
-            const mu_net::InputDelay&,
+            const mu_net::InputDelay&, bool loopback,
 #endif
             int slot,
             mu_net::GameplayProfile) const;

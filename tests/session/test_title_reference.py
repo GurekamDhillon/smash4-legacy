@@ -56,6 +56,70 @@ class TitleReference(unittest.TestCase):
         self.assertFalse(result["gameplay_accepted"])
         self.assertNotIn("depth7_replay_ranges_ns", result)
 
+    def direct_pair(self):
+        self.windows(0, [(22, 11_999_999)])
+        self.windows(1, [(33, 12_000_000)])
+        peers = self.data["peers"]
+        for peer in peers:
+            peer.update(transport="direct", source_revision=self.revision)
+        return peers
+
+    def direct(self, peers):
+        return ref.review_direct(peers, self.trace, self.recording, self.revision, 60, 5)
+
+    def test_direct_timings_are_diagnostic_only(self):
+        pair = self.direct_pair()
+        for mode in ("normal", "overlap", "full"):
+            peers = deepcopy(pair)
+            for peer in peers:
+                game, = peer["games"]
+                if mode == "overlap":
+                    game.update(overlap_input=True, early_polls=59, revisions=59)
+                if mode == "full":
+                    game.update(early_inputs=False, early_polls=0, samples=0)
+            result = self.direct(peers)
+            self.assertTrue(result["scope"] == "headless direct")
+            self.assertFalse(result["gameplay_accepted"])
+            self.assertFalse(result["independent_machines_verified"])
+            self.assertNotIn("delay_ms", result)
+            self.assertEqual(result["injected_delay_ms"], 0)
+            self.assertEqual(result["early_inputs"], mode != "full")
+            self.assertEqual(result["depth7_replay_ranges_ns"]["from_fight"]["misses_12ms"], 1)
+        with self.assertRaisesRegex(RuntimeError, "transport"):
+            self.review()
+
+    def test_direct_requires_matching_raw_peers(self):
+        with self.assertRaisesRegex(RuntimeError, "transport"):
+            self.direct(self.data["peers"])
+        peers = self.direct_pair()
+        for invalid in (peers[:1], peers[::-1], [peers[0]]*2):
+            with self.assertRaises(RuntimeError):
+                self.direct(invalid)
+        for field, value in (("source_revision", "b"*40), ("transport", "loopback"),
+                             ("slot", True), ("input", "xinput"), ("playable", True)):
+            broken = deepcopy(peers)
+            broken[1][field] = value
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                self.direct(broken)
+        for field, value in (("transcript", "0"*64), ("transcript", "f"*64),
+                             ("depth7_windows", None), ("delay_ms", 40), ("dropped", 1),
+                             ("confirmed", 59), ("controls_digest", "c"*64),
+                             ("state_digest", "d"*64), ("output_digest", "e"*64)):
+            broken = deepcopy(peers)
+            broken[1]["games"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                self.direct(broken)
+        for peer in peers:
+            peer["games"][0]["state_digest"] = "f"*64
+        with self.assertRaisesRegex(RuntimeError, "reference mismatch"):
+            self.direct(peers)
+
+    def test_reject_duplicate_receipt_fields(self):
+        path = self.trace.with_suffix(".json")
+        path.write_text('{"games":[{"confirmed":0,"confirmed":60}]}')
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            ref.load_receipt(path)
+
     def windows(self, slot, observations):
         game = self.data["peers"][slot]["games"][0]
         rows = [[head, int(head < 60), ns + 2_000_000, ns - 7, *([1]*7)]
