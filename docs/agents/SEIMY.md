@@ -1,6 +1,48 @@
 # Seimy | Rendering, presentation and modes
 
-## Current coverage • 31 December 2026
+## Seimy’s next runs • 1 January 2027 UTC
+
+At shared main `605c87e` the [live tracker](https://smash4-legacy.pages.dev/#tests)
+showed **33.0/36 for Seimy**, **9.9/13 for Peace** and **11.7/15 for T26**.
+Seimy leads all 31 remaining checks across those three groups. The points
+stay with each original group. Activity can change the estimate between runs.
+Use `python tools/agent_sync.py --role seimy --format json` for current IDs.
+
+### Your 12 checks for 36
+
+1. **Default match and rematch** — `vulkan-output`, `sixty-fps`, `high-refresh`.
+   Keep the fixed-coverage run as the control. Start with the first
+   differing attachment on either screen near frames 13349, 13351 and
+   13430. Keep draft #78 separate. Include results and rematch, p95,
+   missed deadlines and distinct presentations at 120 Hz and above.
+   Keep gameplay at 60 Hz. Verify `cemu-parity` on matching frames and
+   `refresh-latency` with physical input and high refresh off and on.
+2. **Media** — `video-playback` and `dlc-load`. Play and skip the opening
+   on separate starts, return and restart. Finish a match with installed
+   add-ons and verify missing items stay unavailable.
+3. **Screens** — `main-menu`, `fighter-select`, `stage-select`. Capture
+   matched original and revised screens in Cemu. Check two cursors,
+   outfits, previews and back navigation. Keep the comparisons private.
+4. **Two decisions** — `decision-lock` and `menu-approval`. Record the
+   candidate against the fixed rules and obtain Hero’s separate review
+   of each screen. Keep these open awaiting actual decisions.
+
+### Finish the 19 transfers alongside those runs
+
+| Original group | What to cover on the same revision |
+|---|---|
+| Peace · 4 menu checks | `menu-style`, `menu-navigation`, `code-menu`, `te-access`. Navigate both seats by controller through results and back. Disconnect and reconnect P2. Save independent tags, mappings, buffer and landing settings. Restart, discard new edits and restart again. Test reset, rumble and in-match settings. |
+| Peace · 4 content checks | `portrait-art`, `costume-selection`, `te-outfits`, `content-audit`. Check artwork history and every outfit against select, model, HUD and results. Include mirror picks, tags, team colors, glow, missing items and duplicates. |
+| T26 · 5 stage checks | `legal-stages`, `te-stages`, `stage-collision`, `stage-camera`, `stage-blast-zones`. Carry the selected ID and seed through load and rematch. Compare spawns, surfaces, slopes, ledges, camera bounds and knockout ticks on all sides. Include filters, alternates, random and disabled selections. |
+| T26 · 3 mode checks | `te-friendlies`, `te-training`, `te-replays`. Check rotation, skipped results and rejoin, offline-only debug controls, autosave, save previous, playback and unavailable storage. Replays already have a demonstration. Verify recovery next. |
+| T26 · 3 independent checks | `vanilla-direct`, `legacy-direct`, `platform-regression`. Seimy and Peace can run separate PCs. Use one exact build and matching settings. Complete a match and rematch in each profile. Compare confirmed corrections, profile isolation and Legacy inputs. Run the regression inventory twice per target and compare complete traces. |
+
+For each ID, report the full commit, environment, command or controller
+sequence, counts and first difference or zero differences. Link a short
+summary in the PR and keep captures, saves and recordings local. Hero’s
+side is paused. Leave shared integration and approvals for Hero.
+
+## Existing controls • 31 December 2026
 
 Start with `python tools/agent_sync.py --role seimy`. Its three queues share the tracker's verified results. Keep each change on its own branch. If a machine is busy, pick the first unblocked queue. No handoff or acknowledgement is required.
 
