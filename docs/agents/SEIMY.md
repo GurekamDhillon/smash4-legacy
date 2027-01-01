@@ -2,21 +2,14 @@
 
 ## Seimy’s next runs • 1 January 2027 UTC
 
-At shared main `e6aa017` the [live tracker](https://smash4-legacy.pages.dev/#tests)
-showed **33.0/36 for Seimy**, **9.9/13 for Peace** and **11.9/15 for T26**.
-Seimy leads all 30 remaining checks across those three groups. The points
-stay with each original group. Activity can change the estimate between runs.
-Use `python tools/agent_sync.py --role seimy --format json` for current IDs.
+Run `python tools/agent_sync.py --role seimy --format json` for current IDs. Seimy leads the remaining graphics, menu and mode checks. The original score groups stay separate.
 
 ### Parallel coding assignments
 
-Use separate branches based on the latest main. Keep each comparison on a single build.
-
-* **Graphics**. #201 added the diagnostic and #203 tightened it. Capture the guest counter before and after each frame in the same run. Separate absent guest requests from missing host submissions at 2628 and 23240–41. Keep draw history and flags identical. Profile drawing in results 11201–12378 and active rematch 14640–20500. Target steady 60 first, then 120+ distinct presentations on Seimy’s PC.
-* **Video**. #199 reported 208 successful decoder calls on the skip route. Capture an uninterrupted run with picture and sound progression, restart and restore. Hero is checking refreshed parameter sets after dependent frames. Coordinate any edits to `runtime/os/misc.cpp` before touching the decoder.
-* **Practice**. #198 added isolated session controls. Connect the offline practice screen to those controls and exercise return from pause and restore. Keep the other seat active. Verify tournament and online exclusion.
-
-[Peace’s next task](PEACE.md) covers the two-seat outfit binding and installed catalog for #211. Hero owns the replay retry and corresponding screen warnings. Hero owns controller integration, host calls and timing. Confirm branch claims before editing shared paths.
+* **Graphics**. #216 distinguished missing guest requests from host submission failures. Trace the holds at frames 2628 and 23240–41 and isolate the first color difference at 9097. Compare results 11201–12378 and rematch 14640–20500 on one build without concurrent compilation. Establish steady 60 first. Measure distinct presentations at 120 Hz and above with simulation at 60 Hz.
+* **Video**. #220 includes #199 and the dependent header repair. Check uninterrupted picture and sound, skip, restart and restore on that revision or later. Record the first failing tick on each output.
+* **Practice**. #214 and #219 connected the panel and host. Run solo P2 and both seats, including a failed restore, a changed map and a reconnect. Check tournament and online exclusion. Hero owns the host, controller and recovery paths.
+* **Outfits**. [Peace](PEACE.md) handles file identity and recovery. Review the same pair through the select screen, HUD and results once the host caller is ready.
 
 ### Your 12 checks for 36
 

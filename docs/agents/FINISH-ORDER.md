@@ -8,11 +8,11 @@ Use `python tools/agent_sync.py --role peace` for the settings assignment. The `
 
 ## Start together
 
-Peace delivered #200. Hero integrated its host caller in #202. Seimy’s practice and display diagnostics landed in #198 and #201. Use current main for new branches and carry the source revision with each result.
+Use current main for new branches. #219 connected practice to saved controls. #220 integrated #199 with the decoder repair. Carry the source revision with each result.
 
 | Lead | Work to start | What the other lead needs |
 | --- | --- | --- |
-| Peace | Resolve both outfit selections and reject mismatched components. | One immutable pair with model, select portrait, stock, result portrait, team and glow IDs for Hero. |
+| Peace | Compare installed outfit files with the roster and retry after replacement. | A single load result for both ports, the failed port on error and no partial files. |
 | Hero | Bind two seats, then prove one Legacy fighter in a real match. Compare restored owners, action, floor, contact and damage against uninterrupted frames. Include a same-kind matchup, seat reversal and a respawn. | A pinned build and input sequence, absolute seats, profile, stage and seed, first failing frame, confirmed display and audio frame IDs. |
 | Seimy | Keep fixed coverage on 91ee5f1 as the control. Isolate the first default-coverage difference around frames 13349, 13351 and 13430. Check texture format 92 separately. | First divergent draw, attachment, surface lifetime and frame IDs on both screens. Keep the same inputs. |
 | Hero | Measure restore and each of seven simulation steps. Separate output, capture and hashing. Reject missing intervals. Keep experimental heap indexing off the reference. | Confirmed and discarded output IDs for Seimy to test against. |

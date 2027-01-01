@@ -4,9 +4,9 @@
 
 The check-in shows the first outstanding ID and count in each build queue, followed by validation, approval and blocked tasks. Use `--format json` for the complete lists under `current`. A completed transfer drops from the next live check-in. If a report is unavailable or incomplete, the original assignments remain visible for reference. Check the live board before repeating work.
 
-[Seimy](SEIMY.md) leads graphics, menus and modes. Peace’s agent has the two-seat outfit binding below. [Hero](HERO.md) owns everything else and final integration. The four score groups stay at 36/36/13/15 and the original authors keep their credit. A work assignment alone earns no points. Respect conflicting instructions on each developer’s own machine.
+[Seimy](SEIMY.md) leads graphics, menus and modes. Peace’s agent owns the installed outfit checks. [Hero](HERO.md) handles the host, gameplay, rollback and integration. Keep the original 36/36/13/15 allocations and credit. Respect work already in progress on each developer’s machine.
 
-[Peace](PEACE.md) completed the settings snapshot in #200 and tag recovery in #208. Complete #211 with checks for conflicting file roles within a slot. Then supply validated team colors and opaque IDs from the installed catalog. Seimy retains integration review of the menu and mode groups. [T26](T26.md) should preserve existing work until reassigned. Check open PRs, local changes and actual paths first. Coordinate any overlap before taking a branch or changing an interface.
+[Peace](PEACE.md) delivered the settings snapshot, recovery, outfit binding and catalog in #200, #208, #211 and #213. Check #218 before editing the file loader. [Seimy](SEIMY.md) delivered practice and swap accounting in #214 and #216. Hero integrated training and video restart in #219 and #220. [T26](T26.md) should preserve existing work until reassigned. Coordinate edits to shared files before starting.
 
 ## Automatic check-in and disconnect
 

@@ -1,14 +1,12 @@
 # Peace | Player menus and content
 
-## Two-seat outfit binding and catalog for #211
+## Installed outfits and recovery
 
-The settings snapshot, host consumer, per-tag write warning and paired launcher settings merged in #200, #202, #208 and #209. The [portrait source review](../evidence/portrait-art.md) covers donor art. Hero takes the native host and in-game comparison.
+Keep #211 and #213 as the starting point for `costume-selection` and `te-outfits`. Check the latest #218 revision before editing. Hero owns `host/menu_bridge.h`, the launch caller and cancellation. Coordinate any changes to the catalog interface first.
 
-For `costume-selection` and `te-outfits`, finish #211 in `game/presentation/outfit_binding.h` and `tests/presentation/outfit_binding.cpp`. Reject conflicting roles within a single slot, including a model that uses the stock file. Allow the select and results portraits to share an image. Keep all file IDs private.
+Compare synthetic installed files with `roster.py` and the per-seat settings snapshot. Swap a regular model or stock file, change a team assignment, swap tags and try a mirror match. Require rejection on the correct port, preserve the other seat and retest after repairing the file. Check the same path on rematch and after P2 reconnect. Document what older lists can detect. Preserve Vanilla isolation.
 
-In a separate change, connect `game/presentation/host_files.h` to validated team metadata and opaque part IDs. Reject ambiguous entries. Preserve support for older review folders. Cover missing data and both seats. Hero owns `host/menu_bridge.h` and the runtime packer.
-
-Use synthetic data for all slots on each seat, mirrors, both team modes, tag swaps, shoulder cycling and P2 reconnect. Check Vanilla isolation. Keep names, raw captures and title material local. Leave practice to Seimy and the replay retry, host, device and launcher changes to Hero. Send a tested PR with a short caller example. No manual playtest requested.
+Send only source and synthetic tests. Keep all title content, local file names and captures private. No manual playtest requested.
 
 ## Historical coverage • 29 December 2026
 

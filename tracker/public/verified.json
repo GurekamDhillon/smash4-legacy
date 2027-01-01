@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T21:34:31.323Z",
+  "updated": "2027-01-01T23:35:55.615Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2594,12 +2594,12 @@
     },
     "dlc-load": {
       "state": "active",
-      "at": "2027-01-01T20:19:31.580Z",
-      "note": "Seimy’s archive diagnostic found 123 readable markers in a separate v96 tree. The runtime still lists no add-on titles. Installed access, missing-content handling and finished matches with add-on fighters and stages remain open.",
-      "proof": "tests/os/video_checks.md",
-      "revision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
-      "milestone": "fixture",
-      "proofRevision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f"
+      "at": "2027-01-01T23:35:49.615Z",
+      "note": "The simulated host passed 1,334 checks over 64 presence and authorization combinations across three games. Missing fighters and stages stayed unavailable. Vanilla did not call the Legacy path. Separate mount and inventory suites tested extracted folders and archives. Complete matches using installed add-ons remain open.",
+      "proof": "tests/presentation/installed_menu.cpp",
+      "revision": "5a7603fe2751dbfaa5488b9cbbb9680ccb0168ce",
+      "milestone": "integration",
+      "proofRevision": "5a7603fe2751dbfaa5488b9cbbb9680ccb0168ce"
     },
     "macos": {
       "state": "active",
@@ -2616,6 +2616,15 @@
       "proof": "tests/release/test_apple_resume.py",
       "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
       "milestone": "fixture"
+    },
+    "newcomer-balance": {
+      "state": "active",
+      "at": "2027-01-01T23:35:55.615Z",
+      "note": "Six Legacy pairings covered four of 35 newcomers against returning fighters. Jump startup and action labels were reviewed against the original recordings. Ladder grabs replaced vertical attacks in seat one. The edge interrupted Meta Knight’s dash in seat two. A separate flat run removed those two effects but the early attack still became a forward smash. Finish the veterans, cover the other 31 newcomers, tune and retest before balance review.",
+      "proof": "docs/evidence/roster-movement.md",
+      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "milestone": "partial",
+      "proofRevision": "779994202a52bc6b8affcc5ae24c0d289755c4b7"
     }
   },
   "events": [
@@ -8074,6 +8083,78 @@
       "author": "Hero",
       "name": "Hero · Verified donor artwork and pose preservation",
       "note": "Every changed portrait traced to original donor artwork. Four regional indexes resolved 2,232 new picture references with no missing entries or unexpected changes. The 692 distinct color comparisons preserved layout, alpha and selectors. Mii kit previews were checked separately. Visual approval and in-game outfit matching remain open."
+    },
+    {
+      "id": "costume-selection",
+      "at": "2027-01-01T23:35:47.615Z",
+      "source": "5a7603fe2751dbfaa5488b9cbbb9680ccb0168ce",
+      "author": "Hero",
+      "name": "Hero · Verified both outfits at launch and rematch",
+      "note": "Peace’s binding and Hero’s host preserved both players’ model, select, stock and results IDs through a simulated rematch. The host rejected inconsistent parts. Actual displayed outfits still need review."
+    },
+    {
+      "id": "te-outfits",
+      "at": "2027-01-01T23:35:48.615Z",
+      "source": "188d7d84144dbe19c19d51617d2971def323acd7",
+      "author": "Hero",
+      "name": "Hero · Checked team metadata and invalid catalog rows",
+      "note": "The installed catalog passed 13,284 synthetic checks after Peace cleared stale IDs on a damaged row. Both seats, team colors and file lookup were covered. Visual pairing remains open."
+    },
+    {
+      "id": "dlc-load",
+      "at": "2027-01-01T23:35:49.615Z",
+      "source": "5a7603fe2751dbfaa5488b9cbbb9680ccb0168ce",
+      "author": "Hero",
+      "name": "Hero · Connected installed add-ons to both menu seats",
+      "note": "The simulated host passed 1,334 checks over 64 presence and authorization combinations across three games. Missing fighters and stages stayed unavailable. Vanilla did not call the Legacy path. Separate mount and inventory suites tested extracted folders and archives. Complete matches using installed add-ons remain open."
+    },
+    {
+      "id": "foxtrot",
+      "at": "2027-01-01T23:35:50.615Z",
+      "source": "5a7603fe2751dbfaa5488b9cbbb9680ccb0168ce",
+      "author": "Hero",
+      "name": "Hero · Checked second flicks across corrections",
+      "note": "The movement test exercised two corrections, mirrored directions and predicted input. The archived title run missed the second flick. Confirm the action transition in the game before acceptance."
+    },
+    {
+      "id": "short-hop",
+      "at": "2027-01-01T23:35:51.615Z",
+      "source": "e5fa3eda7922702f0479400068400ff847d8082d",
+      "author": "Hero",
+      "name": "Hero · Tested adjacent launch heights",
+      "note": "The previous short hop missed by one binary32 step. The new calculation passed the synthetic 23-fighter parameter and replay suites. Recheck velocity, apex and landing in the same title matchup."
+    },
+    {
+      "id": "high-refresh",
+      "at": "2027-01-01T23:35:52.615Z",
+      "source": "5c745f4940f2a5588155e871600ca7fdca10e548",
+      "author": "Hero",
+      "name": "Hero · Separated guest holds from host swap losses",
+      "note": "Seimy identified 40 frames without a guest swap request. Eight accounting tests and the rigid pose test passed, including rewinds and camera cuts. Measure real presentation intervals and distinct poses on the display."
+    },
+    {
+      "id": "te-training",
+      "at": "2027-01-01T23:35:53.615Z",
+      "source": "53e2aaa371ad5fa8fc5f682a491feb44e9e2bfec",
+      "author": "Hero",
+      "name": "Hero · Bound offline practice to the selected players",
+      "note": "Seimy’s panel passed 3,650 checks including failed restores. Hero’s host passed 107 practice binding checks with solo P1, solo P2 and both seats. Another 290 checks covered filtering held controls before remapping and recording. Actual drills and overlays remain open."
+    },
+    {
+      "id": "video-playback",
+      "at": "2027-01-01T23:35:54.615Z",
+      "source": "962caf7248271bf64211abb48c92a3f52970c4f1",
+      "author": "Hero",
+      "name": "Hero · Reproduced and fixed a missing picture header",
+      "note": "Windows reproduced the dropped refresh on #199. With the repair, Baseline, Main and High each passed 83,496 synthetic checks, and the 13-picture reordered sequence passed cancellation and restart. The uninterrupted title opening and audio synchronization remain open."
+    },
+    {
+      "id": "newcomer-balance",
+      "at": "2027-01-01T23:35:55.615Z",
+      "source": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "author": "Hero",
+      "name": "Hero · Reviewed six mixed matchups in the title",
+      "note": "Six Legacy pairings covered four of 35 newcomers against returning fighters. Jump startup and action labels were reviewed against the original recordings. Ladder grabs replaced vertical attacks in seat one. The edge interrupted Meta Knight’s dash in seat two. A separate flat run removed those two effects but the early attack still became a forward smash. Finish the veterans, cover the other 31 newcomers, tune and retest before balance review."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
