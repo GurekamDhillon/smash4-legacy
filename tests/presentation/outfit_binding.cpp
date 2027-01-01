@@ -266,8 +266,23 @@ void refused_content() {
     auto c = good;
     std::swap(c[2].parts[1], c[2].parts[3]);                // the two portraits of one slot the wrong way round
     only(c, BindError::Mixed, {2});
-    c = good; c[2].parts[2].file = c[2].parts[1].file; only(c, BindError::Mixed, {2});
-    c = good; c[2].parts[3].file = c[2].parts[1].file; only(c, BindError::None, {});       // one bundle for both portraits
+    // Every file of a slot against every other, over the catalog and the parts. The letters are what each is.
+    const auto file = [](InstalledOutfit& o, size_t i) -> std::string& {
+        std::string* all[] = {&o.slot.costume, &o.slot.portrait, &o.slot.stock, &o.parts[0].file, &o.parts[1].file, &o.parts[2].file, &o.parts[3].file};
+        return *all[i];
+    };
+    const std::string roles = "BPIBPIP";                    // body, portrait, icon
+    for (size_t bad : {size_t(2), size_t(13)}) for (size_t to = 0; to < 7; ++to) for (size_t from = 0; from < 7; ++from) {
+        if (to == from) continue;
+        c = good;
+        file(c[bad], to) = file(c[bad], from);
+        if (roles[to] != roles[from]) only(c, BindError::Mixed, {bad});
+        else if (to > 2) only(c, BindError::None, {});      // one file can be the model in both, and every portrait
+        else CHECK(OutfitBinding(c).check(c[bad].fighter, c[bad].slot.id) == BindError::None);      // here the menus have it too
+    }
+    c = good;                                               // one bundle for the catalog's portrait and both of the game's
+    for (auto& o : c) o.parts[1].file = o.parts[3].file = o.slot.portrait;
+    only(c, BindError::None, {});
     c = good; c.push_back(c[2]); only(c, BindError::Mixed, {2});
     c = good; c.erase(c.begin() + 2); only(c, BindError::Unknown, {2});
     c = good; c[2].slot.stock.clear(); only(c, BindError::Missing, {2});

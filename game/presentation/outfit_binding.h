@@ -20,7 +20,8 @@ struct InstalledOutfit {
     std::array<Part, PARTS> parts;
 };
 
-// What one seat wears. It has no tag in it, so it can be shown in a report.
+// What one seat wears. It has no tag in it, but the files are the host's own IDs and can be private paths.
+// Keep it on this machine, out of reports, logs and sessions.
 struct BoundOutfit {
     int port = 0;
     bool present = false;                       // false only for the empty seat of a solo practice, with nothing else set
@@ -47,7 +48,7 @@ enum class BindError {
     Tags,                                       // the picks and the settings are not of the same players
     Unknown,                                    // the slot is not installed
     Missing,                                    // a part or a catalog file is missing
-    Mixed,                                      // a part of another slot or kind, a file in two slots, or a slot that is there twice
+    Mixed,                                      // a part of another slot or kind, a file in two slots or roles, or a slot that is there twice
     Team                                        // a color or glow that this pick cannot have
 };
 
@@ -62,11 +63,16 @@ class OutfitBinding {
         for (int i = 0; i < PARTS; ++i) {
             const auto& part = made.parts[size_t(i)];
             if (part.fighter != made.fighter || part.outfit != made.slot.id || part.kind != PartKind(i)) return BindError::Mixed;
-            // Both portraits can come in one bundle. Nothing else is two things at once.
-            for (int j = 0; j < i; ++j)
-                if (part.file == made.parts[size_t(j)].file && !(part.kind == PartKind::Results && PartKind(j) == PartKind::Select))
-                    return BindError::Mixed;
         }
+        // The catalog's files and the parts together: a body, a portrait and an icon are never the same file.
+        // Within one of them they can be, such as both portraits in the catalog's bundle.
+        enum Role { Body, Portrait, Icon };
+        const auto file = [&](PartKind kind) -> const std::string& { return made.parts[size_t(kind)].file; };
+        const std::pair<Role, const std::string&> all[] = {
+            {Body, made.slot.costume}, {Portrait, made.slot.portrait}, {Icon, made.slot.stock}, {Body, file(PartKind::Model)},
+            {Portrait, file(PartKind::Select)}, {Icon, file(PartKind::Stock)}, {Portrait, file(PartKind::Results)}};
+        for (const auto& one : all) for (const auto& two : all)
+            if (one.first != two.first && one.second == two.second) return BindError::Mixed;
         return BindError::None;
     }
     BindError dress(const View& pick, int port, BoundOutfit& out) const {
@@ -106,7 +112,7 @@ public:
             }
         }
     }
-    // For the host's report on the content, and to leave a bad slot out of the catalog before anybody can pick it.
+    // For the host's own check of the content, and to leave a bad slot out of the catalog before anybody can pick it.
     BindError check(const std::string& fighter, const std::string& outfit) const {
         const auto at = slots.find({fighter, outfit});
         return at == slots.end() ? BindError::Unknown : at->second.error;
