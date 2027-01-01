@@ -126,16 +126,20 @@ saved tags in seat order and choose **Apply maps**. To return to standard
 buttons while keeping your GameCube ports, choose **Clear maps** there.
 **Default controls** clears both settings. Switch profiles or close the
 launcher to forget the names. **Save** leaves this selection out.
-Turn off **Use tag buffers** and GameCube checks before applying maps.
+For both settings together, enable **Use tag buffers**, enter the two
+saved names, then open **Saved button maps…** and apply the same pair.
+Select a jump window scope. Stock buffering keeps the maps alone.
+Turn off GameCube checks before applying maps.
 
 The launcher checks both records when you apply them and reads the maps
 again at launch. The CLI uses `--legacy-control-tags` for the same
 selection. Both names must have valid records and each
-must keep A and B reachable on the four face buttons. Only two ordered
-maps go to the local player. The option leaves the other tag fields alone.
-Use ordinary jump windows or stock buffering with this option. Jump buttons
-refer to the mapped buttons. Jump tags, device checks, recording, playback
-and Vanilla cannot use these maps.
+must keep A and B reachable on the four face buttons. To use the saved
+windows too, pass the same two names to `--legacy-jump-tags` in the same
+order. The launcher reads each record once per launch and passes only
+numeric maps and windows to the player. Explicit windows still work.
+Jump buttons refer to the mapped buttons. Device checks, recording,
+playback and Vanilla cannot use these maps.
 
 The US v304 player applies each map while the existing fighter reader can
 verify that seat. A missing or ambiguous actor leaves new presses raw.

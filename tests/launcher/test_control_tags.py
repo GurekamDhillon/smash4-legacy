@@ -44,6 +44,39 @@ class ControlTags(unittest.TestCase):
             self.profile.play_local(self.game, self.root)
             self.assertNotIn("--legacy-control-maps", run.call_args.args[0])
 
+    def test_combined_pair_reads_each_profile_once(self):
+        self.files[0].write_bytes(self.files[0].read_bytes().replace(b"buffer 9", b"buffer 0"))
+        with patch.object(client.subprocess, "run") as run, \
+             patch.object(client, "tag_record", wraps=client.tag_record) as read:
+            run.return_value.returncode = 0
+            for names, maps, windows in ((self.names, "10234567,01324567", "0,9"),
+                                         (self.names[::-1], "01324567,10234567", "9,0")):
+                read.reset_mock()
+                self.profile.play_local(self.game, self.root, control_tags=tuple(names),
+                                        jump_tags=names, jump_buttons="y,x", aerial_window=True)
+                self.assertEqual([c.args[1] for c in read.call_args_list], names)
+                args = run.call_args.args[0]
+                for flag, value in (("control-maps", maps), ("aerial-window", windows), ("jump-buttons", "y,x")):
+                    self.assertEqual(args[args.index("--legacy-" + flag)+1], value)
+                for name in names:
+                    self.assertNotIn(name, str(args))
+                    self.assertNotIn(name.encode().hex(), str(args))
+            run.reset_mock()
+            read.reset_mock()
+            with self.assertRaises(client.Unavailable):
+                self.profile.play_local(self.game, self.root, control_tags=self.names, jump_tags=self.names[::-1])
+            run.assert_not_called()
+            read.assert_not_called()
+
+    def test_combined_cli(self):
+        with patch.object(client.Profile, "play_local") as play, patch("builtins.print"), \
+             patch.object(sys, "argv", ["launcher", "--play-local", str(self.game),
+                           "--legacy-control-tags", *self.names, "--legacy-jump-tags", *self.names]):
+            client.main()
+            self.assertEqual(play.call_args.kwargs["jump_tags"], self.names)
+            self.assertEqual(play.call_args.kwargs["control_tags"], self.names)
+            self.assertNotIn("jump_windows", play.call_args.kwargs)
+
     def test_incomplete_pair_stops_before_report(self):
         with patch.object(client.subprocess, "run") as run:
             for i, path in enumerate(self.files):
