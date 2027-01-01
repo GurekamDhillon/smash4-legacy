@@ -250,3 +250,41 @@ screens differed at 13349, 13351, 13430, 18400 and 20700. The first
 three matched the continuous control. Compare identical draw histories
 and synchronization flags before attributing those differences.
 No matched Cemu capture was available.
+
+### Find missing swaps in the continuous route
+
+Keep both run folders private. Use the same input, draw window, warm-up,
+resolution, coverage, stream fences, timing instrumentation and scene
+settings. Each folder needs the combined console output as `run.txt`,
+the four standard text records and the same paired TV and GamePad BMPs.
+The records do not store every environment flag. Only pass `--same-flags`
+after checking both launch configurations.
+
+```text
+python tests/gfx/continuous_swaps.py private/control private/candidate --same-flags
+python tests/gfx/test_continuous_swaps.py
+```
+
+The diagnostic checks the route, draw window and sample sets. It compares
+the logged frame sums, totals, screen rows and decoded BMP pixels. Equal
+rows can hide differences between BMP samples. Exit 1 means the strict
+window check failed, a draw was omitted or the runs differ. Exit 2 means
+the inputs could not be compared. Timing is informational. The first
+budget crossing is cumulative game, host drawing and waiting time.
+It cannot identify an individual GPU pass.
+
+An optional local driver trace can write `GUEST_SWAP frame before after`
+with the two values of `driver::pictures()` around the simulated step.
+Only explicit rows are classified. A missing row leaves the guest delta
+unknown. A zero delta means no new GX2 request that step. For a positive
+delta with zero scanout swaps, trace the submitted command list through
+`Scanout::submit` before attributing the gap to Vulkan. The CPU output
+fixture checks that pending copies survive two held steps and reach both
+displays on the next swap. It does not generate a replacement swap.
+
+On the continuous control above, 2628, 23240 and 23241 took 14.538,
+2.072 and 8.954 ms respectively. Both displays held their previous sample
+on each step. Results averaged 14.231 ms game, 6.151 ms host drawing and
+0.001 ms waiting. Their first budget crossings were 28, 1145 and 0.
+Active rematch averaged 9.857, 6.979 and 0.333 ms with 4, 3034 and 337
+crossings. No guest counter was recorded for this control.
