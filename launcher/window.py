@@ -35,10 +35,12 @@ def offline_controls(mode, settings=None):
 
 
 def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *,
-               auto_landing=False, dash=None, movement=None, neutral_landing=None, stock_buffer=False):
+               auto_landing=False, dash=None, movement=None, neutral_landing=None, stock_buffer=False,
+               run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
     """Use the captured fields for this action. Only Save persists them."""
     options = local_rules(obj.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
-                          auto_landing=auto_landing)
+                          auto_landing=auto_landing, run_speed=run_speed, walk_speed=walk_speed, traction=traction,
+                          air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
     if options and task != "local":
         raise Unavailable("Movement and landing experiments require offline Legacy play.")
     if task == "save":
@@ -80,6 +82,12 @@ def open_launcher(initial):
     pilot = tk.BooleanVar(value=False)
     landing = tk.StringVar(value="Stock")
     startup = tk.BooleanVar(value=False)
+    run_toggle = tk.BooleanVar(value=False)
+    walk_toggle = tk.BooleanVar(value=False)
+    grip_toggle = tk.BooleanVar(value=False)
+    drift_toggle = tk.BooleanVar(value=False)
+    fall_toggle = tk.BooleanVar(value=False)
+    gravity_toggle = tk.BooleanVar(value=False)
     dash_path = None
     jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
     use_tags = tk.BooleanVar(value=False)
@@ -124,10 +132,11 @@ def open_launcher(initial):
         dash_path = Path(path) if path else None
         dash_button.config(text="Clear · " + dash_path.name[:15] if dash_path else "Movement file…")
         if not dash_path:
-            startup.set(False)
-            startup_toggle.pack_forget()
-        elif not startup_toggle.winfo_manager():
-            startup_toggle.pack(side="right", padx=6)
+            for field in (startup, run_toggle, walk_toggle, grip_toggle, drift_toggle, fall_toggle, gravity_toggle):
+                field.set(False)
+            movement_menu.pack_forget()
+        elif not movement_menu.winfo_manager():
+            movement_menu.pack(side="right", padx=6)
 
     def browse_dash():
         if dash_path:
@@ -211,12 +220,20 @@ def open_launcher(initial):
         neutral = None if automatic else choice
         dash = dash_path if task == "local" and obj.mode == "legacy" else None
         movement = dash if dash and startup.get() else None
+        run_speed = bool(dash and run_toggle.get())
+        walk_speed = bool(dash and walk_toggle.get())
+        traction = bool(dash and grip_toggle.get())
+        air_drift = bool(dash and drift_toggle.get())
+        fall_speed = bool(dash and fall_toggle.get())
+        gravity = bool(dash and gravity_toggle.get())
 
         def worker():
             try:
                 answer = run_action(obj, task, path, args, poll_pads, windows, names,
                                     auto_landing=automatic, dash=None if movement else dash,
-                                    movement=movement, neutral_landing=neutral, stock_buffer=stock_buffer)
+                                    movement=movement, neutral_landing=neutral, stock_buffer=stock_buffer,
+                                    run_speed=run_speed, walk_speed=walk_speed, traction=traction,
+                                    air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
             except Exception as exc:
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
@@ -232,6 +249,18 @@ def open_launcher(initial):
             pilots.append("neutral air P1,P2 = " + neutral)
         if dash:
             pilots.append("dash + jump timing" if movement else "initial dash")
+            if run_speed:
+                pilots.append("run acceleration and speed")
+            if walk_speed:
+                pilots.append("walk acceleration and speed")
+            if traction:
+                pilots.append("ground friction")
+            if air_drift:
+                pilots.append("air drift")
+            if fall_speed:
+                pilots.append("terminal and fast-fall speeds")
+            if gravity:
+                pilots.append("gravity and jump heights")
         if names:
             pilots.append("loading tag buffers")
         elif windows:
@@ -293,9 +322,17 @@ def open_launcher(initial):
     landing_select["menu"].config(bg=BOX, fg=WHITE, activebackground=MINT, activeforeground=BG)
     landing_select.pack(side="left")
     actions.append(landing_select)
-    startup_toggle = tk.Checkbutton(auto_row, text="Include jump timing", variable=startup,
-                                    bg=BG, fg=SUN, activebackground=BG, activeforeground=WHITE, selectcolor=BOX)
-    actions.append(startup_toggle)
+    movement_menu = tk.Menubutton(auto_row, text="Movement options ▾", bg=BOX, fg=SUN,
+                                  activebackground=BAR, activeforeground=WHITE, padx=8, pady=4)
+    choices_menu = tk.Menu(movement_menu, tearoff=False, bg=BOX, fg=WHITE,
+                           activebackground=MINT, activeforeground=BG)
+    movement_menu.configure(menu=choices_menu)
+    for name, state in (("Jump timing", startup), ("Run speed", run_toggle),
+                        ("Walk speed", walk_toggle), ("Traction", grip_toggle),
+                        ("Air drift", drift_toggle), ("Fall speeds", fall_toggle),
+                        ("Gravity and jump heights", gravity_toggle)):
+        choices_menu.add_checkbutton(label=name, variable=state)
+    actions.append(movement_menu)
     dash_button = button(auto_row, "Movement file…", browse_dash, fg=SUN)
     dash_button.config(padx=8, pady=3)
     dash_button.pack(side="right")

@@ -8,6 +8,7 @@
 #include "draw_windows.h"
 #include "run_watch.h"
 #include "side_by_side.h"
+#include "movement_files.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -25,7 +26,8 @@ public:
   DrawWindows windows;                           // none: whoever calls decides alone what is drawn. Set it before open()
   // where: "card", "cpu", or "both" to compare them draw by draw in the frames asked for, which are the card's then.
   // frames: numbers with commas between them.
-  bool open(const std::string& where, const std::string& frames, std::string& why, bool clear_signed_scene = false) {
+  bool open(const std::string& where, const std::string& frames, std::string& why, bool clear_signed_scene = false,
+            const char* movement = nullptr) {
     if (clear_signed_scene && where != "card") { why = "--clear-signed-scene requires --draw card"; return false; }
     const bool coverage = where == "coverage";
     if (where == "card" || where == "both" || coverage) {
@@ -38,7 +40,13 @@ public:
       const size_t end = std::min(frames.find(',', at), frames.size());
       const std::string one = frames.substr(at, end - at);
       if (one.empty() || one.size() > 9 || one.find_first_not_of("0123456789") != std::string::npos) { why = "--pictures takes frame numbers with commas"; return false; }
-      wanted_.insert(std::stoull(one));
+      const auto frame = std::stoull(one);
+      if (movement && (!movement_files::separate(movement_files::utf8(movement), picture_name(frame, 1)) ||
+                       !movement_files::separate(movement_files::utf8(movement), picture_name(frame, 4)))) {
+        why = "Keep the movement file separate from captured pictures";
+        return false;
+      }
+      wanted_.insert(frame);
       at = end + 1;
     }
     bridge_ = std::make_unique<gfx::DrawBridge>();
@@ -128,7 +136,7 @@ public:
                        src->base(), src->pitch, src->rows, src->mode, src->format);
       }
       const bool fresh = row.screen[screen == 4].state != RunWatch::Old;
-      const std::string name = "pictures/" + std::to_string(frame) + (screen == 1 ? "-tv.bmp" : "-gamepad.bmp");
+      const std::string name = picture_name(frame, screen);
       size_t lit = 0;
       if (image) for (const uint32_t c : image->rgba) lit += (c >> 8) != 0;
       std::fprintf(stderr, "PICTURE %llu %s: %s, %zu lit pixels\n", (unsigned long long)frame, screen == 1 ? "TV" : "GamePad", image ? fresh ? "drawn" : "of an earlier frame" : "nothing", lit);
@@ -176,6 +184,9 @@ public:
   }
 
 private:
+  static std::string picture_name(uint64_t frame, unsigned screen) {
+    return "pictures/" + std::to_string(frame) + (screen == 1 ? "-tv.bmp" : "-gamepad.bmp");
+  }
   std::unique_ptr<gfx::Card> card_, fixed_;              // goes after the bridge that uses it
   std::unique_ptr<gfx::DrawBridge> bridge_, other_;
   std::unique_ptr<SideBySide> sides_;            // goes before both

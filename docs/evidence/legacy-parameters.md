@@ -1,12 +1,108 @@
 # Offline Legacy movement and landing checks
 
-These switches run only in local Legacy sessions with a full game. Vanilla, network play, partial installs, and unchanged Legacy sessions keep their earlier behavior. The launcher starts with both experiments off. A selected tag supplies its own saved jump window. An explicit pair of window values overrides the tags.
+These switches require a local Legacy session with a full game. The [offline launcher](../../launcher/README.md) defaults to automatic landing and limited jump filtering. The native player and headless driver require explicit flags. Neither the launcher defaults nor the network profile import a movement file.
 
 ## What changes
 
 * `--legacy-auto-landing yes` shortens the native landing parameter for neutral, forward, back, up and down aerials. Each duration becomes half its old value rounded down to an integer, with a one-tick minimum. The title decides whether the attack has a lagged landing. Other actions still use their own durations. This experiment uses the current title's parameter values. Matching Melee's individual move data and the optional manual timing rule are separate tasks.
 * `--legacy-dash FILE` reads the 23 returning fighters' initial dash speeds from [the locally prepared table](../../game/prepare.py). It joins character codes to internal fighter kinds. Character-select positions are unsuitable for this lookup. The experiment preserves the other 42 parameter rows and every other attribute.
-* `--legacy-jump-window P1,P2` recognizes both measured neutral-air rates for Luigi and Meta Knight. This remains an X-only pilot under default controls. See [jump window evidence](input-buffer.md) for the earlier sweep.
+* `--legacy-run yes` adds the two acceleration terms and maximum speed to either `--legacy-dash FILE` or `--legacy-movement FILE` in the native player and headless driver. The latter also selects [jump startup](jump-squat.md). The existing private v1 file already carries all three run fields. Record and play back with the same switches. The player rejects a different run setting even if the file is identical.
+* `--legacy-jump-window P1,P2` recognizes both measured neutral-air rates for Luigi and Meta Knight. The default button is X. See [jump window evidence](input-buffer.md) for the earlier sweep.
+
+## Air movement experiments
+
+All three options use the same private movement file as the ground controls.
+Each is disabled by default and is included in replay identity. Together
+with the four ground and startup controls there are 128 selections.
+
+* `--legacy-air-drift yes` copies the two horizontal acceleration terms,
+  maximum air speed and air friction to US v304 float fields 20 through 23.
+  The native game still processes stick thresholds, reversals and momentum.
+* `--legacy-fall-speed yes` copies the terminal and fast-fall speeds to
+  fields 25 and 27 together. A reference terminal speed can exceed the
+  original fast-fall speed. The latter must exceed the former in the
+  selected table. Field 26 and the input rules stay unchanged.
+* `--legacy-gravity yes` changes gravity in field 24 and both ground jump
+  heights in fields 17 and 18. For each positive reference launch speed
+  `v` and reference gravity `g`, store `(v + g/2)^2 / (2*g)` using binary64
+  intermediates and one binary32 rounding. This inverts the observed
+  first-airborne-step model `sqrt(2*g*h) - g/2`. The native aerial jump
+  height in field 19 remains untouched. Gravity can still affect other
+  actions. The startup switch controls the squat count independently.
+
+Use the same unmodified prepared file and selections for recording and
+playback. Compare an unmodified control to each option separately before
+combining them. Check readback of the parameter words, both takeoff speeds,
+gravity before terminal descent, and the [released-stick](released-drift.md)
+and [down-tap](neutral-contact.md) controls. The earlier captures establish
+stock baselines. They do not establish identical jump apexes, air control,
+fast-fall eligibility or roster behavior with the experimental imports.
+
+## Two-seat air comparison on Windows x64
+
+Two full US v304 runs used the same private mixed diagnostic executable,
+level stage and Luigi mirror match. Both used the same prepared dash and
+startup settings. The second enabled all three air options together.
+The decoded table matched the independent reconstruction in each run.
+These are measurements from the movement implementation on the
+`fb86304` base. The CLI file checks and newer controller rules were
+tested separately.
+
+Tick zero is the jump press. Both seats left the ground on tick 4.
+Heights are the rise above the starting position. Both players gave
+the same vertical results.
+
+| Input | Control launch | Changed launch | Control apex tick / rise | Changed apex tick / rise | First ground tick, control → changed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short hop | 1.693882 | 1.400000 | 26 / 19.984276 | 24 / 14.909993 | 51 → 45 |
+| Full hop | 2.531546 | 2.400000 | 37 / 43.997553 | 38 / 42.945002 | 81 → 77 |
+| Short hop with down tap | 1.693882 | 1.400000 | 26 / 19.984276 | 24 / 14.909993 | 38 → 34 |
+
+The changed full-hop launch matched the prepared reference exactly.
+The short hop was one binary32 step below its target. An independent
+trajectory calculation using the reference launch speeds matched all
+three landing ticks. With measured launches and per-step binary32
+rounding it matched all 1,484 observed airborne positions across the
+two recordings. Twenty altered controls failed validation.
+
+Both full hops changed to the fall action at tick 59. Include that
+action when measuring terminal velocity. The control held −1.25 for
+26 ticks and the changed run held −1.6 for 15. Down taps at ticks
+28 and 26 led to speed −2 one step later for nine and seven ticks.
+At full stick the six-step inward drift reached speeds of 0.45 and
+0.24 respectively. At half stick the seats differed in both runs.
+Controller processing and parity at partial tilt still need review.
+
+Each recording covered 57 standard branches with 399 corrected steps
+and eight air branches of 108 ticks each. All 864 air observations
+matched a reverse-order repeat. All eight changed forecasts matched
+through seven corrected steps each. Across both runs that makes 910
+matching corrected steps. This comparison does not establish speed
+under rollback, hardware behavior, isolated effects of each option,
+or agreement across the roster.
+
+The control and changed receipt SHA-256 digests are
+`91fd7d280e14fc6ae40c69e80a2b55700983ce7694d3af0c01d948d289001ad5`
+and `15738877388894afe33cad8a04266016491a1df3a698f8c7c4f28518915ea1ae`.
+
+## Walking and traction experiments
+
+Recording and playback use the exact movement file bytes accepted at boot, including line endings.
+Replacing the file during startup cannot change the active rules or their replay fingerprint.
+The next boot reads the new file. Unchanged input retains the previous replay fingerprint.
+The recording contains the checksum and selected options, without the source path or parameter bytes.
+
+The native headless and player command lines also accept `--legacy-walk yes` and `--legacy-traction yes`. Each requires either `--legacy-dash FILE` or `--legacy-movement FILE`. The two switches work independently, with or without `--legacy-run yes`. Replay settings distinguish all 16 combinations of jump startup, run, walk and traction for one file.
+
+Walking selects the stick multiplier, additive term and speed cap in US v304 columns 1 through 3. The original motion thresholds in columns 4 through 6 remain unchanged. Traction selects the shared ground friction in column 7. It can affect other grounded states, including run braking and slowing down from an initial dash above the speed cap.
+
+Use a level stage. Start from rest, ramp the stick to each tilt and release after a sustained walk. Compare the input, velocity, motion and position every tick. Keep the first transition to idle separate from later braking. Record the first stationary frame and require the final position to remain stable. Repeat for each rule independently and together. Matching the imported parameters alone cannot establish equivalent action timing or stopping distance.
+
+## Run experiment
+
+The opt-in overlay copies the stick multiplier, constant term and speed cap to float columns 9 through 11 of the verified US v304 table. Check both acceleration fields independently. Full stick measures only their sum, and saturation at the cap can hide even that difference. Leave traction disabled to check the run rule alone.
+
+First record with only the initial dash option. Repeat with the same executable, inputs and file plus `--legacy-run yes`. Include both directions, a character below the cap after the first step, a character that reaches it on the first step and one whose initial impulse exceeds it. Compare kinetic components, displacement and action transitions separately on flat ground. Repeat at partial tilt, then release after run begins and retain every step through rest. Check restores, unaffected fighters and Vanilla separately. The earlier measurements below predate the run experiment.
 
 The game validates and decompresses its original stream. Only an exact single-call US v304 table with the expected size, Adler checksum and CRC enters the overlay. Both options together use a temporary table and commit only after both transforms succeed. The source archive, disc, and saves receive no parameter writes. Only the game's decoded working copy changes. Replaying the decode computes the same copy again.
 
