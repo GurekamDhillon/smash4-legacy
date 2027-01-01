@@ -13,7 +13,7 @@ bool shield[2] = {};       // a switch in the host, so no restore turns it off
 std::map<uint64_t, State> kept;
 driver::Pads last;
 uint64_t steps = 0;
-bool fail_start = false, fail_step = false;
+bool fail_start = false, fail_step = false, bad_hash = false;
 struct Boot {
     std::string image, game, saves, outfits;
     uint64_t ticks;
@@ -51,7 +51,7 @@ Step step(const Pads& pads) {
 }
 uint64_t frame() { return toy::now.frame; }
 uint32_t pictures() { return uint32_t(toy::now.frame); }
-Hashes hashes() { return {toy::now.sum, 0, 0, 0}; }
+Hashes hashes() { return {toy::now.sum ^ uint64_t(toy::bad_hash), 0, 0, 0}; }
 void capture() { toy::kept[toy::now.frame] = toy::now; while (toy::kept.size() > size_t(MOST_CAPTURES)) toy::kept.erase(toy::kept.begin()); }
 bool restore(uint64_t n) {
     if (!toy::kept.contains(n)) return false;
@@ -495,6 +495,72 @@ void session_controls() {
         CHECK(r.host.clean() && r.host.history_clears == 3);
     }
 }
+void visible_session() {
+    for (int seat : {0, 1}) {
+        Room r(false);
+        PracticeSession s;
+        CHECK(s.open(r.training, r.host, offline));
+        auto& pad = r.held.player[seat];
+        auto& other = r.held.player[1 - seat];
+        auto has = [&](const std::string& label) {
+            for (const auto& item : s.screen(offline))
+                if (item.kind == Sprite::Text && item.id == label) return true;
+            return false;
+        };
+        auto tap = [&](uint32_t key) {
+            pad.buttons = key;
+            CHECK(s.menu(offline, r.held) == Event::Preview);
+            CHECK(s.menu(offline, r.held) == Event::None);
+            pad.buttons = 0;
+            CHECK(s.menu(offline, r.held) == Event::None);
+        };
+        CHECK(s.screen(offline).empty());
+        CHECK(s.frame(offline, r.held) == Step::Played);
+        pad.buttons = PAD_PLUS;
+        CHECK(s.frame(offline, r.held) == Step::Frozen);
+        pad.buttons = 0;
+        CHECK(s.show(offline) && has("Paused") && has("X Save   Y Restore   Slot 1"));
+        CHECK(s.menu(offline, r.held) == Event::None);
+        tap(PAD_Y);
+        CHECK(has("Unavailable"));
+        tap(PAD_R);
+        tap(PAD_X);
+        CHECK(has("Saved"));
+        tap(PAD_R);
+        CHECK(has("20%"));
+        tap(PAD_Y);
+        CHECK(has("Restored") && has("10%") && r.host.history_clears == 1);
+        // Force the replay path and retry the same slot without reopening.
+        toy::kept.clear();
+        for (bool* failure : {&toy::fail_start, &toy::fail_step, &toy::bad_hash}) {
+            *failure = true;
+            tap(PAD_Y);
+            *failure = false;
+            CHECK(has("Restore failed") && !has("Restored") && !has("Unavailable"));
+            CHECK(has("Paused") && has("X Save   Y Restore   Slot 1"));
+            tap(PAD_Y);
+            CHECK(has("Restored") && !has("Restore failed") && has("10%"));
+            CHECK(toy::now.percent[0] == 10 && driver::frame() == 1);
+        }
+        CHECK(s.frame(offline, r.held) == Step::Frozen && driver::frame() == 1);
+        pad.buttons = PAD_B;
+        CHECK(s.menu(offline, r.held) == Event::Back && s.screen(offline).empty());
+        CHECK(s.frame(offline, r.held) == Step::Frozen);
+        other.buttons = PAD_PLUS | PAD_A;
+        CHECK(s.frame(offline, r.held) == Step::Played);
+        CHECK(toy::last.player[1 - seat].buttons == PAD_A && !toy::last.player[seat].buttons);
+        for (bool online : {true, false}) {
+            auto denied = offline;
+            denied.online = online;
+            denied.tournament = !online;
+            CHECK(s.show(offline) && has("Running"));
+            CHECK(s.screen(denied).empty() && !s.show(offline));
+            CHECK(s.open(r.training, r.host, offline));
+        }
+        s.close();
+    }
+}
+
 void session_modes() {
     auto online = offline, tournament = offline, competitive = offline;
     online.online = tournament.tournament = competitive.competitive = true;
@@ -565,5 +631,5 @@ int main() {
         {"saved positions after a change", slots_after_a_change}, {"ordered edits", ordered_edits},
         {"rewound two-seat branches", rewind_branches}, {"failed edited replay", edit_failures}, {"replay profile", replay_profile},
         {"competitive and Vanilla", competitive_and_vanilla}, {"session controls", session_controls},
-        {"session modes", session_modes}});
+        {"visible session", visible_session}, {"session modes", session_modes}});
 }
