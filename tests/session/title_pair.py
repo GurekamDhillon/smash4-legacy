@@ -19,7 +19,7 @@ CONFIRMED = ("frames", "controls_digest", "state_digest", "output_digest",
              "swaps", "tv_blocks", "pad_blocks")
 
 
-def split_recording(path, frames, folder):
+def split_recording(path, frames, folder, *, legacy_landing_pilot=False):
     """Materialize the final pad state per seat per tick, as Script::at does."""
     check(path.is_file() and path.stat().st_size <= 16*1024**2, "invalid recording size")
     header = "s4 input script 1"
@@ -58,6 +58,9 @@ def split_recording(path, frames, folder):
             if tick in seat:
                 kinds[i] = seat[tick][0]
         check("none" not in kinds and kinds.count("gamepad") < 2, "unaddressable or disconnected pad")
+        if legacy_landing_pilot:
+            check(tuple(kinds) in (("gamepad", "pro"), ("pro", "pro"), ("gamecube", "gamecube")),
+                  "unsupported Legacy landing controller pair")
     paths = []
     for player, seat in enumerate(rows, 1):
         path = folder / f"slot{player}.txt"
@@ -269,7 +272,22 @@ def validate_sample_lead(game, *, script):
               "sample lead witness without a gesture")
 
 
-def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False, gesture=False):
+def check_landing_profile(record, *, pilot=False):
+    """The pilot marker belongs only on both raw direct peer records."""
+    fields = {key for key in record if isinstance(key, str) and key.startswith("legacy_")}
+    if pilot:
+        check(fields == {"legacy_landing_pilot"} and record["legacy_landing_pilot"] is True
+              and record.get("profile") == "legacy", "missing Legacy landing pilot profile")
+    else:
+        check(not fields and record.get("profile", "vanilla") == "vanilla",
+              "unexpected Legacy landing profile")
+
+
+def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=False, overlap=False,
+             gesture=False, legacy_landing_pilot=False):
+    check(type(legacy_landing_pilot) is bool and
+          (not legacy_landing_pilot or (status == "headless-title" and not stress and not gesture)),
+          "invalid Legacy landing pilot mode")
     check(type(gesture) is bool and (not gesture or (overlap and not stress)), "invalid gesture mode")
     check(type(overlap) is bool and not (full_ticks and overlap), "invalid overlap mode")
     check(type(stress) is bool and type(delay_ms) is int and delay_ms in DELAYS
@@ -282,10 +300,17 @@ def validate(receipts, frames, status, full_ticks=False, delay_ms=0, *, stress=F
         check(isinstance(report, dict) and isinstance(report.get("games"), list)
               and len(report["games"]) == 1 and isinstance(report["games"][0], dict),
               f"invalid game receipt at slot {slot}")
+        check_landing_profile(report, pilot=legacy_landing_pilot)
+        if legacy_landing_pilot:
+            source = report.get("source_revision")
+            check(report.get("transport") == "direct" and isinstance(source, str) and
+                  re.fullmatch("[a-f0-9]{40}", source) and int(source, 16) and
+                  source == receipts[0]["source_revision"], "invalid Legacy direct source or transport")
         check(type(report.get("slot")) is int and report["slot"] == slot and report["status"] == status and
-              report["profile"] == "vanilla" and report["input"] == "script"
+              "profile" in report and report["input"] == "script"
               and report["playable"] is False, "incorrect peer or diagnostic mode")
         game, = report["games"]
+        check_landing_profile(game)
         check(all(type(game.get(k)) is int for k in ("number", "frames", "commits", "acknowledged",
                   "confirmed", "checksums", "presented", "swaps", "tv_blocks", "pad_blocks")) and
               game["number"] == 1 and game["frames"] == game["commits"] ==

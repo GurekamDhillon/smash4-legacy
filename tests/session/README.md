@@ -54,7 +54,7 @@ separately. Retain the individual receipts for timing and delay analysis.
 The base resource table may be inside either stock dt archive. Both archives
 and their index still participate in the full mount fingerprint.
 
-If a delayed loopback falls behind its display clock, a stalled frame can
+If a delayed peer falls behind its display clock, a stalled frame can
 send redundant input packets faster than the receiver can release them.
 The title driver spaces repeated idle attempts by at least 2 ms when
 no input was committed, no step or rewind ran and confirmation stood still.
@@ -128,22 +128,32 @@ The parent should open a separate stdin pipe per endpoint. Wait for **both**
 to emit `S4_TITLE_READY` on stderr before supplying the shared one-use
 invitation through the pipes. Allow time to read the entire mounted tree.
 Do not modify the files during a run. Matching fingerprints prove agreement
-on mounted bytes, not authenticity or DLC coverage. No partial boot, rematch
-or Legacy mode here. The optional Windows XInput provider and stress mode
+on mounted bytes. Authenticity and DLC coverage require separate checks.
+This path supports a single game with a complete installation.
+The optional Windows XInput provider and stress mode
 are loopback only.
 
 For a recorded Vanilla run on two machines, both `s4_direct_title` peers
-can add `--overlap-input` to the command above. Use the same build and
-mode on both ends. Omit `--full-ticks`, `--gesture-probe`, `--stress` and
-`--delay-ms` (even zero). The CPU and output fixtures still require
-loopback. A recording does not measure physical controller latency.
+can add `--delay-ms 40` to the command above. Repeat with 0, 80 and 120
+using separate invitations and output files. Omission means zero. Use
+the other machine's unicast IPv4 address and listening port for `--peer`.
+Use the same build, frame count, input mode and delay on both ends.
+The negotiated settings bind the delay before gameplay. Both receivers
+hold their incoming input traffic for the selected one-way interval in
+addition to the actual network time. Reliable setup and results stay
+immediate. The capture worker leaves delayed receives to the owner thread.
+
+Run each delay with regular early inputs, `--full-ticks` or
+`--overlap-input`. Never combine the latter two. Gesture probes, stress,
+XInput, CPU and output fixtures still require loopback. A recording
+cannot measure physical controller latency.
 
 For a direct run, collect one private stdout JSON file from each slot
 after both processes finish successfully. Use the combined original
 two-seat script and a separate uninterrupted trace on the exact revision.
 
 ```text
-python -B tests/session/title_reference.py P1.json TRACE SCRIPT --direct-peer P2.json --revision COMMIT --frames 3600 --fight FIRST_FIGHT_FRAME
+python -B tests/session/title_reference.py P1.json TRACE SCRIPT --direct-peer P2.json --delay-ms 40 --revision COMMIT --frames 3600 --fight FIRST_FIGHT_FRAME
 ```
 
 Use the full 40-character commit ID recorded by the build. Both raw
@@ -151,10 +161,52 @@ reports must identify direct transport and that revision, agree on the
 session transcript and confirmed output, and include chronological
 depth-seven windows. Keep older unlabelled reports as separate evidence.
 The reader compares controls, state and output with the straight trace.
-Zero injected delay describes the test configuration. It says nothing
-about measured network latency. Verify the two machines, build provenance
+Supply the expected `--delay-ms` from the test plan. The reviewer defaults
+to zero and checks both receive queues, including delivery, pending tail,
+peak occupancy and pacing. The reported `injected_delay_ms` describes the
+test configuration. Measure network latency separately. Verify the two machines, build provenance
 and actual devices separately. Keep all captures and invitations private.
 This scripted comparison cannot approve playable matches or crossplay.
+
+**Recorded Legacy landing comparison.** To check the limited offline
+landing rules on two PCs, replace `--profile vanilla` on both direct
+peers with `--profile legacy --legacy-landing-pilot`. Use a recording
+with X mapped to jump on both seats. This explicitly selects automatic
+landing for all five aerials and the default zero-frame X filter on the
+two supported neutral landings. Both peers agree on a distinct rules
+identifier before frame zero. All other per-seat switches remain clear.
+Use only the standard full-title build and the same delay on both ends.
+The pilot rejects loopback, XInput, synthetic pads, stress, gesture probes
+and CPU or output test binaries. At every confirmed tick use GamePad then
+Pro, two Pro controllers or two GameCube controllers in seat order. Other
+pairs bypass landing sampling and invalidate the pilot. The same check
+applies when reviewing the combined recording. A matching reference alone
+does not prove that a particular aerial or landing occurred.
+
+Make an uninterrupted reference on that same revision with the combined
+recording, `--profile legacy --legacy-auto-landing yes --legacy-jump-window 0,0`
+and no other gameplay options. Add `--legacy-landing-pilot` to the
+`title_reference.py` command above. The reader requires the exact pair
+of configuration markers in that reference and the pilot flag from each
+direct peer. Keep Vanilla references separate. This diagnostic does not
+cover movement parameter files, manual timings, remaps or a rematch.
+
+Pool multiple private runs of one profile and recording with the same
+uninterrupted reference. Include every trial, even ones with no corrections.
+Supply one `--pair` per session and the actual reviewed fight interval.
+
+```text
+python -B tests/session/direct_budget.py --trace TRACE --recording SCRIPT --revision COMMIT --frames 3600 --fight FIRST --end AFTER_LAST --pair 0 A0 A1 --pair 40 B0 B1 --pair 80 C0 C1 --pair 120 D0 D1
+```
+
+Add `--legacy-landing-pilot` only for a complete set of pilot runs.
+The reader checks each pair against the reference, rejects repeated
+session transcripts and counts corrections on each seat separately.
+Only corrections with all seven replayed ticks between FIRST inclusive
+and AFTER_LAST exclusive contribute to the timing distribution. It counts
+12,000,000 ns as a miss. Review missing observations and the worst sample.
+The required 10,000 corrections, zero divergence and every sample below
+12 ms still need verified matches, independent machines and real hardware.
 
 The process returns a headless receipt only after peer agreement. It hashes
 confirmed guest draw output and checks muted PCM, without presenting pictures.

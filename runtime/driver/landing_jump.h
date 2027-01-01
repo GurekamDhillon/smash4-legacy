@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline US v304 pilot. The default build recognizes two neutral-air
+// US v304 pilot. The default build recognizes two neutral-air
 // landings. Local builds may add measured directional landings.
 // The ordinary jump path and all other actions
 // stay in the title. No reads or filtering in a stock session.
@@ -93,6 +93,11 @@ struct Seat {
   os::PadKind device = os::PadKind::None;
   bool operator==(const Seat&) const = default;
 };
+inline constexpr bool supported_pair(os::PadKind first, os::PadKind second) {
+  using Kind = os::PadKind;
+  return (second == Kind::Pro && (first == Kind::GamePad || first == Kind::Pro)) ||
+         (first == Kind::GameCube && second == Kind::GameCube);
+}
 struct History {
   std::array<Seat,PLAYERS> seats{};
   bool operator==(const History&) const = default;
@@ -103,13 +108,10 @@ struct History {
   Pads filter(const Pads& input, Windows windows, Sample sample,
               JumpButtons buttons=default_buttons, std::span<const Timing> extra={}) {
     const auto first = input.player[0].kind, second = input.player[1].kind;
-    const bool pro = second == os::PadKind::Pro &&
-                     (first == os::PadKind::GamePad || first == os::PadKind::Pro);
-    const bool cube = first == os::PadKind::GameCube && second == os::PadKind::GameCube;
     Pads result = input;
     std::optional<Actors> actors;
-    if ((pro || cube) && ((input.player[0].buttons & buttons[0]) ||
-                          (input.player[1].buttons & buttons[1])))
+    if (supported_pair(first, second) &&
+        ((input.player[0].buttons & buttons[0]) || (input.player[1].buttons & buttons[1])))
       actors = sample();
     for (unsigned i = 0; i < PLAYERS; ++i) {
       auto& seat = seats[i];

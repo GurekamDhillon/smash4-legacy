@@ -1,6 +1,9 @@
 """Independent recorded title comparison, no network or title files."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
+import json
 from copy import deepcopy
 import compare_combat
 from pathlib import Path
@@ -10,8 +13,30 @@ import unittest
 import title_reference as ref
 from test_title_pair import reports
 
+PILOT = ("diagnostic Legacy landing jump windows 0 0\n"
+         "diagnostic Legacy automatic landing requested\n")
+
 
 class TitleReference(unittest.TestCase):
+    def test_pilot_requires_supported_pairs_at_every_confirmed_tick(self):
+        def pair(tick, left, right):
+            return [f"{tick} {seat} {kind} none 0 0 0 0 0 0"
+                    for seat, kind in enumerate((left, right), 1)]
+        for left, right in (("gamepad", "pro"), ("pro", "pro"), ("gamecube", "gamecube")):
+            script = self.script[:1] + pair(0, left, right) + pair(8, "pro", "pro")
+            self.recording.write_text("\n".join(script))
+            self.assertEqual(ref.controls(self.recording, 60),
+                             ref.controls(self.recording, 60, legacy_landing_pilot=True))
+        for left, right in (("pro", "gamepad"), ("gamepad", "gamecube"),
+                            ("gamecube", "pro"), ("pro", "gamecube"), ("gamecube", "gamepad")):
+            for tick in (0, 59):
+                with self.subTest(left=left, right=right, tick=tick):
+                    script = self.script[:1] + pair(0, "pro", "pro") + pair(tick, left, right)
+                    self.recording.write_text("\n".join(script))
+                    ref.controls(self.recording, 60)
+                    with self.assertRaisesRegex(RuntimeError, "unsupported Legacy landing"):
+                        ref.controls(self.recording, 60, legacy_landing_pilot=True)
+
     def test_gesture_recording_requires_released_button_and_stable_kind(self):
         self.assertEqual(ref.controls(self.recording, 60), ref.controls(self.recording, 60, gesture=True))
         for row in ("21 2 pro a+x", "22 1 gamepad x", "41 2 gamecube none"):
@@ -64,8 +89,157 @@ class TitleReference(unittest.TestCase):
             peer.update(transport="direct", source_revision=self.revision)
         return peers
 
-    def direct(self, peers):
-        return ref.review_direct(peers, self.trace, self.recording, self.revision, 60, 5)
+    def direct(self, peers, delay=0, *, pilot=False):
+        return ref.review_direct(peers, self.trace, self.recording, self.revision, 60, 5,
+                                 delay_ms=delay, legacy_landing_pilot=pilot)
+
+    def pilot_pair(self, delay=0, mode="normal"):
+        peers = self.direct_delay(delay, mode)
+        for peer in peers:
+            peer.update(profile="legacy", legacy_landing_pilot=True)
+        return peers
+
+    def test_legacy_pilot_profile_and_diagnostic_scope(self):
+        vanilla = self.trace.read_text()
+        peers = self.pilot_pair()
+        with self.assertRaises(ref.verify.Failed):
+            self.direct(peers, pilot=True)
+        with self.assertRaises(RuntimeError):
+            self.direct(peers)
+        self.trace.write_text(PILOT + vanilla)
+        for delay in (0, 40, 80, 120):
+            for mode in ("normal", "overlap", "full"):
+                result = self.direct(self.pilot_pair(delay, mode), delay, pilot=True)
+                self.assertEqual(result["injected_delay_ms"], delay)
+                self.assertEqual(result["profile"], "legacy")
+                self.assertIs(result["legacy_landing_pilot"], True)
+                self.assertIs(result["gameplay_accepted"], False)
+                self.assertIs(result["independent_machines_verified"], False)
+        with self.assertRaises(ref.verify.Failed):
+            self.direct(self.direct_delay(0))
+        with self.assertRaises(RuntimeError):
+            self.direct(self.direct_delay(0), pilot=True)
+        for field, value in (("source_revision", "b" * 40), ("transport", "loopback"),
+                             ("profile", "vanilla"), ("legacy_landing_pilot", False)):
+            for slot in (0, 1):
+                bad = deepcopy(peers)
+                bad[slot][field] = value
+                with self.subTest(slot=slot, field=field), self.assertRaises(RuntimeError):
+                    self.direct(bad, pilot=True)
+        bad = deepcopy(peers)
+        for peer in bad:
+            peer["games"][0]["state_digest"] = "f" * 64
+        with self.assertRaisesRegex(RuntimeError, "reference mismatch"):
+            self.direct(bad, pilot=True)
+        self.trace.write_text(PILOT + vanilla.replace(self.revision, "b" * 40))
+        with self.assertRaisesRegex(RuntimeError, "wrong reference build"):
+            self.direct(peers, pilot=True)
+
+    def test_legacy_trace_requires_only_the_two_ordered_markers(self):
+        vanilla = self.trace.read_text()
+        first, second = PILOT.splitlines(keepends=True)
+        for prefix in ("", first, second, second + first, PILOT + second,
+                       first.replace("0 0", "1 0") + second, first.replace("0 0", "0 1") + second,
+                       first + "diagnostic Legacy landing jump buttons x y\n" + second,
+                       PILOT + "diagnostic Legacy initial dash requested\n",
+                       "diagnostic incomplete base title\n" + PILOT, PILOT + "\n"):
+            self.trace.write_text(prefix + vanilla)
+            with self.subTest(prefix=prefix), self.assertRaises(ref.verify.Failed):
+                ref.verify.read_trace(self.trace, 0, 60, 0, boot_until=4, legacy_landing_pilot=True)
+        self.trace.write_text(PILOT + vanilla)
+        for options in ({}, {"legacy_landing_pilot": 1}, {"legacy_landing_pilot": True, "partial": True}):
+            with self.assertRaises(ref.verify.Failed):
+                ref.verify.read_trace(self.trace, 0, 60, 0, **options)
+
+    def test_pilot_cli_requires_a_direct_pair(self):
+        self.data["legacy_landing_pilot"] = False
+        with self.assertRaises(RuntimeError):
+            self.review()
+        self.trace.write_text(PILOT + self.trace.read_text())
+        files = [self.recording.parent / name for name in ("p1.json", "p2.json")]
+        for path, peer in zip(files, self.pilot_pair(40)):
+            path.write_text(json.dumps(peer), encoding="utf8")
+        base = [str(files[0]), str(self.trace), str(self.recording), "--revision", self.revision,
+                "--frames", "60", "--fight", "5"]
+        pair = ["--direct-peer", str(files[1]), "--delay-ms", "40"]
+        pilot = ["--legacy-landing-pilot"]
+        with redirect_stdout(io.StringIO()) as out:
+            ref.main(base + pair + pilot)
+        self.assertIs(json.loads(out.getvalue())["legacy_landing_pilot"], True)
+        for options, code in ((pair, 1), (pilot, 2), (pair + pilot * 2, 2), (pair + ["--legacy"], 2)):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+                ref.main(base + options)
+            self.assertEqual(exc.exception.code, code)
+
+    def direct_delay(self, delay, mode="normal"):
+        peers = deepcopy(self.direct_pair())
+        for slot, peer in enumerate(peers):
+            game, = peer["games"]
+            # Delays and modes are negotiated. The two inbound queues may
+            # have different lengths and different undelivered tails.
+            delivered = 100 + delay + slot if delay else 0
+            game.update(delay_ms=delay, delayed_queued=delivered + (slot if delay else 0),
+                        delayed_delivered=delivered, delayed_peak=delay // 10 + slot if delay else 0,
+                        paced_stalls=slot if delay else 0)
+            if mode == "full":
+                game.update(early_inputs=False, early_polls=0, samples=0)
+            if mode == "overlap":
+                game.update(overlap_input=True, early_polls=59, revisions=59,
+                            overlap_receive_polls=0 if delay else 118)
+        return peers
+
+    def test_direct_fixed_delays_and_both_receive_queues(self):
+        for delay in (0, 40, 80, 120):
+            for mode in ("normal", "full", "overlap"):
+                peers = self.direct_delay(delay, mode)
+                with self.subTest(delay=delay, mode=mode):
+                    result = self.direct(peers, delay)
+                    self.assertEqual(result["injected_delay_ms"], delay)
+                    self.assertEqual(result["early_inputs"], mode != "full")
+                    self.assertFalse(result["gameplay_accepted"])
+                    self.assertFalse(result["independent_machines_verified"])
+                    with self.assertRaises(RuntimeError):
+                        self.direct(peers, 0 if delay else 40)
+                for slot in (0, 1):
+                    changes = {"delay_ms": 40 if delay != 40 else 80,
+                               "delayed_queued": 0 if delay else 1,
+                               "delayed_delivered": 0 if delay else 1,
+                               "delayed_peak": 257 if delay else 1,
+                               "paced_stalls": -1, "reordered": 1}
+                    if mode == "overlap":
+                        changes["overlap_receive_polls"] = 118 if delay else 0
+                    for name, value in changes.items():
+                        bad = deepcopy(peers)
+                        bad[slot]["games"][0][name] = value
+                        with self.subTest(delay=delay, mode=mode, slot=slot, field=name), self.assertRaises(RuntimeError):
+                            self.direct(bad, delay)
+        for field in ("paced_stalls", "overlap_receive_polls"):
+            peers = self.direct_delay(40, "overlap")
+            for peer in peers:
+                del peer["games"][0][field]
+            with self.assertRaisesRegex(RuntimeError, "missing direct delay counters"):
+                self.direct(peers, 40)
+        for invalid in (False, 40.0, 10, 160):
+            with self.assertRaisesRegex(RuntimeError, "invalid expected direct delay"):
+                self.direct(self.direct_delay(40), invalid)
+
+    def test_direct_delay_command_line(self):
+        folder = self.recording.parent
+        files = [folder / name for name in ("p1.json", "p2.json")]
+        for path, peer in zip(files, self.direct_delay(80)):
+            path.write_text(json.dumps(peer), encoding="utf8")
+        base = [str(files[0]), str(self.trace), str(self.recording), "--revision", self.revision,
+                "--frames", "60", "--fight", "5"]
+        direct = ["--direct-peer", str(files[1])]
+        delay = ["--delay-ms", "80"]
+        with redirect_stdout(io.StringIO()) as out:
+            ref.main(base + direct + delay)
+        self.assertEqual(json.loads(out.getvalue())["injected_delay_ms"], 80)
+        for options, code in ((direct, 1), (direct + ["--delay-ms", "40"], 1), (delay, 2),
+                              (direct + delay * 2, 2), (direct + ["--delay-ms", "080"], 2)):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+                ref.main(base + options)
+            self.assertEqual(exc.exception.code, code)
 
     def test_direct_timings_are_diagnostic_only(self):
         pair = self.direct_pair()

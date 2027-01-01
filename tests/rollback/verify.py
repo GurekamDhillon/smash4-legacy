@@ -78,8 +78,11 @@ def fixture_script(end: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False, boot_until=None):
+def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False, boot_until=None,
+               legacy_landing_pilot=False):
     """Reject two identical truncations, skipped rows, stalls and extra output."""
+    if type(legacy_landing_pilot) is not bool or (legacy_landing_pilot and partial):
+        raise Failed("invalid Legacy landing trace mode")
     if boot_until is not None and (partial or start != 0 or not 0 <= boot_until < end - 1):
         raise Failed("invalid boot interval")
     with path.open("r", encoding="ascii") as log:
@@ -88,6 +91,12 @@ def read_trace(path: Path, start: int, end: int, ticks: int, *, partial=False, b
 
         if partial and line() != "diagnostic incomplete base title":
             raise Failed("missing partial title marker")
+        if legacy_landing_pilot:
+            # Default X on both seats emits no button override. Any extra
+            # diagnostic, reordered marker or different window must fail.
+            if (line() != "diagnostic Legacy landing jump windows 0 0" or
+                    line() != "diagnostic Legacy automatic landing requested"):
+                raise Failed("wrong Legacy landing pilot markers")
         if line() != "s4 frame log 1":
             raise Failed("wrong trace version")
         meta = {}

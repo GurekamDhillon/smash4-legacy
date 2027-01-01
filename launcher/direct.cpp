@@ -81,6 +81,10 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #ifdef S4_DIRECT_TITLE
         if (key == "--full-ticks" && !sim.full_ticks) { sim.full_ticks = true; continue; }
         if (key == "--gesture-probe" && !sim.gesture_probe) { sim.gesture_probe = true; continue; }
+        if (key == "--legacy-landing-pilot" && !sim.legacy_landing_pilot) {
+            sim.legacy_landing_pilot = true;
+            continue;
+        }
 #endif
         if (key == "--synthetic-pads" && !sim.synthetic_pads) { sim.synthetic_pads = true; continue; }
 #endif
@@ -146,9 +150,12 @@ bool parse_args(int argc, char** argv, Options& opts) {
 #if defined(S4_TITLE_OUTPUT_TEST) || defined(S4_TITLE_CPU)
     if (!opts.loopback || native) return false;
 #endif
-    if (delay_set && (!opts.loopback || (sim.delay_ms && sim.stress))) return false;
-    if (!sim.game_root || opts.profile != GameplayProfile::Vanilla || sim.synthetic_pads ||
-        sim.games != 1) return false;
+    // A recorded direct peer uses the same negotiated receive queue as
+    // loopback. Stress, hardware and diagnostic gestures remain local.
+    if (sim.delay_ms && sim.stress) return false;
+    SessionDescriptor title{};
+    title.profile = opts.profile;
+    if (!sim.game_root || !sim.accepts_title(title) || (sim.legacy_landing_pilot && opts.loopback)) return false;
 #else
     if (sim.overlap_input && (!opts.loopback || !(native || sim.synthetic_pads))) return false;
 #endif
@@ -333,9 +340,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
                    "|--xinput-port 1..4"
 #endif
-                   ") --frames 16..65535 --games 1 --profile vanilla --slot 0|1 --port N "
+                   ") --frames 16..65535 --games 1 (--profile vanilla | --profile legacy --legacy-landing-pilot) --slot 0|1 --port N "
                    "--peer IPv4:port --loopback|--direct [--stress | --delay-ms 0|40|80|120] [--full-ticks | --overlap-input [--gesture-probe]]\n"
-                   "Muted headless title diagnostic. Direct overlap requires a script. Stress, delay, gesture probes and Windows XInput require loopback.\n", stderr);
+                   "Muted headless title diagnostic. Direct requires scripts and matching one-way delay. Legacy pilot requires direct scripts. Stress, gesture probes and Windows XInput require loopback.\n", stderr);
 #elif defined(S4_DIRECT_SESSION)
         std::fputs("Usage: s4_direct_session --session --image FILE (--script FILE|--synthetic-pads"
 #ifdef _WIN32
