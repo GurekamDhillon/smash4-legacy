@@ -3175,6 +3175,32 @@ void accounts() {
           is(3, 2, Watch::New, Watch::New) && is(4, 1, Watch::Empty, Watch::Empty) && is(5, 1, Watch::New, Watch::New), "what each screen got in each frame");
     check(r.at(0).screen[0].look.sum == r.at(2).screen[0].look.sum && r.at(0).screen[0].look.sum != r.at(3).screen[0].look.sum && r.at(3).screen[0].look.sum == r.at(3).screen[1].look.sum, "the same picture is known again");
     check(!r.at(3).screen[0].look.dark() && r.at(5).screen[0].look.dark() && r.at(5).screen[1].look.dark(), "and a black one"); }
+  // A queued TV/GamePad pair alone cannot satisfy a missing swap. Keep
+  // the pair pending across two held frames, then consume it exactly once.
+  { Stage s; Watch watch;
+    auto queue = [&] {
+      call("GX2CopyColorBufferToScanBuffer", {COLOR, 1});
+      call("GX2CopyColorBufferToScanBuffer", {COLOR, 4});
+    };
+    s.full(RED); queue(); s.bridge.submit(swap, 1);
+    watch.after(0, s.bridge, card, {});
+    s.full(BLUE); queue();
+    watch.after(1, s.bridge, card, {});
+    watch.after(2, s.bridge, card, {});
+    s.bridge.submit(swap, 1);
+    watch.after(3, s.bridge, card, {});
+    // The card returns screen signatures asynchronously. Drain the
+    // outstanding reads before inspecting the last pair.
+    watch.report(card, nullptr);
+    const auto& rows = watch.rows();
+    for (unsigned frame : {1u, 2u})
+      check(rows.at(frame).swaps == 0 && rows.at(frame).screen[0].state == Watch::Old &&
+            rows.at(frame).screen[1].state == Watch::Old, "pending copies without a swap stay old on both displays");
+    check(rows.at(3).swaps == 1, "only one swap after a two-frame hold");
+    for (unsigned display : {0u, 1u})
+      check(rows.at(3).screen[display].state == Watch::New &&
+            rows.at(3).screen[display].look.sum != rows.at(0).screen[display].look.sum,
+            "the queued replacement reaches each display after the hold"); }
   gfx::DrawBridge other;                                              // the CPU, next to whatever this test runs on
   { Stage s; driver::SideBySide sides(s.bridge, other, "one", "the other");
     color_at(COLOR, IMAGE); call("GX2ClearColor", {COLOR}, {0, 0, 0, 1});
