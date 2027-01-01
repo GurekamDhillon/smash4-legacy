@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from .gc_ports import PortPair
 
 from .client import JUMP_BUTTONS, Profile, PROFILES, Unavailable, jump_settings, local_rules, offline_defaults
+from .client import control_snapshot, valid_jump_tags
 
 BG, BAR, BOX, WHITE, MUTED = "#080F20", "#0e1e3e", "#152b52", "#f4f9ff", "#b0c5e2"
 MINT, SKY, SUN = "#36f2c1", "#62c9ff", "#ffbf62"
@@ -48,11 +49,15 @@ def offline_controls(mode, settings=None):
 
 
 def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *,
-               gc_ports=None, gc_check=False, jump_buttons=None,
+               gc_ports=None, gc_check=False, jump_buttons=None, control_tags=None,
                auto_landing=False, dash=None, movement=None, neutral_landing=None, stock_buffer=False, aerial_window=False,
                run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False,
                jump_momentum=False):
     """Use the captured fields for this action. Only Save persists them."""
+    if control_tags is not None and (
+            task != "local" or obj.mode != "legacy" or gc_check or jump_tags is not None
+            or not valid_jump_tags(control_tags) or not all(control_tags)):
+        raise Unavailable("Saved button maps require offline Legacy without tag buffers or a GameCube check.")
     if jump_buttons is not None and task not in ("local", "save"):
         raise Unavailable("Jump button selection applies only to offline Legacy play.")
     if (type(gc_check) is not bool or (gc_check and gc_ports is None) or
@@ -74,6 +79,8 @@ def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=No
         return obj.session(*args, synthetic_pads=poll_pads)
     if task == "local":
         pilot = jump_settings(obj.mode, jump_windows, jump_tags, jump_buttons)
+        if control_tags is not None:
+            pilot["control_tags"] = tuple(control_tags)
         if aerial_window and (stock_buffer or not pilot):
             raise Unavailable("Choose a pair of windows or tags for all-aerial jumps.")
         pilot.update(options)
@@ -127,6 +134,8 @@ def open_launcher(initial):
     dash_path = None
     ports = None
     check_ports = False
+    control_tags = None
+    map_action_visible = False
     last_check = ""
     jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
     use_tags = tk.BooleanVar(value=False)
@@ -162,6 +171,10 @@ def open_launcher(initial):
         return Profile(mode.get(), initial.storage)
 
     def show_source():
+        if use_tags.get() and control_tags is not None:
+            use_tags.set(False)
+            status.set("Clear saved button maps in Controllers before using tag buffers.")
+            return
         manual.pack_forget()
         named.pack_forget()
         (named if use_tags.get() else manual).pack(side="left", fill="x", expand=True)
@@ -187,21 +200,99 @@ def open_launcher(initial):
         if path:
             select_dash(path)
 
+    def controller_label():
+        if ports is None:
+            pad_menu.config(text="Button maps ▾" if control_tags else "Controllers ▾", fg=MINT if control_tags else SKY)
+        else:
+            p1, p2 = ports.ports
+            tag = "Check" if check_ports else "Maps" if control_tags else "Play"
+            pad_menu.config(text=f"GC {p1} + {p2} · {tag} ▾", fg=MINT)
+
+    def edit_maps():
+        if running or mode.get() != "legacy":
+            return
+        if check_ports or use_tags.get():
+            status.set("Turn off Use tag buffers and GameCube checks before choosing saved button maps.")
+            return
+        dialog = tk.Toplevel(root)
+        dialog.title("Saved button maps")
+        dialog.transient(root)
+        dialog.configure(bg=BAR)
+        panel = tk.Frame(dialog, bg=BAR)
+        panel.pack(fill="both", expand=True, padx=20, pady=18)
+        label(panel, "Offline Legacy", MINT, 13, True).pack(anchor="w")
+        label(panel, "Enter two saved tags in seat order. Only button maps apply.\n"
+                     "Switching profiles or closing the launcher clears this choice.",
+              MUTED, justify="left").pack(anchor="w", pady=(4, 10))
+        names = [tk.StringVar(value=name) for name in (control_tags or ("", ""))]
+        entries = []
+        for i, name in enumerate(names, 1):
+            line = row(panel, pady=4)
+            label(line, f"P{i} tag", WHITE, 10, True).pack(side="left", padx=(0, 10))
+            entry = field(line, name, exportselection=False)
+            entry.pack(side="left", fill="x", expand=True, ipady=5)
+            entries.append(entry)
+        issue = tk.StringVar()
+        label(panel, "", SUN, textvariable=issue, wraplength=370, justify="left").pack(anchor="w", pady=6)
+
+        def dismiss():
+            for name in names:
+                name.set("")
+            dialog.destroy()
+
+        def commit(pair):
+            nonlocal control_tags
+            control_tags = pair
+            controller_label()
+            status.set("Both saved button maps selected for offline Legacy." if pair else "Saved button maps cleared.")
+            dismiss()
+
+        def apply_maps():
+            pair = tuple(name.get() for name in names)
+            if not valid_jump_tags(pair) or not all(pair):
+                issue.set("Enter two different saved tags. The name rules is reserved.")
+                return
+            try:
+                # Preview validity only. The worker resolves both files again at launch.
+                control_snapshot(selected().directory, pair)
+            except Unavailable as exc:
+                issue.set(str(exc))
+                return
+            except OSError:
+                issue.set("Could not read saved controls. Check the Legacy profile.")
+                return
+            commit(pair)
+
+        line = row(panel)
+        for text, action in (("Apply maps", apply_maps), ("Cancel", dismiss), ("Clear maps", lambda: commit(None))):
+            primary = action is apply_maps
+            tk.Button(line, text=text, command=action, bg=MINT if primary else BOX, fg=BG if primary else WHITE,
+                      activebackground=SKY, activeforeground=BG, relief="flat", padx=10, pady=6).pack(
+                          side="left" if text == "Clear maps" else "right", padx=3)
+        dialog.protocol("WM_DELETE_WINDOW", dismiss)
+        dialog.bind("<Escape>", lambda event: dismiss())
+        dialog.bind("<Return>", lambda event: apply_maps())
+        dialog.wait_visibility()
+        dialog.grab_set()
+        entries[0].focus_set()
+
     def set_ports(pair=None, check=False):
-        nonlocal ports, check_ports, last_check
+        nonlocal ports, check_ports, last_check, control_tags
         ports, check_ports, last_check = pair, check, ""
         port_options.entryconfigure("View last check…", state="disabled")
         if pair is None:
-            pad_menu.config(text="Controllers ▾", fg=SKY)
+            control_tags = None
             status.set("Default offline controls selected.")
         else:
             p1, p2 = pair.ports
-            tag = "Check" if check else "Play"
-            pad_menu.config(text=f"GC {p1} + {p2} · {tag} ▾", fg=MINT)
             status.set(f"Offline GameCube · P1 on port {p1} · P2 on port {p2}. "
                        + ("View totals from the GC menu after play." if check else "Input check off."))
+        controller_label()
 
     def browse_ports(check):
+        if check and control_tags:
+            status.set("Clear saved button maps in Controllers before a GameCube check.")
+            return
         path = filedialog.askopenfilename(parent=root, title="Choose two calibrated GameCube ports",
                                           filetypes=[("Calibration", "*.txt"), ("All files", "*")])
         if path:
@@ -213,9 +304,15 @@ def open_launcher(initial):
             set_ports(pair, check)
 
     def choose(which):
+        nonlocal map_action_visible
         if running:
             return
         mode.set(which)
+        if which == "legacy" and not map_action_visible:
+            port_options.add_command(label="Saved button maps…", command=edit_maps)
+        elif which != "legacy" and map_action_visible:
+            port_options.delete("Saved button maps…")
+        map_action_visible = which == "legacy"
         set_ports()
         for name, btn in choices.items():
             btn.config(bg=(MINT if name == "legacy" else SKY) if name == which else BOX,
@@ -285,6 +382,7 @@ def open_launcher(initial):
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
         local_ports = ports if task == "local" else None
+        maps = control_tags if task == "local" and obj.mode == "legacy" else None
         checking = local_ports is not None and check_ports
         if checking:
             last_check = ""
@@ -314,6 +412,7 @@ def open_launcher(initial):
         def worker():
             try:
                 answer = run_action(obj, task, path, args, poll_pads, windows, names,
+                                    control_tags=maps,
                                     gc_ports=local_ports, gc_check=checking, jump_buttons=buttons,
                                     auto_landing=automatic, dash=None if movement else dash,
                                     movement=movement, neutral_landing=neutral, stock_buffer=stock_buffer,
@@ -332,6 +431,8 @@ def open_launcher(initial):
             btn.config(state="disabled")
         running = True
         pilots = []
+        if maps:
+            pilots.append("saved button maps")
         if local_ports is not None:
             p1, p2 = local_ports.ports
             pilots.append(f"GameCube P1 = {p1}, P2 = {p2}" + (" · check on" if checking else ""))

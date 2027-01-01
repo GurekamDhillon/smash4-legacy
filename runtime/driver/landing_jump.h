@@ -49,6 +49,8 @@ using Actors = std::array<Actor, PLAYERS>;
 // A missing seat is an observed vacancy. A missing sample means the
 // registry could not establish ownership at all. Handle zero is valid.
 using ActiveActors = std::array<std::optional<Actor>, PLAYERS>;
+// Read the same bounded ownership view for opted-in local controls before step().
+std::optional<ActiveActors> offline_actors();
 
 // Link's seven-frame US v304 animation at a six-tick Legacy startup
 // accumulates to the float immediately below 7. At the last pre-takeoff
