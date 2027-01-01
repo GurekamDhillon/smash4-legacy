@@ -1080,7 +1080,9 @@ static bool overlaps(uint32_t p, uint32_t n, uint32_t q, uint32_t size) {
 // self-contained IDR. Replaying a discarded branch must never leave the
 // native codec holding later reference frames. Limit the replay cost.
 static uint32_t video_picture(Context& c, uint32_t w, uint32_t fb) {
-  const uint32_t p = rd32(w), n = rd32(w + 4), room = rd32(w + 28);
+  const uint32_t p = rd32(w), room = rd32(w + 28);
+  const uint32_t input_size = rd32(w + 4);
+  uint32_t n = input_size;
   if (!video_range(p, n) || overlaps(p, n, w, room)) return H_BAD_PARAM;
   if (uint64_t(n) + 4 > room - H_HEADER) return H_NO_SPACE;
   const auto* data = ppc::span(p, n, false);
@@ -1098,13 +1100,41 @@ static uint32_t video_picture(Context& c, uint32_t w, uint32_t fb) {
     if (type == 5) idr = true;
     if (type == 1 || type == 5) slice = true;
   }
+  // Later IDR pictures in an Annex B stream may reuse the parameter
+  // sets from the opening access unit. Copy only those NALs from the
+  // saved guest history, never a prior picture or a host decoder.
+  std::vector<uint8_t> restart;
+  const auto prior = rd32(w + 40);
+  if (idr && !sps && !pps && prior >= 4 && prior <= room - H_HEADER) {
+    const auto length = rd32(w + H_HEADER);
+    if (length > prior - 4) return H_BAD_STREAM;
+    const auto* first = ppc::span(w + H_HEADER + 4, length, false);
+    uint32_t start = 0;
+    bool copy = false, found_idr = false;
+    for (uint32_t i = 2; i + 1 < length; ++i) {
+      if (first[i] != 1 || first[i - 1] || first[i - 2]) continue;
+      const uint32_t at = i >= 3 && !first[i - 3] ? i - 3 : i - 2;
+      if (copy) restart.insert(restart.end(), first + start, first + at);
+      const auto type = first[i + 1] & 31;
+      if (type == 1 || type == 5) { found_idr = type == 5; break; }
+      copy = type == 7 || type == 8;
+      if (type == 7) sps = true;
+      if (type == 8) pps = true;
+      start = at;
+    }
+    if (!found_idr || !sps || !pps) return H_BAD_STREAM;
+    if (restart.size() > room - H_HEADER - 4 - n) return H_NO_SPACE;
+    restart.insert(restart.end(), data, data + n);
+    data = restart.data();
+    n = uint32_t(restart.size());
+  }
   const bool key = idr && sps && pps;
-  const uint32_t used = key ? 0 : rd32(w + 40);
+  const uint32_t used = key ? 0 : prior;
   if (!slice || (!used && !key) || !width || !height || width > 2800 || height > 1408) return H_BAD_STREAM;
   if (used > room - H_HEADER - n - 4) return H_NO_SPACE;
   const uint32_t pitch = (width + 255) & ~255u, rows = height + height / 2;
   if (!video_range(fb, pitch * rows) || overlaps(fb, pitch * rows, w, room) ||
-      overlaps(fb, pitch * rows, p, n)) return H_BAD_PARAM;
+      overlaps(fb, pitch * rows, p, input_size)) return H_BAD_PARAM;
   std::vector<s4_video::Packet> packets;
   const uint32_t history = w + H_HEADER;
   for (uint32_t i = 0; i < used;) {
@@ -1119,6 +1149,7 @@ static uint32_t video_picture(Context& c, uint32_t w, uint32_t fb) {
   std::vector<uint8_t> nv12;
   if (!s4_video::decode(packets, width, height, nv12) || nv12.size() != width * rows) return H_BAD_STREAM;
 
+  if (video_trace && idr) video_trace(restart.empty() ? "idr" : "resume-idr", std::bit_cast<double>(rd64(w + 8)), 0);
   // Commit only after the complete picture exists. Mark output and history
   // as dirty so state::load restores both on the next rollback.
   wr32(history + used, n);

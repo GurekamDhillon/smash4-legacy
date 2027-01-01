@@ -164,12 +164,37 @@ int main(int argc, char** argv) {
     check(!invoke("H264DECEnd", {work}) && !invoke("H264DECBegin", {work}), "resume stream");
     sample(b, y, 1);
     check(state::hash_memory() == second, "replayed output differs");
+    // Reuse the configured parameter sets at a new IDR boundary. Only
+    // the new access unit should remain in the rollback history.
+    size_t pos = 2;
+    while (pos + 1 < a.size() && (a[pos] != 1 || a[pos - 1] || a[pos - 2] || (a[pos + 1] & 31) != 5)) ++pos;
+    check(pos + 1 < a.size(), "IDR start");
+    const Bytes bare(a.begin() + pos - 2, a.end());
+    const auto length = os::rd32(work + 0x100);
+    os::wr32(work + 0x100, os::rd32(work + 40));
+    upload(bare);
+    check(!invoke("H264DECSetBitstream", {work, input, uint32_t(bare.size())}), "set IDR after corrupted history");
+    const auto corrupt = state::hash_memory();
+    check(invoke("H264DECExecute", {work, pixels}) == stream_error && state::hash_memory() == corrupt,
+          "invalid history changed guest state");
+    os::wr32(work + 0x100, length);
+    sample(bare, x, 2);
+    check(os::rd32(work + 40) == 4 + os::rd32(work + 0x100), "history restarted at IDR");
+    const auto restarted = state::hash_memory();
+    sample(b, y, 3);
+    check(state::load(100), "restore before IDR");
+    sample(b, y, 1);
+    sample(bare, x, 2);
+    check(state::hash_memory() == restarted, "restarted group differs after restore");
     check(invoke("H264DECEnd", {work}) == 0 && invoke("H264DECClose", {work}) == 0, "close");
     check(invoke("H264DECExecute", {work, pixels}) == bad, "execute after close");
     check(!invoke("H264DECOpen", {work}) && !invoke("H264DECBegin", {work}), "reopen stream");
+    upload(bare);
+    check(!invoke("H264DECSetBitstream", {work, input, uint32_t(bare.size())}), "set unconfigured IDR");
+    check(invoke("H264DECExecute", {work, pixels}) == stream_error, "reopen inherited parameter sets");
     upload(b);
     check(!invoke("H264DECSetBitstream", {work, input, uint32_t(b.size())}), "set dependent packet");
-    check(invoke("H264DECExecute", {work, pixels}) == stream_error && os::rd32(vars + 0x28) == 2,
+    check(invoke("H264DECExecute", {work, pixels}) == stream_error && os::rd32(vars + 0x28) == 3,
           "new stream inherited a reference or issued a callback");
     std::printf("PASS %d checks. Split inflate, synthetic IDR and P, independent NV12, rollback and guest callbacks\n", checks);
 }

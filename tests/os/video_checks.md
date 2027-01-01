@@ -221,3 +221,28 @@ For WUA add-on diagnostics build the content_inventory target and use
 synthetic archives. The local US v304 archive has a separate v96 tree
 with 123 readable markers. Their presence establishes neither purchase
 status nor runtime access. The test never mounts them as base files.
+
+## Independent pictures that reuse parameter sets
+
+On 0fdf461, leaving the opening running after 1046 exposed a failure
+that both skip trials missed. After 256 successful packets the first
+failure was execute at frame 1576, timestamp 8574, result 0x01000000.
+The title supplies later IDRs without repeating SPS and PPS. Appending
+every packet to the first history reached the 256-packet limit.
+
+The decoder now copies only parameter sets from the saved first access
+unit for an IDR missing both sets. That IDR becomes the first packet
+of a new group after successful decode. The packet limit is unchanged.
+Open and Close still discard history. With S4_VIDEO_TRACE=1, idr and
+resume-idr identify successful independent pictures. Execute is the
+only event to count for packet totals.
+
+On the first patched run, history restarted at 1392 and 1588. Execute
+at 1576 returned zero and both screens were lit at 1576 and 1600.
+The final build additionally requires an IDR in the saved first packet
+and emits the boundary trace after successful decode. Rebuild video_check
+and run tests/os/video_fixture.py as above. Baseline, main and high each
+passed 1169 checks including malformed history, repeated IDR without
+headers, dependent output, guest rollback and rejection after reopen.
+This is a decode and replay check. It does not certify wall-clock
+playback, audio sync, screen parity or an uninterrupted full opening.
