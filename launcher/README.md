@@ -21,6 +21,7 @@ python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10 --legacy-jump-buttons x,y
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-aerial-window 0,10 --legacy-jump-buttons x,y
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-tags "P1 name" "P2 name"
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-control-tags "P1 name" "P2 name"
 ~~~
 
 **Movement file…** selects a private [prepared reference table](../game/README.md#private-parameter-import)
@@ -119,6 +120,31 @@ Duplicate named seats, the reserved name `rules` and saved control
 remaps are refused. Only the two numbers reach the player. The launcher
 leaves the menu files untouched. This option imports only the jump
 buffer for this test. It does not apply other assists or remap buttons.
+
+For offline Legacy, open **Controllers → Saved button maps…**, enter two
+saved tags in seat order and choose **Apply maps**. To return to standard
+buttons while keeping your GameCube ports, choose **Clear maps** there.
+**Default controls** clears both settings. Switch profiles or close the
+launcher to forget the names. **Save** leaves this selection out.
+Turn off **Use tag buffers** and GameCube checks before applying maps.
+
+The launcher checks both records when you apply them and reads the maps
+again at launch. The CLI uses `--legacy-control-tags` for the same
+selection. Both names must have valid records and each
+must keep A and B reachable on the four face buttons. Only two ordered
+maps go to the local player. The option leaves the other tag fields alone.
+Use ordinary jump windows or stock buffering with this option. Jump buttons
+refer to the mapped buttons. Jump tags, device checks, recording, playback
+and Vanilla cannot use these maps.
+
+The US v304 player applies each map while the existing fighter reader can
+verify that seat. A missing or ambiguous actor leaves new presses raw.
+A held button whose binding changes at that boundary needs a release
+before its next press. After a disconnect or controller type change,
+release each held mapped button or trigger before using it again. Other
+controls remain available. Overlays that retain fighters, including a possible
+pause screen, can still receive mapped buttons. Confirm the behavior on
+real hardware before relying on this pilot.
 
 Use the US v304 installation and two local players in seat order.
 Keep custom controls off for this test. The jump

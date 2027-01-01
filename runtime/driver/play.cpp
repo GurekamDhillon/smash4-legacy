@@ -19,6 +19,7 @@
 // --legacy-jump-window P1,P2: neutral by default, all five with --legacy-aerial-landing.
 // --legacy-aerial-window P1,P2: all five with no per-seat rule. Offline Legacy only, 0..10 each.
 // --legacy-jump-buttons x,y: select the jump button per seat for those windows. Default x,x.
+// --legacy-control-maps 10234567,01324567: two local Legacy maps from launcher tags.
 // --legacy-record DIR or --legacy-replay DIR/replay-NNNNNN: fresh Legacy boot with --frames N
 // and optional --time TICKS. Recording rounds controls to the file's 1/100 precision before play.
 // --legacy-save-mode auto|previous and --legacy-retry DIR are recording-only, as in headless.
@@ -34,6 +35,7 @@
 // cannot keep up it runs slower, never with skipped frames. What the renderer cannot draw is left out and listed at the end.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "driver.h"
+#include "play_controls.h"
 #include "../files/disk.h"
 #include "../gfx/draw_bridge.h"
 #include "../gfx/vulkan_draw.h"
@@ -97,6 +99,7 @@ int main(int argc, char** argv) {
   std::optional<driver::landing::Windows> jump_windows;
   bool aerial_window = false;
   std::optional<driver::landing::JumpButtons> jump_buttons;
+  std::optional<play::LocalControls> controls;
 #ifdef S4_NEUTRAL_LANDING
   std::optional<driver::neutral::Modes> modes;
   auto scope = driver::neutral::Scope::Neutral;
@@ -179,6 +182,10 @@ int main(int argc, char** argv) {
       jump_buttons = driver::landing::parse_buttons(v);
       ok = jump_buttons.has_value();
     }
+    else if (k == "--legacy-control-maps" && !controls) {
+      controls = play::LocalControls::parse(v);
+      ok = controls.has_value();
+    }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--gc-pads" && !gc_file && *v) gc_file = v;
     else if (k == "--gc-check" && !gc_check && !std::strcmp(v,"yes")) gc_check = true;
@@ -189,6 +196,10 @@ int main(int argc, char** argv) {
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
+  if (controls && !play::LocalControls::allowed(options, bool(replay), gc_check)) {
+    std::fputs("Control maps require complete offline Legacy without recording, replay or device checks.\n",stderr);
+    return 2;
+  }
   if (gc_check && (!gc_file || replay || free_running || !options.game || !*options.game)) {
     std::fputs("--gc-check needs --game and --gc-pads in live, normally paced play.\n", stderr);
     return 2;
@@ -335,7 +346,7 @@ int main(int argc, char** argv) {
     const auto began = play::Clock::now();
     play::InputTiming::Frame markers;
     const auto pictures = frames ? driver::pictures() : 0;
-    auto* timing = frames ? &markers : nullptr;
+    auto* timing = frames || controls ? &markers : nullptr;
 #ifdef S4_PLAYER_GC
     play::CubeSample gc_sample;
 #endif
@@ -350,7 +361,10 @@ int main(int argc, char** argv) {
       const auto pair = recording->next_live(driver::frame(), poll);
       if (!pair) { std::fputs("invalid Legacy replay frame or pad sample\n",stderr); lost = true; break; }
       pads = *pair;
-    } else pads = poll();
+    } else {
+      pads = poll();
+      if (controls) controls->apply(pads,driver::landing::offline_actors(),timing);
+    }
 #ifdef S4_PLAYER_GC
     if (mapping && cube.fault()) { lost = true; break; }
 #endif

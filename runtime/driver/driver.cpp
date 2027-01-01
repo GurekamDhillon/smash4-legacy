@@ -168,6 +168,10 @@ static std::optional<landing::ActiveActors> read_actors(std::array<uint32_t,PLAY
     return (uint32_t(p[0])<<24) | (uint32_t(p[1])<<16) | (uint32_t(p[2])<<8) | p[3];
   },ppc::RAM_SIZE,clocks);
 }
+std::optional<landing::ActiveActors> landing::offline_actors() {
+  if (!started || !pilot_allowed) return {};
+  return read_actors(nullptr);
+}
 static std::optional<landing::ActiveActors> sample_actors() {
   auto actors = read_actors(nullptr);
   // Direct play retains the original two-fighter requirement.

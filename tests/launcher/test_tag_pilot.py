@@ -559,6 +559,113 @@ class TagPilot(unittest.TestCase):
             window.open_launcher(self.profile)
             yield tk, buttons, play, options, choices, reference, root
 
+    def test_temporary_button_maps(self):
+        names = ("Local/One", "Local Two")
+        for name in names:
+            self.write(name, 7)
+        with self.mocked_window() as (tk, buttons, play, _, choices, *_):
+            actions = {c.kwargs["label"]: c.kwargs["command"] for c in choices.add_command.call_args_list}
+            edit = actions["Saved button maps…"]
+            tk.Toplevel = Mock()
+            tk.Entry = Mock(wraps=tk.Entry)
+            tk.Label = Mock(wraps=tk.Label)
+
+            def dialog(want):
+                tk.Toplevel.return_value = Mock()
+                tk.Entry.reset_mock()
+                edit()
+                popup = tk.Toplevel.return_value
+                popup.grab_set.assert_called_once_with()
+                fields = [c.kwargs["textvariable"] for c in tk.Entry.call_args_list]
+                self.assertEqual(tuple(v.get() for v in fields), want)
+                self.assertTrue(all(c.kwargs["exportselection"] is False for c in tk.Entry.call_args_list))
+                return popup, fields
+
+            popup, fields = dialog(("", ""))
+            warning = tk.Label.call_args.kwargs["textvariable"]
+            for invalid in (("", ""), ("same", "same"), ("rules", "valid"), ("Private missing tag", names[1])):
+                for var, name in zip(fields, invalid):
+                    var.set(name)
+                buttons["Apply maps"].invoke()
+                popup.destroy.assert_not_called()
+                self.assertTrue(warning.get())
+                self.assertNotIn("Private missing tag", warning.get())
+            for var, name in zip(fields, names):
+                var.set(name)
+            buttons["Apply maps"].invoke()
+            popup.destroy.assert_called_once_with()
+            self.assertEqual(tuple(v.get() for v in fields), ("", ""))
+            popup, fields = dialog(names)
+            fields[1].set("discard")
+            buttons["Cancel"].invoke()
+            popup.destroy.assert_called_once_with()
+            buttons["Save"].invoke()
+            self.assertEqual(self.profile.settings(), dict(game=str(self.game), port=51420, jump_windows="0,0"))
+            buttons["Play offline"].invoke()
+            play.assert_called_once_with(self.game, control_tags=names, auto_landing=True, jump_windows="0,0")
+            play.reset_mock()
+            buttons[window.NAME["vanilla"]].invoke()
+            choices.delete.assert_called_once_with("Saved button maps…")
+            edit()
+            self.assertEqual(tk.Toplevel.call_count, 2)
+            buttons["Play offline"].invoke()
+            play.assert_called_once_with(self.game)
+            buttons[window.NAME["legacy"]].invoke()
+            dialog(("", ""))
+            buttons["Cancel"].invoke()
+            buttons["Play offline"].invoke()
+            self.assertNotIn("control_tags", play.call_args.kwargs)
+
+    def test_button_map_conflicts_and_reset(self):
+        with self.mocked_window() as (tk, buttons, play, _, choices, *_):
+            actions = {c.kwargs["label"]: c.kwargs["command"] for c in choices.add_command.call_args_list}
+            edit = actions["Saved button maps…"]
+            check = actions["GameCube · choose ports and check…"]
+            tags = buttons["Use tag buffers"]
+            tk.Toplevel = Mock()
+            tk.Entry = Mock(wraps=tk.Entry)
+            tags.variable.set(True)
+            tags.invoke()
+            edit()
+            tk.Toplevel.assert_not_called()
+            tags.variable.set(False)
+            tags.invoke()
+            row = b" 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155\n"
+            calibration = self.root / "ports.txt"
+            calibration.write_bytes(b"4" + row + b"1" + row)
+            tk.filedialog.askopenfilename.return_value = str(calibration)
+            check()
+            edit()
+            tk.Toplevel.assert_not_called()
+            actions["GameCube · choose ports…"]()
+            edit()
+            for call, name in zip(tk.Entry.call_args_list, ("one", "two")):
+                self.write(name, 5)
+                call.kwargs["textvariable"].set(name)
+            buttons["Apply maps"].invoke()
+            tags.variable.set(True)
+            tags.invoke()
+            self.assertFalse(tags.variable.get())
+            tk.filedialog.askopenfilename.reset_mock()
+            check()
+            tk.filedialog.askopenfilename.assert_not_called()
+            buttons["Play offline"].invoke()
+            self.assertEqual(play.call_args.kwargs["control_tags"], ("one", "two"))
+            self.assertFalse(play.call_args.kwargs["gc_check"])
+            edit()
+            buttons["Clear maps"].invoke()
+            buttons["Play offline"].invoke()
+            self.assertNotIn("control_tags", play.call_args.kwargs)
+            self.assertIn("gc_pads", play.call_args.kwargs)
+
+    def test_control_tag_action_is_offline_only(self):
+        for obj, task, extra in [(self.profile, "save", {}), (self.profile, "session", {}),
+                                 (self.profile, "boot", {}), (self.stock, "local", {}),
+                                 (self.profile, "local", {"jump_tags": ("one", "two")}),
+                                 (self.profile, "local", {"gc_check": True})]:
+            with self.subTest(task=task, extra=extra), self.assertRaises(Unavailable):
+                run_action(obj, task, self.game, (), False, control_tags=("one", "two"), **extra)
+
     def test_jump_menu_save_disable_restore_and_reset(self):
         with self.mocked_window() as (tk, buttons, play, *_):
             picker, = (call for call in tk.OptionMenu.call_args_list
