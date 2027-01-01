@@ -1,5 +1,52 @@
 # Aerial landing and first usable input
 
+## Directional landing inputs • 1 January 2027 UTC
+
+A full US v304 match on Windows x64 used the level-ground recording
+from the paired runs below. It selected automatic recovery and X on
+both seats. The private diagnostic linked the driver and renderer from
+`11902f1` against the existing locally compiled host and game units.
+It enabled the [local timing table](../../launcher/README.md) from
+both checked recordings. This was a mixed diagnostic build.
+
+For each of forward, back, up and down air, start with the same
+uninterrupted 96-tick control. Restore each seat's pre-contact state.
+Keep the other seat's window at ten. On the tested seat, compare
+three branches against that control.
+
+* With the window at zero, tap X at the first actionable tick.
+* With the window at zero, hold X starting as early as possible after
+  contact, up to ten ticks before the action.
+* With the window at ten, tap X at that same early tick.
+
+On each branch change the future setting and restore the checkpoint.
+Omit the input for seven predicted ticks, restore again, then replay
+the input. Compare both actors, picture count and all four game digests
+to the uninterrupted branch at each tick. Check the host's held-input
+state and window settings separately.
+
+| Observed result | Count |
+|---|---:|
+| Seat and direction combinations | 8 |
+| Branches checked | 24 |
+| Predictions that diverged when the press was omitted | 16 |
+| Matching corrected steps in those branches | 112 / 112 |
+| Rejected holds that left the game identical to no input | 8 / 8 |
+
+The process exited successfully with empty stderr. A second reader
+rechecked the control actors against the two original recordings and
+verified the corrected steps and the follow-through to takeoff. The
+executable SHA-256 was `d7eb22ef5990fdedbdc2be8f32aeafb9944b22d03ff638d0e15a8f5ed270cce9`.
+The result SHA-256 was `b969ba7ccf48ee7287ad664ced9793d575b1a7c6b85e5718399ea4711c8f30aa`.
+
+The offline launcher at `e7524aa` selects automatic landing and
+zero-frame windows for both seats by default. The launcher tests
+captured those arguments and checked the saved opt-out. The directional
+run started with both windows at ten and adjusted one at a time. It
+does not cover a simultaneous 0,0 start, the standard build without
+the table, every intermediate boundary, physical controllers, additional
+fighters, peer agreement or correction speed.
+
 ## Matched automatic landing run • 1 January 2027 UTC
 
 The second process used the same stock runner and level-ground route
