@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T10:47:12.846Z",
+  "updated": "2027-01-01T11:11:45.908Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2010,10 +2010,10 @@
       "milestone": "partial"
     },
     "distribution-privacy": {
-      "at": "2026-12-30T03:09:13.277Z",
-      "revision": "05ca97ee263e6d8ba0618800c1400fca2ac5cc75",
-      "proof": "tests/release/source_archive.py",
-      "note": "The source subset reproduced at 7,847,105 bytes. Truncated notices, broken credits links and five shell assignment forms now fail review. History checks covered 625 commits and 2,807 distinct blobs. All 56 release tests passed. Final distribution and artwork review remain open.",
+      "at": "2027-01-01T11:11:45.908Z",
+      "revision": "db66aa3a76015f740da79b195098372b9ea67dba",
+      "proof": "tests/release/candidate.py",
+      "note": "The 825-file source ZIP matched Git twice at 9,321,058 bytes. Both launcher profiles preserved six upgrade files in total. Four simulated first runs completed and eight broken launches failed as expected. The installed catalog stayed unchanged. The history check covered 881 commits. Native installation, artwork review and final distribution remain open.",
       "state": "active",
       "milestone": "integration"
     },
@@ -7972,6 +7972,14 @@
       "author": "Hero",
       "name": "Hero · Corrected the run-brake motion check",
       "note": "The first reader missed two side variants. Both appeared across the same two runs. All eight entries differed from a simple friction step. The next 384 braking samples matched exactly. No new runs or points."
+    },
+    {
+      "id": "distribution-privacy",
+      "at": "2027-01-01T11:11:45.908Z",
+      "source": "db66aa3a76015f740da79b195098372b9ea67dba",
+      "author": "Hero",
+      "name": "Hero · Checked the 825-file source ZIP and both profile upgrades",
+      "note": "The 825-file source ZIP matched Git twice at 9,321,058 bytes. Both launcher profiles preserved six upgrade files in total. Four simulated first runs completed and eight broken launches failed as expected. The installed catalog stayed unchanged. The history check covered 881 commits. Native installation, artwork review and final distribution remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
