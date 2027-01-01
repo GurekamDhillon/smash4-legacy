@@ -87,7 +87,50 @@ the observed initial dash speed. This reproduced all eight entries,
 including four where the limit mattered. Only two release patterns
 were available per setting. Test partial holds and additional release
 times to distinguish this explanation from other possible limits.
-The original position exceptions remain open.
+
+### Position through turns and attacks
+
+A separate check reconstructed horizontal position from observed
+velocity components, status changes and run clocks. Start each branch
+at its recorded first position, account for each seat's direction, then
+add the modeled displacement to the previous **predicted** position
+with binary32 rounding. The check never resets position within a branch.
+Of 12,768 adjacent steps, 3,388 changed horizontal position. The final
+speed column counts one-step errors from the measured prior position.
+The last column tests cumulative movement from 336 branch starts.
+
+| Two-seat Luigi streams | Adjacent steps | Misses using the final speed | Misses after fitting |
+| --- | ---: | ---: | ---: |
+| Ground settings, two runs | 5,132 | 29 | 0 |
+| Other branches from the air tests | 4,212 | 52 | 0 |
+| Jump branches from those same tests | 3,424 | 2 | 0 |
+
+The largest differences occur when the outgoing action moves the
+fighter and the next action sets a different speed on that same tick.
+The following rules fit the observed transitions.
+
+* On leaving dash for a turn or idle, move the previous speed toward
+  zero by ground friction. On turn to reverse dash, subtract the full
+  stick acceleration from the incoming forward speed and stop at zero.
+  The stop matters for a turn from rest.
+* When run becomes brake or turn, use the run animation displacement
+  before the limit on the new speed. Use the neutral decrement for
+  braking and the full stick decrement for a turn.
+* On the observed dash to attack transitions (status 3 to 43), add
+  the full stick acceleration to the prior speed up to the run limit.
+* Otherwise, ignore individual horizontal components below 0.003 in
+  magnitude before summing the eight slots in descending order. This accounts
+  for 31 of the 83 one-step errors. Four
+  steps retained a larger component alongside a much smaller one.
+  Thresholding the combined speed alone missed those steps.
+
+The cutoff is a fit. Both 0.00231 and 0.00399 worked across these
+recordings. The lower control at 0.00230 and upper control at 0.00400
+each failed on the original ground settings. Test smaller increments
+around both boundaries before making any change to the runtime.
+The four recordings overlap in the states they exercise. This is a
+reanalysis of existing Legacy data, with no new matches or corrections.
+It does not resolve the separate Vanilla contact cases below.
 
 ### Partial stick readings
 
