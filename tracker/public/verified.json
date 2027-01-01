@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T12:19:27.580Z",
+  "updated": "2027-01-01T13:11:22.752Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1237,10 +1237,10 @@
     },
     "gamecube-pad": {
       "state": "active",
-      "at": "2026-12-31T06:51:51.284Z",
-      "note": "The Windows player linked with two fixed ports. Injected endpoint, focus, reconnect, same-tick guest read and fatal adapter tests passed. Held packets count once. Physical hardware and in-match latency remain open.",
+      "at": "2027-01-01T13:11:22.714Z",
+      "note": "The optional local controller check counts stick and trigger travel, simultaneous buttons and reconnects after release. The injected adapter fixture and 55 offline tests passed. Physical tests on all four ports and display latency remain open.",
       "proof": "runtime/driver/play_gc.h",
-      "revision": "c08992200833f2a29f04c241ad10c6644f36a1bd",
+      "revision": "a85bb6cae201532b65091389bce9e5efdb879de0",
       "milestone": "integration"
     },
     "audio-output": {
@@ -2468,10 +2468,10 @@
     },
     "movement-traces": {
       "state": "active",
-      "at": "2026-12-31T11:42:04.341Z",
-      "note": "Four two-seat matches completed 57 branches each from a single boot per pair. Each repeated in reverse and matched 399 corrected ticks. A same-fighter mirror passed all four delayed short and full jump combinations. Independent external traces and full roster parity remain open.",
-      "proof": "docs/evidence/jump-squat.md",
-      "revision": "35b0977521c4783789e21b79cabadeb756d6c580",
+      "at": "2027-01-01T13:11:22.752Z",
+      "note": "A fitted model matched 12,768 horizontal steps from four existing Luigi mirror runs. Of 83 one-step errors, component filtering explained 31 and action transitions explained 52. The cutoff is uncertain. Fresh inputs and independent fighter comparisons remain open.",
+      "proof": "docs/evidence/extended-movement.md",
+      "revision": "59e9048fc6d3c8be218ee923fd55a9355a4135ff",
       "milestone": "partial"
     },
     "floor-contact": {
@@ -8004,6 +8004,22 @@
       "author": "Hero",
       "name": "Hero · Checked 586 outfit records on the installed update",
       "note": "All 249 package files, 20 originals and four regional indexes matched. The comparison covered 448 native outfits, 108 Legacy outfits and 30 Mii kit sources, including the extra Little Mac sets. Live selection and visual checks remain open."
+    },
+    {
+      "id": "gamecube-pad",
+      "at": "2027-01-01T13:11:22.714Z",
+      "source": "a85bb6cae201532b65091389bce9e5efdb879de0",
+      "author": "Hero",
+      "name": "Hero · Checked two-port reporting with injected input",
+      "note": "The optional local controller check counts stick and trigger travel, simultaneous buttons and reconnects after release. The injected adapter fixture and 55 offline tests passed. Physical tests on all four ports and display latency remain open."
+    },
+    {
+      "id": "movement-traces",
+      "at": "2027-01-01T13:11:22.752Z",
+      "source": "59e9048fc6d3c8be218ee923fd55a9355a4135ff",
+      "author": "Hero",
+      "name": "Hero · Reconstructed position through turns and attacks",
+      "note": "A fitted model matched 12,768 horizontal steps from four existing Luigi mirror runs. Of 83 one-step errors, component filtering explained 31 and action transitions explained 52. The cutoff is uncertain. Fresh inputs and independent fighter comparisons remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
