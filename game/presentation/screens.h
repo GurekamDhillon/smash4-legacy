@@ -33,6 +33,16 @@ inline std::string play_time(uint32_t frames) {
     return std::to_string(frames / 3600) + (seconds < 10 ? ":0" : ":") + std::to_string(seconds);
 }
 
+// Whose edits wait for the disk. Seats and not tags, so a picture of it names nobody.
+inline std::string unsaved_text(const Unsaved& u) {
+    std::string out;
+    const auto add = [&](bool on, const std::string& who) { if (on) out += (out.empty() ? "Not saved: " : ", ") + who; };
+    for (int i = 0; i < PORTS; ++i) add(u.players[size_t(i)], "P" + std::to_string(i + 1));
+    add(u.rules, "rules");
+    add(u.elsewhere, "another tag");
+    return out;
+}
+
 namespace screens {
 struct Page {
     std::vector<Sprite> out;
@@ -218,9 +228,11 @@ inline std::vector<Sprite> other_screen(const Preview& v, const ScreenInfo& info
     case Place::Results: screens::results(p, v, info); break;
     default: break;
     }
-    if (v.options_save_failed && (v.place == Place::Main || v.place == Place::Options))
+    if (v.options_save_failed && (v.place == Place::Main || v.place == Place::Options)) {
         p.text(v.place == Place::Main ? "Options not saved. Reopen Options to retry." :
                                         "Options not saved. Press B to retry.", 820, 60, 600, 34);
+        p.text(unsaved_text(v.unsaved), 820, 96, 600, 28);
+    }
     return std::move(p.out);
 }
 } // namespace presentation

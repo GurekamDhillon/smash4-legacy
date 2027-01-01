@@ -31,7 +31,9 @@ have not been compared with Legacy TE.
   Controls and Assist follow each tag through a seat change. Discarding Rules affects both players. A guest can return to the
   values kept in memory when they last left Options. Reconnecting with the buttons held does nothing until a fresh A press.
 - **Storage that fails** keeps the edits in memory and displays a warning. Reopen Options and press B to retry.
-  Each successful write updates that name's saved values even if another write fails.
+  Each successful write updates that name's saved values even if another write fails, and a retry writes only what is missing.
+- **The warning says whose edits wait**: `P1`, `P2`, `rules` for the shared page, or `another tag` for one that no seat holds.
+  It follows the tag to the other seat, and goes when the edits are saved, discarded or set back. It never shows a tag.
 - **Menus read the real buttons**, so no mapping can lock a player out.
 - **An analog trigger goes where its click goes**, so an L that jumps no longer shields lightly.
 - **Vanilla** never reads or writes the store, and its pads and descriptor are not touched.
@@ -88,6 +90,7 @@ python tests/presentation/run.py
 ```
 
 `settings.cpp` plays both seats by synthetic pads on a temporary folder: a controller lost while editing and in a match, a
-rematch, save, reopen, discard, reset, a file that cannot be written, and Vanilla.
+rematch, save, reopen, discard, reset, a file that cannot be written, and Vanilla. In one case only the second tag's write
+fails, the tags change seats, and player two is lost and comes back.
 
 Still open, in the game: real controllers and rumble, the flash on a real landing, and a real restart.

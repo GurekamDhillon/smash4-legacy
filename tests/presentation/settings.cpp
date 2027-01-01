@@ -2,6 +2,7 @@
 // What a match gets from both players' options: taken once, kept through a lost controller and a rematch,
 // and saved, reopened, discarded and reset on a temporary folder.
 #include "../../game/presentation/host_files.h"
+#include "../../game/presentation/screens.h"
 #include "caller.h"
 #include "cases.h"
 #include <cstring>
@@ -22,10 +23,25 @@ struct Folder {
         return out;
     }
 };
+// The real files, except for the names whose writes fail. It notes every call.
+struct Disk final : OptionStore {
+    FileOptions files;
+    std::set<std::string> broken;
+    std::vector<std::string> tried, written;
+    int reads = 0;
+    explicit Disk(const fs::path& profile) : files(profile) {}
+    std::string load(const std::string& name) override { ++reads; return files.load(name); }
+    bool save(const std::string& name, const std::string& text) override {
+        tried.push_back(name);
+        if (broken.contains(name) || !files.save(name, text)) return false;
+        written.push_back(name);
+        return true;
+    }
+};
 // One start of the program, on the folder of the one before.
 struct Run {
     Content content;
-    FileOptions disk;
+    Disk disk;
     Host host;
     explicit Run(const Folder& f, SessionSetup s = Host::named()) : disk(f.path / "legacy"), host(content, std::move(s), &disk) { CHECK(host.opened); }
 
@@ -317,6 +333,159 @@ void one_disk_error() {
         CHECK(Run(f).now() == *r.host.settings);
     }
 }
+// What the warning says now, or nothing. It is the same in the model, the snapshot and the sprites, and names no tag.
+std::string warning(Run& r) {
+    const auto p = preview(r.menus());
+    std::string first, who;
+    for (const auto& s : other_screen(p, {})) {
+        if (s.kind != Sprite::Text) continue;
+        if (s.id.starts_with("Options not saved.")) first = s.id;
+        if (s.id.starts_with("Not saved: ")) who = s.id.substr(11);
+    }
+    CHECK(first.empty() == who.empty() && p.options_save_failed == !who.empty() && p.unsaved.any() == !who.empty());
+    CHECK(r.menus().options().save_failed() == !who.empty());
+    for (const char* name : NAMES) CHECK(who.find(name) == std::string::npos);
+    return who;
+}
+// Both tags have files, both players edit, and only the second tag's write fails.
+std::map<std::string, std::string> second_write_fails(const Folder& f, Run& r, bool first_time) {
+    r.options();
+    if (!first_time) {
+        two_players(r);
+        r.tap(0, PAD_B);
+        r.options();
+    }
+    const auto before = f.all();
+    r.disk.tried.clear(); r.disk.written.clear();
+    r.disk.broken = {"BBB"};
+    r.set(0, "buffer", 5); r.set(1, "buffer", 2);
+    CHECK(warning(r).empty());                              // an edit alone is no failure
+    r.tap(1, PAD_B);
+    const auto after = f.all();
+    CHECK(r.menus().place() == Place::Main && warning(r) == "P2" && r.disk.written == std::vector<std::string>{"AAA"});
+    const auto mine = files::safe("AAA"), other = files::safe("BBB");
+    CHECK(after.at(mine) != (first_time ? "" : before.at(mine)) && after.contains(other) == !first_time);
+    if (!first_time) CHECK(after.at(other) == before.at(other) && after.at(files::safe("rules")) == before.at(files::safe("rules")));
+    r.disk.tried.clear(); r.disk.written.clear();
+    return after;
+}
+void second_tag_not_written() {
+    enum End { Retry, Discard, Reset, Quit };
+    for (bool first_time : {false, true}) for (End end : {Retry, Discard, Reset, Quit}) {
+        Folder f;
+        PlayerSettings failed;
+        {
+            Run r(f);
+            const auto saved = second_write_fails(f, r, first_time);
+            r.options();
+            CHECK(warning(r) == "P2");
+            failed = r.now().players[1];
+            const auto kept = r.now().players[0];
+            CHECK(failed.buffer == 2 && kept.buffer == 5);
+
+            // The tags change seats, and the warning goes with the second one.
+            r.tap(0, PAD_PLUS);
+            CHECK(warning(r) == "P2");
+            r.tap(1, PAD_PLUS);
+            CHECK(warning(r) == "another tag" && r.now().players[1] == kept);
+            r.tap(0, PAD_PLUS);
+            CHECK(warning(r) == "P1" && r.now().players[0] == failed && r.now().players[1] == kept);
+
+            // Player two is lost in the middle of a press and comes back with other buttons down.
+            auto& pad = r.host.held.player[1];
+            const auto kind = pad.kind;
+            for (uint32_t b : {uint32_t(PAD_B), uint32_t(PAD_PLUS), uint32_t(PAD_Y), PAD_ZR | PAD_A}) {
+                pad = {PadKind::None, b};
+                for (int i = 0; i < 3; ++i) CHECK(r.host.step() == Go::Stay);
+                CHECK(warning(r) == "P1");
+                pad = {kind, b};
+                for (int i = 0; i < 30; ++i) CHECK(r.host.step() == Go::Stay);
+                pad.buttons = 0;
+                CHECK(r.host.step() == Go::Stay);
+            }
+            CHECK(warning(r) == "P1" && r.now().players[0] == failed && r.now().players[1] == kept);
+            CHECK(r.disk.tried.empty() && f.all() == saved);
+
+            // Still no luck. Only the tag that failed is tried, whoever presses B.
+            r.tap(1, PAD_B);
+            CHECK(r.menus().place() == Place::Main && warning(r) == "P1" && f.all() == saved);
+            CHECK(r.disk.tried == std::vector<std::string>{"BBB"} && r.disk.written.empty());
+            r.options();
+            CHECK(warning(r) == "P1" && r.now().players[0] == failed && r.now().players[1] == kept);
+            if (end == Quit) continue;
+
+            r.disk.broken.clear();
+            r.disk.tried.clear();
+            r.go(0, "buffer");
+            if (end == Discard) {
+                r.tap(1, PAD_ZR | PAD_A);                   // the other seat has nothing to take back
+                CHECK(warning(r) == "P1" && r.now().players[1] == kept);
+                r.tap(0, PAD_ZR | PAD_A);
+                CHECK(warning(r).empty() && r.now().players[0].buffer == (first_time ? 0 : 7));
+            } else if (end == Reset) {
+                r.tap(0, PAD_Y);                            // the whole Assist page
+                CHECK(r.now().players[0].buffer == 0 && r.now().players[0].rumble);
+                CHECK(warning(r) == (first_time ? "" : "P1"));      // the standard is what a new tag has
+            }
+            const auto shown = r.now();
+            r.tap(0, PAD_B);
+            CHECK(warning(r).empty() && r.now() == shown);
+            auto want = saved;
+            if (end == Retry || (end == Reset && !first_time)) {
+                CHECK(r.disk.written == std::vector<std::string>{"BBB"});
+                want[files::safe("BBB")] = f.all()[files::safe("BBB")];
+            } else CHECK(r.disk.tried.empty());
+            CHECK(f.all() == want);                         // the first tag's file is as its own save left it
+        }
+        const auto again = Run(f).now();
+        CHECK(again.players[0].buffer == 5);
+        CHECK(again.players[1].buffer == (end == Retry ? 2 : end == Reset || first_time ? 0 : 7));
+        if (end == Retry) CHECK(again.players[1] == failed);
+    }
+}
+void rules_not_written() {
+    // The shared page fails on its own, and then together with a player.
+    Folder f;
+    Run r(f);
+    r.options();
+    r.disk.broken = {"rules"};
+    r.set(1, "buffer", 3); r.set(0, "jump_grab", 1);
+    r.tap(0, PAD_B);
+    CHECK(warning(r) == "rules" && r.disk.written == std::vector<std::string>{"BBB"});
+    r.options();
+    for (int port : {0, 1, 0}) { r.tap(port, PAD_PLUS); CHECK(warning(r) == "rules"); }     // they belong to no tag
+    for (int port : {0, 1, 0, 1}) r.tap(port, PAD_PLUS);        // and back, each through guest
+    CHECK(r.now().players[0].tag == "AAA" && r.now().players[1].tag == "BBB");
+    r.disk.broken = {"rules", "AAA", "BBB"};
+    r.set(0, "buffer", 1); r.set(1, "buffer", 4);
+    CHECK(warning(r) == "rules");
+    r.tap(1, PAD_B);
+    CHECK(warning(r) == "P1, P2, rules");
+    r.options();
+    r.go(0, "jump_grab");
+    r.tap(0, PAD_ZR | PAD_A);
+    CHECK(warning(r) == "P1, P2" && r.now().cancel_switches == 0);
+    r.disk.broken = {"AAA"};
+    r.tap(1, PAD_B);
+    CHECK(warning(r) == "P1");
+}
+void tags_changed_by_the_host() {
+    // On the main menu too, before Options opens again and takes the new seats.
+    Folder f;
+    Run r(f);
+    second_write_fails(f, r, false);
+    auto& select = r.menus().fighters();
+    CHECK(select.set_tag(1, "") && warning(r) == "another tag");
+    CHECK(select.set_tag(0, "BBB") && warning(r) == "P1");
+    CHECK(select.set_tag(1, "AAA") && warning(r) == "P1");
+    r.options();
+    CHECK(warning(r) == "P1" && r.now().players[0].buffer == 2 && r.now().players[1].buffer == 5);
+    r.disk.broken.clear();
+    r.tap(1, PAD_B);
+    CHECK(warning(r).empty() && r.disk.written == std::vector<std::string>{"BBB"});
+    r.launch();
+    CHECK(r.host.settings && r.host.settings->players[0].buffer == 2 && r.host.settings->players[1].buffer == 5);
+}
 void vanilla() {
     Folder f;
     auto s = Host::named();
@@ -327,7 +496,8 @@ void vanilla() {
         CHECK(!r.menus().match_settings() && !r.menus().options().snapshot() && !r.host.settings && r.menus().options().save());
         const Pad pad{PadKind::GameCube, PAD_A | PAD_L, .3f, -.2f, .1f, 0, .5f, .7f};
         for (int port : {0, 1}) CHECK(same(r.host.game_pad(port, pad), pad) && r.host.rumble(port, pad));
-        CHECK(r.content.all_calls() == 0);
+        CHECK(r.content.all_calls() == 0 && r.disk.reads == 0 && r.disk.tried.empty());
+        CHECK(warning(r).empty() && preview(r.menus()) == Preview{});
     };
     stock();
     CHECK(f.all().empty() && !fs::exists(f.path / "legacy"));
@@ -353,5 +523,7 @@ int main() {
     return run_cases("settings", {{"one snapshot for both seats", one_snapshot}, {"controller lost while editing", lost_while_editing},
         {"controller lost and options left", lost_and_left}, {"controller lost in a match", lost_in_a_match},
         {"kept for the match and its rematches", kept_for_the_match}, {"practice and replays", practice_and_replays},
-        {"save, reopen, discard and reset", save_reopen_discard_reset}, {"one disk error", one_disk_error}, {"Vanilla", vanilla}});
+        {"save, reopen, discard and reset", save_reopen_discard_reset}, {"one disk error", one_disk_error},
+        {"second tag not written", second_tag_not_written}, {"rules not written", rules_not_written},
+        {"tags changed by the host", tags_changed_by_the_host}, {"Vanilla", vanilla}});
 }

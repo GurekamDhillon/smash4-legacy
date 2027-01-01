@@ -176,6 +176,7 @@ void option_pages() {
     CHECK(says(now(h), "Options not saved. Reopen Options to retry.") && fits(now(h)));
     h.tap(PAD_A, 0);
     CHECK(says(now(h), "Options not saved. Press B to retry.") && fits(now(h)));
+    CHECK(says(now(h), "Not saved: P1, rules"));             // player two is a guest and has nothing to save
     CHECK(says(now(h), "Hold Z or ZR and press A to discard page edits"));
     content.full = false;
     h.tap(PAD_B, 0);
@@ -188,6 +189,7 @@ void option_pages() {
         CHECK(texts.size() == options[o].count);
     }
     CHECK(!*option_label("nothing"));
+    CHECK(unsaved_text({}).empty() && unsaved_text({{true, true}, true, true}) == "Not saved: P1, P2, rules, another tag");
 }
 void replay_rows() {
     Content content;

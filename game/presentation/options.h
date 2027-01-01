@@ -70,6 +70,15 @@ struct MatchSettings {
     }
 };
 
+// Whose edits the last save could not write. They still apply, and the next save tries them again.
+struct Unsaved {
+    std::array<bool, PORTS> players{};          // by the seat that holds the tag
+    bool rules = false;                         // the page for both
+    bool elsewhere = false;                     // a tag that no seat holds
+    bool any() const { return players != std::array<bool, PORTS>{} || rules || elsewhere; }
+    bool operator==(const Unsaved&) const = default;
+};
+
 // The host's files. One text per name. Vanilla never calls it.
 struct OptionStore {
     virtual ~OptionStore() = default;
@@ -249,11 +258,21 @@ public:
         }
         return out;
     }
-    bool save_failed() const {
-        for (const auto& set : sets) if (set.failed && set.changed()) return true;
-        for (const auto& entry : pending) if (entry.second.failed) return true;
-        return false;
+    // By the tags on the screen. They can be ahead of these seats until Options opens again.
+    Unsaved unsaved(const std::array<std::string, PORTS>& tags) const {
+        Unsaved out;
+        const auto add = [&](const Set& set) {
+            if (!set.failed || !set.changed()) return;
+            const auto at = std::find(tags.begin(), tags.end(), set.name);
+            (at == tags.end() ? out.elsewhere : out.players[size_t(at - tags.begin())]) = true;
+        };
+        for (int i = 0; i < PORTS; ++i) add(sets[i]);
+        for (const auto& entry : pending) add(entry.second);
+        out.rules = sets[SHARED].failed && sets[SHARED].changed();
+        return out;
     }
+    Unsaved unsaved() const { return unsaved({sets[0].name, sets[1].name}); }
+    bool save_failed() const { return unsaved().any(); }
     // False if the storage failed. The settings still apply, and the next call tries again.
     bool save() {
         if (!store) return true;
