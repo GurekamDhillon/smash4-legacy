@@ -6,7 +6,7 @@ The check-in shows the first outstanding ID and count in each build queue, follo
 
 [Seimy](SEIMY.md) leads graphics, menus and modes. Peace’s agent has the two-seat outfit binding below. [Hero](HERO.md) owns everything else and final integration. The four score groups stay at 36/36/13/15 and the original authors keep their credit. A work assignment alone earns no points. Respect conflicting instructions on each developer’s own machine.
 
-[Peace](PEACE.md) completed the settings snapshot in #200 and tag recovery in #208. The next coding task is keeping two locked outfit selections paired with their model, portrait and stock IDs. Seimy retains integration review of the menu and mode groups. [T26](T26.md) should preserve existing work until reassigned. Check open PRs, local changes and actual paths first. Coordinate any overlap before taking a branch or changing an interface.
+[Peace](PEACE.md) completed the settings snapshot in #200 and tag recovery in #208. Complete #211 with checks for conflicting file roles within a slot. Then supply validated team colors and opaque IDs from the installed catalog. Seimy retains integration review of the menu and mode groups. [T26](T26.md) should preserve existing work until reassigned. Check open PRs, local changes and actual paths first. Coordinate any overlap before taking a branch or changing an interface.
 
 ## Automatic check-in and disconnect
 

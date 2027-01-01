@@ -246,7 +246,7 @@ class AgentSyncTests(unittest.TestCase):
             expected = "per-seat settings snapshot" if key == "peace" else "Hold new implementation"
             self.assertIn(expected, r["lanes"][key]["next_action"])
             if key == "peace":
-                for item in ("costume-selection", "te-outfits", "outfit_binding.h"):
+                for item in ("costume-selection", "te-outfits", "outfit_binding.h", "host_files.h", "same-slot"):
                     self.assertIn(item, r["lanes"][key]["next_action"])
             ids.extend(transfer["checks"])
         self.assertEqual(len(set(ids)), 19)
@@ -260,12 +260,14 @@ class AgentSyncTests(unittest.TestCase):
         plan = dict(course=course, passed={"gamecube-pad", "code-menu"},
                     later={"Hero": {"blocked": ["menu-navigation"]}})
         rows = sync.sessions(plan)
-        self.assertEqual(len(rows), 13)
+        self.assertEqual(len(rows), 14)
         ids = [k for row in rows for k in row["checks"]]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertFalse({"gamecube-pad", "code-menu", "menu-navigation", "live-crossplay"} & set(ids))
-        self.assertEqual([r["checks"] for r in rows if r["lead"] == "Peace"], [["te-access"]])
-        plan["passed"].add("te-access")
+        self.assertEqual([r["checks"] for r in rows if r["lead"] == "Peace"],
+                         [["costume-selection", "te-outfits"]])
+        self.assertTrue(any(r["lead"] == "Hero" and r["checks"] == ["te-access"] for r in rows))
+        plan["passed"].update(("costume-selection", "te-outfits"))
         self.assertFalse(any(r["lead"] == "Peace" for r in sync.sessions(plan)))
         self.assertEqual(sync.sessions(None), [])
         with patch.object(Path, "read_text", return_value=json.dumps(rows * 2)):

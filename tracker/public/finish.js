@@ -8,13 +8,14 @@ const focus={
   'repeat-match':'Compare two full matches',
   'live-crossplay':'101% · Crossplay after core completion'
 }
-function runList(runs,escape){
+export function runList(runs,escape,points){
+  const amount=run=>run.checks.reduce((sum,c)=>sum+(points.get(c.id)??0),0)
   const sections=[['local','Game and replay'],['hardware','Hardware'],['peers','Independent PCs'],['review','Release review']]
   return sections.map(([type,label])=>{
-    const rows=runs.filter(r=>r.needs===type)
+    const rows=runs.filter(r=>r.needs===type).sort((a,b)=>amount(b)-amount(a))
     if(!rows.length)return ''
     return `<details class="run" data-run="${type}"><summary>${label} · ${rows.length} ${rows.length===1?'run':'runs'}</summary>${rows.map(r=>
-      `<article><strong>${escape(r.name)} · ${r.lead}</strong><p>${escape(r.task)}</p><div>${r.checks.map(c=>
+      `<article><strong>${escape(r.name)} · ${r.lead}</strong> <span class="run-left">≈ ${amount(r).toFixed(2)} pts left</span><p>${escape(r.task)}</p><div>${r.checks.map(c=>
         `<a href="#tests?check=${c.id}">${escape(c.name)}</a>`).join('')}</div></article>`).join('')}</details>`
   }).join('')
 }
@@ -28,7 +29,7 @@ export function renderFinish(root,plan,checks,escape,icon,points,runs=[]){
   const selected=root.querySelector('[aria-pressed="true"]')?.dataset.work
   const current=selected||panes.find(k=>bins[k].length)||'build'
   const expanded=Array.from(root.querySelectorAll('details.run[open]'),d=>d.dataset.run)
-  const shared=runs.length?`<section class="shared-runs"><h2>Shared test runs</h2><p>Follow one sequence and record each result separately. Local work can proceed while hardware and review are pending.</p>${runList(runs,escape)}</section>`:''
+  const shared=runs.length?`<section class="shared-runs"><h2>Shared test runs</h2><p>Runs are ordered by remaining points in each group. Record each check separately. Local work can continue while hardware and review are pending.</p>${runList(runs,escape,points)}</section>`:''
   const html=`<div class="work-line"><h2>Remaining work</h2><span>${total-bins.pass.length} open · ${bins.pass.length} verified</span></div>
     <div class="work-steps" role="group" aria-label="Choose the next action">${panes.map(k=>`<button data-work="${k}" aria-controls="work-next"><span>${escape(titles[k])}</span><strong>${bins[k].length}</strong></button>`).join('')}</div>
     <div id="work-next" aria-live="polite"></div>${shared}`
