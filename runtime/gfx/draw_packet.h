@@ -254,10 +254,10 @@ private:
     if (!s.program.address) {
       s.program.address = word(d + l.resource + 12);
       // Some GX2R descriptors specify only the element size and count.
-      // Preserve an explicit shorter program and reject a wrapped capacity.
+      // GX2R buffer lengths are 32-bit even when the shader has its own length.
       const uint64_t capacity = uint64_t(word(d + l.resource + 4)) * word(d + l.resource + 8);
-      if (!s.program.bytes && capacity <= UINT32_MAX) s.program.bytes = uint32_t(capacity);
-      if (capacity < s.program.bytes) problem(l.fault, k);
+      if (capacity > UINT32_MAX || capacity < s.program.bytes) problem(l.fault, k);
+      else if (!s.program.bytes) s.program.bytes = uint32_t(capacity);
     }
     if (!mapped(s.program.address, s.program.bytes) || s.program.bytes % 8) problem(l.fault, k);
     if (k == 2) {

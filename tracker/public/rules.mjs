@@ -20,6 +20,13 @@ const str = (s,n=1) => typeof s === 'string' && s.trim().length >= n && s.length
 const validDate = s => str(s) && /^\d{4}-\d\d-\d\dT/.test(s) && Number.isFinite(Date.parse(s)) && Date.parse(s)<=Date.now()+300000
 const path = x => str(x) && !x.includes('..') && x.split('/').every(part=>
   /^[\w.-]+$/.test(part) && !part.endsWith('.') && !/^(?:private|\.git)$/i.test(part))
+// A report can be committed later than the executable it verifies.
+// Keep the tested revision separate for qualification and sign-off.
+export function evidenceLink(r) {
+  const revision=r?.demo?.proofRevision??r?.proofRevision??r?.revision
+  if (!sha(revision)||!path(r?.proof)) return null
+  return {revision,href:'blob/'+revision+'/'+r.proof}
+}
 const count = (x,n=1) => Number.isSafeInteger(x) && x>=n
 // Two reviewed runs complete implementation for eligible features. Keep the
 // functional evidence separate from metrics used for final acceptance.

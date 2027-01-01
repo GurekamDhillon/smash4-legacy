@@ -153,6 +153,12 @@ void collect() {
   set(TABLE + 16, {0, 1, 3});
   set(PS + 0xD8, {0, 8, 0x20000002, PROGRAM + 160});
   expect(DrawIssue::PixelShader);  // 4 GiB + 16 must not wrap into a small shader
+  set(PS + 0xA4, {16, 0, 1});
+  expect(DrawIssue::PixelShader);  // explicit length still relies on the invalid GX2R storage
+  check(bridge.last()->draw.firm == DrawIssue::PixelShader, "overflowing GX2R capacity is a hard shader fault");
+  set(PS + 0xA4, {16, PROGRAM + 160, 1});
+  expect(DrawIssue::Texture);  // direct program ignores unused GX2R fields
+  set(PS + 0xA4, {0, 0, 1});
   set(PS + 0xD8, {0, 4, 4, PROGRAM + 160});
   expect(DrawIssue::Texture);
   check(bridge.last()->draw.shaders[1].program.bytes == 16, "program size from GX2R elements");

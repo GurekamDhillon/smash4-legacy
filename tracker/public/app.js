@@ -5,7 +5,7 @@ import {teamScore,teamBreakdown,checkShare,remainingPoints} from './team-score.m
 import {queues,leadFor} from './queues.mjs'
 import {finishPlan,titles,workFilter,batches} from './finish.mjs'
 import {renderFinish} from './finish.js'
-import {milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
+import {evidenceLink,milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
 import {circuit} from './arena.js'
 import {defense} from './defense.js'
@@ -326,7 +326,7 @@ function modal(html){
 }
 function detail(c){
   const r=c.evidence
-  const proofRevision=r?.demo?.proofRevision||r?.revision
+  const proof=evidenceLink(r)
   modal(`<div class="cap">${icon(c.stage)} ${escape(c.group)} · ${kinds[c.kind]}</div>
   <h2 id="detail-title">${escape(c.name)}</h2>${tag(c.state)}
   ${r?.demo?'<h3>Demonstrated in game</h3><p>'+escape(r.demo.observed)+'</p><h3>Still required</h3><p>'+escape(r.demo.remaining)+'</p>':''}
@@ -336,7 +336,8 @@ function detail(c){
   ${r?.milestone?'<p><strong>'+milestones[r.milestone].label+'</strong> · '+milestones[r.milestone].share+'% of this check’s estimated weight retained. With current activity, '+checkShare(c,signals[c.id])+'%. The pass criteria are still open.</p>':''}
   ${c.state==='pending'&&checkShare(c,signals[c.id])?'<p><strong>Activity detected</strong> · '+checkShare(c,signals[c.id])+'% estimated. The test still needs a reviewed result.</p>':''}
   ${c.state==='active'&&checkShare(c,signals[c.id])>checkShare(c)?'<p>Activity raised this check from '+checkShare(c)+'% to '+checkShare(c,signals[c.id])+'% of its weight. That extra credit can expire. The reviewed result stays on the tracker.</p>':''}
-  ${/^[a-f0-9]{40}$/.test(proofRevision)&&typeof r?.proof==='string'&&/^[a-zA-Z0-9_./-]+$/.test(r?.proof)&&!r.proof.includes('..')?link('blob/'+proofRevision+'/'+r.proof,'Review evidence at '+proofRevision.slice(0,7)):''}
+  ${proof?link(proof.href,'Review evidence at '+proof.revision.slice(0,7)):''}
+  ${proof&&proof.revision!==r.revision&&/^[a-f0-9]{40}$/.test(r.revision)?link('commit/'+r.revision,'Tested revision '+r.revision.slice(0,7)):''}
   <button class="action" id="related">All ${escape(c.group.toLowerCase())} tests ${icon('right')}</button>`)
   $('#related').onclick=()=>{location.hash='tests?stage='+c.stage}
 }
