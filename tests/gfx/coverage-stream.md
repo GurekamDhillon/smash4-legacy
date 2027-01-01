@@ -124,3 +124,14 @@ without fixed coverage. Physical presentation has not been tested.
 
 Stable 60 FPS, high refresh, media, external visual comparison,
 physical controller checks and Hero's approvals remain open.
+
+### Extended timing audit
+
+Run `python tools/match_pacing.py <folder> --extended --costs` on the
+13163-25420 script above. This prints all four intervals, including the
+active portion beyond the original sample. Use `--extended --verify`
+for the stricter check. In the recorded run both screens retained the
+previous sample with zero swaps at 23240 and 23241 on the way back to
+selection. The opening, active and scores intervals pass individually,
+but verification of the full interval fails at 23240. The timing totals
+include both frames. The cause of the missing swaps is unconfirmed.

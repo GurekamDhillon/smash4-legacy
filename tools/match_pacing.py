@@ -4,6 +4,7 @@ Run python tools/match_pacing.py <run directory>. Screen changes use the
 headless visual signature. They do not measure distinct displayed frames.
 Use --verify for runs captured with --draw-from-to. It checks the draw
 record, both screen streams and timer breakdown before printing rates.
+Use --extended for the long rematch script through fighter selection.
 Slow runs remain valid measurements, including every missed deadline.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -18,6 +19,9 @@ from run_evidence import BLACK, TICK, longest, read_screens, read_timing_rows, r
 
 WINDOWS = (("route", 2490, 14600), ("combat", 2673, 10580),
            ("results", 11201, 12378), ("rematch", 13163, 14600))
+
+EXTENDED = (("extended", 13163, 25420), ("rematch", 13163, 14600),
+            ("active", 14640, 20500), ("scores", 20900, 22500))
 
 
 def measure(times, screens, first, last):
@@ -96,10 +100,13 @@ def main():
     parser.add_argument("--verify", action="store_true",
                         help="require continuous windows.txt coverage, fresh and changing TV and GamePad "
                              "samples, and consistent timers (includes --costs)")
-    parser.add_argument("--window", choices=[name for name, _, _ in WINDOWS],
-                        help="report just one complete interval, e.g. an isolated rematch")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--extended", action="store_true",
+                       help="measure the full rematch, opening sample, scripted play and scores")
+    group.add_argument("--window", choices=[name for name, _, _ in WINDOWS],
+                       help="report just one complete interval, e.g. an isolated rematch")
     args = parser.parse_args()
-    windows = [w for w in WINDOWS if not args.window or w[0] == args.window]
+    windows = EXTENDED if args.extended else [w for w in WINDOWS if not args.window or w[0] == args.window]
     rows, screens = read_timing_rows(args.folder), read_screens(args.folder)
     times = {f: row[0] for f, row in (rows or {}).items()}
     try:
@@ -108,9 +115,9 @@ def main():
             record = read_windows(args.folder)
             # Check each phase even if only the aggregate rate was requested.
             checks = WINDOWS if args.window == "route" else windows
-            details = {a: verify_window(record, rows, screens, a, b) for _, a, b in checks}
+            details = {(a, b): verify_window(record, rows, screens, a, b) for _, a, b in checks}
         elif args.costs:
-            details = {a: costs(rows, a, b) for _, a, b in windows}
+            details = {(a, b): costs(rows, a, b) for _, a, b in windows}
     except ValueError as error:
         parser.error(str(error))
     print("Headless throughput only. Screen changes are signature counts, not presentation rates.")
@@ -122,7 +129,7 @@ def main():
         print(f"{label} {a}-{b}  {fps:.2f} FPS  p95 {p95:.3f} ms  late {late}/{b-a+1}  "
               f"longest {streak} at {start if start is not None else '-'}  TV {tv}  GamePad {pad}")
         if args.costs or args.verify:
-            means, misses = details[a]
+            means, misses = details[a, b]
             print("  mean ms " + " / ".join(f"{v:.3f}" for v in means)
                   + "  late " + " / ".join(map(str, misses)))
 

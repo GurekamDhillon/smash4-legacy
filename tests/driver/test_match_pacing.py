@@ -108,6 +108,16 @@ class VerifyPacing(unittest.TestCase):
         self.assertIn("rematch 15-17", self.report("--verify", "--window", "rematch"))
         self.report("--verify", error="no continuous drawn window")
 
+    def test_extended_checks_each_phase_and_keeps_distinct_costs(self):
+        phases = (("extended", 10, 17), ("rematch", 10, 11), ("active", 12, 15), ("scores", 16, 17))
+        with patch("match_pacing.EXTENDED", phases):
+            self.times[10] = "20.000 3.000 16.000 1.000"
+            report = self.report("--extended", "--verify")
+            self.assertIn("mean ms 10.000 / 9.000", report)
+            self.assertIn("mean ms 7.000 / 12.000", report)
+            self.samples[17] = "1 new 500 1 new 500 0"
+            self.report("--extended", "--verify", error="no visible gamepad change within 16-17")
+
     def test_missing_windows_remains_diagnostic_by_default(self):
         self.drawn = None
         self.assertIn("50.00 FPS", self.report())
