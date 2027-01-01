@@ -19,7 +19,9 @@ class LauncherTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.store = Path(tmp.name)
+        # Windows can return an 8.3 alias for TEMP. Use the real directory
+        # before creating the fixture, keeping diagnostic path checks strict.
+        self.store = Path(tmp.name).resolve(strict=True)
         self.legacy = Profile(storage=self.store)
         self.stock = Profile("vanilla", self.store)
 
