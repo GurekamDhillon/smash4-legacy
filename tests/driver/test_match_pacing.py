@@ -108,6 +108,17 @@ class VerifyPacing(unittest.TestCase):
         self.assertIn("rematch 15-17", self.report("--verify", "--window", "rematch"))
         self.report("--verify", error="no continuous drawn window")
 
+    def test_separate_drawn_intervals_require_exact_times(self):
+        self.drawn = "10 12 8 3 0\n15 17 13 3 0"
+        self.report("--drawn", error="timer rows")
+        del self.times[13], self.times[14]
+        report = self.report("--drawn")
+        self.assertIn("drawn 10-12", report)
+        self.assertIn("drawn 15-17", report)
+        self.report("--verify", error="incomplete times")
+        del self.times[17]
+        self.report("--drawn", error="timer rows")
+
     def test_extended_checks_each_phase_and_keeps_distinct_costs(self):
         phases = (("extended", 10, 17), ("rematch", 10, 11), ("active", 12, 15), ("scores", 16, 17))
         with patch("match_pacing.EXTENDED", phases):

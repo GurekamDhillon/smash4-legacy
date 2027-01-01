@@ -135,3 +135,46 @@ previous sample with zero swaps at 23240 and 23241 on the way back to
 selection. The opening, active and scores intervals pass individually,
 but verification of the full interval fails at 23240. The timing totals
 include both frames. The cause of the missing swaps is unconfirmed.
+
+### Comparing isolated windows on UHD 630
+
+Use the same script, 640x360 third scene, wide blending, heap index,
+default coverage, normal stream waits, scene clears off and frame
+phases on. Run each executable separately, then use
+`python tools/match_pacing.py <folder> --drawn`. Each range must have
+exactly its own timer rows, both fresh screens and a visible change.
+These timings exclude gaps and warm-up. The short combat and opening
+rematch samples do not stand in for a complete match.
+
+```text
+--frames 14601 --from 14600 --draw card --draw-from-to 2673-3190,11201-12378,13163-14600 --warm-up 60
+--pictures 2940,11480,13349,13351,13430,13763,14600
+```
+
+Two experiments were discarded. Direct storage-image restore in the
+continuous route took 5465 ms for 1671 signed restores versus 2450 ms
+in the earlier buffer run, despite matching 18 captures. A separate
+Q12 conversion reproduced all 1024 RGB and four alpha codes and all
+14 isolated captures. Its 1178 GPU restores took 1894 ms versus 1835 ms
+in the paired control. Results averaged 45.22 versus 45.45 FPS.
+Neither experiment ships. The new signed-target fixture evicts the
+image before a partial overwrite and checks both halves after sampling.
+
+The retained change reads the batch and its move timestamps together
+after the fence. It removes 37,628 individual Vulkan query calls in
+these three windows including warm-ups. Counts matched for every kind.
+All 14 private BMPs, the entire screen log and the final frame record
+matched. Both runs drew all 739,127 draws.
+
+| Window | Control FPS | Batched FPS | Control / batched p95 ms | Control / batched late |
+|---|---:|---:|---:|---:|
+| Combat sample | 68.88 | 69.76 | 18.596 / 17.296 | 41 / 31 of 518 |
+| Results | 45.45 | 44.49 | 25.850 / 26.220 | 1174 / 1176 of 1178 |
+| Rematch opening | 56.67 | 57.67 | 21.635 / 20.084 | 982 / 929 of 1438 |
+
+Mean host drawing ms went from 3.742 to 3.450, 6.662 to 6.584 and
+7.072 to 6.897 respectively. Results game plus driver time rose from
+15.312 to 15.864 ms. One pair cannot establish a sustained FPS gain.
+The results phase still needs about 5.81 ms less per frame on average.
+Profile game and driver work in 11201-12378 before changing the shader
+again. None of the three intervals meets a steady 16.67 ms budget.

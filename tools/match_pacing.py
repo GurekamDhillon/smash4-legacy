@@ -101,18 +101,30 @@ def main():
                         help="require continuous windows.txt coverage, fresh and changing TV and GamePad "
                              "samples, and consistent timers (includes --costs)")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--drawn", action="store_true",
+                       help="verify and report each measured interval in windows.txt separately")
     group.add_argument("--extended", action="store_true",
                        help="measure the full rematch, opening sample, scripted play and scores")
     group.add_argument("--window", choices=[name for name, _, _ in WINDOWS],
                        help="report just one complete interval, e.g. an isolated rematch")
     args = parser.parse_args()
     windows = EXTENDED if args.extended else [w for w in WINDOWS if not args.window or w[0] == args.window]
-    rows, screens = read_timing_rows(args.folder), read_screens(args.folder)
+    record = read_windows(args.folder) if args.verify or args.drawn else None
+    if args.drawn:
+        if not record:
+            parser.error("missing or malformed windows.txt")
+        args.verify = True
+        windows = [("drawn", a, b) for a, b in record["windows"]]
+        rows = read_timing_rows(args.folder, windows=record["windows"])
+        if not rows:
+            parser.error("timer rows do not match drawn windows")
+    else:
+        rows = read_timing_rows(args.folder)
+    screens = read_screens(args.folder)
     times = {f: row[0] for f, row in (rows or {}).items()}
     try:
         results = [measure(times, screens, a, b) for _, a, b in windows]
         if args.verify:
-            record = read_windows(args.folder)
             # Check each phase even if only the aggregate rate was requested.
             checks = WINDOWS if args.window == "route" else windows
             details = {(a, b): verify_window(record, rows, screens, a, b) for _, a, b in checks}

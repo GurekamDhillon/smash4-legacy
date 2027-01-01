@@ -1366,7 +1366,7 @@ private:
     for (auto& i : b.retired) destroy(i);
     for (auto& i : b.emptied) destroy(i);
     b.retired.clear(); b.emptied.clear();
-    uint64_t at[2];
+    uint64_t at[pass_start];
     const uint32_t first_time = uint32_t(&b - batches_.data()) * times_each;
     if (!b.pass_keys.empty()) {
       uint64_t ticks[2 * max_passes];
@@ -1379,14 +1379,19 @@ private:
         }
       }
     }
-    for (uint32_t k = 0; clock_ && k < b.moves; ++k)
-      if (uint64_t t[2]; !vkGetQueryPoolResults(device_, clock_, first_time + 2 + 2 * k, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT))
+    // The fence has signalled. Batch and move timestamps occupy one
+    // contiguous prefix. Skip unused slots and the separate pass range.
+    const uint32_t used_queries = 2 + 2 * b.moves;
+    if (clock_ && vkGetQueryPoolResults(device_, clock_, first_time, used_queries, sizeof at, at,
+                                        sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+      for (uint32_t k = 0; k < b.moves; ++k) {
+        const auto* t = at + 2 + 2 * k;
         if (const uint64_t took = (t[1] & clock_mask_) - (t[0] & clock_mask_); took < 1ull << 40) {
           const double seconds = double(took) * limits_.timestampPeriod / 1e9;
           count_.moving += seconds;
           if (profile_tiles_) { ++tile_counts_[b.kinds[k]]; tile_ms_[b.kinds[k]] += seconds * 1000; }
         }
-    if (clock_ && !vkGetQueryPoolResults(device_, clock_, first_time, 2, sizeof at, at, 8, VK_QUERY_RESULT_64_BIT)) {
+      }
       if (b.frame != card_frame_) { if (card_frame_ && card_times_.size() < 1 << 20) card_times_.push_back((float)card_frame_ms_); card_frame_ = b.frame; card_frame_ms_ = 0; }
       at[0] &= clock_mask_; at[1] &= clock_mask_;
       const uint64_t from = std::max(at[0], card_end_);                // it may begin one before the last is done

@@ -664,6 +664,20 @@ void signs() {
     auto finish = [&](Stage& s, uint32_t l, uint32_t r, const std::string& what) {
       call("GX2SetColorControl", {0xCC, 0, 0, 1}); call("GX2SetColorBuffer", {COLOR, 0}); sampling(0x19050000, format); show_signs(); textured_full(s);
       s.expect(l, r, what + name); };
+    if (format == 0x219) {
+      Stage s;
+      start(s, -1, .5, 0);
+      s.full({-1, .5f, 0, 1});
+      // Evict the signed target, then restore it for a partial draw.
+      // Both the untouched half and the overwritten half must survive.
+      for (uint32_t i = 0; i < gfx::color_surfaces + 1; ++i) {
+        color_at(SECOND, 0x19060000 + 0x1000 * i);
+        call("GX2ClearColor", {SECOND}, {0, 0, 0, 1});
+      }
+      call("GX2SetColorBuffer", {TEX, 0});
+      s.left({-.5f, 1, -3, 1});
+      finish(s, 0x40FF00FF, 0x00BF80FF, "signed RGB10A2 restored before partial draw");
+    }
     { Stage s; start(s, -1, .5, 0); s.left({-.5f, 1, -3, 1}); finish(s, 0x40FF00FF, 0x00BF80FF, "clear and draw"); }
     { Stage s; start(s, -1, .5, 0); call("GX2SetColorControl", {0xCC, 1, 0, 1}); call("GX2SetBlendControl", {0, 1, 1, 0, 0, 0, 0, 0});
       s.left({.5f, -1, -.5f, 0}); s.left({.25f, -1, 1, 0});            // -0.25; -1 where it stops; 0.5

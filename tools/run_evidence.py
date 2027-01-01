@@ -165,23 +165,29 @@ def read_times(folder):
     return {frame: row[0] for frame, row in rows.items()} if rows else None
 
 
-def read_timing_rows(folder):
-    """Contiguous frame numbers with total, game, drawing and waiting times in ms."""
+def read_timing_rows(folder, *, windows=None):
+    """Contiguous timer rows in ms, or exactly the requested ordered windows."""
     try:
         lines = (Path(folder) / "times.txt").read_text(encoding="utf8").splitlines()
     except (OSError, UnicodeError):
         return None
     if len(lines) < 2 or lines[0] != TIMES:
         return None
+    expected = None if windows is None else (f for a, b in windows for f in range(a, b + 1))
     times = {}
     for line in lines[1:]:
         if not TIME_ROW.fullmatch(line):
             return None
         frame, *costs = line.split()
-        if times and int(frame) != last + 1:
+        if expected is not None:
+            if int(frame) != next(expected, None):
+                return None
+        elif times and int(frame) != last + 1:
             return None
         last = int(frame)
         times[last] = tuple(map(float, costs))
+    if expected is not None and next(expected, None) is not None:
+        return None
     return times
 
 
