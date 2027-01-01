@@ -12,7 +12,7 @@ Peace delivered #200. Hero integrated its host caller in #202. Seimy’s practic
 
 | Lead | Work to start | What the other lead needs |
 | --- | --- | --- |
-| Peace | Exercise a single failed profile write through tag swaps, reconnect, retry and discard. | Two-seat synthetic coverage with the warning tied to the affected tag. |
+| Peace | Resolve both outfit selections and reject mismatched components. | One immutable pair with model, select portrait, stock, result portrait, team and glow IDs for Hero. |
 | Hero | Bind two seats, then prove one Legacy fighter in a real match. Compare restored owners, action, floor, contact and damage against uninterrupted frames. Include a same-kind matchup, seat reversal and a respawn. | A pinned build and input sequence, absolute seats, profile, stage and seed, first failing frame, confirmed display and audio frame IDs. |
 | Seimy | Keep fixed coverage on 91ee5f1 as the control. Isolate the first default-coverage difference around frames 13349, 13351 and 13430. Check texture format 92 separately. | First divergent draw, attachment, surface lifetime and frame IDs on both screens. Keep the same inputs. |
 | Hero | Measure restore and each of seven simulation steps. Separate output, capture and hashing. Reject missing intervals. Keep experimental heap indexing off the reference. | Confirmed and discarded output IDs for Seimy to test against. |

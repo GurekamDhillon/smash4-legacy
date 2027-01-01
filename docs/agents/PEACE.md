@@ -1,14 +1,12 @@
 # Peace | Player menus and content
 
-## Settings recovery after PR #200
+## Two-seat outfit binding after #208
 
-Your settings snapshot and two-player reconnect tests merged in [#200](https://github.com/seiiimy/smash4-legacy/pull/200). The host now uses the committed settings through rematches in [#202](https://github.com/seiiimy/smash4-legacy/pull/202).
+The settings snapshot, host consumer, per-tag write warning and paired launcher settings merged in #200, #202, #208 and #209. The [portrait source review](../evidence/portrait-art.md) covers donor art. Hero takes the native host and in-game comparison.
 
-The next coding task covers failures while saving two profiles. Work from current main in a new branch. Keep changes in the options model, preview, options screen and presentation tests. Leave practice to Seimy and device, launcher and host integration to Hero.
+On current main, take `costume-selection` and `te-outfits` in a separate branch. Add `game/presentation/outfit_binding.h` and `tests/presentation/outfit_binding.cpp`. Use existing locked picks and return an immutable pair that the host can read beside the settings snapshot. Include the model, select portrait, stock icon, results portrait, team color and glow. Reject mixed or incomplete slots.
 
-* Fail just the second profile write using a temporary store. Distinguish unsaved player settings from shared rule changes on screen. Keep private names out of reports.
-* Swap the two tags while the write is pending. Disconnect and reconnect P2. The warning must follow the affected tag. Check retry, discard, reset, and reopen without losing edits or rewriting the successful profile.
-* Use synthetic pads. Check Vanilla makes no storage calls. Reuse #200’s snapshot and return a tested branch with the first failure or passing cases. No manual playtest requested.
+Use synthetic data for all slots on each seat, mirrors, both team modes, tag swaps, shoulder cycling and P2 reconnect. Check Vanilla isolation. Keep names, raw captures and title material local. Leave practice to Seimy and the replay retry, host, device and launcher changes to Hero. Send a tested PR with a short caller example. No manual playtest requested.
 
 ## Historical coverage • 29 December 2026
 
