@@ -450,8 +450,18 @@ void file_ids() {
     std::error_code error;
     fs::create_symlink(root / "outfits.txt", stock, error);
     if (!error) CHECK(!catalog.resolve("Fx/c01/stock") && catalog.fighters()[0].outfits[1].stock.empty());
-    CHECK(files::write(f.list, "damaged") && catalog.fighters().empty());
-    CHECK(!catalog.resolve("Fx/c02/stock") && catalog.installed().empty());
+    // A good row before the bad one leaves nothing behind, in a catalog that was used before or not.
+    const std::string good = "s4-outfits-1\nFx\tFox\tc02\n";
+    FileCatalog fresh(f.list, f.profile);
+    for (auto* c : {&catalog, &fresh}) for (const std::string& text : {good + "Fx\tFox\n", good + "Fx\tFox\tc03\tmore\n", good + "../Fx\tFox\tc03\n", good + "\n",
+                                                                      std::string("damaged")}) {
+        CHECK(files::write(f.list, good) && c->fighters().size() == 1 && c->installed().size() == 1 && c->resolve("Fx/c02/stock"));
+        CHECK(files::write(f.list, text) && c->fighters().empty() && c->installed().empty() && c->name("Fx") == "Fx");
+        for (const char* id : {"Fx/c02/costume", "Fx/c02/portrait", "Fx/c02/stock"}) CHECK(!c->resolve(id));
+        CHECK(c->findings() == std::vector<std::string>{"outfits.txt is damaged"});
+    }
+    fs::remove(f.list);
+    CHECK(catalog.fighters().empty() && !catalog.resolve("Fx/c02/stock"));
 }
 
 void older_folder() {

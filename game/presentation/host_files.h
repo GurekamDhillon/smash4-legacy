@@ -169,16 +169,17 @@ public:
         std::vector<Fighter> all;
         std::istringstream in(files::read(list));
         std::string line;
-        if (!std::getline(in, line) || line != "s4-outfits-1") return {};
+        if (!std::getline(in, line) || line != "s4-outfits-1") return damaged("outfits.txt is damaged");
         std::error_code ec;
         const auto parent = files::fs::canonical(list.parent_path() / ".", ec);
-        if (ec) return {};
+        if (ec) return damaged("outfits.txt is damaged");
         const auto review = parent / "review" / "fighters";
         std::map<std::string, std::string> parsed;
         std::set<Slot> listed, twice;
         while (std::getline(in, line)) {                // "Fx<tab>Fox<tab>c03"
             const auto parts = files::split(line, '\t');
-            if (parts.size() != 3 || !files::component(parts[0]) || parts[1].empty() || !files::component(parts[2])) return {};
+            if (parts.size() != 3 || !files::component(parts[0]) || parts[1].empty() || !files::component(parts[2]))
+                return damaged("outfits.txt is damaged");
             parsed[parts[0]] = parts[1];
             if (!listed.insert({parts[0], parts[2]}).second) {
                 twice.insert({parts[0], parts[2]});
