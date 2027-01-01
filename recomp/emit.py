@@ -93,12 +93,19 @@ static inline double wide_mac(double a, double k, double b) {
 
 
 class Emitter:
-    def __init__(self, program, *, widened_single=False, multi_transfer=False, batch_reverse=False):
+    def __init__(self, program, *, widened_single=False, multi_transfer=False, batch_reverse=False,
+                 adjacent_psq_stores=False, adjacent_psq_loads=False):
         self.p = program
         self.widened_single = widened_single
         self.multi_transfer = multi_transfer
         self.batch_reverse = batch_reverse
         self.uses_reverse = False
+        self.adjacent_ops = set()
+        if adjacent_psq_stores:
+            self.adjacent_ops.add("psq_st")
+        if adjacent_psq_loads:
+            self.adjacent_ops.add("psq_l")
+        self.adjacent_sites = {"psq_st": 0, "psq_l": 0}
         self.wide = set()
         self.uses_wide_mac = False
         self.used = set()        # functions named in the current file
@@ -126,6 +133,23 @@ class Emitter:
             return None
         self.uses_reverse = True
         return f"ppc::reverse_lc_prefix(c, {R(base)}, {R(count)});"
+
+    @staticmethod
+    def _adjacent_transfers(first, second):
+        # Only D-form, non-updating, two-lane transfers with the same base
+        # and GQR index zero. The register's contents remain dynamic.
+        if second is None or second.op != first.op:
+            return None
+        a, b = first.f, second.f
+        if a["ra"] != b["ra"] or a["w"] or b["w"] or a["i"] or b["i"]:
+            return None
+        delta = b["simm12"] - a["simm12"]
+        if abs(delta) != 8:
+            return None
+        low = ea_d(a if delta > 0 else b, "simm12")
+        descending = "true" if delta < 0 else "false"
+        kind = "loads" if first.op == "psq_l" else "stores"
+        return f'ppc::adjacent_psq_{kind}<{descending}>(c, m, {low}, {a["fd"]}, {b["fd"]});'
 
     # ---- one function ----
     def function(self, index):
@@ -156,7 +180,8 @@ class Emitter:
                        % " ".join("case %s: goto L_%08X;" % (hexs(e), e) for e in sorted(set(entries) | set(self.returns))))
         bad = []
         last = None
-        for a, i in code:
+        instructions = iter(code)
+        for a, i in instructions:
             if a in labels:
                 self.wide.clear()
                 out.append("L_%08X:;" % a)
@@ -167,6 +192,18 @@ class Emitter:
                     bad.append(a)
                 out.append("  ppc::fatal(c, \"undecodable instruction\", %s);" % hexs(a))
                 continue
+            if i.op in self.adjacent_ops and a + 4 < hi and a + 4 not in labels:
+                pair = self._adjacent_transfers(i, code[(a-lo)//4 + 1][1])
+                if pair:
+                    # Never consume a second entry, branch target or switch case.
+                    self.adjacent_sites[i.op] += 1
+                    out.append("  " + pair)
+                    _, last = next(instructions)
+                    if self.widened_single and i.op == "psq_l":
+                        # Both lanes of each destination are written before
+                        # execution continues, including on the scalar path.
+                        self.wide.update((i.f["fd"], last.f["fd"]))
+                    continue
             if self.batch_reverse and a in labels and i.op == "lwzu":
                 prefix = self._reverse_prefix(code, (a - lo) // 4)
                 if prefix:
