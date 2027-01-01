@@ -115,6 +115,19 @@ class LandingWindows(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(self.stock, self.auto, {"fighters": []})
 
+    def test_first_divergence_identifies_step_seat_and_channel(self):
+        for column, channel in [(4, "pictures"), (5, "memory"), (6, "threads"),
+                                (7, "draw"), (8, "audio"), (12, "P1 status"),
+                                (49, "P2 y"), (68, "P2 kinetic component 15")]:
+            lines = self.auto.decode().splitlines()
+            index, = (i for i, line in enumerate(lines) if line.startswith("obs 3 1 17 "))
+            fields = lines[index].split()
+            fields[column] = "999" if column == 4 else "1".zfill(16 if column < 9 else 8)
+            lines[index] = " ".join(fields)
+            with self.subTest(channel=channel), self.assertRaisesRegex(
+                    ValueError, f"auto n P1 correction 4/7 at tick 17 differs in {channel}$"):
+                compare(self.stock, "\n".join(lines).encode(), self.audit)
+
 
 if __name__ == "__main__":
     unittest.main()

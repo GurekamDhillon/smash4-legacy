@@ -155,6 +155,41 @@ def summary(peers):
     return data
 
 
+def action_channels(actions):
+    """The trial packs two buffered presses followed by two landing/flash bytes."""
+    packed = b"".join(x.to_bytes(4, "little") for x in actions)
+    return [hashlib.sha256(packed[i::4]).hexdigest() for i in range(4)]
+
+
+def check_channels(runs):
+    """Compare the same seat across delays, including changes to its partner's setting."""
+    seen = {}
+    for run in runs:
+        if run["test"] in REFUSALS:
+            continue
+        channels = run.get("channels_sha256")
+        if not isinstance(channels, list) or len(channels) != 4 or not all(
+                isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in channels):
+            raise Failed("missing or invalid action channels")
+        count = run["peers"][0]["count"]
+        empty = hashlib.sha256(bytes(count)).hexdigest()
+        automatic = hashlib.sha256(bytes(n % 12 == 5 for n in range(1, count+1))).hexdigest()
+        for i, digest in enumerate(channels):
+            if run["profile"] == "vanilla" and digest != empty:
+                raise Failed("Legacy action channel in Vanilla")
+            # The press buffer is constant. Only the landing byte depends
+            # on this seat's manual mode, never on the other seat's mode.
+            manual = i >= 2 and bool(run["manual_mask"] & (1 << (i-2)))
+            if i >= 2 and run["profile"] == "legacy":
+                if manual and digest in (empty, automatic):
+                    raise Failed("missing manual landing action channel")
+                if not manual and digest != automatic:
+                    raise Failed("incorrect automatic landing action channel")
+            key = i, manual
+            if seen.setdefault(key, digest) != digest:
+                raise Failed(f"slot {i%2} action channel {i} changed at {run['one_way_ms']}ms game {run['game']}")
+
+
 def compare_runs(runs):
     """Use the same scripted input and offline reference. Wall-clock scheduling can differ."""
     pairs = {}
@@ -188,6 +223,8 @@ def compare_runs(runs):
                                              for k in ("rewinds", "replayed", "stalls", "rewind_tick_us",
                                                        "rewind_stalls", "late_stalls", "max_streak",
                                                        "stalls_without_rewind", "rewind_stall_us", "stall_only_us")}})
+    if any("channels_sha256" in r for r in runs):
+        check_channels(runs)
     return comparisons
 
 
@@ -377,6 +414,7 @@ def main():
                              "summary": summary([a, b]), "profile": args.profile, "listener": args.listener,
                              "manual_mask": mask,
                              "script_sha256": scripts_used,
+                             "channels_sha256": action_channels(actions),
                              "actions_sha256": hashlib.sha256(b"".join(x.to_bytes(4, "little") for x in actions)).hexdigest(),
                              "synthetic_landings": landings, "transcripts_equal": True, "differences": 0})
                 print(f"PASS {args.profile} {ms}ms {mode} game {a['game']}, 2 x {args.frames}, "

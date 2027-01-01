@@ -223,3 +223,33 @@ calculation separate from the setter's own delta. Inferring movement
 from the setter alone would miss motion already present on entry.
 This is a full-title Vanilla observation. No Legacy collision behavior,
 support identity or live movement write is certified.
+
+## When the sampled speed changes the result
+
+The same 1,280 observations give a second comparison point. At the
+shared ground update, sum the active velocity slots in descending order,
+rounding each addition to binary32. Add that sum to the previous tick's
+position and round each axis again. Compare both coordinates together.
+
+| Sample used | Matches on entry to the update | Matches immediately after | Matches at end of tick |
+| --- | ---: | ---: | ---: |
+| Previous tick's velocity | 617 | 610 | 610 |
+| End-of-tick velocity | 1,252 | 1,247 | 1,247 |
+| Velocity at the shared update | 1,271 | 1,257 | 1,255 |
+
+The update-time velocity retained every original endpoint match. Adding
+the **observed** contact delta to its predicted position reproduced 1,269
+endpoints. This last comparison uses a measured correction that depends
+on position. It cannot predict contact independently.
+
+Of the eleven remaining cases, seven already had earlier writes on
+branch 9, P1, offsets 15 through 21. Two horizontal differences occurred
+on branch 0 without an earlier observed setter, P2 at offset 7 and P1
+at offset 47. Two other cases matched the ground update but changed
+afterward, P2 on branch 9 at offset 20 and branch 7 at offset 34.
+Moving the observation to the first setter everywhere would also lose
+eleven previously correct entry comparisons on branch 9.
+
+Keep the original 33 exceptions open. Check the two horizontal differences
+before the first write, and record the source of each adjustment outside
+the common update. This review uses existing Vanilla data only.

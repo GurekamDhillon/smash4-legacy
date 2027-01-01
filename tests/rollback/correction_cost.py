@@ -306,8 +306,40 @@ def _hot_frames(step_rows):
     return sorted(frames, key=lambda row: (-row["wall_p50_ns"], row["start"], row["step"]))
 
 
+def _compare_frames(step_rows, target, control):
+    """Compare two ticks of the same correction, separately for each prediction window."""
+    require(step_rows, "frame comparison requires a seven-step profile")
+    require(target != control, "choose two different frames")
+    groups = {}
+    for (start, port, _), wall, cycles, _, restore, changed in step_rows:
+        i, j = target-start, control-start
+        if 0 <= i < 7 and 0 <= j < 7:
+            group = groups.setdefault(start, [])
+            if changed:
+                group.append((port, wall[i], wall[j], cycles[i], cycles[j], restore + sum(wall)))
+    require(groups, "no seven-step window contains both frames")
+
+    def paired(values):
+        # Compare within each trial before aggregation. Zero cycles mean the
+        # counter was unavailable. Keep the wall sample in that case.
+        pairs = [(x, y) for x, y in values if x and y]
+        return dict(samples=len(pairs), higher=sum(x > y for x, y in pairs),
+                    median_delta=median(x-y for x, y in pairs) if pairs else None,
+                    median_ratio=median(x/y for x, y in pairs) if pairs else None)
+
+    result = []
+    for start, rows in groups.items():
+        result.append(dict(start=start, target=target, control=control,
+                           ports=sorted({row[0] for row in rows}),
+                           wall_ns=paired((r[1], r[2]) for r in rows),
+                           thread_cycles=paired((r[3], r[4]) for r in rows),
+                           misses_avoided_at_control_cost=sum(
+                               total-x+y < LIMIT_NS <= total for _, x, y, _, _, total in rows)))
+    return result
+
+
 def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cross_revision=False,
-                  straight_reference=False, hot_frames=False):
+                  straight_reference=False, hot_frames=False, compare_frames=()):
     """Check six complete diagnostics, preserving their independent predictions and warmups."""
     require(windows == 3 and first >= 0 and stride >= 23 and first + 2*stride + 8 <= 100000000
             and 1 <= repeats <= 1000 and 6*repeats <= 10000, "invalid match sweep range")
@@ -368,6 +400,9 @@ def analyze_sweep(lines, reference, first, windows, stride, repeats, *, allow_cr
         _add_profile(summary, step_rows)
     if hot_frames:
         summary["hot_frames"] = _hot_frames(step_rows)
+    if compare_frames:
+        summary["frame_comparisons"] = [row for target, control in compare_frames
+                                        for row in _compare_frames(step_rows, target, control)]
     if slice_ns:
         summary["slice_wall_percent"] = round(100*slice_ns/sum(phases["steps"]),2)
     if straight_reference:
@@ -421,6 +456,8 @@ if __name__ == "__main__":
     parser.add_argument("--match-sweep", action="store_true", help="check all six match sweep windows")
     parser.add_argument("--hot-frames", action="store_true",
                         help="rank responsive steps by median wall time in a profiled match sweep")
+    parser.add_argument("--compare-frames", nargs=2, type=int, action="append", metavar=("TARGET", "CONTROL"),
+                        help="pair two frames within each responsive sweep trial (repeatable)")
     parser.add_argument("--straight-reference", action="store_true",
                         help="same-revision sweep with verify.py's two straight traces and receipt")
     parser.add_argument("--allow-cross-revision", action="store_true",
@@ -440,6 +477,10 @@ if __name__ == "__main__":
             if not args.match_sweep:
                 parser.error("--hot-frames requires --match-sweep")
             options["hot_frames"] = True
+        if args.compare_frames:
+            if not args.match_sweep:
+                parser.error("--compare-frames requires --match-sweep")
+            options["compare_frames"] = args.compare_frames
         print(json.dumps(reader(args.log.read_text().splitlines(), reference,
                                 args.first, args.windows, args.stride, args.repeats,
                                 allow_cross_revision=args.allow_cross_revision, **options)))

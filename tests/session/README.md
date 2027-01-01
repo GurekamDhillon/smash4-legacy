@@ -266,6 +266,16 @@ python tests/session/pair.py --frames 300 --report build/session-check.json
 python tests/session/pair.py --profile vanilla --frames 300 --report build/vanilla-check.json
 ```
 
+The comparison records four SHA-256 digests in `channels_sha256`. In
+order they cover P1 buffered actions, P2 buffered actions, P1 landing
+events and flash levels, and P2 landing events and flash levels. Each
+digest covers one byte per confirmed frame. A port's actions must repeat
+across delays and rematches. Its landing sequence must repeat whenever
+its own manual setting stays the same, including when the other port
+changes settings. All four Vanilla streams must stay zero. Older report
+pairs without these digests return `action_channels_checked: false`.
+They still check landing counts. A partially populated pair fails.
+
 Build both launchers at the same revision. The preflight mismatch test must
 exercise the difference between the two modes without an unrelated build
 mismatch. The native timeout test distinguishes mismatched setup from a

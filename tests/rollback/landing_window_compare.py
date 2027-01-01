@@ -44,6 +44,22 @@ def body(row, seat):
     return row[i:i + 30]
 
 
+def first_difference(expected, actual):
+    """Describe the first changed field without exporting samples or hashes."""
+    labels = ("pictures", "memory", "threads", "draw", "audio")
+    for label, old, new in zip(labels, expected, actual):
+        if old != new:
+            return label
+    fields = ("seat", "owner", "fighter", "status", "motion", "clock", "previous",
+              "offset", "rate", "x", "y", "z", "gate", "mask")
+    for s in range(2):
+        for i, (old, new) in enumerate(zip(body(expected, s), body(actual, s))):
+            if old != new:
+                label = fields[i] if i < len(fields) else f"kinetic component {i-14}"
+                return f"P{s+1} {label}"
+    return None
+
+
 def dy(b):
     require(b[12] == 0 and b[13] <= 255, "kinetic gate or mask")
     return sum(scalar(b[15 + 2*i]) for i in range(8) if b[13] & (1 << i))
@@ -124,10 +140,13 @@ def read(raw, mode, audit):
                 observed[side, s] = (base[:land + 1], land, 0)
                 continue
             attack, landing, lag = reference(audit, kinds[s], side)
-            require(hit < land and all(base[k][3:5] == (52, attack) for k in range(hit, land)),
-                    f"wrong aerial {side} P{s+1}")
+            context = f"{mode} {side} P{s+1}"
+            require(hit < land, f"{context} strike tick {hit} at or after contact {land}")
+            for k in range(hit, land):
+                require(base[k][3:5] == (52, attack), f"{context} wrong aerial at tick {k}")
             rate = scalar(base[land][8])
-            require(base[land][3:5] == (24, landing) and rate > 0, "wrong landing motion")
+            require(base[land][3:5] == (24, landing) and rate > 0,
+                    f"{context} wrong landing motion at tick {land}")
             action = land + (lag if mode == "stock" else lag // 2)
             after = max(6, up[s])
             require(action + after < LENGTH, "probe exceeds trace")
@@ -135,7 +154,8 @@ def read(raw, mode, audit):
                 held = body(event(1+s, j, k), s)
                 require(held[3:5] == base[k][3:5] == (24, landing) and
                         held[5:9] == base[k][5:9] and
-                        held[10] == base[k][10] == floor, "premature action or departure")
+                        held[10] == base[k][10] == floor,
+                        f"{context} premature action or departure at tick {k}")
             accepted = []
             for n in range(after + 1):
                 e = event(1+s, j, action+n)
@@ -144,7 +164,10 @@ def read(raw, mode, audit):
                 accepted.append(e)
             require(base[action][3] != 10, "unchanged prediction")
             for n in range(7):
-                require(event(3+s, j, action+n) == accepted[n], "correction mismatch")
+                actual = event(3+s, j, action+n)
+                if actual != accepted[n]:
+                    field = first_difference(accepted[n], actual)
+                    raise ValueError(f"{context} correction {n+1}/7 at tick {action+n} differs in {field}")
             require(next(lines, "") == f"window {j} {s} {land} {action}", "reported window")
             observed[side, s] = (base[:land + 1], land, action)
     require(next(lines, "") == f"done {count} {2*(count-1)} {14*(count-1)}" and
