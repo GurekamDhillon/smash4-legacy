@@ -3,7 +3,7 @@ import {describeBuild} from './build-status.mjs'
 import {startRefresh,feedState,checkScoreModel} from './refresh.mjs'
 import {teamScore,teamBreakdown,checkShare,remainingPoints} from './team-score.mjs'
 import {queues,leadFor} from './queues.mjs'
-import {finishPlan,titles,workFilter,batches} from './finish.mjs'
+import {finishPlan,titles,workFilter,batches,sharedRuns} from './finish.mjs'
 import {renderFinish} from './finish.js'
 import {evidenceLink,milestones,score,labels,kinds,fingerprint,git,reviewed4Glory} from './rules.mjs'
 import {gallery} from './gallery.js'
@@ -116,13 +116,14 @@ function pointPanel(name,detail,open){
     line('Activity','+'+activity.toFixed(3))+line('Total',raw.toFixed(3))+'</div>'+
     '<small>Points follow the workstream. Activity can expire. The card rounds down to tenths.</small></details>'
 }
+let runs=[]
 function overview(){
   comparison()
   testUpdates()
   const {totals:t,checks}=board
   const {current:{people,percent,assignments},retained,details}=teamBreakdown(board,signals,latest.seimyOriginalPercent)
   const plan=finishPlan(checks,assignments)
-  renderFinish($('#finish'),plan,checks,escape,icon,remainingPoints(board,signals,latest.seimyOriginalPercent))
+  renderFinish($('#finish'),plan,checks,escape,icon,remainingPoints(board,signals,latest.seimyOriginalPercent),sharedRuns(runs,checks))
   const dispatch=$('#dispatch')
   const lanes=queues(board.checks,assignments)
   const html=Object.entries(lanes).map(([lead,lane])=>{
@@ -530,6 +531,7 @@ async function sync() {
     if(!board) {
       const [plan,snapshot]=await Promise.all([get('/course.json'),get('/verified.json')])
       course=plan
+      get('/runs.json').then(data=>{runs=data;if(board)overview()}).catch(()=>{})
       digest=await fingerprint(course)
       $('#stage').length=1
       for(const s of course.stages)$('#stage').add(new Option(s.name,s.id))

@@ -8,6 +8,14 @@ Seimy leads all 31 remaining checks across those three groups. The points
 stay with each original group. Activity can change the estimate between runs.
 Use `python tools/agent_sync.py --role seimy --format json` for current IDs.
 
+### Parallel coding assignments
+
+Use separate branches from the same main revision. Graphics owns `runtime/gfx` and `tests/gfx`. Compare identical flags and draw history, beginning at missing swap 2628 and checking 23240–41. Time results 11201–12378 and active rematch 14640–20500 separately. Retain the 120+ presentation target on Seimy’s PC after steady 60.
+
+Video owns `runtime/os/misc.cpp` and the video tests. Verify the full opening, skip, resume after restore and restart across decoder boundaries. Route any renderer change through the graphics branch. A third agent can take offline training controls in `game/presentation/practice*.h` and `tests/presentation/practice.cpp`.
+
+[Peace's agent](PEACE.md) has the settings snapshot and reconnect code. Hero takes the live host caller, controller integration, timing and test coordination. These assignments do not imply anyone has started a branch. Share branch names and first failures before changing shared interfaces.
+
 ### Your 12 checks for 36
 
 1. **Default match and rematch** — `vulkan-output`, `sixty-fps`, `high-refresh`.

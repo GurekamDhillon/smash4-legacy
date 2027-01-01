@@ -49,3 +49,10 @@
  .work-steps button{font-size:12px;padding-inline:7px;gap:3px}
  .work-steps strong{font-size:17px}
 }
+.shared-runs{border-top:1px solid var(--rim);margin-top:16px;padding-top:17px;font:600 13px/1.55 Manrope,sans-serif}
+.shared-runs p{color:#c7d7f3;margin:6px 0 12px}
+.run summary{cursor:pointer;padding:12px 3px;color:var(--aqua);font:700 15px Oxanium,sans-serif}
+.run{border-top:1px solid #ffffff20}
+.run article{margin:0 0 10px;padding:12px 15px;background:#081934ad}
+.run article div{display:flex;flex-wrap:wrap;gap:6px}
+#finish .run article a{display:block;color:#9fdcff;background:#213c66;padding:7px 10px}

@@ -1,0 +1,179 @@
+[
+  {
+    "name": "Two-seat gameplay",
+    "lead": "Hero",
+    "needs": "local",
+    "task": "Capture both profiles on the same build. Compare actions, landings, recovery and seven corrected steps for each seat.",
+    "checks": [
+      "vanilla-match",
+      "legacy-match",
+      "movement-traces",
+      "input-buffer",
+      "landing-neutral",
+      "landing-forward",
+      "landing-back",
+      "landing-up",
+      "landing-down",
+      "auto-l-cancel",
+      "manual-l-cancel",
+      "l-cancel-feedback",
+      "shffl"
+    ]
+  },
+  {
+    "name": "Match through rematch",
+    "lead": "Seimy",
+    "needs": "local",
+    "task": "Keep draw history and flags identical. Check swaps at 2628 and 23240–41. Time combat, results and the active rematch separately.",
+    "checks": [
+      "vulkan-output",
+      "sixty-fps",
+      "cemu-parity",
+      "rewind-output"
+    ]
+  },
+  {
+    "name": "Opening and add-ons",
+    "lead": "Seimy",
+    "needs": "local",
+    "task": "Watch the full opening and repeat with skip. Check sound and both outputs. Select installed content and repeat without add-ons.",
+    "checks": [
+      "video-playback",
+      "dlc-load"
+    ]
+  },
+  {
+    "name": "Correction cost",
+    "lead": "Hero",
+    "needs": "local",
+    "task": "Compare two straight runs against 10,000 depth-seven corrections. Report every mismatch, worst time and count at or above 12 ms.",
+    "checks": [
+      "rollback-budget",
+      "rewind-match",
+      "rewind-windows",
+      "rewind-linux"
+    ]
+  },
+  {
+    "name": "Select through results",
+    "lead": "Seimy",
+    "needs": "local",
+    "task": "Use two cursors, mirrored outfits, tags and a stage seed. Compare both screens, HUD and results. Return to select and rematch.",
+    "checks": [
+      "main-menu",
+      "fighter-select",
+      "stage-select",
+      "menu-style",
+      "costume-selection",
+      "te-outfits",
+      "legal-stages",
+      "te-stages"
+    ]
+  },
+  {
+    "name": "Stage and practice",
+    "lead": "Seimy",
+    "needs": "local",
+    "task": "Replay the selected stage and seed. Check geometry, camera and KO boundaries. Test training tools offline and verify tournament restrictions.",
+    "checks": [
+      "stage-collision",
+      "stage-camera",
+      "stage-blast-zones",
+      "te-training",
+      "training-slots",
+      "training-tech",
+      "training-colors"
+    ]
+  },
+  {
+    "name": "Replay and recovery",
+    "lead": "Seimy",
+    "needs": "local",
+    "task": "Exercise rotation, skip and rejoin, then save the prior match. Check playback, missing storage and recovery.",
+    "checks": [
+      "te-friendlies",
+      "te-replays"
+    ]
+  },
+  {
+    "name": "Settings and reconnect",
+    "lead": "Peace",
+    "needs": "local",
+    "task": "Use synthetic pads and temporary storage to check two tags, remaps, assist settings, rumble and P2 reconnect. Save, reopen, discard and reset. Verify Vanilla isolation.",
+    "checks": [
+      "menu-navigation",
+      "code-menu",
+      "te-access"
+    ]
+  },
+  {
+    "name": "Controllers and profiles",
+    "lead": "Hero",
+    "needs": "hardware",
+    "task": "On two physical pads test P2 reconnect, independent settings, save, restart, discard and restart again.",
+    "checks": [
+      "standard-pad",
+      "gamecube-pad",
+      "audio-output"
+    ]
+  },
+  {
+    "name": "High refresh on Seimy’s PC",
+    "lead": "Hero",
+    "needs": "hardware",
+    "task": "Repeat the same match at 60, 120 and a higher supported rate. Compare distinct poses, physical latency and authoritative replay hashes.",
+    "checks": [
+      "input-latency",
+      "high-refresh",
+      "refresh-latency"
+    ]
+  },
+  {
+    "name": "Two independent PCs",
+    "lead": "Hero",
+    "needs": "peers",
+    "task": "Use one build for Vanilla and Legacy. Play and rematch on each. Test 0, 40, 80 and 120 ms with loss and reordering, then reconnect.",
+    "checks": [
+      "vanilla-direct",
+      "legacy-direct",
+      "live-connection",
+      "online-0ms",
+      "online-40ms",
+      "online-80ms",
+      "online-120ms",
+      "live-rollback",
+      "live-subframe",
+      "live-rematch",
+      "defense-rollback",
+      "disconnect-recovery"
+    ]
+  },
+  {
+    "name": "Platform matrix",
+    "lead": "Hero",
+    "needs": "hardware",
+    "task": "Run the same inventory twice per target. Compare complete traces, startup, input, sound and saves on each system.",
+    "checks": [
+      "windows",
+      "linux",
+      "macos",
+      "ios",
+      "arm64-parity",
+      "legacy-cpu",
+      "platform-regression",
+      "clean-install"
+    ]
+  },
+  {
+    "name": "Content and packaging",
+    "lead": "Hero",
+    "needs": "review",
+    "task": "Match the catalog to the candidate. Check art history, licensing, the actual archive and public history before distribution.",
+    "checks": [
+      "content-audit",
+      "portrait-art",
+      "distribution-privacy",
+      "credits"
+    ]
+  }
+]

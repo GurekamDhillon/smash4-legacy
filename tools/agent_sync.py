@@ -32,8 +32,8 @@ ROLES = {
     "seimy": ("Graphics, all unfinished Peace presentation and T26 mode checks",
               "Use the current rendering, menu and mode queues in docs/agents/SEIMY.md. Keep the fixed-coverage replay as a control. Check default coverage separately.",
               "Use Hero’s restore and replay interfaces. Link both branches and report the first differing frame. Hero owns rollback, launcher and host integration."),
-    "peace": ("Presentation handoff to Seimy",
-              "Preserve and link existing work for Seimy. Hold new implementation until explicitly reassigned.",
+    "peace": ("Two-player settings and reconnect code",
+              "Implement the per-seat settings snapshot and P2 recovery in game/presentation. Use synthetic pads and temporary storage. Coordinate the caller with Hero.",
               "Flag any overlapping branch or unpublished changes before edits."),
     "t26": ("Mode and validation handoff to Seimy",
             "Link existing work and any second platform results for Seimy. Hold new implementation until explicitly reassigned.",
@@ -309,6 +309,42 @@ def current_plan(data):
         return None
 
 
+def sessions(plan):
+    """Select open checks for shared runs. Validation and approvals stay independent."""
+    if not plan:
+        return []
+    try:
+        path = Path(__file__).resolve().parents[1] / "tracker/public/runs.json"
+        runs = json.loads(path.read_text(encoding="utf8"))
+        if not isinstance(runs, list):
+            return []
+        known = {c["id"] for s in plan["course"]["stages"] for c in s["checks"]
+                 if c["kind"] != "approval" and c["id"] != "live-crossplay"}
+        blocked = {k for lane in plan["later"].values() for k in lane["blocked"]}
+        seen = set()
+        result = []
+        for run in runs:
+            if (not isinstance(run, dict) or set(run) != {"name", "lead", "task", "needs", "checks"}
+                    or run["lead"] not in ("Hero", "Seimy", "Peace")
+                    or run["needs"] not in ("local", "hardware", "peers", "review")
+                    or not all(isinstance(run[k], str) and run[k].strip()
+                               and run[k].isprintable() for k in ("name", "task"))
+                    or not isinstance(run["checks"], list) or not run["checks"]):
+                return []
+            remaining = []
+            for key in run["checks"]:
+                if key not in known or key in seen:
+                    return []
+                seen.add(key)
+                if key not in plan["passed"] and key not in blocked:
+                    remaining.append(key)
+            if remaining:
+                result.append(dict(run, checks=remaining))
+        return result
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+
+
 def summarize(data, role, review_dir=None):
     if role == "shared":
         assignment = "Shared overview. No individual role selected."
@@ -394,7 +430,7 @@ def summarize(data, role, review_dir=None):
             lanes[actor]["next_action"] = next_step
             if role == actor:
                 action = next_step
-    return dict(role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
+    return dict(sessions=sessions(plan), role=role, assignment=assignment, guide=path, next_action=action, dependencies=dependency, lanes=lanes,
                 build_queues=work, current=current, parallel=dispatch(current, plan["course"]) if plan else {},
                 transfers={key: dict(to="seimy", checks=[k for k in ids if k not in passed])
                            for key, ids in TRANSFERRED.items()},
@@ -423,6 +459,12 @@ def markdown(result):
         lines.append(f"- {key.upper()} · {status} · {lane['next_action']}")
     if not result["current"]:
         lines.append("Live assignments unavailable. Check the tracker before repeating handoff tasks.")
+    if result.get("sessions"):
+        lines.append("## Shared runs · one result per check")
+        for run in result["sessions"]:
+            if result["role"] in ("shared", run["lead"].lower()):
+                lines.append(f"- {run['lead']} · {run['needs']} · {run['name']} · {run['task']} "
+                             f"({', '.join(run['checks'])})")
     for actor, jobs in result.get("parallel", {}).items():
         if jobs and result["role"] in ("shared", actor):
             lines.append(f"## {actor.title()} parallel work · docs/agents/FINISH-ORDER.md")

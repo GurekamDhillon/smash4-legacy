@@ -1,5 +1,28 @@
 # Aerial landing and first usable input
 
+## Two-player standalone input comparison on 1 January 2027
+
+Two isolated headless runs used the same Windows mixed diagnostic based on
+`fc2469a` with a local directional jump filter. Both used the full US v304
+installation, Luigi and Meta Knight, and script `56707267E5AAB404`.
+No external calibration or neutral overlay was loaded.
+
+Each mode exercised five aerials at windows 0 and 10 on both seats.
+A press at recovery, early tap, delayed press, hold and unselected Y
+produced 50 cases per mode. Each mode matched 420 corrected steps across
+60 segments, 50 with changed prediction. The reader checked 3,820 rows
+per mode. All 1,725 archived control rows matched in each mode. The 370
+differences per mode were confined to early or held X. All 185 unselected
+Y rows per mode were unaffected.
+
+| Landing mode | SHA-256 of the private receipt |
+| --- | --- |
+| Automatic | `2bea5809f7ab1821bdce2413cf5ab5d29162239f8c354aab9fc41fb0e590addd` |
+| Stock | `721a1dbb8a71c19ed033cf524f33eb47110624dafccd1d1f732f1e02e283cb8e` |
+
+This verifies the pilot under scripted input. The current combined host,
+autocancel boundaries, physical input and correction time need separate runs.
+
 ## Directional input boundaries • 1 January 2027 UTC
 
 A wider run used the same mixed Windows x64 build and the same

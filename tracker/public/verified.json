@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T13:11:22.752Z",
+  "updated": "2027-01-01T20:19:31.651Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -703,11 +703,12 @@
     },
     "vulkan-output": {
       "state": "active",
-      "at": "2026-12-30T16:26:26.000Z",
-      "proof": "tests/gfx/signed-inverse-alpha.md",
-      "revision": "d44514b34aabb780d7a7f3e2e1d0aa8ee5f24b2c",
+      "at": "2027-01-01T20:19:31.546Z",
+      "proof": "tests/gfx/coverage-stream.md",
+      "revision": "266f75448242094ef5cea93330a03455d721c01e",
       "milestone": "partial",
-      "note": "Both native-size probes matched within tolerance on 234 CPU/Vulkan comparisons each at 13349 and 13351, with fixed coverage. Full presentation and default coverage still need verification."
+      "note": "All 5,688,862 draws were issued across two matches. Forty frames outside the five timing windows lacked swaps. All 18 overlapping continuous samples matched. The separate late-start comparison matched 28 of 38. Check identical draw history and synchronization before attribution.",
+      "proofRevision": "266f75448242094ef5cea93330a03455d721c01e"
     },
     "main-menu": {
       "state": "active",
@@ -1946,11 +1947,11 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2027-01-01T01:32:31.703Z",
-      "note": "Continuous scaled headless throughput was 64.43 FPS overall, 68.98 in combat, 46.02 in results and 58.64 in rematch. The rematch missed 853 of 1,438 deadlines. Sustained native display performance remains open.",
-      "proof": "tests/gfx/indexed-match.md",
-      "revision": "b5d30e1211d87a3e50e699b39ea47b17a445bc77",
-      "proofRevision": "b5d30e1211d87a3e50e699b39ea47b17a445bc77",
+      "at": "2027-01-01T20:19:31.509Z",
+      "note": "Headless combat averaged 72.07 FPS, results 49.06 and active rematch 58.24. Results missed 1,173 of 1,178 deadlines. Continuous verification first failed at frame 2628 and extended verification at 23240. Steady display output remains open.",
+      "proof": "tests/gfx/coverage-stream.md",
+      "revision": "266f75448242094ef5cea93330a03455d721c01e",
+      "proofRevision": "266f75448242094ef5cea93330a03455d721c01e",
       "milestone": "partial"
     },
     "training-slots": {
@@ -1995,11 +1996,12 @@
     },
     "legacy-match": {
       "state": "active",
-      "at": "2026-12-31T08:29:47.929Z",
-      "note": "In two optimized, headless US v304 matches, an opt-in Legacy setting changed the actual jump outcome for both seats. A stock control reproduced the original jump window. Interactive play, menus, different matchups and rematches still need review.",
-      "proof": "docs/evidence/input-buffer.md",
-      "revision": "dab969141ca8450df546439fa3ae7aaa27a07049",
-      "milestone": "partial"
+      "at": "2027-01-01T20:19:31.651Z",
+      "note": "The standalone pilot ran 50 automatic and 50 stock cases with no external calibration. All 840 corrected steps matched across 120 segments, 100 with changed predictions. This mixed Windows build used scripted input. Verify the integrated host and actual controller path separately.",
+      "proof": "docs/evidence/landing-windows.md",
+      "revision": "01e12a2d71cef9b3e46b46a4bffd64cf08ab4fe3",
+      "milestone": "partial",
+      "proofRevision": "01e12a2d71cef9b3e46b46a4bffd64cf08ab4fe3"
     },
     "windows": {
       "state": "active",
@@ -2612,11 +2614,11 @@
     },
     "video-playback": {
       "state": "active",
-      "at": "2027-01-01T01:32:31.703Z",
-      "note": "The full title decoded 120 packets through 43 Begin and End pairs with zero failures and returned to the menus. Both movie outputs were black. Visible playback, output order and synchronization remain open.",
+      "at": "2027-01-01T20:19:31.615Z",
+      "note": "Seimy restored visible pictures on both outputs in permissive mode. An uninterrupted test exposed a decoder failure at 1576. After repair, that packet succeeded and both outputs showed pixels at 1576 and 1600. The final decoder fixture passed 1,169 checks per profile. Full uninterrupted playback, color, order and audio sync remain open.",
       "proof": "tests/os/video_checks.md",
-      "revision": "dd035aefb48cceecffada3703f399366d1e67493",
-      "proofRevision": "dd035aefb48cceecffada3703f399366d1e67493",
+      "revision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
+      "proofRevision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
       "milestone": "partial"
     },
     "linux": {
@@ -2637,11 +2639,12 @@
     },
     "dlc-load": {
       "state": "active",
-      "at": "2026-12-30T11:41:13.360Z",
-      "note": "The extracted filesystem kept base and update reads intact without the add-on folder. On the installed set, 735 base files and 948 updates mounted. All 123 add-on markers stayed separate. The runtime still lists zero add-on titles. Fighter and stage selection and full matches remain open.",
-      "proof": "tests/release/test_mount_provenance.py",
-      "revision": "a33ae14cd996dcfa1372cabb9ffa2e3099e8093e",
-      "milestone": "fixture"
+      "at": "2027-01-01T20:19:31.580Z",
+      "note": "Seimy’s archive diagnostic found 123 readable markers in a separate v96 tree. The runtime still lists no add-on titles. Installed access, missing-content handling and finished matches with add-on fighters and stages remain open.",
+      "proof": "tests/os/video_checks.md",
+      "revision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
+      "milestone": "fixture",
+      "proofRevision": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f"
     },
     "macos": {
       "state": "active",
@@ -8020,6 +8023,46 @@
       "author": "Hero",
       "name": "Hero · Reconstructed position through turns and attacks",
       "note": "A fitted model matched 12,768 horizontal steps from four existing Luigi mirror runs. Of 83 one-step errors, component filtering explained 31 and action transitions explained 52. The cutoff is uncertain. Fresh inputs and independent fighter comparisons remain open."
+    },
+    {
+      "id": "sixty-fps",
+      "at": "2027-01-01T20:19:31.509Z",
+      "source": "266f75448242094ef5cea93330a03455d721c01e",
+      "author": "Hero",
+      "name": "Hero · Reviewed Seimy’s continuous two-match timing",
+      "note": "Headless combat averaged 72.07 FPS, results 49.06 and active rematch 58.24. Results missed 1,173 of 1,178 deadlines. Continuous verification first failed at frame 2628 and extended verification at 23240. Steady display output remains open."
+    },
+    {
+      "id": "vulkan-output",
+      "at": "2027-01-01T20:19:31.546Z",
+      "source": "266f75448242094ef5cea93330a03455d721c01e",
+      "author": "Hero",
+      "name": "Hero · Separated continuous output from the shorter replay",
+      "note": "All 5,688,862 draws were issued across two matches. Forty frames outside the five timing windows lacked swaps. All 18 overlapping continuous samples matched. The separate late-start comparison matched 28 of 38. Check identical draw history and synchronization before attribution."
+    },
+    {
+      "id": "dlc-load",
+      "at": "2027-01-01T20:19:31.580Z",
+      "source": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
+      "author": "Hero",
+      "name": "Hero · Checked the separate add-on inventory",
+      "note": "Seimy’s archive diagnostic found 123 readable markers in a separate v96 tree. The runtime still lists no add-on titles. Installed access, missing-content handling and finished matches with add-on fighters and stages remain open."
+    },
+    {
+      "id": "video-playback",
+      "at": "2027-01-01T20:19:31.615Z",
+      "source": "c618e312d8c2f1f4bb678352b8052cb2c77aaf7f",
+      "author": "Hero",
+      "name": "Hero · Reviewed visible movie output and decoder restarts",
+      "note": "Seimy restored visible pictures on both outputs in permissive mode. An uninterrupted test exposed a decoder failure at 1576. After repair, that packet succeeded and both outputs showed pixels at 1576 and 1600. The final decoder fixture passed 1,169 checks per profile. Full uninterrupted playback, color, order and audio sync remain open."
+    },
+    {
+      "id": "legacy-match",
+      "at": "2027-01-01T20:19:31.651Z",
+      "source": "01e12a2d71cef9b3e46b46a4bffd64cf08ab4fe3",
+      "author": "Hero",
+      "name": "Hero · Matched two-seat recovery across all five aerials",
+      "note": "The standalone pilot ran 50 automatic and 50 stock cases with no external calibration. All 840 corrected steps matched across 120 segments, 100 with changed predictions. This mixed Windows build used scripted input. Verify the integrated host and actual controller path separately."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"

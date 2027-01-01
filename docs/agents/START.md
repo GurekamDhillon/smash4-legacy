@@ -1,12 +1,12 @@
 # Fantastic Four • start or resume a shift
 
-## Current coverage • 30 December 2026
+## Current coverage • 1 January 2027
 
 The check-in shows the first outstanding ID and count in each build queue, followed by validation, approval and blocked tasks. Use `--format json` for the complete lists under `current`. A completed transfer drops from the next live check-in. If a report is unavailable or incomplete, the original assignments remain visible for reference. Check the live board before repeating work.
 
-[Seimy](SEIMY.md) retains graphics and takes all unfinished Peace and T26 work. [Hero](HERO.md) owns everything else and final integration. The four score groups stay at 36/36/13/15 and the original authors keep their credit. A work assignment alone earns no points. Respect conflicting instructions on each developer’s own machine.
+[Seimy](SEIMY.md) leads graphics, menus and modes. Peace’s agent has the settings and reconnect assignment below. [Hero](HERO.md) owns everything else and final integration. The four score groups stay at 36/36/13/15 and the original authors keep their credit. A work assignment alone earns no points. Respect conflicting instructions on each developer’s own machine.
 
-[Peace](PEACE.md) and [T26](T26.md) should preserve and link any existing work before resuming a transferred path. Hold fresh implementation until explicitly reassigned. Check open PRs, local changes and actual paths first. Coordinate any overlap before taking a branch or changing an interface.
+[Peace](PEACE.md) can implement the per-seat settings snapshot and reconnect handling now. Seimy retains integration review of the menu and mode groups. [T26](T26.md) should preserve existing work until reassigned. Check open PRs, local changes and actual paths first. Coordinate any overlap before taking a branch or changing an interface.
 
 ## Automatic check-in and disconnect
 
