@@ -41,8 +41,8 @@ Across these eight sequences, entry speed differed from simply
 subtracting friction in every case. After entry, all 384 remaining
 braking samples matched the previous speed minus ground friction,
 rounded to binary32 and clamped at zero. A sustained run entered
-braking at speed 1.30 in both configurations. Resolve that transition
-separately from the subsequent slowdown.
+braking at speed 1.30 in both configurations. The animation comparison
+below accounts for the observed transition.
 
 After accounting for direction, both seats agreed on status and
 horizontal speed for 768 paired observations of the sustained run,
@@ -61,6 +61,50 @@ The SHA-256 receipt digests are
 `b3983f22d35e7a2661008b348078274b67a551078c5bfdd6cf9c7d4e3a5695f0`
 and `7545e8fd7699fe297c9121e00ff3de3ad9cd0b0bdc1e5ed3d94802b2a387946a`.
 See also the [air settings comparison](legacy-parameters.md).
+
+### Run animation and brake entry
+
+Rechecking these recordings against the US v304 run animation reproduced
+296 dash speeds and 28 transitions to run. The active horizontal slot
+changed from 2 to 0 and the animation clock reset. Continuing to apply
+the dash formula to the next sampled tick missed all 16 comparisons
+in the earlier input sweep.
+
+For steady run, let `v` be the entry speed, `c` the run limit and `a`
+the average forward displacement per animation frame. Round each
+division and multiplication to binary32. Advance the clock by
+`(v / c) * (c / a)`. At fractional frame `r`, round the first term
+`(1 - r) * first`, then add `r * second` with a single rounding for
+that multiply and add. Subtract the previous sampled displacement.
+This predicted all 104 measured speeds exactly. Holding speed constant
+missed all 104. Rewriting the interpolation as a rounded difference
+times the fraction plus the first value missed 31. Two other captures
+supplied 56 matching steps including 28 in the opposite direction.
+
+For the first neutral tick, subtract `friction / c` from `v / c` before
+computing the new playback rate. Limit the resulting displacement to
+the observed initial dash speed. This reproduced all eight entries,
+including four where the limit mattered. Only two release patterns
+were available per setting. Test partial holds and additional release
+times to distinguish this explanation from other possible limits.
+The original position exceptions remain open.
+
+### Partial stick readings
+
+The following effective gains reproduced 224 measured dash and air
+speed words. Divide each entry by 118. Applying the Pro row to both
+seats missed 63 readings. Direct stick magnitudes missed 118.
+
+| Scripted route | 0.50 | 0.75 | 0.80 | 0.90 | 1.00 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| P1 GamePad, positive X | 76 | 101 | 106 | 116 | 118 |
+| P2 Pro, negative X | 63 | 95 | 101 | 114 | 118 |
+
+The two device types, seat numbers and directions varied together.
+The host passes the clamped values through for both routes. Reverse
+directions and repeat with matching devices before attributing this
+difference to a particular controller. These observations reuse
+scripted captures and add no physical input or timing trials.
 
 ## Earlier Vanilla control
 

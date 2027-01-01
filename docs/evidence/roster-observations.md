@@ -11,6 +11,80 @@ selected fighter before comparing positions. It rejected 48 altered
 samples. The 2,058 corrected steps cover the full branch sets, including
 checks unrelated to jumping.
 
+## Matching outfit sources to their slots
+
+Use [the private slot audit](../../tools/roster_sets.py) with a roster
+report from the same US v16 base and v304 update. Keep the existing
+packed Legacy layer and the report local. The default run checks the
+slot plan, 108 expected body package paths, declared digests and sizes.
+
+    python -B tools/roster_sets.py private/roster.json LAYER
+    python -B tools/roster_sets.py private/roster.json LAYER --game BASE --update UPDATE --packages-only
+    python -B tools/roster_sets.py private/roster.json LAYER --game BASE --update UPDATE
+
+The second command checks package bytes and the installed originals,
+then checks the regional indexes and character tables. Each new slot
+must inherit the donor's name and voice. Other entries must retain
+their original data. The reader rechecks the file list, identity, size
+and timestamps before returning. Run against an idle installation.
+
+The final command also compares the first ten sets per regular fighter
+against the original files or the specified recipe. It checks models,
+parts, portraits and stock icons. Within a fighter the model texture,
+each of four portrait sizes and the icon must each be distinct by slot.
+The 550 regular sets include 442 stock sets and 108 overlay sets.
+
+Count the 30 modular Mii suit sources separately. The kit builder
+creates preview pictures in memory from the shared image. Each Mii
+fighter still has one character select entry. Verify suit selection,
+the visible pictures and both players' actual outfits in matches
+before accepting the catalog.
+
+### Installed check on 1 January 2027
+
+On the Windows x64 US installation, every one of 249 package files and
+20 replaced originals matched its receipt. The four region indexes and
+character tables agreed with the expected update. The full comparison
+matched all 550 regular sets and 30 modular sources described above.
+
+A separate extension compared Little Mac’s c10 through c15 with the
+six corresponding originals, applying the same per-component uniqueness
+checks across all sixteen. This brought the inventory to 448 native,
+108 overlay and 30 kit sources. Each of the 586 records had three
+distinct component digests for the costume bundle, portraits and stock
+icon. A separate reader matched all 1,758 to the recorded slot and
+source. Each bundle used the same local deterministic archive format.
+The review left the packed layer and game files unchanged. It did
+not add Mii slots or verify the displayed result in a match.
+
+## Which special moves reached a named phase
+
+A second review of 18 existing scripted captures checked the selected
+fighter and motion against the local US v304 action catalog. Across 248
+unresolved action families, 188 had one or more named phases available.
+For 25 of those families the selected motion identified a single script
+row for a named phase. The 39 observations cover 30 phase labels on 15
+fighters. The following table lists the inputs by fighter. A phase name
+by itself does not establish posture, script execution or a successful hit.
+
+| Fighters | Observed family |
+| --- | --- |
+| Fox, Kirby, Samus, Meta Knight | Neutral special |
+| Captain Falcon, Bowser, Zelda | Side special |
+| Link, Marth, King Dedede | Neutral and side specials |
+| Ness | Neutral and down specials |
+| Peach | Side and up specials |
+| Jigglypuff | Up, down and aerial down specials |
+| Yoshi | Aerial side special |
+| Pit | Neutral, side, down and aerial down specials |
+
+Twelve other families had motion evidence alone. Two had ambiguous
+script rows, one used a different jab, and 208 had no observation.
+The reader checked 4,893 replayed rows belonging to those captures.
+This adds no new matches or timed corrections. Verify hit and recovery
+frames, alternate branches, affected opponents and interrupted actions
+before accepting any family.
+
 ## Ground routes outside the exact body count
 
 The US v304 source review matched 1,034 of the 1,044 requested ground
