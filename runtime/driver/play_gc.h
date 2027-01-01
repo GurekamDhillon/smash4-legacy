@@ -57,6 +57,65 @@ inline std::optional<CubeConfig> cube_config(std::istream& file) {
   return result;
 }
 
+// Taken under the worker mutex with exactly the pads used by a step.
+// Only actual port status changes count. A timeout or focus loss is a gap.
+struct CubeSample {
+  bool current = false, gap = false;
+  std::array<bool,driver::PLAYERS> fresh{}, disconnected{};
+};
+
+struct CubeCheck {
+  struct Seat {
+    unsigned low{}, high{};
+    bool seen = false, removed = false, released = false, returned = false;
+    uint64_t samples{};
+  };
+  std::array<Seat,driver::PLAYERS> seats{};
+  uint64_t simultaneous{};
+
+  void record(const CubeSample& packet, const driver::Pads& pads) {
+    bool both = packet.current;
+    for (int i=0;i<driver::PLAYERS;++i) {
+      auto& s = seats[i];
+      const auto& p = pads.player[i];
+      if (!packet.current || packet.gap) s.seen = s.removed = s.released = false;
+      if (!packet.current) continue;
+      if (packet.disconnected[i]) {
+        if (s.seen && p.kind == os::PadKind::None) s.removed = true;
+        s.seen = s.released = false;
+      }
+      if (!packet.fresh[i] || p.kind != os::PadKind::GameCube) {
+        both = false;
+        continue;
+      }
+      ++s.samples;
+      const float values[]{p.left_x,p.left_y,p.right_x,p.right_y,p.left_trigger,p.right_trigger};
+      for (unsigned k=0;k<6;++k) {
+        if (values[k] == (k<4 ? -1.f : 0.f)) s.low |= 1u<<k;
+        if (values[k] == 1.f) s.high |= 1u<<k;
+      }
+      // A held button across a quick replug cannot prove a new press.
+      if (s.removed && !p.buttons) s.released = true;
+      if (s.released && p.buttons) {
+        s.returned = true;
+        s.removed = s.released = false;
+      }
+      s.seen = true;
+      both &= p.buttons != 0;
+    }
+    if (both) ++simultaneous;
+  }
+
+  void report(const CubeConfig& cfg) const {
+    for (int i=0;i<driver::PLAYERS;++i) {
+      const auto& s = seats[i];
+      std::fprintf(stderr,"GC seat %d port %u fresh %llu low %02X high %02X reconnected %d\n",
+                   i+1,cfg.ports[i]+1,(unsigned long long)s.samples,s.low,s.high,int(s.returned));
+    }
+    std::fprintf(stderr,"GC simultaneous button samples %llu\n",(unsigned long long)simultaneous);
+  }
+};
+
 // Access under the worker mutex. A fast unplug/replug still has to reach
 // the game as one release. No repeat press when a timeout has no new data.
 class CubeBuffer {
@@ -65,6 +124,8 @@ class CubeBuffer {
   std::array<bool, driver::PLAYERS> release{};
   std::optional<Time> at{}, resume{};
   std::array<bool, driver::PLAYERS> fresh{};
+  std::array<bool, driver::PLAYERS> disconnected{};
+  bool gap = false;
   bool blurred = false;
   static constexpr auto lifetime = std::chrono::milliseconds(20);
 public:
@@ -74,11 +135,15 @@ public:
     resume.reset();
     blurred = false;
     fresh = {};
+    disconnected = {};
+    gap = false;
   }
   void publish(const CubeConfig& cfg, const usb::Snapshot& data, Time now) {
+    if (at && (now < *at || now-*at > lifetime)) gap = true;
     for (int i = 0; i < driver::PLAYERS; ++i) {
       const auto port = cfg.ports[i];
       const bool connected = data.status[port] == host::AdapterStatus::Connected;
+      if (data.status[port] == host::AdapterStatus::Disconnected) disconnected[i] = true;
       if (previous.player[i].kind == os::PadKind::GameCube &&
           (!connected || (at && now-*at > lifetime))) release[i] = true;
       latest.player[i] = connected ? data.pads[port] : os::Pad{};
@@ -88,7 +153,8 @@ public:
     resume.reset();
     at = now;
   }
-  driver::Pads take(bool focused, Time now, InputTiming::Frame* timing) {
+  driver::Pads take(bool focused, Time now, InputTiming::Frame* timing, CubeSample* check = nullptr) {
+    if (check) *check = {};
     if (timing) *timing = {};
     if (!focused) {
       clear();
@@ -104,12 +170,20 @@ public:
       return idle;
     }
     if (!at || now < *at || now-*at > lifetime) clear();
+    if (check) {
+      check->current = at.has_value();
+      check->gap = gap;
+      check->disconnected = disconnected;
+    }
+    disconnected = {};
+    gap = false;
     previous = latest;
     for (int i = 0; i < driver::PLAYERS; ++i) {
       if (release[i]) previous.player[i] = {};
       release[i] = false;
       if (previous.player[i].kind != os::PadKind::None && fresh[i]) {
         if (timing) timing->reads[i] = InputTiming::Read{*at,false,true};
+        if (check) check->fresh[i] = true;
         fresh[i] = false;
       }
     }
@@ -202,14 +276,14 @@ public:
     thread = std::thread([this,cfg]{ capture(cfg); });
     return true;
   }
-  driver::Pads poll(bool focused, InputTiming::Frame* timing) {
+  driver::Pads poll(bool focused, InputTiming::Frame* timing, CubeSample* check = nullptr) {
     std::lock_guard lock(mutex);
     if (active != focused) {
       ++epoch;
       active = focused;
       if (active) wake.notify_one();
     }
-    return buffer.take(focused,std::chrono::steady_clock::now(),timing);
+    return buffer.take(focused,std::chrono::steady_clock::now(),timing,check);
   }
 };
 } // namespace play

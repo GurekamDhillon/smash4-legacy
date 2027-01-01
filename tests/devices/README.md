@@ -31,6 +31,28 @@ Losing focus clears held input and discards in-flight packets. A transport
 failure ends play with a nonzero exit code. Reconnect the adapter before
 restarting. No controller substitution happens during the session.
 
+### Checking a pair during normal play
+
+Append `--gc-check` to the Python play command above. The native player
+accepts `--gc-check yes` with `--gc-pads` and `--game`. Use normal pacing
+without recording or playing a replay. The aggregate appears in the local
+player log after successful play. Keep the log and calibration file private.
+
+For each seat, move both sticks to their limits in each direction and
+fully press and release both triggers. The low and high masks use bits
+0 through 5 for LX, LY, CX, CY, L and R. A complete sweep has `3F` in
+both masks. Hold a button on each pad together and check for a positive
+simultaneous count. Only fresh packets delivered to completed simulation
+steps count. Unplug one controller at a time, leave the adapter connected,
+reconnect with all buttons released, then press a button. Look for
+`reconnected 1` on that seat. Focus loss or a gap over 20 ms interrupts
+the sequence. Repeat with the other two ports and verify in a match that
+the correct player responds to each input and the other seat keeps working.
+
+These totals contain no raw reports or device identifiers. They cover
+the entire session, including menus. They cannot establish match behavior,
+measured calibration accuracy or latency on their own.
+
 The injected transport and guest tests exercise timing and reconnects.
 Physical input, actual device latency and live two-player play remain open.
 

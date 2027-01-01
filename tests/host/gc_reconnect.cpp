@@ -122,6 +122,102 @@ void worker(const play::CubeConfig& cfg, bool unplug) {
 }
 }
 
+void port_check(const play::CubeConfig& cfg, Snapshot packet) {
+    using namespace std::chrono_literals;
+    using Clock=std::chrono::steady_clock;
+    play::CubeBuffer buffer;
+    play::CubeCheck check;
+    play::CubeSample sample;
+    auto now=Clock::time_point{}+2s;
+    auto send=[&](const Snapshot& data) {
+        now+=1ms;
+        buffer.publish(cfg,data,now);
+    };
+    auto step=[&](bool focus=true) {
+        const auto pads=buffer.take(focus,now,nullptr,&sample);
+        check.record(sample,pads);
+    };
+    auto& a=check.seats[0];
+    auto& b=check.seats[1];
+    auto& pad=packet.pads[cfg.ports[0]];
+    pad.left_x=pad.right_y=-1.f;
+    pad.left_y=pad.right_x=pad.left_trigger=1.f;
+    pad.right_trigger=0.f;
+    send(packet);
+    step();
+    step();
+    CHECK(check.simultaneous==1 && a.samples==1 && b.samples==1);
+    CHECK(a.low==0x29 && a.high==0x16);
+    pad.left_x=pad.right_y=pad.right_trigger=1.f;
+    pad.left_y=pad.right_x=-1.f;
+    pad.left_trigger=0.f;
+    send(packet);
+    step();
+    CHECK(a.low==63 && a.high==63 && b.high!=63);
+    auto missing=packet;
+    missing.status[cfg.ports[0]]=host::AdapterStatus::Disconnected;
+    auto up=packet;
+    up.pads[cfg.ports[0]].buttons=0;
+    send(missing);
+    send(packet);
+    step();
+    CHECK(a.removed && !a.returned && a.samples==2 && b.samples==3);
+    step();
+    CHECK(a.samples==3 && !a.returned && check.simultaneous==2);
+    send(up);
+    step();
+    CHECK(!a.returned);
+    step(false);
+    step();
+    send(packet);
+    step();
+    CHECK(!a.returned && !a.removed && a.samples==5);
+    send(missing);
+    step();
+    send(up);
+    step();
+    now+=21ms;
+    send(packet);
+    step();
+    step();
+    CHECK(!a.returned && !b.returned);
+    send(missing);
+    step();
+    send(missing);
+    step();
+    send(up);
+    step();
+    CHECK(a.released && !a.returned);
+    send(packet);
+    step();
+    CHECK(a.returned && !b.returned && check.simultaneous==5);
+
+    // An expired neutral report cannot bridge a pending P2 reconnect.
+    missing=packet;
+    missing.status[cfg.ports[1]]=host::AdapterStatus::Disconnected;
+    up=packet;
+    up.pads[cfg.ports[1]].buttons=0;
+    send(missing);
+    step();
+    send(up);
+    step();
+    CHECK(b.released && !b.returned);
+    const auto before=b.samples;
+    now+=21ms;
+    step();
+    CHECK(!sample.current && !b.removed && b.samples==before);
+    send(packet);
+    step();
+    CHECK(!b.returned && b.samples==before+1);
+    send(missing);
+    step();
+    send(up);
+    step();
+    send(packet);
+    step();
+    CHECK(b.returned && b.samples==before+3 && check.simultaneous==7);
+}
+
 // The two local players must sample one coherent packet. Test exactly the
 // values handed to driver::step, without a USB context or a window.
 void local_pads() {
@@ -160,6 +256,7 @@ void local_pads() {
     CHECK(reader.start(selected,0)==Result::Ok);
     Snapshot snapshot;
     CHECK(reader.read(cfg->calibration,snapshot)==Result::Ok);
+    port_check(*cfg,snapshot);
     CHECK(take(0).player[0].kind==os::PadKind::None);
     buffer.publish(*cfg,snapshot,now);
     auto first=take(10);

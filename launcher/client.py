@@ -373,10 +373,12 @@ class Profile:
         elif Path(game).suffix.lower() != ".wua":
             raise Unavailable("Choose an extracted title folder or WUA.")
 
-    def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, jump_windows=None,
+    def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, gc_check=False, jump_windows=None,
                    jump_tags=None, auto_landing=False, dash=None, movement=None, neutral_landing=None,
                    jump_buttons=None, run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
         """Offline Vulkan preview. Use only the supplied settings, including for control runs."""
+        if type(gc_check) is not bool or (gc_check and gc_pads is None):
+            raise Unavailable("Choose two calibrated GameCube ports for the controller check.")
         local_rules(self.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
                     auto_landing=auto_landing, run_speed=run_speed, walk_speed=walk_speed, traction=traction,
                     air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
@@ -452,6 +454,8 @@ class Profile:
             command.extend(["--legacy-neutral-landing", neutral_landing])
         if gc_pads is not None:
             command.extend(["--gc-pads", Path(gc_pads).resolve()])
+            if gc_check:
+                command.extend(["--gc-check", "yes"])
         with tempfile.TemporaryDirectory(dir=report, prefix="session-") as tmp:
             if outfits is not None:
                 from .outfit_pack import build
@@ -485,6 +489,12 @@ class Profile:
             detail += " Experimental auto landing requested."
         if dash is not None:
             detail += " Experimental initial dash requested."
+        if gc_check:
+            from .gc_summary import summary
+            try:
+                detail += " " + summary(log)
+            except (OSError, ValueError) as error:
+                raise Unavailable("GameCube observations unavailable. Check the local player report.") from error
         return f"Closed the {self.mode.title()} local preview.{detail} Report in {report.name}."
 
     def boot(self, game, native=NATIVE, *, outfits=None, diagnostic=None):
@@ -567,6 +577,7 @@ def main():
     parser.add_argument("--legacy-jump-buttons", action="append", choices=JUMP_BUTTONS,
                         help="offline Legacy jump window button per seat, requires a window or tags")
     parser.add_argument("--gc-pads", type=Path, metavar="FILE", help="two calibrated ports for --play-local")
+    parser.add_argument("--gc-check", action="count", default=0, help="show GameCube travel and reconnection totals")
     actions.add_argument("--4glory-check", dest="glory_check", type=Path, metavar="DIR",
                          help="check local extracted files against 4Glory setup for Vanilla only")
     parser.add_argument("--legacy-outfits", type=Path, metavar="DIR",
@@ -619,6 +630,8 @@ def main():
         parser.error("Specify --legacy-jump-buttons once with --legacy-jump-window or --legacy-jump-tags")
     if args.gc_pads is not None and args.play_local is None:
         parser.error("--gc-pads requires --play-local")
+    if args.gc_check > 1 or (args.gc_check and args.gc_pads is None):
+        parser.error("use --gc-check once with --gc-pads and --play-local")
     if args.legacy_outfits is not None and (not (args.boot_check or args.play_local) or args.profile != "legacy"):
         parser.error("--legacy-outfits requires a Legacy --boot-check or --play-local")
     if args.synthetic_pads and args.session is None:
@@ -663,6 +676,8 @@ def main():
             pilot["fall_speed"] = True
         if args.legacy_gravity:
             pilot["gravity"] = True
+        if args.gc_check:
+            pilot["gc_check"] = True
         print(client.play_local(args.play_local, outfits=args.legacy_outfits, gc_pads=args.gc_pads, **pilot))
     elif args.boot_check:
         print(client.boot(args.boot_check, outfits=args.legacy_outfits))
