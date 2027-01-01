@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T20:19:31.651Z",
+  "updated": "2027-01-01T20:41:02.145Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -589,42 +589,15 @@
       "milestone": "partial"
     },
     "input-buffer": {
-      "state": "active",
-      "at": "2026-12-31T11:42:04.341Z",
-      "note": "A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten. The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open.",
+      "state": "pass",
+      "at": "2027-01-01T20:41:02.145Z",
+      "note": "With both seats at zero, changing one window at a time through ten preserved immediate jump timing and the other seat. Both seat orders matched the stock comparison across 132 boundary cases and 4,928 actor observations. This check used the default X jump after neutral air for Luigi and Meta Knight. Other actions, controller mapping, physical latency and online play remain separate.",
       "proof": "docs/evidence/input-buffer.md",
       "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-      "milestone": "demonstrated",
       "kind": "match",
       "environment": "target",
-      "review": "Compared both complete actor timelines to the fresh stock control. Rechecked the executable, source pins, correction counts and receipts against the earlier demonstration.",
-      "demo": {
-        "check": "input-buffer",
-        "scope": "full-title",
-        "profile": "legacy",
-        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
-        "completeBase": true,
-        "implemented": true,
-        "failures": 0,
-        "observed": "A fresh stock control and both reversed Legacy settings reproduced all 4,928 fighter comparisons, 132 boundary cases and 924 corrected steps. A ten-tick early X jumped only on the seat configured for ten.",
-        "remaining": "The pilot covers neutral air on Luigi and Meta Knight with recorded GamePad and Pro inputs. Mappings, respawns, other actions, physical devices and peers remain open.",
-        "runs": [
-          {
-            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-            "check": "input-buffer",
-            "observed": true,
-            "frames": 1232,
-            "receipt": "9f53248a5c207882a2cbc5bd785c5fd1691dc7939886284d161e14da9f174119"
-          },
-          {
-            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-            "check": "input-buffer",
-            "observed": true,
-            "frames": 1232,
-            "receipt": "145f9cc1ddb82c9046aa214e86ee3a0f2ffbf156522202b34292a3e13aef1211"
-          }
-        ]
-      }
+      "review": "Hero and an independent verifier checked the original control and both inverted windows. The reader matched both actor timelines, immediate jump timing, the unmodified seat and the window boundaries. Corrected step counts came from the native program.",
+      "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580"
     },
     "gesture-fixture": {
       "state": "pass",
@@ -1044,12 +1017,12 @@
       "proof": "tests/host/verify_layer.py"
     },
     "code-menu": {
-      "at": "2026-12-28T02:48:37.954Z",
-      "note": "Options and menu availability passed together in the Windows harness. In-game effects and persistence remain open.",
+      "at": "2027-01-01T20:40:30.305Z",
+      "note": "The Legacy host now takes both players’ rules and pad mappings from the launch snapshot. Replacing all editable settings left the descriptor and early, revised and final samples unchanged through a rematch. A new selection adopted the saved profiles. The Windows adapter passed with synthetic inputs. Verify the retail player, all movement switches and effects in play.",
       "state": "active",
       "milestone": "integration",
-      "revision": "46e8dc492cc05c52a8db17b0b1d96b3533a8e4dc",
-      "proof": "tests/presentation/options.cpp"
+      "revision": "cb26b04a03cf24321f8588593e05a02a0a800a5b",
+      "proof": "tests/host/menu_bridge.cpp"
     },
     "te-access": {
       "state": "active",
@@ -1070,49 +1043,22 @@
     },
     "te-training": {
       "state": "active",
-      "at": "2026-12-27T05:45:25.643Z",
-      "revision": "3bd69e4fb293f0e173f82cf594e7ee92ed1a916f",
+      "at": "2027-01-01T20:40:30.306Z",
+      "revision": "7404eda7a3f433d0d4565c9dc1755a10c669b463",
       "proof": "tests/presentation/practice.cpp",
       "milestone": "integration",
-      "note": "Practice controls ran against a simulated driver and recording host. Both checkpoint and replay restoration paths were exercised. Retail debug overlays, camera and remaining practice tools need live checks."
+      "note": "Seimy’s offline practice session passed the Windows simulation, including stepping, branch restores, held inputs, menu return and exclusion from Vanilla, online, competitive and tournament play. Retail overlays, camera and live tools remain open."
     },
     "te-replays": {
-      "state": "active",
-      "at": "2026-12-31T11:42:04.341Z",
-      "note": "Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence. The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.",
+      "state": "pass",
+      "at": "2027-01-01T20:40:30.304Z",
+      "note": "Four Legacy launches verified autosave, save previous, persistent mode, recovery after the primary store rejected writes, and playback from backup. The three recordings matched byte for byte. Each run completed 3,329 frames and 221 restores with no divergence. This verifies file controls on the tested build. Physical input, display, audio and final candidate checks remain separate.",
       "proof": "docs/evidence/te-replays.md",
       "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-      "milestone": "demonstrated",
       "kind": "match",
       "environment": "target",
-      "review": "Independent review checked original diagnostic streams, serialized pads, content and build binding, failures, game-state receipts and the 76 detailed frames on each launch.",
-      "demo": {
-        "check": "te-replays",
-        "scope": "full-title",
-        "profile": "legacy",
-        "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580",
-        "completeBase": true,
-        "implemented": true,
-        "failures": 0,
-        "observed": "Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence.",
-        "remaining": "The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.",
-        "runs": [
-          {
-            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-            "check": "te-replays",
-            "observed": true,
-            "frames": 3329,
-            "receipt": "54c22ae06af5c415ce86c7e88e09a1d603ba75fc5873920e0cac05e29c72395b"
-          },
-          {
-            "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
-            "check": "te-replays",
-            "observed": true,
-            "frames": 3329,
-            "receipt": "09f1da026bf7a588fd7504591aa0fca05d5785a7ebb1994507ac8a5734de39fb"
-          }
-        ]
-      }
+      "review": "Hero and an independent verifier checked all four original process receipts, the three replay files, both seat streams, the failed primary write and the cold playback against the five replay requirements.",
+      "proofRevision": "35b0977521c4783789e21b79cabadeb756d6c580"
     },
     "menu-navigation": {
       "state": "active",
@@ -8063,6 +8009,38 @@
       "author": "Hero",
       "name": "Hero · Matched two-seat recovery across all five aerials",
       "note": "The standalone pilot ran 50 automatic and 50 stock cases with no external calibration. All 840 corrected steps matched across 120 segments, 100 with changed predictions. This mixed Windows build used scripted input. Verify the integrated host and actual controller path separately."
+    },
+    {
+      "id": "te-replays",
+      "at": "2027-01-01T20:40:30.304Z",
+      "source": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "author": "Hero",
+      "name": "Hero · Verified all five replay controls in the full game",
+      "note": "Four Legacy launches verified autosave, save previous, persistent mode, recovery after the primary store rejected writes, and playback from backup. The three recordings matched byte for byte. Each run completed 3,329 frames and 221 restores with no divergence. This verifies file controls on the tested build. Physical input, display, audio and final candidate checks remain separate."
+    },
+    {
+      "id": "code-menu",
+      "at": "2027-01-01T20:40:30.305Z",
+      "source": "cb26b04a03cf24321f8588593e05a02a0a800a5b",
+      "author": "Hero",
+      "name": "Hero · Connected Peace’s settings to the host",
+      "note": "The Legacy host now takes both players’ rules and pad mappings from the launch snapshot. Replacing all editable settings left the descriptor and early, revised and final samples unchanged through a rematch. A new selection adopted the saved profiles. The Windows adapter passed with synthetic inputs. Verify the retail player, all movement switches and effects in play."
+    },
+    {
+      "id": "te-training",
+      "at": "2027-01-01T20:40:30.306Z",
+      "source": "7404eda7a3f433d0d4565c9dc1755a10c669b463",
+      "author": "Hero",
+      "name": "Hero · Checked practice isolation and return to play",
+      "note": "Seimy’s offline practice session passed the Windows simulation, including stepping, branch restores, held inputs, menu return and exclusion from Vanilla, online, competitive and tournament play. Retail overlays, camera and live tools remain open."
+    },
+    {
+      "id": "input-buffer",
+      "at": "2027-01-01T20:41:02.145Z",
+      "source": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "author": "Hero",
+      "name": "Hero · Verified independent input windows from zero through ten",
+      "note": "With both seats at zero, changing one window at a time through ten preserved immediate jump timing and the other seat. Both seat orders matched the stock comparison across 132 boundary cases and 4,928 actor observations. This check used the default X jump after neutral air for Luigi and Meta Knight. Other actions, controller mapping, physical latency and online play remain separate."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"

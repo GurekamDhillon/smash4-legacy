@@ -14,14 +14,31 @@ FOCUS = (2628, 13144, 23240, 23241)
 DISPLAYS = ("tv", "gamepad")
 
 
-def counters(lines):
+def counters(lines, rows=None):
     """Only explicit guest observations count. Uninstrumented logs have none."""
+    def check_pictures(frame, count):
+        # --from can leave only the final frame. Cross-check overlaps
+        # without treating unlogged frames as zero or inventing deltas.
+        if rows is not None and frame in rows and int(rows[frame][0]) != count:
+            raise ValueError(f"picture count differs from frame log at {frame}")
+
     guest = {}
+    previous = None
     draws = None
     complete = False
     approximate = 0
     for line in lines:
-        if line.startswith(f"{LAST + 1} frames in "):
+        line = line.rstrip("\r\n")
+        if complete and line.startswith(("DRAWN ", "APPROXIMATE ", "GUEST_SWAP")):
+            raise ValueError("counter after run summary")
+        if re.match(r"[0-9]+ frames in\b", line):
+            match = re.fullmatch(rf"{LAST + 1} frames in [0-9]+\.[0-9] s, ([0-9]+) pictures asked for", line)
+            if complete or not match or int(match[1]) >= 2**32:
+                raise ValueError("invalid or duplicate run summary")
+            final = int(match[1])
+            check_pictures(LAST, final)
+            if LAST in guest and previous != final:
+                raise ValueError("final guest counter differs from run summary")
             complete = True
         elif line.startswith("GUEST_SWAP"):
             match = re.fullmatch(r"GUEST_SWAP (\d+) (\d+) (\d+)", line.strip())
@@ -30,7 +47,12 @@ def counters(lines):
             frame, before, after = map(int, match.groups())
             if not next(reversed(guest), -1) < frame <= LAST or not before <= after < 2**32:
                 raise ValueError(f"invalid guest counter at {frame}")
+            if frame - 1 in guest and previous != before:
+                raise ValueError(f"discontinuous guest counter at {frame}")
+            check_pictures(frame - 1, before)
+            check_pictures(frame, after)
             guest[frame] = after - before
+            previous = after
         elif line.startswith("DRAWN "):
             match = re.match(r"DRAWN (\d+) of (\d+) draws,", line)
             if not match or int(match[1]) > int(match[2]):
@@ -63,7 +85,7 @@ class Capture:
                 or list(self.screens) != list(range(FIRST - 60, LAST + 1))):
             raise ValueError("expected complete 2490-25420 route, 60 warm-up frames, no clears")
         with (folder / "run.txt").open(encoding="utf8", errors="replace") as source:
-            self.guest, self.draws = counters(source)
+            self.guest, self.draws = counters(source, self.log.rows)
         costs(self.rows, FIRST, LAST)
 
     def report(self):
