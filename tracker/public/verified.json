@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T10:32:24.456Z",
+  "updated": "2027-01-01T10:47:12.846Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2348,10 +2348,10 @@
     },
     "run-stop": {
       "state": "active",
-      "at": "2027-01-01T10:32:24.456Z",
-      "note": "Both seats reached a stable stop at tick 77 with all ground options, compared with 79 in the control. Neither entered the dedicated braking action. Review transition positions and isolate each setting.",
+      "at": "2027-01-01T10:47:12.846Z",
+      "note": "Both Luigis entered side-specific braking on release and stopped at tick 77 with the ground settings, versus 79 in the control. All 384 samples after brake entry matched friction. Resolve entry speed separately.",
       "proof": "docs/evidence/extended-movement.md",
-      "revision": "2090a49d29111b71ac232a4c773a5765dfd9033b",
+      "revision": "0009425eb8c6439189e3b4fc5b00e211628651e5",
       "milestone": "partial"
     },
     "double-jump": {
@@ -7964,6 +7964,14 @@
       "source": "2090a49d29111b71ac232a4c773a5765dfd9033b",
       "name": "Hero · Checked movement through release and reversal",
       "note": "Two full-title runs covered 19 branches each and matched 266 corrected steps. Early reversal worked. Later turns did not reverse speed and the second flick did not restart dash. Braking and foxtrot remain open."
+    },
+    {
+      "id": "run-stop",
+      "at": "2027-01-01T10:47:12.846Z",
+      "source": "0009425eb8c6439189e3b4fc5b00e211628651e5",
+      "author": "Hero",
+      "name": "Hero · Corrected the run-brake motion check",
+      "note": "The first reader missed two side variants. Both appeared across the same two runs. All eight entries differed from a simple friction step. The next 384 braking samples matched exactly. No new runs or points."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
