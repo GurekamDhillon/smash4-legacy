@@ -36,7 +36,10 @@ The player panels reflect the controllers present on each menu frame and at the 
 uses the same picks with the next stage. Edits made during play apply at the next fighter selection.
 
 `fighters()`, `stage_screen()`, `options()`, `replays()` and `after_game()` give the single screens. Their own documents have the
-calls that only the host can trigger, such as a new tag, a team, `remap` or `rumble`.
+calls that only the host can trigger, such as a new tag or a team.
+
+`match_settings()` has both players' buttons, buffer, landing and rumble for the game that starts, and stays the same until its
+results are left. [OPTIONS.md](OPTIONS.md#host-hook-needed) has the few lines that use it.
 
 [HOST.md](HOST.md) has the settings, tags and outfits on disk, and fighter select drawn for both players.
 

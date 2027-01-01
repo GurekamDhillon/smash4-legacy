@@ -82,12 +82,14 @@ struct Host {
     driver::Pads held{{{os::PadKind::GameCube}, {os::PadKind::Pro}}};
     mu_net::SessionDescriptor descriptor;                   // of the game that runs
     std::optional<Match> match;
+    std::optional<MatchSettings> settings;                  // of the same game. Nothing in Vanilla or a replay
     std::optional<Recording> replay;
     int started = 0, ended = 0;
     bool opened;
 
-    explicit Host(Content& from, SessionSetup session = named()) : content(from), setup(std::move(session)) {
-        opened = menus.open(content.sources(), setup);
+    // The settings can live somewhere else, such as FileOptions on a real folder.
+    explicit Host(Content& from, SessionSetup session = named(), OptionStore* disk = nullptr) : content(from), setup(std::move(session)) {
+        opened = menus.open({content.fighters, content, disk ? *disk : content, content}, setup);
         step();
     }
     static SessionSetup named() {
@@ -118,12 +120,17 @@ struct Host {
             replay = go == Go::Replay ? menus.replays().pick() : std::nullopt;
             descriptor = {};
             descriptor.profile = setup.profile;
-            if (go != Go::Replay) menus.options().apply(descriptor);    // a replay brings its own settings
+            settings = menus.match_settings();              // a replay brings its own
+            if (settings) settings->apply(descriptor);
         }
         renderer.draw(now);
     }
-    // What the game gets, from a local pad in a match.
-    os::Pad game_pad(int port, const os::Pad& pad) const { return menus.options().remap(port, pad); }
+    // What the game gets, from a local pad in a match, once and before it is packed.
+    os::Pad game_pad(int port, const os::Pad& pad) const { return settings ? settings->remap(port, pad) : pad; }
+    // Whether the game's own rumble goes on to that controller.
+    bool rumble(int port, const os::Pad& pad) const {
+        return pad.kind != os::PadKind::None && (!settings || settings->players[port].rumble);
+    }
 
     // For tests: press, hold for some frames, and let go.
     Go tap(uint32_t one, uint32_t two) {

@@ -25,6 +25,51 @@ inline constexpr Option options[] = {
     {"teeter_cancel", Page::Rules, 2, 0}, {"taunt_cancel", Page::Rules, 2, 0}};
 constexpr int OPTIONS = int(std::size(options)), LANDING = 8, BUFFER = 9, RUMBLE = 10, RULES = 11;
 
+// What one seat plays with. The defaults are a guest's.
+struct PlayerSettings {
+    std::string tag;                            // empty for a guest
+    std::array<uint8_t, std::size(remappable)> buttons{0, 1, 2, 3, 4, 5, 6, 7};     // what each of remappable acts as
+    uint8_t buffer = 0;
+    bool manual_landing = false, rumble = true;
+    bool operator==(const PlayerSettings&) const = default;
+};
+// Everything the host needs from the options for one match, as a value. Later menu edits do not reach it.
+struct MatchSettings {
+    std::array<PlayerSettings, PORTS> players;
+    uint8_t cancel_switches = 0;                // the shared rules, one bit each from RULES on
+    bool operator==(const MatchSettings&) const = default;
+
+    // Before a match. The descriptor is what both sides agree on, and Hero's adapter starts from it.
+    bool apply(mu_net::SessionDescriptor& session) const {
+        if (session.profile != Profile::Legacy) return false;
+        session.manual_l_cancel = 0;
+        session.cancel_switches = cancel_switches;
+        for (int i = 0; i < PORTS; ++i) {
+            session.action_buffer[i] = players[i].buffer;
+            session.manual_l_cancel |= uint8_t(players[i].manual_landing << i);
+        }
+        return true;
+    }
+    // For the local player's pad in a match, before it is packed or sent. Menus read the pad as it is,
+    // so no mapping can lock a player out of them.
+    os::Pad remap(int port, const os::Pad& pad) const {
+        if (port < 0 || port >= PORTS) return pad;
+        // A missing controller holds nothing, whatever its last report said.
+        if (pad.kind == os::PadKind::None) return {};
+        const auto& to = players[port].buttons;
+        os::Pad out = pad;
+        for (uint32_t button : remappable) out.buttons &= ~button;
+        for (int i = 0; i < int(std::size(remappable)); ++i) if (pad.buttons & remappable[i]) out.buttons |= remappable[to[i]];
+        // The analog travel of a trigger goes where its click goes, or nowhere.
+        const auto travel = [&](int trigger) {
+            return std::max(to[4] == trigger ? pad.left_trigger : 0.f, to[5] == trigger ? pad.right_trigger : 0.f);
+        };
+        out.left_trigger = travel(4);
+        out.right_trigger = travel(5);
+        return out;
+    }
+};
+
 // The host's files. One text per name. Vanilla never calls it.
 struct OptionStore {
     virtual ~OptionStore() = default;
@@ -235,32 +280,30 @@ public:
         return {};
     }
 
-    // Before a match. The descriptor is what both sides agree on, and Hero's adapter starts from it.
-    bool apply(mu_net::SessionDescriptor& session) const {
-        if (!store || session.profile != Profile::Legacy) return false;
-        session.manual_l_cancel = session.cancel_switches = 0;
+    // What a match started now would use, edits that are not saved yet included. Nothing in Vanilla.
+    std::optional<MatchSettings> snapshot() const {
+        if (!store) return {};
+        MatchSettings out;
         for (int i = 0; i < PORTS; ++i) {
-            session.action_buffer[i] = sets[i].values[BUFFER];
-            session.manual_l_cancel |= uint8_t(sets[i].values[LANDING] << i);
+            const auto& from = sets[i].values;
+            auto& to = out.players[i];
+            to.tag = sets[i].name;
+            std::copy_n(from.begin(), to.buttons.size(), to.buttons.begin());
+            to.buffer = from[BUFFER];
+            to.manual_landing = from[LANDING];
+            to.rumble = from[RUMBLE];
         }
-        for (int i = RULES; i < OPTIONS; ++i) session.cancel_switches |= uint8_t(sets[SHARED].values[i] << (i - RULES));
-        return true;
-    }
-    // For the local player's pad in a match, before it is packed or sent. Menus read the pad as it is,
-    // so no mapping can lock a player out of them. In Vanilla the pad is not touched.
-    os::Pad remap(int port, const os::Pad& pad) const {
-        if (!store || port < 0 || port >= PORTS) return pad;
-        const auto& to = sets[port].values;
-        os::Pad out = pad;
-        for (uint32_t button : remappable) out.buttons &= ~button;
-        for (int i = 0; i < int(std::size(remappable)); ++i) if (pad.buttons & remappable[i]) out.buttons |= remappable[to[i]];
-        // The analog travel of a trigger goes where its click goes, or nowhere.
-        const auto travel = [&](int trigger) {
-            return std::max(to[4] == trigger ? pad.left_trigger : 0.f, to[5] == trigger ? pad.right_trigger : 0.f);
-        };
-        out.left_trigger = travel(4);
-        out.right_trigger = travel(5);
+        for (int i = RULES; i < OPTIONS; ++i) out.cancel_switches |= uint8_t(sets[SHARED].values[i] << (i - RULES));
         return out;
+    }
+    // The same calls on the settings as they are now. In Vanilla neither touches anything.
+    bool apply(mu_net::SessionDescriptor& session) const {
+        const auto now = snapshot();
+        return now && now->apply(session);
+    }
+    os::Pad remap(int port, const os::Pad& pad) const {
+        const auto now = snapshot();
+        return now ? now->remap(port, pad) : pad;
     }
     bool rumble(int port) const { return store && port >= 0 && port < PORTS && sets[port].values[RUMBLE]; }
 };

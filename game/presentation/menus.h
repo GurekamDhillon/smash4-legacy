@@ -46,6 +46,7 @@ class Menus {
     bool stages_open = false, replaying = false, practicing = false;
     bool stage_open_failed = false;
     Matchup launched;
+    std::optional<MatchSettings> launched_settings;         // taken with it, and kept for its rematches
     Outcome result = Outcome::NoContest;                    // of the last versus game
 
     // Keep the panels connected on every screen without interpreting menu
@@ -157,6 +158,7 @@ class Menus {
         if (!bind_players() || !friendlies.open(stages.offered(), stages.pick(), setup.friendlies, setup.seed, setup.competitive))
             return to(Place::Fighters);
         launched = {{outfits.view(0), outfits.view(1)}, stages.pick()};
+        launched_settings = settings.snapshot();
         return play();
     }
 
@@ -226,6 +228,12 @@ public:
     Matchup game() const {
         if (at == Place::Results || (at == Place::Play && !replaying)) return launched;
         return {{outfits.view(0), outfits.view(1)}, launched.stage};
+    }
+    // The settings of the game or practice that runs, and of its results. Nothing on any other screen, in a replay,
+    // which brings its own, and in Vanilla.
+    std::optional<MatchSettings> match_settings() const {
+        if (at == Place::Results || (at == Place::Play && !replaying)) return launched_settings;
+        return {};
     }
     // The screens themselves, for drawing and for the calls that are theirs alone.
     OutfitSelect& fighters() { return outfits; }
