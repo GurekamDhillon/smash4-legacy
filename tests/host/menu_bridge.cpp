@@ -429,6 +429,7 @@ void settings() {
     CHECK(h.menus.place() == Place::Closed && !h.launch());
     CHECK(h.renderer.last == Preview{});
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(!host::menu::local_rumble(h.menus, 0, a));
     CHECK(before == h.data.all_calls());
 }
 
@@ -534,6 +535,7 @@ void option_discard() {
 }
 
 void tag_shortcuts() {
+    caller::Content defaults;
     Host h;
     h.setup.friendlies.rotation = Rotation::Same;
     h.open();
@@ -567,19 +569,54 @@ void tag_shortcuts() {
     for (uint32_t key : {PAD_B, PAD_UP, PAD_UP, PAD_B}) h.tap(key);
     CHECK(h.data.settings.size() == 2 && h.data.settings.contains("rules") && h.data.settings.contains("private A"));
     h.select();
+    CHECK(h.frame(PAD_A) == Go::Game);
+    const auto launched = h.launch();
+    using launcher::io::Phase;
+    launcher::io::SyntheticInput device(1);
+    host::menu::MappedDevice mapped(h.menus, device, 1);
     const auto verify = [&] {
         const auto d = h.launch();
+        CHECK(launched && d && bytes(*d) == bytes(*launched));
         CHECK(d && d->manual_l_cancel == 2 && d->cancel_switches == 1);
         CHECK(d && d->action_buffer[0] == 0 && d->action_buffer[1] == 1);
         CHECK(host::menu::local_pad(h.menus, 0, {PadKind::GameCube, PAD_A}).buttons == PAD_A);
         CHECK(host::menu::local_pad(h.menus, 1, {PadKind::Pro, PAD_A}).buttons == PAD_B);
+        CHECK(host::menu::local_rumble(h.menus, 0, h.raw.player[0]));
+        CHECK(!host::menu::local_rumble(h.menus, 1, h.raw.player[1]));
+        for (auto phase : {Phase::Early, Phase::Revised, Phase::Commit}) {
+            Pad sample;
+            CHECK(mapped.sample(5, phase, sample) && sample.buttons == PAD_B);
+        }
     };
-    CHECK(h.frame(PAD_A) == Go::Game);
     verify();
+    // Deliberately replace every editable option, including shared rules.
+    // Neither this match nor its rematch may read that replacement.
+    CHECK(h.menus.options().open(defaults, {}));
+    CHECK(h.menus.options().value(1, "a") == 0 && h.menus.options().rumble(1));
+    CHECK(h.menus.options().value(0, "jump_grab") == 0);
+    verify();
+    const Pad stale{PadKind::None, PAD_A, .5f, -.5f, 0, 0, .75f, .25f};
+    const auto cleared = host::menu::local_pad(h.menus, 1, stale);
+    CHECK(cleared.kind == PadKind::None && !cleared.buttons && !cleared.left_x && !cleared.left_y);
+    CHECK(!cleared.left_trigger && !cleared.right_trigger);
+    CHECK(!host::menu::local_rumble(h.menus, 0, stale));
+    CHECK(!host::menu::local_rumble(h.menus, -1, h.raw.player[0]));
+    CHECK(!host::menu::local_rumble(h.menus, PORTS, h.raw.player[0]));
     CHECK(h.menus.ended(Outcome::Tie, h.raw) == Go::Moved);
+    CHECK(!host::menu::local_rumble(h.menus, 0, h.raw.player[0]));
+    CHECK(host::menu::local_pad(h.menus, 1, {PadKind::Pro, PAD_A}).buttons == PAD_A);
     h.frame();
     CHECK(h.frame(0, PAD_A) == Go::Game);
     verify();
+
+    // A new selection adopts the original tag order and the saved profiles.
+    h.open();
+    h.select();
+    CHECK(h.frame(PAD_A) == Go::Game);
+    CHECK(!host::menu::local_rumble(h.menus, 0, h.raw.player[0]));
+    CHECK(host::menu::local_rumble(h.menus, 1, h.raw.player[1]));
+    Pad fresh;
+    CHECK(mapped.sample(5, Phase::Commit, fresh) && fresh.buttons == PAD_A);
 
     // A host-supplied tag change during Options must redirect the very
     // next edit to the new player, without overwriting the prior profile.
@@ -833,13 +870,18 @@ void session() {
     CHECK(!local.sample(0, Phase::Early, ignored));
     CHECK(!versus(h.menus, Go::Game, h.held, ids, base));
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_A);
+    CHECK(!host::menu::local_rumble(h.menus, 0, a));
     CHECK(h.finish(Outcome::Tie) == Go::Moved && h.menus.place() == Place::Replays);
     for (uint32_t key : {PAD_B, PAD_DOWN, PAD_DOWN, PAD_A}) h.tap(key, 0);
     h.tap(PAD_A, PAD_A);
     h.tap(PAD_PLUS, 0);
     CHECK(h.tap(PAD_A, 0) == Go::Practice && preview(h.menus).match.has_value());
     CHECK(!versus(h.menus, Go::Game, h.held, ids, base));
+    CHECK(h.menus.options().bind_players({}));
+    CHECK(h.menus.options().value(0, "a") == 0);
     CHECK(host::menu::local_pad(h.menus, 0, a).buttons == PAD_B);
+    CHECK(host::menu::local_rumble(h.menus, 0, a));
+    CHECK(local.sample(4, Phase::Commit, ignored) && ignored.buttons == PAD_B);
 }
 
 void alternate_rotation() {
