@@ -4,24 +4,29 @@ import struct
 import unittest
 
 from landing_window_compare import LENGTH, SIDES, compare
+from landing_calibration import timings
 
 
 def word(n):
     return struct.unpack(">I", struct.pack(">f", n))[0]
 
 
-def fixture(auto, sides=("n",)):
+def fixture(auto, sides=("n",), *, calibration=False):
     """Two different startup, floor, animation, input and lag values."""
     modes = ("plain", *sides)
     start, hit, floor, contact = (2, 3), (4, 6), (2, 5), (10, 12)
     kind, lag = (3, 6), (8, 7)
+    if calibration:
+        kind, lag = (11, 23), (8, 6)
+    def landing(s, j):
+        return 109 + SIDES.index(modes[j]) if calibration else 500 + s*10 + j
     audit = {"fighters": [
         {"attribute_row": kind[s], "moves": [
-            {"side": side, "attack": 300 + s*10 + j, "landing": 500 + s*10 + j,
+            {"side": side, "attack": 300 + s*10 + j, "landing": landing(s, j),
              "native_landing_lag": lag[s]} for j, side in enumerate(modes) if j]}
         for s in range(2)]}
     mode = "auto" if auto else "stock"
-    lines = [f"landing-window 1 {mode} 1234567890ABCDEF 3 6 2 3 {len(modes)}"]
+    lines = [f"landing-window 1 {mode} 1234567890ABCDEF {kind[0]} {kind[1]} 2 3 {len(modes)}"]
 
     def state(s, j, t, elapsed):
         action, motion, y, rise, rate = 0, 1, floor[s], 0, 1
@@ -35,11 +40,13 @@ def fixture(auto, sides=("n",)):
                     action, motion = 52, 300 + s*10 + j
         elif t >= contact[s]:
             if j:
-                action, motion = 24, 500 + s*10 + j
+                action, motion = 24, landing(s, j)
                 rate = 2 if auto else 1
             else:
                 action, motion = 23, 58
-        return [s, 71+s, kind[s], action, motion, 0, 0, 0, word(rate), 0, word(y), 0, 0, 1,
+        age = t-contact[s] if action == 24 and calibration else 0
+        return [s, 71+s, kind[s], action, motion, word(rate*age), word(rate*max(0,age-1)),
+                0, word(rate), 0, word(y), 0, 0, 1,
                 0, word(rise)] + [0]*14
 
     def emit(phase, j, t, pressed=None, elapsed=None):
@@ -77,6 +84,49 @@ class LandingWindows(unittest.TestCase):
         self.assertEqual(len(rows), 10)
         self.assertIn("f P1 contact 10 immediate X 18->14 lag 8->4", rows)
         self.assertIn("lw P2 contact 12 immediate X 19->15 lag 7->3", rows)
+
+    def test_private_jump_calibration(self):
+        stock, audit = fixture(False, SIDES, calibration=True)
+        auto, _ = fixture(True, SIDES, calibration=True)
+        self.assertEqual(timings(stock, auto, audit), [
+            (kind, motion, word(rate), ticks//rate)
+            for kind, ticks in ((11, 8), (23, 6))
+            for motion in range(110, 114) for rate in (1, 2)])
+        short, small = fixture(False, calibration=True)
+        reduced, _ = fixture(True, calibration=True)
+        with self.assertRaisesRegex(ValueError, "all five"):
+            timings(short, reduced, small)
+        # Mutate both pressed and unpressed rows together. A cross-check
+        # between those two arms alone cannot detect a corrupt clock.
+        for field in (14, 15, 16, 17):
+            rows = auto.decode().splitlines()
+            for i, line in enumerate(rows):
+                if line.startswith(("obs 0 2 11 ", "obs 1 2 11 ")):
+                    values = line.split()
+                    values[field] = "00000001"
+                    rows[i] = " ".join(values)
+            bad = "\n".join(rows).encode()
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "landing clock"):
+                timings(stock, bad, audit)
+
+    def test_calibration_requires_isolated_actor_changes(self):
+        stock, audit = fixture(False, SIDES, calibration=True)
+        auto, _ = fixture(True, SIDES, calibration=True)
+        for prefixes, field, value in (
+                (("1 2 11",), 42, "000000FF"),
+                (("1 2 14", "3 2 14"), 42, "0000000A"),
+                (("1 2 11",), 18, "42C80000"),
+                (("0 0 13",), 12, "00000033"),
+                (("1 2 11",), 4, str(2**32))):
+            lines = auto.decode().splitlines()
+            for prefix in prefixes:
+                i, = (i for i, line in enumerate(lines) if line.startswith(f"obs {prefix} "))
+                fields = lines[i].split()
+                self.assertNotEqual(fields[field], value)
+                fields[field] = value
+                lines[i] = " ".join(fields)
+            with self.subTest(prefixes=prefixes, field=field), self.assertRaises(ValueError):
+                timings(stock, "\n".join(lines).encode(), audit)
 
     def test_interruption_before_missing_floor(self):
         for side, seat, hit in (("hi", 0, 4), ("lw", 1, 6)):

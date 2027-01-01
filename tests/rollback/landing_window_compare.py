@@ -72,7 +72,7 @@ def jump(b, elapsed, up, floor):
         require(b[3:5] == (11, 26) and scalar(b[10]) > scalar(floor) and dy(b) > 0, "takeoff")
 
 
-def read(raw, mode, audit):
+def read(raw, mode, audit, *, check_clocks=False):
     lines = iter(raw.decode("ascii").splitlines())
     header = next(lines, "").split()
     require(len(header) == 9 and header[:3] == ["landing-window", "1", mode] and
@@ -86,7 +86,7 @@ def read(raw, mode, audit):
     def event(phase, trial, k):
         fields = next(lines, "").split()
         require(len(fields) == 69 and fields[:4] == ["obs", str(phase), str(trial), str(k)] and
-                fields[4].isdigit() and int(fields[4]) > 0 and
+                fields[4].isdigit() and 0 < int(fields[4]) < 2**32 and
                 all(re.fullmatch("[0-9A-F]{16}", x) for x in fields[5:9]) and
                 all(re.fullmatch("[0-9A-F]{8}", x) for x in fields[9:]),
                 f"missing observation or failed trial {trial} phase {phase} tick {k}")
@@ -148,7 +148,7 @@ def read(raw, mode, audit):
                     base[land][5] == 0, f"{context} invalid floor contact")
             if not j:
                 require(base[land][3] in (22, 23) and next(lines, "") == f"plain {s} {land}", "plain landing")
-                observed[side, s] = (base[:land + 1], land, 0)
+                observed[side, s] = (base if check_clocks else base[:land + 1], land, 0)
                 continue
             require(hit < land, f"{context} strike tick {hit} at or after contact {land}")
             rate = scalar(base[land][8])
@@ -157,15 +157,26 @@ def read(raw, mode, audit):
             action = land + (lag if mode == "stock" else lag // 2)
             after = max(6, up[s])
             require(action + after < LENGTH, "probe exceeds trace")
+            clock = previous = 0
             for k in range(land, action):
-                held = body(event(1+s, j, k), s)
+                probe = event(1+s, j, k)
+                held = body(probe, s)
                 require(held[3:5] == base[k][3:5] == (24, landing) and
                         held[5:9] == base[k][5:9] and
                         held[10] == base[k][10] == floor,
                         f"{context} premature action or departure at tick {k}")
+                if check_clocks:
+                    require(held[5:9] == (clock, previous, 0, base[land][8]),
+                            f"{context} unrecognized landing clock at tick {k}")
+                    require(probe[5:] == trace[k][5:], f"{context} rejected press changed actor at tick {k}")
+                    # Round after every binary32 add, exactly as in the input filter.
+                    previous, clock = clock, struct.unpack(">I", struct.pack(">f", scalar(clock)+rate))[0]
             accepted = []
             for n in range(after + 1):
                 e = event(1+s, j, action+n)
+                if check_clocks:
+                    require(body(e, 1-s) == body(trace[action+n], 1-s),
+                            f"{context} jump changed other actor at tick {action+n}")
                 if n <= up[s]:
                     jump(body(e, s), n, up[s], floor)
                 accepted.append(e)
@@ -182,9 +193,9 @@ def read(raw, mode, audit):
     return (header[3:], [(side, hits) for side, hits, _ in routes]), observed
 
 
-def compare(stock, auto, audit):
-    control, a = read(stock, "stock", audit)
-    candidate, b = read(auto, "auto", audit)
+def paired(stock, auto, audit, *, check_clocks=False):
+    control, a = read(stock, "stock", audit, check_clocks=check_clocks)
+    candidate, b = read(auto, "auto", audit, check_clocks=check_clocks)
     require(control == candidate, "different script, fighters, startup or attack ticks")
     results = []
     for key, (old, land, at) in a.items():
@@ -197,7 +208,11 @@ def compare(stock, auto, audit):
             continue
         require(new_at < at and scalar(new[-1][8]) > scalar(old[-1][8]), "landing unaltered")
         results.append(f"{side} P{s+1} contact {land} immediate X {at}->{new_at} lag {at-land}->{new_at-land}")
-    return results
+    return results, a, b
+
+
+def compare(stock, auto, audit):
+    return paired(stock, auto, audit)[0]
 
 
 def main():

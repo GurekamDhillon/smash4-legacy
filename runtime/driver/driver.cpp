@@ -18,6 +18,14 @@ static std::optional<landing::Windows> jump_windows;
 // Fixed before frame zero. Only the windows can change during a session.
 static landing::JumpButtons jump_buttons=landing::default_buttons;
 static landing::History jump_history;
+#ifdef S4_LOCAL_JUMP_TIMINGS
+static constexpr landing::Timing jump_timings[] = {
+#include <s4_jump_timings.inc>
+};
+static_assert(std::size(jump_timings)==16);
+#else
+static constexpr std::span<const landing::Timing> jump_timings{};
+#endif
 struct Capture {
   uint64_t frame, drawn, heard;
   landing::History history;
@@ -161,7 +169,7 @@ Step step(const Pads& pads) {
   neutral::begin(pads);
 #endif
   if (jump_windows) {
-    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors,jump_buttons);
+    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors,jump_buttons,jump_timings);
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, effective.player[i]);
   } else {
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
