@@ -21,12 +21,34 @@ under prediction. The idle control matched across settings.
 | Both seats, stable stop after releasing walk | 74 | 73 |
 
 Tick zero is the first movement input. A stop requires zero speed
-and a stable position through the end of the trial. Neither run
-entered the dedicated run-brake motion. The ramp did not reach the
+and a stable position through the end of the trial. The ramp did not reach the
 table cap or follow the unscaled walk acceleration formula. Some
 position changes at action boundaries differed from simply adding
 that tick's velocity. Check the entry and exit states independently
 before attributing distance to a single parameter.
+
+### Correction to the first braking report
+
+The original reader looked for the generic run-brake motion alone.
+The installed Luigi motion table and animation directory identify
+three distinct choices. Check the braking state and both side variants.
+On both seats the sustained run entered the right variant at tick 24
+and stayed in it through tick 77. The second flick entered run on
+tick 14 and the left braking variant on 15. It stayed there through
+59 in the control and 57 with all ground settings.
+
+Across these eight sequences, entry speed differed from simply
+subtracting friction in every case. After entry, all 384 remaining
+braking samples matched the previous speed minus ground friction,
+rounded to binary32 and clamped at zero. A sustained run entered
+braking at speed 1.30 in both configurations. Resolve that transition
+separately from the subsequent slowdown.
+
+After accounting for direction, both seats agreed on status and
+horizontal speed for 768 paired observations of the sustained run,
+three reversals and the second flick. Their positions differed by
+up to 0.00000763 units starting at spawn. This reanalysis uses the
+same two recordings and adds no new runs or corrections.
 
 On each seat, reversing at tick 4 produced a turn and a reverse dash
 at tick 5. Reversals at 8 and 14 produced a turn without reversing
