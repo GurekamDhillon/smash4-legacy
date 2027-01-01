@@ -4,6 +4,7 @@
     python tools/build_game.py --game "D:/games/extracted" --boot-build     # matching base and update folders
     python tools/build_game.py --game "D:/games/Smash 4.wua" --folder private/complete --full-route-build
     python tools/build_game.py --rpx "D:/update/code/cross_f.rpx" --build-only
+    python tools/build_game.py --game ... --folder private/full --player --build-only
     python tools/build_game.py --game ... --regenerate                       # force C++ generation
     python tools/build_game.py --game ... --script input.txt --frames 3600   # with another input script
     python tools/build_game.py --clean                                       # deletes what this made, nothing else
@@ -256,6 +257,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=0)
     ap.add_argument("--folder", type=pathlib.Path, default=ROOT / "private")
     ap.add_argument("--build-only", action="store_true", help="stop after compiling (Task 5)")
+    ap.add_argument("--player", action="store_true",
+                    help="also link the local windowed player from the same generated objects, without starting it")
     ap.add_argument("--full-route-build", action="store_true",
                     help="build headless, rollback_trial and correction_cost together for full_route.py "
                          "in Release mode, implies --build-only")
@@ -265,6 +268,8 @@ def main():
     ap.add_argument("--other-file", action="store_true", help="for tests: accept a program that is not the target")
     ap.add_argument("--clean", action="store_true")
     args = ap.parse_args()
+    if args.player and args.clean:
+        ap.error("--player cannot be combined with --clean")
     if args.full_route_build:
         if args.boot_build or args.clean or args.script:
             ap.error("--full-route-build cannot be combined with --boot-build, --clean or --script")
@@ -381,20 +386,21 @@ def main():
             raise Failed("CMake failed:\n" + tail(logs / "configure.txt"))
         # Share one configured object graph. Each additional runner links a
         # full copy of the game, so only request these for the owner check.
-        targets = ["headless"]
+        targets = ["headless", "play"] if args.player else ["headless"]
         if args.full_route_build:
             targets.extend(["rollback_trial", "correction_cost"])
             if args.peer_deps:
                 targets.append("s4_direct_title")
                 report["Replay runner folder"] = "build/peers/driver"
                 report["Title peer folder"] = "build/peers"
+        if args.full_route_build or args.player:
             report["Requested targets"] = ", ".join(targets)
         if run(["cmake", "--build", game, "-j", jobs, "--target", *targets, "--", "-k", "0"], logs / "compile.txt"):
             text = (logs / "compile.txt").read_text("utf-8", "replace")
             report["Files that do not compile"] = len(re.findall(r"^FAILED: ", text, re.M))
             errors = [line for line in text.splitlines() if "error:" in line][:10]
             raise Failed("it does not all compile:\n" + "\n".join(errors or [tail(logs / "compile.txt")]))
-        if args.full_route_build:
+        if args.full_route_build or args.player:
             runner_dir = game / "driver" if args.peer_deps else game
             artifacts = [gen / "image.bin"]
             for name in targets:
@@ -402,7 +408,10 @@ def main():
                 artifacts.append(directory / (name + EXE))
             for artifact in artifacts:
                 if not artifact.is_file() or not artifact.stat().st_size:
-                    raise Failed("missing or empty full-route output: " + artifact.name)
+                    purpose = "full-route" if args.full_route_build else "player"
+                    raise Failed(f"missing or empty {purpose} output: {artifact.name}")
+            if args.player:
+                report["Player executable"] = (runner_dir / ("play" + EXE)).relative_to(p).as_posix()
         report["Compiled"] = "all %s files, linked" % facts.get("files")
         if args.source_slots:
             report["Source slots"] = "checked and linked"
