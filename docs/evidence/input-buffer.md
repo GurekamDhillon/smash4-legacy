@@ -52,7 +52,7 @@ landing_jump_match IMAGE SCRIPT TRACE GAME 0,10
 landing_jump_match IMAGE SCRIPT TRACE GAME 10,0
 ```
 
-For a manual check use **Legacy**, select **Test X after neutral air**, set P1 to 0 and P2 to 10, then select **Play offline**. Use default controls. Swap the values to test the opposite assignment. The switch defaults off and clears on a profile change. Vanilla does not enable it.
+For a manual check use **Legacy** and default controls. Select **Stock** landing to match the timings below. Leave **After nair · only if X jumps for both** checked, set P1 to 0 and P2 to 10, then select **Play offline**. Swap the values to test the opposite assignment. Offline Legacy starts with automatic landing and both windows at zero. Uncheck the filter and save if X is remapped. Vanilla does not enable it.
 
 The native test warms up through tick 3260, checking 129 intact reference rows. Restore tick 3253. Use the recorded GamePad and Pro inputs with Luigi in seat one and Meta Knight in seat two. Jump together at offset 0 and tap A at offsets 50 and 30 respectively. Neutral-air landing starts at offsets 52 and 35. The first jump squat occurs at 66 and 51 and the first rising animation at 71 and 55. Test the second X press on time, one through eleven ticks early, absent and held.
 
