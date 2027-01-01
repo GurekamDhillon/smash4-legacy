@@ -78,6 +78,22 @@ class LandingWindows(unittest.TestCase):
         self.assertIn("f P1 contact 10 immediate X 18->14 lag 8->4", rows)
         self.assertIn("lw P2 contact 12 immediate X 19->15 lag 7->3", rows)
 
+    def test_interruption_before_missing_floor(self):
+        for side, seat, hit in (("hi", 0, 4), ("lw", 1, 6)):
+            stock, audit = fixture(False, (side,))
+            auto, _ = fixture(True, (side,))
+            rows = stock.decode().splitlines()
+            for i, row in enumerate(rows):
+                if row.startswith("obs 0 1 ") and int(row.split()[3]) >= hit:
+                    words = row.split()
+                    offset = 30*seat
+                    words[12+offset:14+offset] = ["00000104", "000001B9"]
+                    words[19+offset] = f"{word(20):08X}"
+                    rows[i] = " ".join(words)
+            reason = f"stock {side} P{seat+1} wrong aerial at tick {hit}, status 260, motion 441"
+            with self.assertRaisesRegex(ValueError, reason):
+                compare("\n".join(rows).encode(), auto, audit)
+
     def test_reject_altered_samples(self):
         def changed(key, field, value):
             lines = self.auto.decode().splitlines()
