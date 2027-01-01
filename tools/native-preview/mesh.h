@@ -9,6 +9,12 @@ int step=4;
 // Why draws were left out of the requested frame. Counts only.
 map<string,int> reasons;
 bool skip(const char* why){++reasons[why?why:"no reason given"];return false;}
+// The staged preview still uses the original base-level-only sampler.
+template<class S>
+bool mesh_sample(S& sampler,float u,float v,Vec& color){
+ if constexpr(requires { sampler.sample(u,v,0.f,color); })return sampler.sample(u,v,0.f,color);
+ else return sampler.sample(u,v,color);
+}
 // The last row of a camera matrix is its view direction, so its length is 1 whatever way the camera points.
 // Asking for that row to be (0,0,-1) only accepts a camera that looks straight ahead: the pause camera does not.
 bool perspective(const Mat& m){
@@ -85,7 +91,7 @@ bool mesh(DrawPacket&p,int i){
     t/=a.z;u/=q.z;w/=c.z;float z=1/(t+u+w);auto at=y*width+x;
     if(z>zmem[at]+.0002f)continue;
     Vec col{.6,.6,.6,1};
-    if(textured&&!sampler.sample((t*a.u+u*q.u+w*c.u)*z,(t*a.v+u*q.v+w*c.v)*z,col))continue;
+    if(textured&&!mesh_sample(sampler,(t*a.u+u*q.u+w*c.u)*z,(t*a.v+u*q.v+w*c.v)*z,col))continue;
     if(col[3]<.35)continue;
     zmem[at]=z;unsigned value=0;
     for(int k=0;k<3;k++) value=value*256+unsigned(clamp(col[k],0.f,1.f)*255+.5f);

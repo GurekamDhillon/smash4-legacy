@@ -6,6 +6,11 @@
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
 // --legacy-movement FILE: apply initial dash and jump squat together, offline Legacy only.
+// --legacy-run yes: also import both acceleration terms and top speed with either movement file.
+// --legacy-walk yes and --legacy-traction yes: select walking and ground friction independently.
+// --legacy-air-drift yes: horizontal acceleration, speed cap and air friction.
+// --legacy-fall-speed yes: terminal and fast-fall speeds, retaining native input rules.
+// --legacy-gravity yes: gravity and matching full and short ground jump heights together.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
@@ -40,6 +45,7 @@
 #include "../gfx/draw_probe.h"
 #include "game.h"
 #include "../../host/title_replay.h"
+#include "../os/legacy_dash.h"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -47,6 +53,7 @@
 #include <cstring>
 #include <memory>
 #include "arguments.h"
+#include "movement_files.h"
 #include "landing_jump.h"
 #ifdef S4_NEUTRAL_LANDING
 #include "manual_landing.h"
@@ -130,6 +137,30 @@ int main(int argc, char** argv) {
     else if ((k == "--legacy-dash" || k == "--legacy-movement") && !options.legacy_dash && *v) {
       options.legacy_dash = v;
       options.legacy_jump_startup = k == "--legacy-movement";
+    }
+    else if (k == "--legacy-walk" && !options.legacy_walk) {
+      options.legacy_walk = !std::strcmp(v, "yes");
+      ok = options.legacy_walk;
+    }
+    else if (k == "--legacy-traction" && !options.legacy_traction) {
+      options.legacy_traction = !std::strcmp(v, "yes");
+      ok = options.legacy_traction;
+    }
+    else if (k == "--legacy-air-drift" && !options.legacy_air_drift) {
+      options.legacy_air_drift = !std::strcmp(v, "yes");
+      ok = options.legacy_air_drift;
+    }
+    else if (k == "--legacy-fall-speed" && !options.legacy_fall_speed) {
+      options.legacy_fall_speed = !std::strcmp(v, "yes");
+      ok = options.legacy_fall_speed;
+    }
+    else if (k == "--legacy-gravity" && !options.legacy_gravity) {
+      options.legacy_gravity = !std::strcmp(v, "yes");
+      ok = options.legacy_gravity;
+    }
+    else if (k == "--legacy-run" && !options.legacy_run) {
+      options.legacy_run = !std::strcmp(v, "yes");
+      ok = options.legacy_run;
     }
     else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
@@ -221,6 +252,13 @@ int main(int argc, char** argv) {
   std::string problem;
   if (draw_from_to && !windows.read(draw_from_to, frames, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
   if (script_path && !script.read(script_path, problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
+  if (options.legacy_dash && !driver::movement_files::allowed(options.legacy_dash,
+      {.log=log_path, .policy_dir=replay.mode ? replay.record : nullptr, .draw=draw_with,
+       .windows=draw_from_to != nullptr, .cache=std::getenv("S4_PIPELINES"),
+       .shader_dump=std::getenv("S4_SHADER_DUMP")})) {
+    std::fputs("Use an existing Legacy movement file separate from diagnostic outputs.\n", stderr);
+    return 2;
+  }
   if (new_saves) {
     if (!options.game || options.probe_update_only) {
       std::fputs("--new-test-saves requires a complete game\n", stderr);
@@ -252,6 +290,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<host::title_replay::Run> recording;
   if (replay) {
     host::title_replay::Start boot{S4_REVISION, S4_BUILD, platform(), driver::hashes(), jump_windows, {}};
+    boot.movement(os::legacy_dash::active.loaded_bytes());
     boot.jump_buttons = selected_buttons;
 #ifdef S4_NEUTRAL_LANDING
     boot.manual = modes;
@@ -272,7 +311,7 @@ int main(int argc, char** argv) {
   if (!draw_with.empty()) {
     pictures = std::make_unique<driver::Pictures>();
     pictures->windows = windows;
-    if (!pictures->open(draw_with, picture_frames, problem, clear_signed_scene)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
+    if (!pictures->open(draw_with, picture_frames, problem, clear_signed_scene, options.legacy_dash)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 2; }
     if (const uint64_t* lost = windows && !sample_only ? pictures->outside() : nullptr) { std::fprintf(stderr, "picture %llu is outside the windows: it needs --sample-only\n", (unsigned long long)*lost); return 2; }
     for (const auto& w : windows.all) std::fprintf(stderr, "WINDOW %llu-%llu: every frame is drawn, and from %llu on for the warm-up\n", (unsigned long long)w.first, (unsigned long long)w.last, (unsigned long long)w.from);
   }
@@ -289,6 +328,12 @@ int main(int argc, char** argv) {
   if (options.legacy_outfits) std::fputs("diagnostic Legacy outfit overlay\n", log);
   if (options.legacy_auto_landing) std::fputs("diagnostic Legacy automatic landing requested\n", log);
   if (options.legacy_jump_startup) std::fputs("diagnostic Legacy jump startup requested\n", log);
+  if (options.legacy_run) std::fputs("diagnostic Legacy run acceleration and speed requested\n", log);
+  if (options.legacy_walk) std::fputs("diagnostic Legacy walk acceleration and speed requested\n", log);
+  if (options.legacy_traction) std::fputs("diagnostic Legacy ground friction requested\n", log);
+  if (options.legacy_air_drift) std::fputs("diagnostic Legacy horizontal air movement requested\n", log);
+  if (options.legacy_fall_speed) std::fputs("diagnostic Legacy terminal and fast-fall speeds requested\n", log);
+  if (options.legacy_gravity) std::fputs("diagnostic Legacy gravity and launch heights requested\n", log);
   if (options.legacy_dash) std::fputs("diagnostic Legacy initial dash requested\n", log);
   int missing = 0;
   for (uint32_t i = 0; i < game::import_count; ++i) missing += !game::import_list[i].is_data && !os::written(game::import_list[i].module, game::import_list[i].name);

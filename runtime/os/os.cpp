@@ -109,7 +109,11 @@ bool boot(const char* image, const Options& options) {
   if (!state::init()) return false;
   content::close();
   if (!options.valid_landing()) { std::fputs("invalid Legacy parameter request\n", stderr); return false; }
-  if (options.legacy_dash && !legacy_dash::active.load(options.legacy_dash, options.legacy_jump_startup)) {
+  const legacy_dash::Selection movement{.jump = options.legacy_jump_startup, .run = options.legacy_run,
+                                        .walk = options.legacy_walk, .traction = options.legacy_traction,
+                                        .air_drift = options.legacy_air_drift, .fall_speed = options.legacy_fall_speed,
+                                        .gravity = options.legacy_gravity};
+  if (options.legacy_dash && !legacy_dash::active.load(options.legacy_dash, movement)) {
     std::fputs("invalid Legacy dash parameter file\n", stderr);
     return false;
   }

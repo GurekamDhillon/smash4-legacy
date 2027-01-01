@@ -66,7 +66,8 @@ def buffer_preference(mode, stock):
     return {"stock_buffer": True} if stock else {}
 
 
-def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_landing=False):
+def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_landing=False,
+                run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
     """Session-only offline choices. Call before creating a report or launching."""
     if type(auto_landing) is not bool or (auto_landing and mode != "legacy"):
         raise Unavailable("Experimental auto landing requires offline Legacy play.")
@@ -77,8 +78,17 @@ def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_la
         raise Unavailable("Choose either dash alone or dash with jump timing for offline Legacy.")
     if dash is not None and mode != "legacy":
         raise Unavailable("Initial dash parameters require offline Legacy play.")
-    return {k: v for k, v in (("dash", dash), ("movement", movement), ("neutral_landing", neutral_landing))
-            if v is not None} | ({"auto_landing": True} if auto_landing else {})
+    extras = dict(run_speed=run_speed, walk_speed=walk_speed, traction=traction,
+                  air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
+    if any(type(v) is not bool for v in extras.values()) or (
+            any(extras.values()) and dash is None and movement is None):
+        raise Unavailable("Additional ground and air options require a Legacy movement file.")
+    options = {k: v for k, v in (("dash", dash), ("movement", movement), ("neutral_landing", neutral_landing))
+               if v is not None}
+    if auto_landing:
+        options["auto_landing"] = True
+    options.update((k, True) for k, v in extras.items() if v)
+    return options
 
 
 def jump_settings(mode, windows=None, tags=None):
@@ -365,10 +375,11 @@ class Profile:
 
     def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, jump_windows=None,
                    jump_tags=None, auto_landing=False, dash=None, movement=None, neutral_landing=None,
-                   jump_buttons=None):
+                   jump_buttons=None, run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
         """Offline Vulkan preview. Use only the supplied settings, including for control runs."""
         local_rules(self.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
-                    auto_landing=auto_landing)
+                    auto_landing=auto_landing, run_speed=run_speed, walk_speed=walk_speed, traction=traction,
+                    air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
         if movement is not None:
             dash = movement
         if dash is not None:
@@ -433,6 +444,10 @@ class Profile:
             command.extend(["--legacy-auto-landing", "yes"])
         if dash is not None:
             command.extend(["--legacy-movement" if movement is not None else "--legacy-dash", dash])
+            for flag, enabled in (("run", run_speed), ("walk", walk_speed), ("traction", traction),
+                                  ("air-drift", air_drift), ("fall-speed", fall_speed), ("gravity", gravity)):
+                if enabled:
+                    command.extend(["--legacy-" + flag, "yes"])
         if neutral_landing is not None:
             command.extend(["--legacy-neutral-landing", neutral_landing])
         if gc_pads is not None:
@@ -533,6 +548,18 @@ def main():
                         help="offline Legacy initial dash and jump timing from a private game/prepare.py file")
     parser.add_argument("--legacy-dash", action="append", type=Path, metavar="FILE",
                         help="offline Legacy initial dash speeds from a private game/prepare.py file")
+    parser.add_argument("--legacy-run", action="append", choices=("yes",),
+                        help="apply acceleration and run speed from --legacy-dash or --legacy-movement")
+    parser.add_argument("--legacy-walk", action="append", choices=("yes",),
+                        help="apply walking acceleration and speed from the same movement file")
+    parser.add_argument("--legacy-traction", action="append", choices=("yes",),
+                        help="apply shared ground friction from the same movement file")
+    parser.add_argument("--legacy-air-drift", action="append", choices=("yes",),
+                        help="apply horizontal air acceleration, speed cap and friction from the movement file")
+    parser.add_argument("--legacy-fall-speed", action="append", choices=("yes",),
+                        help="apply terminal and fast-fall speeds together without changing gravity")
+    parser.add_argument("--legacy-gravity", action="append", choices=("yes",),
+                        help="apply gravity with matching full and short ground jump heights")
     parser.add_argument("--legacy-jump-window", action="append", metavar="P1,P2",
                         help="offline Legacy pilot, 0 to 10 ticks per player. Overrides tag buffers for this run")
     parser.add_argument("--legacy-jump-tags", action="append", nargs=2, metavar=("P1", "P2"),
@@ -575,6 +602,10 @@ def main():
     if args.legacy_dash is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_dash) != 1):
         parser.error("--legacy-dash requires Legacy --play-local and one parameter file")
+    for option in ("run", "walk", "traction", "air-drift", "fall-speed", "gravity"):
+        selected = getattr(args, "legacy_" + option.replace("-", "_"))
+        if selected and (len(selected) != 1 or not (args.legacy_dash or args.legacy_movement)):
+            parser.error(f"--legacy-{option} yes requires a Legacy movement file and can only be specified once")
     if args.legacy_jump_window is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_jump_window) != 1
             or not valid_jump_windows(args.legacy_jump_window[0])):
@@ -620,6 +651,18 @@ def main():
             pilot["neutral_landing"] = args.legacy_neutral_landing[0]
         if args.legacy_dash:
             pilot["dash"] = args.legacy_dash[0]
+        if args.legacy_run:
+            pilot["run_speed"] = True
+        if args.legacy_walk:
+            pilot["walk_speed"] = True
+        if args.legacy_traction:
+            pilot["traction"] = True
+        if args.legacy_air_drift:
+            pilot["air_drift"] = True
+        if args.legacy_fall_speed:
+            pilot["fall_speed"] = True
+        if args.legacy_gravity:
+            pilot["gravity"] = True
         print(client.play_local(args.play_local, outfits=args.legacy_outfits, gc_pads=args.gc_pads, **pilot))
     elif args.boot_check:
         print(client.boot(args.boot_check, outfits=args.legacy_outfits))

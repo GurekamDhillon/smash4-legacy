@@ -13,6 +13,7 @@ python -m launcher.client --play-local "<title>" --profile legacy
 python -m launcher.client --play-local "<title>" --profile vanilla
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-dash private/parameters.txt
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-movement private/parameters.txt
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-movement private/parameters.txt --legacy-run yes
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-auto-landing yes
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-stock-landing --legacy-stock-buffer
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-neutral-landing manual,auto
@@ -24,9 +25,21 @@ python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-
 **Movement file…** selects a private [prepared reference table](../game/README.md#private-parameter-import)
 for offline Legacy on US v304. By default this applies initial dash speed
 for 23 returning fighters. Additional fighter modifiers can affect measured
-speed, including Dr. Mario's. Check **Include jump timing** after selecting
-a file to also use the [ground jump startup counts](../docs/evidence/roster-movement.md).
-Choose **Clear** to remove the file. Use just one of `--legacy-dash` and
+speed, including Dr. Mario's. After selecting a file, open **Movement options**.
+
+* **Jump timing** applies the [ground jump startup counts](../docs/evidence/roster-movement.md).
+* **Run speed** applies both acceleration terms and the run cap (`--legacy-run yes`).
+* **Walk speed** applies walking acceleration and the walk cap (`--legacy-walk yes`).
+* **Traction** applies shared ground friction including braking (`--legacy-traction yes`).
+  It may also change slides and other grounded actions.
+* **Air drift** applies horizontal air acceleration, speed cap and friction (`--legacy-air-drift yes`).
+* **Fall speeds** applies normal and fast-fall speeds together (`--legacy-fall-speed yes`).
+* **Gravity and jump heights** imports gravity and adjusts both ground jump heights
+  to target the reference takeoff speeds (`--legacy-gravity yes`). This also changes
+  gravity in other actions. **Jump timing** still controls startup independently.
+
+Each option starts off. Changing profiles or clearing the file resets every option.
+Choose **Clear** to remove the selection. Use just one of `--legacy-dash` and
 `--legacy-movement`. Keep the file outside the launcher profile folders
 and out of source control.
 

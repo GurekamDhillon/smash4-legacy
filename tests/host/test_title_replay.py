@@ -33,6 +33,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class TitleReplay(unittest.TestCase):
+    def test_movement_files(self):
+        compiler = (os.environ.get("CXX") or shutil.which("clang++")
+                    or (os.name == "nt" and shutil.which(r"C:\Program Files\LLVM\bin\clang++.exe")))
+        if not compiler:
+            self.skipTest("set CXX to a C++20 compiler for the movement file test")
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            exe = work / ("movement.exe" if os.name == "nt" else "movement")
+            opts = dict(cwd=work, env=dict(os.environ, TEMP=folder, TMP=folder, TMPDIR=folder),
+                        check=True, stdin=subprocess.DEVNULL, timeout=90,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            subprocess.run([compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            ROOT / "tests/host/movement_files.cpp", "-o", exe], **opts)
+            subprocess.run([exe], **opts)
+
     def test_restart(self):
         compiler = (os.environ.get("CXX") or shutil.which("clang++")
                     or (os.name == "nt" and shutil.which(r"C:\Program Files\LLVM\bin\clang++.exe")))

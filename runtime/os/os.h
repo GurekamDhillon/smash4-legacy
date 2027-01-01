@@ -94,8 +94,15 @@ struct Options {
   bool legacy_jump_startup = false;                       // opt-in movement profile only
   const char* legacy_dash = nullptr;                       // optional private, prepared movement table
   bool read_only_saves = false;                          // never create or attach a host destination
+  bool legacy_run = false;                               // opt-in acceleration and speed cap from legacy_dash
+  bool legacy_walk = false;                              // walking acceleration and speed cap
+  bool legacy_traction = false;                          // shared ground friction, including braking
+  bool legacy_air_drift = false;                         // horizontal acceleration, cap and air friction
+  bool legacy_fall_speed = false;                        // ordinary and fast descent speeds together
+  bool legacy_gravity = false;                           // gravity plus calibrated full and short jump heights
   bool valid_landing() const {
-    if (legacy_jump_startup && !legacy_dash) return false;
+    if ((legacy_jump_startup || legacy_run || legacy_walk || legacy_traction ||
+         legacy_air_drift || legacy_fall_speed || legacy_gravity) && !legacy_dash) return false;
     if (!legacy_auto_landing && !legacy_dash) return true;
     return legacy_profile && game && *game && !probe_update_only && !partial_archives &&
            (!legacy_dash || *legacy_dash);

@@ -6,6 +6,11 @@
 // nothing is kept. --frames: stop after that many, for tests, and say which screens were black. --fast-forward: do not wait for the clock, to see how fast
 // this PC could go.
 // --legacy-movement FILE: apply initial dash and jump squat together, offline Legacy only.
+// --legacy-run yes: also import both acceleration terms and top speed with either movement file.
+// --legacy-walk yes and --legacy-traction yes: select walking and ground friction independently.
+// --legacy-air-drift yes: horizontal acceleration, speed cap and air friction.
+// --legacy-fall-speed yes: terminal and fast-fall speeds, retaining native input rules.
+// --legacy-gravity yes: gravity and matching full and short ground jump heights together.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
@@ -33,6 +38,7 @@
 #include "display_clock.h"
 #include "replay_choice.h"
 #include "../../host/title_replay.h"
+#include "../os/legacy_dash.h"
 #include "../platform/trace_target.h"
 #include "../state/save.h"
 #include <algorithm>
@@ -42,6 +48,7 @@
 #include <vector>
 #include "play_window.h"
 #include "arguments.h"
+#include "movement_files.h"
 #include "landing_jump.h"
 #ifdef S4_NEUTRAL_LANDING
 #include "manual_landing.h"
@@ -117,6 +124,30 @@ int main(int argc, char** argv) {
       options.legacy_dash = v;
       options.legacy_jump_startup = k == "--legacy-movement";
     }
+    else if (k == "--legacy-walk" && !options.legacy_walk) {
+      options.legacy_walk = !std::strcmp(v, "yes");
+      ok = options.legacy_walk;
+    }
+    else if (k == "--legacy-traction" && !options.legacy_traction) {
+      options.legacy_traction = !std::strcmp(v, "yes");
+      ok = options.legacy_traction;
+    }
+    else if (k == "--legacy-air-drift" && !options.legacy_air_drift) {
+      options.legacy_air_drift = !std::strcmp(v, "yes");
+      ok = options.legacy_air_drift;
+    }
+    else if (k == "--legacy-fall-speed" && !options.legacy_fall_speed) {
+      options.legacy_fall_speed = !std::strcmp(v, "yes");
+      ok = options.legacy_fall_speed;
+    }
+    else if (k == "--legacy-gravity" && !options.legacy_gravity) {
+      options.legacy_gravity = !std::strcmp(v, "yes");
+      ok = options.legacy_gravity;
+    }
+    else if (k == "--legacy-run" && !options.legacy_run) {
+      options.legacy_run = !std::strcmp(v, "yes");
+      ok = options.legacy_run;
+    }
     else if (k == "--legacy-auto-landing" && !options.legacy_auto_landing) {
       options.legacy_auto_landing = !std::strcmp(v, "yes");
       ok = options.legacy_auto_landing;
@@ -178,6 +209,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (!options.valid_outfits()) { std::fputs("outfits require --profile legacy and a complete game\n", stderr); return 2; }
+  if (!driver::movement_files::allowed(options.legacy_dash,
+      {.policy_dir=replay.mode ? replay.record : nullptr, .writable_saves=options.saves,
+       .windowed_player=true, .cache=std::getenv("S4_PIPELINES"),
+       .shader_dump=std::getenv("S4_SHADER_DUMP")})) {
+    std::fputs("Keep the Legacy movement file separate from saves, replay settings and graphics outputs.\n", stderr);
+    return 2;
+  }
 #ifdef S4_PLAYER_GC
   play::CubePlayer<> cube;
   std::optional<play::CubeConfig> mapping;
@@ -206,6 +244,7 @@ int main(int argc, char** argv) {
     // Validate playback before opening a window, adapter or audio endpoint.
     if (!boot() || !gfx::driver_digest || !sound::driver_digest) return 1;
     host::title_replay::Start initial{S4_REVISION, S4_BUILD, platform_info::trace_target(), driver::hashes(), jump_windows, {}};
+    initial.movement(os::legacy_dash::active.loaded_bytes());
     initial.jump_buttons = selected_buttons;
 #ifdef S4_NEUTRAL_LANDING
     initial.manual = modes;

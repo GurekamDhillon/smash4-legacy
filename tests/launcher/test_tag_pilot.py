@@ -5,10 +5,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
-from launcher import client
+from launcher import client, window
 from launcher.client import Profile, Unavailable
 from launcher.window import LANDING, offline_controls, run_action
 
@@ -373,6 +374,181 @@ class TagPilot(unittest.TestCase):
                 with self.assertRaises(Unavailable):
                     self.profile.play_local(self.game, self.root, dash=path)
             run.assert_not_called()
+
+    def test_movement_menu_binding_clear_save_and_profile_switch(self):
+        # Exercise open_launcher's actual callbacks without creating a Tcl
+        # interpreter, opening a window, spawning a worker or starting a game.
+        buttons, options = {}, {}
+
+        class Field:
+            def __init__(self, value=""):
+                self.value = value
+
+            def set(self, value):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+        def widget(*args, **kwargs):
+            control = Mock()
+            control.winfo_manager.return_value = ""
+            control.pack.side_effect = lambda **kw: setattr(control.winfo_manager, "return_value", "pack")
+            control.pack_forget.side_effect = lambda: setattr(control.winfo_manager, "return_value", "")
+            control.add_checkbutton.side_effect = lambda label, variable: options.update({label: variable})
+            if "text" in kwargs:
+                buttons[kwargs["text"]] = control
+                control.invoke.side_effect = kwargs.get("command")
+            return control
+
+        root = Mock()
+        root.after.side_effect = lambda delay, fn: fn()
+        reference = self.root / "params.txt"
+        reference.write_bytes(b"fixture")
+        choices = widget()
+        tk = SimpleNamespace(Tk=lambda: root, StringVar=Field, BooleanVar=Field, IntVar=Field,
+                             OptionMenu=lambda *args: MagicMock(), filedialog=Mock(),
+                             Menu=Mock(return_value=choices),
+                             **{k: widget for k in ("Frame", "Label", "Button", "Entry", "Menubutton",
+                                                    "Checkbutton", "Radiobutton", "Spinbox")})
+        tk.filedialog.askopenfilename.return_value = str(reference)
+        self.profile.configure(self.game, 51420)
+        self.stock.configure(self.game, 51421)
+        with patch.dict(sys.modules, {"tkinter": tk}), \
+                patch.object(window, "Thread", side_effect=lambda target, daemon: SimpleNamespace(start=target)), \
+                patch.object(Profile, "play_local") as play:
+            window.open_launcher(self.profile)
+            menu = buttons["Movement options ▾"]
+            menu.configure.assert_called_once_with(menu=choices)
+            select = buttons["Movement file…"].invoke
+            launch = buttons["Play offline"].invoke
+            self.assertEqual(list(options), ["Jump timing", "Run speed", "Walk speed", "Traction",
+                                             "Air drift", "Fall speeds", "Gravity and jump heights"])
+            self.assertFalse(menu.winfo_manager())
+            select()
+            self.assertTrue(menu.winfo_manager())
+            defaults = dict(auto_landing=True, jump_windows="0,0")
+            for name, key in zip(options, ("movement", "run_speed", "walk_speed", "traction",
+                                           "air_drift", "fall_speed", "gravity")):
+                options[name].set(True)
+                launch()
+                expected = {"movement": reference} if key == "movement" else {"dash": reference, key: True}
+                play.assert_called_once_with(self.game, **defaults, **expected)
+                play.reset_mock()
+                options[name].set(False)
+            for field in options.values():
+                field.set(True)
+            buttons["Save"].invoke()
+            self.assertEqual(self.profile.settings(), dict(game=str(self.game), port=51420, jump_windows="0,0"))
+            self.assertNotIn("params.txt", (self.profile.directory / "settings.json").read_text("utf-8"))
+            select()  # Clear
+            self.assertFalse(menu.winfo_manager())
+            self.assertFalse(any(v.get() for v in options.values()))
+            launch()
+            play.assert_called_once_with(self.game, **defaults)
+            play.reset_mock()
+            select()
+            for field in options.values():
+                field.set(True)
+            buttons[window.NAME["vanilla"]].invoke()
+            self.assertFalse(menu.winfo_manager())
+            self.assertFalse(any(v.get() for v in options.values()))
+            launch()
+            play.assert_called_once_with(self.game)
+            play.reset_mock()
+            buttons[window.NAME["legacy"]].invoke()
+            launch()
+            play.assert_called_once_with(self.game, **defaults)
+
+    def test_movement_options_are_independent_and_cleared_each_launch(self):
+        path = self.root / "reference.txt"
+        path.write_bytes(b"fixture")
+        self.player.touch()
+        cli = ["launcher", "--play-local", str(self.game)]
+        features = {"run": "run_speed", "walk": "walk_speed", "traction": "traction",
+                    "air-drift": "air_drift", "fall-speed": "fall_speed", "gravity": "gravity"}
+        for mask in range(128):
+            mode = "movement" if mask & 1 else "dash"
+            flags, selected = [], {mode: path}
+            for i, (flag, key) in enumerate(features.items(), 1):
+                if mask & (1 << i):
+                    flags += ["--legacy-" + flag, "yes"]
+                    selected[key] = True
+            with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+                with patch.object(sys, "argv", [*cli, "--legacy-" + mode, str(path), *flags]):
+                    client.main()
+                play.assert_called_once_with(self.game, outfits=None, gc_pads=None,
+                                             auto_landing=True, jump_windows="0,0", **selected)
+                play.reset_mock()
+                run_action(self.profile, "local", self.game, (), False, **selected)
+                play.assert_called_once_with(self.game, **selected)
+            with patch.object(client.subprocess, "run") as start:
+                start.return_value.returncode = 0
+                self.profile.play_local(self.game, self.root, **selected)
+                command = start.call_args.args[0]
+                for flag, key in features.items():
+                    option = "--legacy-" + flag
+                    self.assertEqual(command.count(option), int(key in selected))
+                    if key in selected:
+                        self.assertEqual(command[command.index(option) + 1], "yes")
+        for flag, key in features.items():
+            option = ["--legacy-" + flag, "yes"]
+            for extras in (option, ["--legacy-dash", str(path), *option, *option],
+                           ["--legacy-dash", str(path), *option, "--profile", "vanilla"]):
+                with patch.object(sys, "argv", cli + extras), patch.object(sys, "stderr"), \
+                        patch.object(Profile, "play_local") as play, self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+                play.assert_not_called()
+            with self.assertRaises(Unavailable):
+                self.profile.play_local(self.game, self.root, **{key: 1}, dash=path)
+            with self.assertRaises(Unavailable):
+                self.stock.play_local(self.game, self.root, **{key: True}, dash=path)
+
+    def test_run_settings_require_exactly_one_private_movement_source(self):
+        path = self.root / "private table.txt"
+        path.write_bytes(b"local reference")
+        self.player.touch()
+        cli = ["launcher", "--play-local", str(self.game)]
+        run = ["--legacy-run", "yes"]
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            for mode in ("dash", "movement"):
+                option = {mode: path}
+                with patch.object(sys, "argv", [*cli, "--legacy-" + mode, str(path), *run]):
+                    client.main()
+                play.assert_called_once_with(self.game, outfits=None, gc_pads=None, **option,
+                                             run_speed=True, jump_windows="0,0", auto_landing=True)
+                play.reset_mock()
+                run_action(self.profile, "local", self.game, (), False, **option, run_speed=True)
+                play.assert_called_once_with(self.game, **option, run_speed=True)
+                play.reset_mock()
+            dash = ["--legacy-dash", str(path)]
+            for args in ([*cli, *run], [*cli, *dash, *run, *run], [*cli, *dash, "--legacy-run", "no"],
+                         [*cli, *dash, *run, "--legacy-movement", str(path)],
+                         [*cli, *dash, *run, "--profile", "vanilla"],
+                         ["launcher", "--boot-check", str(self.game), *dash, *run]):
+                with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit) as err:
+                    client.main()
+                self.assertEqual(err.exception.code, 2)
+            play.assert_not_called()
+        with patch.object(client.subprocess, "run") as start:
+            start.return_value.returncode = 0
+            for mode in ("dash", "movement"):
+                self.profile.play_local(self.game, self.root, **{mode: path}, run_speed=True)
+                command = start.call_args.args[0]
+                self.assertEqual(command.count("--legacy-run"), 1)
+                self.assertEqual(command[command.index("--legacy-run")+1], "yes")
+                self.assertEqual(command[command.index("--legacy-"+mode)+1], str(path.resolve()))
+                self.profile.play_local(self.game, self.root, **{mode: path})
+                self.assertNotIn("--legacy-run", start.call_args.args[0])
+            start.reset_mock()
+            for invalid in (dict(run_speed=True), dict(run_speed=1, dash=path)):
+                with self.assertRaises(Unavailable):
+                    self.profile.play_local(self.game, self.root, **invalid)
+            for task in ("save", "boot", "connect", "session"):
+                with self.assertRaises(Unavailable):
+                    run_action(self.profile, task, self.game, (), False, dash=path, run_speed=True)
+            start.assert_not_called()
 
     def test_combined_movement_and_neutral_air_are_local_only(self):
         from launcher.window import LANDING

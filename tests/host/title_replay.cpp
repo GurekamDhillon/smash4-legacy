@@ -265,6 +265,61 @@ void incompatible() {
     reject(start,o);
     o = options(); o.legacy_dash = "missing-parameters";
     reject(start,o);
+    o = options(); o.legacy_run = true;
+    assert(settings(start,o,1).empty());
+    o.legacy_dash = "run-parameters";
+    const std::string consumed = "one identical private table\r\n";
+    const std::string replacement = "two identical private table\r\n";
+    assert(consumed.size() == replacement.size());
+    std::ofstream(o.legacy_dash,std::ios::binary) << consumed;
+    assert(settings(start,o,1).empty()); // a path alone cannot identify the boot
+    auto imported = start;
+    imported.movement(consumed);
+    assert(settings(imported,options(),1).empty()); // stale identity in a stock boot
+    const auto with_run = settings(imported,o,1);
+    assert(!with_run.empty());
+    o.legacy_run = false;
+    const auto without_run = settings(imported,o,1);
+    assert(with_run.size() == without_run.size() && with_run != without_run);
+    // The old fingerprint occupied one eight-byte slot immediately after
+    // the movement tag, before this fixture's six window/manual values.
+    auto compatible = original;
+    std::string legacy;
+    file::number(legacy,1,8);
+    file::number(legacy,file::sum(consumed,consumed.size()),8);
+    compatible.replace(compatible.size()-7*8,8,legacy);
+    assert(without_run == compatible);
+    std::ofstream(o.legacy_dash,std::ios::binary) << replacement;
+    assert(settings(imported,o,1) == without_run);
+    auto next_boot = start;
+    next_boot.movement(replacement);
+    assert(settings(next_boot,o,1) != without_run);
+    next_boot.movement(consumed);
+    assert(settings(next_boot,o,1) == without_run);
+    next_boot.movement("");
+    assert(settings(next_boot,o,1).empty());
+    next_boot.movement(std::string(65536,'x'));
+    assert(settings(next_boot,o,1).empty());
+    o.legacy_run = o.legacy_jump_startup = true;
+    assert(with_run != settings(imported,o,1));
+    std::array<std::string,128> movement_ids;
+    for (unsigned mask = 0; mask < movement_ids.size(); ++mask) {
+        o = options();
+        o.legacy_jump_startup = mask & 1;
+        o.legacy_run = mask & 2;
+        o.legacy_walk = mask & 4;
+        o.legacy_traction = mask & 8;
+        o.legacy_air_drift = mask & 16;
+        o.legacy_fall_speed = mask & 32;
+        o.legacy_gravity = mask & 64;
+        if (mask) assert(settings(start,o,1).empty());
+        o.legacy_dash = "run-parameters";
+        movement_ids[mask] = settings(imported,o,1);
+        assert(movement_ids[mask].size() == without_run.size());
+        for (unsigned previous = 0; previous < mask; ++previous)
+            assert(movement_ids[mask] != movement_ids[previous]);
+    }
+    assert(movement_ids[0] == without_run && movement_ids[2] == with_run);
     content::data.back() = 'z';
     reject();
     content::data.back() = 'x';

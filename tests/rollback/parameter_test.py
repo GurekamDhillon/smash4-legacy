@@ -28,6 +28,9 @@ def main(binary):
         stats = {key: (float(i + n + 1) if "landing" in key else (i + n + 1) / 11)
                  for n, key in enumerate(prepare.FLOATS)}
         stats.update(max_jumps=2 + i % 4, jump_startup_time=i % 6 + 1)
+        # Distinct launch velocities in physical order for the opt-in height conversion.
+        stats.update(gravity=(i + 3) / 128, jump_v_initial_velocity=2 + i / 16,
+                     hop_v_initial_velocity=1 + i / 32)
         data["fighters"][name] = stats
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "synthetic.txt"

@@ -129,6 +129,15 @@ struct Start {
     std::optional<std::array<unsigned,driver::PLAYERS>> windows;
     std::optional<std::array<bool,driver::PLAYERS>> manual;
     std::array<uint32_t,driver::PLAYERS> jump_buttons{os::PAD_X,os::PAD_X};
+    std::optional<uint64_t> movement_sum{};
+
+    // Record the exact input consumed by this boot. Never reopen its path
+    // during replay setup, which can occur after a long content scan.
+    void movement(const std::string& loaded) {
+        movement_sum.reset();
+        if (!loaded.empty() && loaded.size() < 65536)
+            movement_sum = file::sum(loaded,loaded.size());
+    }
 };
 
 inline std::string settings(const Start& start, const os::Options& o, uint64_t content_id) {
@@ -145,14 +154,14 @@ inline std::string settings(const Start& start, const os::Options& o, uint64_t c
     add(o.legacy_outfits != nullptr);
     add(o.legacy_auto_landing);
     add(o.legacy_jump_startup);
-    add(o.legacy_dash != nullptr);
-    if (o.legacy_dash) {
-        std::ifstream in(path(o.legacy_dash), std::ios::binary);
-        std::string data(65536, '\0');
-        in.read(data.data(), std::streamsize(data.size()));
-        if (!in.eof() || in.bad() || !in.gcount()) return {};
-        add(file::sum(data, size_t(in.gcount())));
-    }
+    // Existing tags 0 (stock), 1 (entry) and 2 (entry + run) keep their bytes.
+    // A shared parameter file must not make two different rules compatible.
+    if (!o.valid_landing() || bool(o.legacy_dash) != start.movement_sum.has_value()) return {};
+    const unsigned movement = o.legacy_run ? 2u : unsigned(o.legacy_dash != nullptr);
+    add(movement | (o.legacy_walk ? 4u : 0u) | (o.legacy_traction ? 8u : 0u) |
+        (o.legacy_air_drift ? 16u : 0u) | (o.legacy_fall_speed ? 32u : 0u) |
+        (o.legacy_gravity ? 64u : 0u));
+    if (start.movement_sum) add(*start.movement_sum);
     add(start.windows.has_value());
     if (start.windows) for (auto n : *start.windows) add(n);
     add(start.manual.has_value());

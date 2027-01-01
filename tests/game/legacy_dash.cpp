@@ -39,8 +39,18 @@ Bytes stock() {
     for (unsigned i = 0; i < 65; ++i) {
         b[field(i, 0)] = 5;
         word(b, field(i, 0) + 1, i);
+        for (const auto col : {1u,2u,3u,7u,17u,18u,19u,20u,21u,22u,23u,24u,25u,26u,27u}) {
+            b[field(i, col)] = 7;
+            word(b, field(i, col) + 1, std::bit_cast<uint32_t>(float(col)));
+        }
+        word(b, field(i, 17)+1, std::bit_cast<uint32_t>(35.f));
+        word(b, field(i, 24)+1, std::bit_cast<uint32_t>(.125f));
         b[field(i, 8)] = 7;
         word(b, field(i, 8) + 1, std::bit_cast<uint32_t>(91.25f));
+        for (unsigned col = 9; col <= 11; ++col) {
+            b[field(i, col)] = 7;
+            word(b, field(i, col) + 1, std::bit_cast<uint32_t>(float(col)));
+        }
         b[field(i, 12)] = 5;
         word(b, field(i, 12) + 1, 9); // signed integer frames, unlike prepared float words
         for (unsigned k = 28; k <= 32; ++k) {
@@ -121,9 +131,11 @@ void invalid_decode(const Rule& rule) {
 }
 
 void reference(Rule& rule, const std::string& src, const Bytes& expected) {
+    const auto loaded = rule.loaded_bytes();
     auto reject = [&](const std::string& text) {
         std::istringstream input(text);
         CHECK(!rule.load(input));
+        CHECK(rule.loaded_bytes() == loaded);
         auto b = stock();
         CHECK(rule.apply(b) && b == expected);
     };
@@ -156,7 +168,220 @@ void reference(Rule& rule, const std::string& src, const Bytes& expected) {
     std::istringstream swapped(src.substr(0,a) + src.substr(b,c-b) + src.substr(a,b-a) + src.substr(c));
     Rule other;
     CHECK(other.load(swapped));
+    CHECK(other.loaded_bytes() == swapped.str() && other.loaded_bytes() != loaded);
     exercise(other, expected);
+}
+
+void running(const char* path, const std::string& src, const gameplay::Table& local, const Bytes& dash) {
+    os::Options cfg{};
+    CHECK(!cfg.legacy_run);
+    cfg.game = "game";
+    cfg.legacy_profile = cfg.legacy_run = true;
+    CHECK(!cfg.valid_landing());
+    cfg.legacy_dash = path;
+    CHECK(cfg.valid_landing());
+    cfg.legacy_profile = false;
+    CHECK(!cfg.valid_landing());
+    cfg.legacy_profile = true;
+    cfg.partial_archives = "partial";
+    CHECK(!cfg.valid_landing());
+    cfg.partial_archives = nullptr;
+    cfg.probe_update_only = true;
+    CHECK(!cfg.valid_landing());
+
+    auto run = dash;
+    for (const auto& owner : roster) {
+        const auto* p = local.find(owner.code);
+        CHECK(p);
+        word(run, field(owner.row, 9)+1, std::bit_cast<uint32_t>(p->dash_accel_mul));
+        word(run, field(owner.row,10)+1, std::bit_cast<uint32_t>(p->dash_accel_base));
+        word(run, field(owner.row,11)+1, std::bit_cast<uint32_t>(p->dash_max_velocity));
+    }
+    CHECK(run != dash);
+    Rule rule;
+    CHECK(rule.load(path, false, true));
+    exercise(rule, run);
+    combined(rule, run);
+    auto all = run;
+    for (const auto& owner : roster)
+        word(all, field(owner.row,12)+1, uint32_t(local.find(owner.code)->jump_startup_time));
+    CHECK(rule.load(path, true, true));
+    exercise(rule, all);
+    combined(rule, all);
+
+    // A malformed last row must not partially change earlier owners.
+    Rule entry;
+    CHECK(entry.load(path));
+    for (unsigned col : {9u,10u,11u}) {
+        for (uint32_t bits : {0u,0xbf800000u,0x7f800000u,0x7fc00000u,0x3f800000u}) {
+            auto bytes = stock();
+            const auto pos = field(64,col);
+            word(bytes,pos+1,bits);
+            if (bits == 0x3f800000u) bytes[pos] = 5;
+            auto before = bytes;
+            if (bits == 0 && col != 11) CHECK(rule.apply(bytes));
+            else CHECK(!rule.apply(bytes) && bytes == before);
+            CHECK(entry.apply(before));
+        }
+    }
+    auto edit = [](std::string& text, const std::string& key, float value) {
+        const auto owner = text.find("fighter Fe\n");
+        const auto at = text.find(key+" ",owner);
+        CHECK(at != text.npos && at < text.find("fighter ",owner+1));
+        const auto pos = at+key.size()+1;
+        text.replace(pos,text.find('\n',pos)-pos,std::to_string(std::bit_cast<uint32_t>(value)));
+    };
+    for (const char* term : {"dash_accel_mul","dash_accel_base"}) {
+        auto text = src;
+        edit(text,term,0);
+        edit(text,"dash_max_velocity",.125f); // allow entry above cap
+        std::istringstream input(text);
+        CHECK(rule.load(input,false,true));
+        auto changed = run;
+        const unsigned col = std::string_view(term) == "dash_accel_mul" ? 9 : 10;
+        word(changed,field(54,col)+1,0);
+        word(changed,field(54,11)+1,std::bit_cast<uint32_t>(.125f));
+        exercise(rule,changed);
+    }
+    CHECK(rule.load(path,true,true));
+    for (bool zero_cap : {false,true}) {
+        auto text = src;
+        if (zero_cap) edit(text,"dash_max_velocity",0);
+        else {
+            edit(text,"dash_accel_mul",0);
+            edit(text,"dash_accel_base",0);
+        }
+        std::istringstream invalid(text);
+        CHECK(!rule.load(invalid,true,true));
+        exercise(rule,all); // failed load kept the previous selection
+    }
+    CHECK(rule.load(path));
+    exercise(rule,dash);
+}
+
+void movement_options(const char* path, const std::string& src, const gameplay::Table& local, const Bytes& dash) {
+    using os::legacy_dash::Selection;
+    for (auto flag : {&os::Options::legacy_walk, &os::Options::legacy_traction,
+                      &os::Options::legacy_air_drift, &os::Options::legacy_fall_speed, &os::Options::legacy_gravity}) {
+        os::Options cfg{};
+        CHECK(!(cfg.*flag));
+        cfg.*flag = true;
+        cfg.game = "game";
+        cfg.legacy_profile = true;
+        CHECK(!cfg.valid_landing());
+        cfg.legacy_dash = path;
+        CHECK(cfg.valid_landing());
+        cfg.legacy_profile = false;
+        CHECK(!cfg.valid_landing());
+        cfg.legacy_profile = true;
+        cfg.probe_update_only = true;
+        CHECK(!cfg.valid_landing());
+        cfg.probe_update_only = false;
+        cfg.partial_archives = "partial";
+        CHECK(!cfg.valid_landing());
+    }
+    Rule rule;
+    auto expected = dash;
+    for (unsigned mask = 0; mask < 128; ++mask) {
+        const Selection pick{bool(mask & 1),bool(mask & 2),bool(mask & 4),bool(mask & 8),
+                             bool(mask & 16),bool(mask & 32),bool(mask & 64)};
+        expected = dash;
+        for (const auto& owner : roster) {
+            const auto* p = local.find(owner.code);
+            CHECK(p);
+            const auto put = [&](unsigned col, float value) {
+                word(expected, field(owner.row,col)+1, std::bit_cast<uint32_t>(value));
+            };
+            if (pick.walk) {
+                put(1,p->walk_accel_mul);
+                put(2,p->walk_accel_base);
+                put(3,p->walk_max_vel);
+            }
+            if (pick.traction) put(7,p->ground_friction);
+            if (pick.air_drift) {
+                put(20,p->air_drift_stick_mul);
+                put(21,p->aerial_drift_base);
+                put(22,p->air_drift_max);
+                put(23,p->aerial_friction);
+            }
+            if (pick.fall_speed) {
+                put(25,p->terminal_velocity);
+                put(27,p->fast_fall_velocity);
+            }
+            if (pick.gravity) {
+                const double g = p->gravity;
+                for (unsigned col : {17u,18u}) {
+                    const double v = col == 17 ? p->jump_v_initial_velocity : p->hop_v_initial_velocity;
+                    const float h = float(v*v/(2*g) + v/2 + g/8);
+                    CHECK(std::abs(std::sqrt(2*g*h)-g/2-v) < 1e-6);
+                    put(col,h);
+                }
+                put(24,p->gravity);
+            }
+            if (pick.run) {
+                put(9,p->dash_accel_mul);
+                put(10,p->dash_accel_base);
+                put(11,p->dash_max_velocity);
+            }
+            if (pick.jump) word(expected,field(owner.row,12)+1,uint32_t(p->jump_startup_time));
+        }
+        CHECK(rule.load(path,pick));
+        // Compare every byte, including animation thresholds, unselected
+        // fields, all 42 unowned rows and the landing combination.
+        exercise(rule,expected);
+        combined(rule,expected);
+    }
+    for (unsigned col : {1u,2u,3u,7u,17u,18u,20u,21u,22u,23u,24u,25u,27u}) {
+        Rule independent;
+        CHECK(independent.load(path,Selection{.walk=col==7,.traction=col!=7}));
+        for (uint32_t bits : {0u,0xbf800000u,0x7f800000u,0x7fc00000u,0x3f800000u}) {
+            auto bytes = stock();
+            const auto pos = field(64,col);
+            word(bytes,pos+1,bits);
+            if (bits == 0x3f800000u) bytes[pos] = 5;
+            auto before = bytes;
+            if (bits == 0 && (col == 2 || col == 21)) CHECK(rule.apply(bytes));
+            else CHECK(!rule.apply(bytes) && bytes == before);
+            CHECK(independent.apply(before));
+        }
+    }
+    for (float invalid : {17.0f,18.0f}) {
+        auto bytes = stock();
+        word(bytes,field(64,17)+1,std::bit_cast<uint32_t>(invalid));
+        const auto before = bytes;
+        CHECK(!rule.apply(bytes) && bytes == before);
+    }
+    for (float invalid : {24.0f,25.0f}) {
+        auto bytes = stock();
+        word(bytes,field(64,27)+1,std::bit_cast<uint32_t>(invalid));
+        const auto before = bytes;
+        CHECK(!rule.apply(bytes) && bytes == before);
+    }
+    for (const std::string key : {"walk_accel_mul ","walk_accel_base ","walk_max_vel ","ground_friction ",
+                                  "air_drift_stick_mul ","aerial_drift_base ","air_drift_max ","aerial_friction ",
+                                  "terminal_velocity ","fast_fall_velocity ","gravity ",
+                                  "jump_v_initial_velocity ","hop_v_initial_velocity "}) {
+        auto text = src;
+        const auto owner = text.find("fighter Fe\n");
+        const auto at = text.find(key,owner);
+        CHECK(at != text.npos && at < text.find("fighter ",owner+1));
+        const auto pos = at+key.size();
+        text.replace(pos,text.find('\n',pos)-pos,"0");
+        std::istringstream stream(text);
+        const Selection tested{.walk=true,.traction=true,.air_drift=true,.fall_speed=true,.gravity=true};
+        if (key == "walk_accel_base " || key == "aerial_drift_base ") {
+            Rule zero;
+            CHECK(zero.load(stream,tested));
+            auto bytes = stock();
+            CHECK(zero.apply(bytes));
+            CHECK(os::auto_landing::word(bytes.data()+field(54,key == "aerial_drift_base " ? 21 : 2)+1) == 0);
+        } else {
+            CHECK(!rule.load(stream,tested));
+            exercise(rule,expected); // last valid selection survives invalid input
+        }
+    }
+    CHECK(rule.load(path));
+    exercise(rule,dash);
 }
 
 void startup(const char* path, const std::string& src, const gameplay::Table& local, const Bytes& dash) {
@@ -255,12 +480,19 @@ int main(int argc, char** argv) {
     CHECK(!os::legacy_dash::enabled && !os::legacy_dash::active.apply(original) && original == stock());
     Rule rule;
     CHECK(!rule.load(nullptr) && !rule.load("") && !rule.apply(original) && original == stock());
+    CHECK(rule.loaded_bytes().empty());
     CHECK(rule.load(argv[1]));
+    std::ifstream binary(argv[1],std::ios::binary);
+    const std::string exact{std::istreambuf_iterator<char>(binary),std::istreambuf_iterator<char>()};
+    CHECK(rule.loaded_bytes() == exact);
     CHECK(!rule.load(nullptr) && !rule.load(""));
+    CHECK(rule.loaded_bytes() == exact);
     exercise(rule, expected);
     invalid_decode(rule);
     combined(rule, expected);
     reference(rule, src, expected);
     startup(argv[1], src, local, expected);
-    std::puts("PASS dash: 23 owners, 42 untouched rows, decode validation, import rollback and landing composition");
+    running(argv[1], src, local, expected);
+    movement_options(argv[1], src, local, expected);
+    std::puts("PASS dash: 23 owners, 42 untouched rows, decode validation, import rollback and landing composition, 128 movement selections");
 }

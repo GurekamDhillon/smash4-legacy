@@ -13,6 +13,29 @@ The [directional landing check](landing-windows.md) used a separate
 locally calibrated build for forward, back, up and down air. Standard
 builds still use the two neutral-air timings described here.
 
+## Simultaneous zero windows on the standard timing path
+
+Three full US v304 recordings used one Windows x64 diagnostic executable
+with the local directional calibration disabled. Compare stock landing,
+automatic landing, then automatic landing with X and a zero-tick window
+on both seats. The third case exercises the launcher settings through
+the driver. This is a scripted GamePad and Pro test with Luigi and
+Meta Knight, separate from launching the graphical menu.
+
+Each capture covered 20 aligned cases, 1,725 recorded rows and 25
+seven-step checks. All 525 corrected steps matched their uninterrupted
+controls. The first two captures each changed 25 forecasts. With both
+windows at zero, 23 changed and two early edges were suppressed.
+Both seats rejected early neutral-air taps and held inputs until release.
+Immediate jumps and fresh presses still worked. The 1,637 pass-through
+rows matched the automatic control, including all directional cases.
+The independent reader rejected nine altered controls.
+
+The SHA-256 receipt digests in that order are
+`78705d46758252cf0e45f5fc6946e64e908f42f23a4f74dc2da7e1c9c16a7beb`,
+`a8dd73f8934a5314191653553adb7f021dbe9ff4dbc783b6a5c5c8337967e423`
+and `2462ceef32f3af90795c1aa8dd7708dbd502da9f5434ae1da838c9eab34d8af7`.
+
 ## Testing the second jump button
 
 The offline `landing_jump_match` runner accepts a final argument of
