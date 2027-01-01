@@ -16,7 +16,7 @@ Run `python tools/agent_sync.py --role hero` or `python tools/agent_sync.py --ro
 * Hero owns the gameplay adapter, controllers, transport, snapshot, seeded restore and release packaging. Work on movement, combat, landing and roster data in separate changes. Give one integrator ownership of shared adapter edits. Run controller disconnect and reconnect fixtures, package checks and available platform builds while capture is busy. Keep timing runs isolated from compilers.
 * Seimy owns rendering, saves and media, navigation, outfits, direct-play screens, stage geometry, practice and replays, including the remaining Peace and T26 checks. Preserve the contributions and authorship already present. If the host interface fails, report the exact failing frame to Hero and continue an independent presentation test.
 * For the fighter sweep, use the pilot plus the remaining 57 IDs. Pair two different entries per recording when practical, swap seats and exercise both landing profiles. Preserve a separate result per fighter and mechanic. A paired run can support multiple checks only where the individual assertions were observed. Static data, a matching end hash or a changed picture alone cannot confirm a move.
-* Keep 4Glory interoperability separate until compatible external clients and an authorized peer are available. Record the build pair and ruleset. Leave approvals with their reviewers.
+* Finish and verify the core game first, including direct matches on independent PCs. Defer external 4Glory interoperability to the **101%** milestone after core completion. This sets the work order only. Keep the check in the ledger, preserve its evidence requirements and leave approvals with their reviewers.
 
 ## Merge and validate
 

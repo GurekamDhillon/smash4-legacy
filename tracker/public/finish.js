@@ -6,7 +6,7 @@ const focus={
   'vulkan-output':'Fix rematch rendering',
   'vanilla-match':'Play a full Vanilla match',
   'repeat-match':'Compare two full matches',
-  'live-crossplay':'Check 4Glory compatibility'
+  'live-crossplay':'101% · Crossplay after core completion'
 }
 export function renderFinish(root,plan,checks,escape,icon,points){
   const {bins,total,leads}=plan
