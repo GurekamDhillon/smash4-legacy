@@ -104,6 +104,15 @@ physical check. See [the test procedure](../docs/evidence/input-buffer.md).
 
 For an optional [two-port adapter](../tests/devices/README.md), add `--gc-pads private/ports.txt` on a USB-enabled build. Both adapter and outfit selection use the command line. Add `--legacy-outfits <folder>` only for a single offline Legacy session. The launcher removes its temporary pack after the player exits. The standalone diagnostic `tools/play.py` keeps its own save locations outside the launcher profiles.
 
+Add `--gc-check` alongside `--gc-pads` and `--play-local` for a private
+controller check. The launcher prints the ports, missing travel directions,
+reconnect observations and simultaneous button count when the session
+closes. A minus sign means the low endpoint and a plus sign means the high
+endpoint. For example, `R+` means the right trigger never reached full
+travel. Use the [two-seat procedure](../tests/devices/README.md#checking-a-pair-during-normal-play)
+to distinguish untested inputs from a calibration problem. This setting
+expires when you close the player.
+
 ## Local setup
 
 Choose **Save** to remember the selected game location and local port for

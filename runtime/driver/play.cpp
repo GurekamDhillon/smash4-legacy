@@ -23,6 +23,7 @@
 // The choice screen runs after rendering and cannot advance the simulation.
 // No --saves on either route. Playback ignores live controls and cannot take --gc-pads.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
+// --gc-check yes: print aggregate travel and reconnect observations for these ports.
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
 // for the right stick, Enter is +, Backspace is -. Alt+Enter: whole screen.
 //
@@ -84,6 +85,7 @@ static void replay_listen(sound::Device d, const int16_t* pairs) { sound::driver
 int main(int argc, char** argv) {
   const char* image = nullptr;
   const char* gc_file = nullptr;
+  bool gc_check = false;
   uint64_t frames = 0;
   bool free_running = false;
   os::Options options;
@@ -168,6 +170,7 @@ int main(int argc, char** argv) {
     }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--gc-pads" && !gc_file && *v) gc_file = v;
+    else if (k == "--gc-check" && !gc_check && !std::strcmp(v,"yes")) gc_check = true;
     else if (k == "--saves") options.saves = v;
     else if (k == "--fast-forward") free_running = !std::strcmp(v, "yes");
     else if (k == "--frames") { const auto r = std::from_chars(v, v + std::strlen(v), frames); ok = r.ec == std::errc{} && !*r.ptr; }
@@ -175,6 +178,10 @@ int main(int argc, char** argv) {
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
+  if (gc_check && (!gc_file || replay || free_running || !options.game || !*options.game)) {
+    std::fputs("--gc-check needs --game and --gc-pads in live, normally paced play.\n", stderr);
+    return 2;
+  }
   if (prompt && (!replay.record || (replay.mode && std::strcmp(replay.mode, "previous")))) {
     std::fputs("--legacy-save-prompt yes requires --legacy-record in previous mode\n", stderr);
     return 2;
@@ -218,6 +225,7 @@ int main(int argc, char** argv) {
   }
 #ifdef S4_PLAYER_GC
   play::CubePlayer<> cube;
+  play::CubeCheck gc_observed;
   std::optional<play::CubeConfig> mapping;
   if (gc_file) {
     auto file = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(gc_file)));
@@ -310,9 +318,12 @@ int main(int argc, char** argv) {
     play::InputTiming::Frame markers;
     const auto pictures = frames ? driver::pictures() : 0;
     auto* timing = frames ? &markers : nullptr;
+#ifdef S4_PLAYER_GC
+    play::CubeSample gc_sample;
+#endif
     const auto poll = [&] {
 #ifdef S4_PLAYER_GC
-      if (mapping) return cube.poll(window.focused(),timing);
+      if (mapping) return cube.poll(window.focused(),timing,gc_check ? &gc_sample : nullptr);
 #endif
       return window.pads(timing);
     };
@@ -329,6 +340,9 @@ int main(int argc, char** argv) {
     step = driver::step(pads);
     const auto finished = frames ? play::Clock::now() : began;
     if (step != driver::Step::Done) break;
+#ifdef S4_PLAYER_GC
+    if (gc_check) gc_observed.record(gc_sample,pads);
+#endif
     if (frames) watch.after(driver::frame() - 1, *bridge, card.get());
     if (const uint64_t id = bridge->scan().on_card(1); id && driver::pictures() != attempted) {
       attempted = driver::pictures();
@@ -421,6 +435,9 @@ int main(int argc, char** argv) {
     std::fputs("GameCube adapter unavailable. Reconnect and restart the player.\n",stderr);
     return 1;
   }
+  if (gc_check && mapping && !lost && !save_failed &&
+      (step == driver::Step::Done || step == driver::Step::Ended))
+    gc_observed.report(*mapping);
 #endif
   if (recording) {
     if (lost || step != driver::Step::Done || driver::frame() != frames) {

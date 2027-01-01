@@ -108,6 +108,17 @@ class GameCubePlay(unittest.TestCase):
 
     def test_calibration_path(self):
         self.check_launch(False)
+        self.assertNotIn("--gc-check", self.run_player.call_args.args[0])
+
+    def test_report_requires_live_controllers(self):
+        self.reject("--gc-check requires --gc-pads", "--gc-check")
+        self.reject("normal full-game play", "--gc-pads", str(self.pads), "--gc-check", "--measure", "12")
+
+    def test_controller_report(self):
+        self.assertEqual(self.invoke("--gc-pads", str(self.pads), "--gc-check"), 0)
+        argv = self.run_player.call_args.args[0]
+        self.assertEqual(argv.count("--gc-check"), 1)
+        self.assertEqual(argv[argv.index("--gc-check")+1], "yes")
 
     def test_fast_calibration_path(self):
         self.check_launch(True)

@@ -63,10 +63,13 @@ def main():
     scale.add_argument("--half-scene", action="store_true", help="experimental Vulkan 960x540 scene for 1080p targets, including wide blending. Reduces sharpness and can change lighting")
     parser.add_argument("--wide-blend", action="store_true", help="experimental Vulkan mode: delay signed color rounding between blends, which can change lighting")
     parser.add_argument("--gc-pads", type=Path, help="use a two-port GameCube calibration file (Windows USB build)")
+    parser.add_argument("--gc-check", action="store_true", help="report aggregate GameCube port travel and reconnects after play")
     parser.add_argument("--jobs", type=int, default=2, help="files to compile at once")
     parser.add_argument("--measure", type=int, metavar="N", help="stop after N frames and do not wait for the clock")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args()
+    if args.gc_check and (not args.gc_pads or args.fixture or args.measure is not None):
+        parser.error("--gc-check requires --gc-pads and normal full-game play")
     if args.profile and len(args.profile) != 1:
         parser.error("choose one profile")
     profile = args.profile[0] if args.profile else "vanilla"
@@ -116,6 +119,8 @@ def main():
         command += ["--legacy-outfits", str(args.legacy_outfits.resolve())]
     if args.gc_pads:
         command += ["--gc-pads", str(args.gc_pads.resolve())]
+        if args.gc_check:
+            command += ["--gc-check", "yes"]
     if args.measure:
         command += ["--frames", str(args.measure), "--fast-forward", "yes"]
     print(f"Playing. Messages: {log.relative_to(private.parent)}", flush=True)
