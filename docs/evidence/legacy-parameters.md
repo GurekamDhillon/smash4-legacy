@@ -219,3 +219,34 @@ The median of the 120 paired ratios was 0.9583. The timing includes the restore 
 | B1 | `eee905244dc366bcf60762c780e25db5bca402e01f8259a0aa0ee7fa4647526e` |
 | B2 | `47bcace04ea2ae780e9dcf7d433dac122160761db6b2d8b52b759967153d5d37` |
 | A2 | `3e974e663ce60fe8b2f92cdddf2574983c2181346f26c24519dca2d52e2a34f8` |
+
+## Independent check of full hop and normal fall
+
+The two Windows recordings above use the movement code published at
+`7927c59c8a91001a6e16e3c448e4948d9e7155a0`. The Legacy rule and OS
+parameter sources match that revision. The diagnostic linked those sources
+on the earlier base described above. The file checks in the final launcher
+were different. These results apply to the recorded configuration only.
+
+Read both seats independently from the frame 2994 checkpoint. Require
+a level floor at 0.01, zero initial vertical velocity and a neutral stick
+on every step. Compare one X press against X held for ticks 0 through 9.
+Repeat in reverse branch order and compare the entire 108 ticks each time.
+Use the imported launch velocity, gravity and terminal velocity as the
+reference. Start at takeoff on tick 4. Add velocity to height, subtract
+gravity from velocity and clamp to the downward limit, rounding each
+operation to binary32. Check the first floor crossing, grounded action and
+zero vertical velocity independently of the airborne samples.
+
+With all three air settings enabled, the reference predicted **all 146
+height and vertical velocity pairs exactly** across both full hops.
+The rise peaked at tick 38. Descent began on 39. With gravity 0.069,
+both players reached −1.6 at tick 62, held that speed through 76 and
+landed on 77. The one-tick jumps peaked on 24 and landed on 45.
+The independent reader rejected 28 altered cases, including swapped
+jump types and changes of one floating-point step.
+
+The short launch was still one step below the imported speed. This closes
+only the full-hop distinction and the normal descent comparison for the
+recorded mirror. Keep short-hop accuracy, fast fall, other fighters,
+physical pads and validation on the release build separate.
