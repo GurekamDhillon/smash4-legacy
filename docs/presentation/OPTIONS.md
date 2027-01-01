@@ -41,9 +41,42 @@ have not been compared with Legacy TE.
 | When | Call |
 |---|---|
 | Options open | `menu.open(store, {name, name}, descriptor.profile)`, then `menu.tick(pads.read(frame))` every menu frame until `Back` |
-| Before a match | `menu.apply(descriptor)`. It fills `manual_l_cancel`, `action_buffer` and `cancel_switches`, and `RuntimeAdapter::start` does the rest, green and red flash included |
-| Each local pad in a match, before it is packed | `pad = menu.remap(port, pad)` |
-| The game asks for rumble | Pass it on if `menu.rumble(port)` |
+| A match starts | Take the settings once, as below |
+
+With `Menus`, `frame` and `ended` say when a match starts, a rematch included. Take `match_settings()` then and use nothing else
+until the next one:
+
+```cpp
+std::optional<MatchSettings> settings;                      // for as long as the match runs
+
+// Go::Game, Go::Practice or Go::Replay
+settings = menus.match_settings();
+if (settings) settings->apply(descriptor);                  // landing, buffer and rules, before the handshake
+
+// Each local pad, once, before it is packed or sent. Without settings it stays as it is
+if (settings) pad = settings->remap(port, pad);
+
+// The game asks for rumble
+if (pad.kind != os::PadKind::None && (!settings || settings->players[port].rumble)) rumble(port);
+```
+
+| In `MatchSettings` | |
+|---|---|
+| `players[port].tag` | Whose settings they are. Empty for a guest. Keep it on this machine |
+| `players[port].buttons` | What each of `remappable` acts as |
+| `players[port].buffer`, `manual_landing`, `rumble` | As on the Assist page |
+| `cancel_switches` | The shared rules, as in the descriptor |
+
+- **It is a value.** Edits, tag changes and failed saves after the start do not reach a match or its rematches. The next fighter
+  selection picks them up.
+- **Edits that are not saved yet count**, so both play with what the options showed them.
+- **No settings** means the stock path: Vanilla, or a replay, whose pads were mapped before they were recorded.
+- **A controller that is gone** gives an empty pad, whatever its last report held, and its player keeps the settings for when it
+  is back. Holding back a button that is still down at that moment is up to the host's input provider.
+- **Before opening a new session**, call `menus.options().save()` if `save_failed()`. Opening starts from the files again.
+
+[caller.h](../../tests/presentation/caller.h) is this in a complete small host. `OptionsMenu::snapshot()` gives the same for the
+settings as they are now, and its `apply`, `remap` and `rumble` still work.
 
 The `OptionStore` belongs in the Legacy profile folder. Online each side applies its own player's settings, and both have to
 agree on the rules page.
@@ -53,5 +86,8 @@ agree on the rules page.
 ```text
 python tests/presentation/run.py
 ```
+
+`settings.cpp` plays both seats by synthetic pads on a temporary folder: a controller lost while editing and in a match, a
+rematch, save, reopen, discard, reset, a file that cannot be written, and Vanilla.
 
 Still open, in the game: real controllers and rumble, the flash on a real landing, and a real restart.
