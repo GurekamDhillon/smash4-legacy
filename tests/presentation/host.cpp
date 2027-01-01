@@ -589,6 +589,48 @@ void part_records() {
     plays(run, 5, 6);
 }
 
+// A conflicting digest followed by two identical correct rows used to leave just
+// one owner and the correct digest. Test both orderings of the shared portrait.
+void conflicting_records() {
+    Folder f;
+    const auto path = f.path / "parts.txt";
+    CHECK(put(path, "s4-parts-1", records()));
+    Run run(f, {"", ""});
+    run.to_fighters();
+    CHECK(run.menus.fighters().choose(0, "Fx", "c01") && run.menus.fighters().choose(1, "Fx", "c02"));
+    run.tap(PAD_A, PAD_A);
+    run.tap(PAD_PLUS, 0);
+    run.tap(PAD_A, 0);
+    const auto saved = OutfitBinding(run.fighters.installed()).bind(run.menus);
+    CHECK(saved.pair && run.fighters.load(*saved.pair).files.size() == 6);
+    if (!saved.pair) return;
+    for (const std::string first : {"select", "results", "model", "stock"}) {
+        const std::string second = first == "select" ? "results" : first == "results" ? "select" : first;
+        const auto row = [](const std::string& kind) { return "Fx\tc02\t" + kind + "\tFx/c02\t"; };
+        std::vector<std::string> rows;
+        for (const auto& r : records()) if (!r.starts_with(row(first)) && !r.starts_with(row(second))) rows.push_back(r);
+        rows.push_back(row(first) + files::sha256("other"));
+        rows.push_back(row(second) + digest);
+        rows.push_back(row(second) + digest);
+        CHECK(put(path, "s4-parts-1", rows));
+        const auto all = run.fighters.fighters();
+        CHECK(!all.empty() && all[0].outfits.size() == 10 && !all[0].outfits[2].complete());
+        CHECK(run.fighters.findings() == std::vector<std::string>{"Fx/c02 is not whole"});
+        const OutfitBinding broken(run.fighters.installed());
+        CHECK(broken.check("Fx", "c01") == BindError::None && broken.check("Fx", "c02") == BindError::Missing);
+        const auto refused = broken.bind(run.menus);
+        CHECK(!refused.pair && refused.port == 1);
+        const auto stale = run.fighters.load(*saved.pair);
+        CHECK(stale.port == 1 && stale.files.empty());
+        // A corrected list can admit the same picks again, including the shared portrait.
+        CHECK(put(path, "s4-parts-1", records()));
+        run.fighters.fighters();
+        CHECK(run.fighters.findings().empty());
+        CHECK(OutfitBinding(run.fighters.installed()).bind(run.menus).pair == saved.pair);
+        CHECK(run.fighters.load(*saved.pair).files.size() == 6);
+    }
+}
+
 void digests() {
     const std::pair<size_t, const char*> known[] = {
         {0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
@@ -748,5 +790,6 @@ int main(int argc, char** argv) {
         {"save again", save_again}, {"discard after partial save", discard_page},
         {"both players on the screen", both_players_on_screen}, {"grid", grid},
         {"file IDs", file_ids}, {"older folder", older_folder}, {"team colors", team_colors}, {"part records", part_records},
+        {"conflicting part records stay invalid", conflicting_records},
         {"digests", digests}, {"part gone or replaced before a match", part_gone_or_replaced}});
 }

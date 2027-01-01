@@ -177,6 +177,7 @@ class FileCatalog final : public Catalog {
         // With a record the right file is right again as soon as it is back, whatever its time says.
         if (digest.empty() ? !same(at->second) : !look(path)) return {};
         auto data = files::read(path, files::OUTFIT_LIMIT);
+        if (data.empty()) return {};       // read errors and over-limit files have no usable bytes
         if (digest.empty() ? data.size() != size : files::sha256(data) != digest) return {};
         return data;
     }
@@ -279,9 +280,10 @@ public:
             made[{row[0], row[1]}][part].push_back({from[0], from[1]});
             const auto at = places.find(row[0] + "/" + row[1] + names[part]);
             if (at == places.end()) continue;
-            // Both portraits are in one file. Two digests for it cannot both be right.
-            if (!at->second.digest.empty() && at->second.digest != row[4]) made[{row[0], row[1]}][part].clear();
-            at->second.digest = row[4];
+            // Both portraits share one file. Once its records disagree, retire that ID for
+            // this reading. A later duplicate cannot restore it or erase an earlier owner.
+            if (!at->second.digest.empty() && at->second.digest != row[4]) places.erase(at);
+            else at->second.digest = row[4];
         }
         const auto colors = teams(parent / "teams.txt");
         for (auto& f : all) for (auto& o : f.outfits) {
@@ -292,7 +294,7 @@ public:
             for (size_t i = 0; i < PARTS; ++i) {
                 // Without records a file's place is all there is to go by. With them, one that has none or two is nobody's.
                 const auto from = twice.contains(slot) ? std::vector<Slot>{} : known ? made[slot][i] : std::vector<Slot>{slot};
-                entry.parts[i] = {"", "", PartKind(i), from.size() == 1 ? *ids[i] : ""};
+                entry.parts[i] = {"", "", PartKind(i), from.size() == 1 && places.contains(*ids[i]) ? *ids[i] : ""};
                 if (from.size() == 1) entry.parts[i].fighter = from[0].first, entry.parts[i].outfit = from[0].second;
             }
             content.push_back(std::move(entry));
