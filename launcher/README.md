@@ -109,8 +109,9 @@ before clicking **Play offline**. For travel and reconnection totals, use
 **GameCube · choose ports and check…** instead. After play, open the
 **GC** menu and select **View last check…**. Choosing a file reads its
 current settings once. Reselect it to apply edits. **Default controls**,
-changing profiles or closing the launcher clears the selection and report.
-Save and peer tests ignore this choice.
+changing profiles or closing the launcher clears the selection and report
+from the menu. The private session log stays in your profile. Save and
+peer tests ignore this choice.
 
 For a single command-line session, add `--gc-pads private/ports.txt`. Add `--legacy-outfits <folder>` only for a single offline Legacy session. The launcher removes its temporary pack after the player exits. The standalone diagnostic `tools/play.py` keeps its own save locations outside the launcher profiles.
 
