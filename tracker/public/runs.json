@@ -24,7 +24,7 @@
     "name": "Match through rematch",
     "lead": "Seimy",
     "needs": "local",
-    "task": "Keep draw history and flags identical. Check swaps at 2628 and 23240–41. Time combat, results and the active rematch separately.",
+    "task": "Compare guest requests and both outputs at 2628 and 23240–41 using #201 and #203. Preserve draw history and flags. Profile combat, results and rematch separately.",
     "checks": [
       "vulkan-output",
       "sixty-fps",
@@ -36,7 +36,7 @@
     "name": "Opening and add-ons",
     "lead": "Seimy",
     "needs": "local",
-    "task": "Watch the full opening and repeat with skip. Check sound and both outputs. Select installed content and repeat without add-ons.",
+    "task": "Verify uninterrupted opening, sound, both outputs, restart and restore after the skip run in #199. Check installed content and missing add-ons.",
     "checks": [
       "video-playback",
       "dlc-load"
@@ -89,7 +89,7 @@
     "name": "Replay and recovery",
     "lead": "Seimy",
     "needs": "local",
-    "task": "Exercise rotation, skip and rejoin, then save the prior match. Check playback, missing storage and recovery.",
+    "task": "Check rotation and skipped results, then disconnect and rejoin. Verify replay retention. #203 already covered file recovery.",
     "checks": [
       "te-friendlies",
       "te-replays"
@@ -99,7 +99,7 @@
     "name": "Settings and reconnect",
     "lead": "Peace",
     "needs": "local",
-    "task": "Use synthetic pads and temporary storage to check two tags, remaps, assist settings, rumble and P2 reconnect. Save, reopen, discard and reset. Verify Vanilla isolation.",
+    "task": "After #200 and #202, fail one profile write. Track its warning through a tag swap and P2 reconnect. Test retry, discard, reset and Vanilla isolation with synthetic pads.",
     "checks": [
       "menu-navigation",
       "code-menu",

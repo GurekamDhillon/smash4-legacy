@@ -1,14 +1,14 @@
 # Peace | Player menus and content
 
-## Coding assignment • 1 January 2027
+## Settings recovery after PR #200
 
-Start a separate branch from current main. Implement two independent settings snapshots and reconnect handling in `game/presentation` and `tests/presentation`. Use OptionsMenu and MenuPads. Leave practice files to Seimy and the host caller to Hero.
+Your settings snapshot and two-player reconnect tests merged in [#200](https://github.com/seiiimy/smash4-legacy/pull/200). The host now uses the committed settings through rematches in [#202](https://github.com/seiiimy/smash4-legacy/pull/202).
 
-* Apply both tags, button maps, assist values and rumble independently. Keep Vanilla isolated.
-* Exercise disconnect while holding a button, reconnect, release, then press. Verify the other seat and unsaved edits survive.
-* Use synthetic pads and a temporary store. Check save, reopen, discard and reset. Include a minimal caller in the tested PR and identify the exact head. No manual playtesting requested.
+The next coding task covers failures while saving two profiles. Work from current main in a new branch. Keep changes in the options model, preview, options screen and presentation tests. Leave practice to Seimy and device, launcher and host integration to Hero.
 
-This assignment supersedes the earlier hold for these files. Coordinate overlaps with Seimy before editing.
+* Fail just the second profile write using a temporary store. Distinguish unsaved player settings from shared rule changes on screen. Keep private names out of reports.
+* Swap the two tags while the write is pending. Disconnect and reconnect P2. The warning must follow the affected tag. Check retry, discard, reset, and reopen without losing edits or rewriting the successful profile.
+* Use synthetic pads. Check Vanilla makes no storage calls. Reuse #200’s snapshot and return a tested branch with the first failure or passing cases. No manual playtest requested.
 
 ## Historical coverage • 29 December 2026
 
