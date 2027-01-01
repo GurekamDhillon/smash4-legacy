@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T01:32:31.703Z",
+  "updated": "2027-01-01T01:50:42.031Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -7822,6 +7822,14 @@
       "source": "53afc160b6c6416af360d907a13ecc18e718c38d",
       "name": "Hero · Measured grounded side-special movement",
       "note": "The grounded side special moved Ganondorf 10.855743 units horizontally through tick 17 with unchanged endpoint height. A separate forward air began at tick 10. Air special, timing, recovery, reference and live outfits remain open."
+    },
+    {
+      "at": "2027-01-01T01:50:42.031Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "name": "Hero · Built an independent check for both landing windows",
+      "note": "The optimized runner linked and rejected 17 invalid combinations before launch. All ten installed aerial motion pairs resolved. The reader passed tests for both seats and rejected altered samples. This adds no gameplay credit."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
