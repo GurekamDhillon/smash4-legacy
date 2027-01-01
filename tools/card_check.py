@@ -285,7 +285,8 @@ def configuration(folder):
     """Read the toolchain and settings that determine the Release build."""
     keys = {"CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "S4_GENERATED",
             "S4_REVISION", "S4_SOURCE_SLOTS", "S4_BOOT_BUILD", "S4_CHECK_RETURNS", "S4_LOCAL_HEAP_TAIL",
-            "CMAKE_HOME_DIRECTORY", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE", "CMAKE_CACHEFILE_DIR"}
+            "CMAKE_HOME_DIRECTORY", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE", "CMAKE_CACHEFILE_DIR",
+            "S4_LOCAL_JUMP_TIMINGS"}
     keys.update(f"CMAKE_{kind}_FLAGS{suffix}" for kind in ("C", "CXX", "EXE_LINKER") for suffix in ("", "_RELEASE"))
     values = {}
     try:
@@ -310,7 +311,10 @@ def configuration(folder):
     # Never reuse an opted-in build or carry the experiment into --fast.
     if values.setdefault("S4_LOCAL_HEAP_TAIL", "OFF") != "OFF":
         sys.exit("S4_LOCAL_HEAP_TAIL must be OFF. Preserve the experimental build and use a clean cache.")
-    if values.keys() != keys or any(not v for k, v in values.items() if "_FLAGS" not in k):
+    if values.setdefault("S4_LOCAL_JUMP_TIMINGS", ""):
+        sys.exit("S4_LOCAL_JUMP_TIMINGS must be empty. Use a separate clean build.")
+    if values.keys() != keys or any(not v for k, v in values.items()
+                                    if "_FLAGS" not in k and k != "S4_LOCAL_JUMP_TIMINGS"):
         sys.exit("Incomplete CMake build identity")
     if (values["CMAKE_BUILD_TYPE"] != "Release" or values["CMAKE_GENERATOR"] != "Ninja"
             or Path(values.pop("CMAKE_HOME_DIRECTORY")).resolve() != ROOT

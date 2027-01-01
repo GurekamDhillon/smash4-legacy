@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline US v304 pilot. Only the two independently calibrated neutral-air
-// landings are recognized. The ordinary jump path and all other actions
+// Offline US v304 pilot. The default build recognizes two neutral-air
+// landings. Local builds may add measured directional landings.
+// The ordinary jump path and all other actions
 // stay in the title. No reads or filtering in a stock session.
 #pragma once
 #include "driver.h"
 #include <array>
 #include <bit>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace driver::landing {
@@ -56,13 +58,24 @@ inline bool short_of_takeoff(const Actor& a) {
 // The two clocks must be adjacent samples from the installed motion.
 // Elapsed is zero after the contact step. A press read now is for the
 // NEXT step. Never derive an L-cancel decision from these observations.
-inline unsigned early(const Actor& a) {
-  if (a.status != 24 || a.motion != 109 || a.offset != 0) return 0;
+struct Timing {
+  uint32_t kind, motion, rate, ticks;
+};
+inline unsigned early(const Actor& a, std::span<const Timing> extra = {}) {
+  if (a.status != 24 || a.offset != 0) return 0;
   // Use the installed rate, including the shorter auto-landing animation.
   // Recognize only pairs measured with actual first-action input probes.
   unsigned ticks = 0;
-  if (a.kind == 11) ticks = a.rate == 0x3fcb2cb3u ? 14 : a.rate == 0x404b2cb3u ? 7 : 0;
-  if (a.kind == 23) ticks = a.rate == 0x3fcf684cu ? 16 : a.rate == 0x404f684cu ? 8 : 0;
+  if (a.motion == 109) {
+    if (a.kind == 11) ticks = a.rate == 0x3fcb2cb3u ? 14 : a.rate == 0x404b2cb3u ? 7 : 0;
+    if (a.kind == 23) ticks = a.rate == 0x3fcf684cu ? 16 : a.rate == 0x404f684cu ? 8 : 0;
+  } else if ((a.kind == 11 || a.kind == 23) && a.motion >= 110 && a.motion <= 113) {
+    for (const auto& row : extra) {
+      if (a.kind != row.kind || a.motion != row.motion || a.rate != row.rate) continue;
+      if (ticks || row.ticks < 2 || row.ticks > 96 || !a.rate || a.rate >= 0x7f800000u) return 0;
+      ticks = row.ticks;
+    }
+  }
   if (!ticks) return 0;
   float clock = 0, previous = 0;
   for (unsigned age = 1; age < ticks; ++age) {
@@ -88,7 +101,7 @@ struct History {
   // including across a registry gap or a replacement fighter.
   template<class Sample>
   Pads filter(const Pads& input, Windows windows, Sample sample,
-              JumpButtons buttons=default_buttons) {
+              JumpButtons buttons=default_buttons, std::span<const Timing> extra={}) {
     const auto first = input.player[0].kind, second = input.player[1].kind;
     const bool pro = second == os::PadKind::Pro &&
                      (first == os::PadKind::GamePad || first == os::PadKind::Pro);
@@ -113,7 +126,7 @@ struct History {
         continue;
       }
       const Actor& a = (*actors)[i];
-      if (!seat.raw && windows[i] < 10 && early(a) > windows[i]) seat.held = button;
+      if (!seat.raw && windows[i] < 10 && early(a,extra) > windows[i]) seat.held = button;
       seat.device = device;
       seat.raw = button;
       seat.owner = a.handle;

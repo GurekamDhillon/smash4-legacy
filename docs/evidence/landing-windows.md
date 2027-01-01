@@ -1,5 +1,56 @@
 # Aerial landing and first usable input
 
+## Matched automatic landing run • 1 January 2027 UTC
+
+The second process used the same stock runner and level-ground route
+below, replacing `stock` with `auto` in a fresh profile. The original
+comparator and an independent reader both confirmed ten recovery windows.
+Both plain hops, the approaches and the contact positions agreed. The
+first allowed X press started a jump immediately in all ten cases.
+
+| Attack | P1 recovery in ticks, stock → auto | P2 recovery in ticks, stock → auto |
+|---|---|---|
+| Neutral | 14 → 7 | 16 → 8 |
+| Forward | 22 → 11 | 16 → 8 |
+| Back | 16 → 8 | 18 → 9 |
+| Up | 12 → 6 | 18 → 9 |
+| Down | 20 → 10 | 22 → 11 |
+
+All 87 earlier presses in the automatic run left both sampled actors
+unchanged. The 174 stock and 87 automatic pre-action clock pairs followed
+the expected single-precision progression. The two processes corrected
+20 missed inputs over seven steps each with zero differences in 140
+steps. The stock and automatic trace digests in that order are
+`e9fb419149a4d1b41d0303797057884d06942f41e17db378bb31796bb4f44a38`
+and `050929e16a59bb44d77104f14af4a1eaf8481d33bcef0e7e06496f9ae5480c6d`.
+
+These controls explicitly chose the landing mode. Testing the default
+profile, shoulder presses, flash suppression, odd durations, autocancels
+and other fighters requires separate observations. The checks used
+scripted controls and did not measure the 12 ms deadline.
+
+### Use the private calibration in an offline diagnostic build
+
+In a separate private directory save the two raw logs as `stock.txt`
+and `auto.txt` and the matching local move report as `moves.json`.
+Use a separate full-title build directory with
+`-DS4_LOCAL_JUMP_TIMINGS=PRIVATE_DIRECTORY`. Configuration requires the
+same two fighters, five aerials, both plain controls, unchanged actors
+on early presses, an unchanged other player on accepted presses, and
+exact timing and replay checks. It generates a private build header
+containing just the measured directional timings. Keep this directory
+and the resulting build local.
+
+On that build only, select offline Legacy and `--legacy-jump-window 0,10`
+or `10,0`. Choose X or Y with `--legacy-jump-buttons x,y` if applicable.
+The neutral filter stays independent. A directional press is checked
+after contact only if the observed fighter, motion, rate and adjacent
+clocks match. For a recovery of D ticks, the earliest post-contact
+input has a lead of D minus one. A window of 10 bypasses suppression.
+An unrecognized landing passes the button to the original game.
+The local build carries the calibration digest in replay settings.
+Clear the CMake path to restore the original neutral-only filter.
+
 ## Level ground stock result • 1 January 2027 UTC
 
 Hero ran the two-seat stock control on Windows x64, isolated and muted,
@@ -25,7 +76,8 @@ one. Seven corrected steps per accepted press matched both actors and
 the recorded picture counts, memory, threads, drawing and audio hashes.
 There were zero differences in 70 corrected steps. All 174 landing clock
 pairs also matched single-precision progression. This is partial stock
-evidence. The automatic run was held before launch. Direction changes,
+evidence. The first automatic launch was held. The completed retry
+appears above. Direction changes,
 reverse aerial rush, autocancel boundaries, active-phase coverage, fall
 speed variants, hit effects, physical controls and correction cost remain
 unverified here.

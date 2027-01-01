@@ -190,7 +190,8 @@ class Matrix(unittest.TestCase):
         d["linux-x64"]["build"] = legacy
         self.assertEqual(audit.platforms(d, inventory(), REV), 4)
         for flag in ("generated-code-O0", "profiled-slices", "local-hot-units", "local-step-math",
-                     "local-single-transfer", "-march=native", "-mcpu=native", "legacy-cpu"):
+                     "local-single-transfer", "-march=native", "-mcpu=native", "legacy-cpu",
+                     "local-jump-" + "a"*64):
             d["windows-x64"]["build"] = standard + " " + flag
             with self.subTest(flag=flag), self.assertRaises(audit.Invalid):
                 audit.platforms(d, inventory(), REV)

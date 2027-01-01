@@ -372,6 +372,7 @@ def main():
                 "-DS4_PAGE_DIGEST_MODE=" + args.page_digests.upper(), "-DS4_PROFILE_SLICES=OFF",
                 "-DS4_LOCAL_PGO=OFF", "-DS4_LOCAL_PROFILE=",
                 "-DS4_LOCAL_PSQ_ZERO=OFF", "-DS4_LOCAL_PAIRED_LOAD=OFF", "-DS4_LOCAL_HEAP_TAIL=OFF",
+                "-DS4_LOCAL_JUMP_TIMINGS=",
                 "-DS4_LOCAL_HOT_UNITS=" + ("ON" if local_cpu else "OFF"),
                 "-DS4_LOCAL_STEP_MATH=" + ("ON" if step_math else "OFF"),
                 "-DS4_LOCAL_SINGLE_TRANSFER=" + ("ON" if args.local_single_transfer else "OFF"),

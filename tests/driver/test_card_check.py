@@ -651,6 +651,18 @@ class FastBuild(unittest.TestCase):
             write(source, cfg)
             write(dest, expected)
             for folder, normal in ((source, cfg), (dest, expected)):
+                with self.subTest(jump_cache=folder):
+                    for value in ("", "private calibration"):
+                        write(folder, normal)
+                        with (folder / "CMakeCache.txt").open("a") as cache:
+                            cache.write(f"S4_LOCAL_JUMP_TIMINGS:PATH={value}\n")
+                        if not value:
+                            self.assertEqual(card_check.optimized(source, fast), dest)
+                        else:
+                            with self.assertRaisesRegex(SystemExit, "S4_LOCAL_JUMP_TIMINGS"):
+                                card_check.optimized(source, fast)
+                            with self.assertRaisesRegex(SystemExit, "S4_LOCAL_JUMP_TIMINGS"):
+                                card_check.build(folder, parent / "card-src")
                 with self.subTest(heap_cache=folder):
                     write(folder, dict(normal, S4_LOCAL_HEAP_TAIL="ON"))
                     with self.assertRaisesRegex(SystemExit, "S4_LOCAL_HEAP_TAIL"):
@@ -671,6 +683,7 @@ class FastBuild(unittest.TestCase):
 
             def configure(command, **kwargs):
                 self.assertIn("-DS4_LOCAL_HEAP_TAIL=OFF", command)
+                self.assertIn("-DS4_LOCAL_JUMP_TIMINGS=", command)
                 self.assertIn("-DS4_CHECK_RETURNS=OFF", command)
                 self.assertIn("-DS4_BOOT_BUILD=OFF", command)
                 write(Path(command[command.index("-B")+1]), expected)

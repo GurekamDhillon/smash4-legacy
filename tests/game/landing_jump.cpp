@@ -38,6 +38,50 @@ static void at(Actor& a, unsigned age) {
   a.clock=std::bit_cast<uint32_t>(clock);
   a.previous=std::bit_cast<uint32_t>(last);
 }
+static void directional(Actors actors) {
+  // Invented rates. Back and up share a rate here to test motion identity.
+  constexpr Timing rows[]={{11,110,0x3fa00000,18},{23,111,0x3f800000,8},
+                           {23,112,0x3f800000,12},{11,113,0x40200000,9}};
+  const auto sample=[&]{return std::optional{actors};};
+  for(const auto& row:rows){
+    unsigned i=row.kind==11?0:1;
+    auto& a=actors[i];
+    a.motion=row.motion;
+    a.rate=row.rate;
+    for(unsigned t=0;t<=row.ticks;++t){
+      at(a,t);
+      const auto lead=t+1>=row.ticks?0:row.ticks-t-1;
+      assert(!early(a) && early(a,rows)==lead);
+      for(unsigned w=0;w<=10;++w){
+        History h{};
+        Pads p{{{os::PadKind::GamePad,os::PAD_A},{os::PadKind::Pro,os::PAD_B}}};
+        JumpButtons buttons{os::PAD_Y,os::PAD_X};
+        p.player[i].buttons|=buttons[i];
+        Windows windows{10,10};windows[i]=w;
+        const auto expected=p.player[i].buttons & ~(w<10 && lead>w?buttons[i]:0u);
+        const auto before=h;
+        auto out=h.filter(p,windows,sample,buttons,rows);
+        assert(out.player[i].buttons==expected && out.player[1-i].buttons==p.player[1-i].buttons);
+        const auto snap=h;
+        at(a,row.ticks);
+        assert(h.filter(p,windows,sample,buttons,rows).player[i].buttons==expected);
+        at(a,t);
+        h=before;
+        assert(h.filter(p,windows,sample,buttons,rows).player[i].buttons==expected && h==snap);
+      }
+    }
+    at(a,2);
+    const Timing duplicate[]={row,row};
+    assert(!early(a,duplicate));
+    for(auto field:{&Actor::status,&Actor::kind,&Actor::rate,&Actor::clock,&Actor::previous,&Actor::offset}){
+      auto changed=a;
+      changed.*field^=1;
+      assert(!early(changed,rows));
+    }
+    a.motion=114;
+    assert(!early(a,rows));
+  }
+}
 int main(){
   for(auto bad:{"","1","0,","0,2,","0,00","-1,2","11,0","0,11","10,+0"," 1,2"})assert(!parse(bad));
   assert((parse("0,10")==Windows{0,10}) && (parse("10,0")==Windows{10,0}));
@@ -61,6 +105,7 @@ int main(){
     assert(!short_of_takeoff(changed));
   }
   assert(observed && observed->at(1).handle==0 && observed->at(0).handle==0x10017);
+  directional(*observed);
   for(const auto& [address,value]:ram){
     auto changed=ram;
     changed.erase(address);

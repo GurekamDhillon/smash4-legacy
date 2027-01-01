@@ -94,6 +94,8 @@ class OwnerBuild(unittest.TestCase):
                 self.assertEqual(self.invoke(*flags), 0)
                 config = self.commands[-2]
                 self.assertIn("-DS4_LOCAL_PROFILE=", config)
+                self.assertEqual([v for v in config if str(v).startswith("-DS4_LOCAL_JUMP_TIMINGS=")],
+                                 ["-DS4_LOCAL_JUMP_TIMINGS="])
                 for option in ("-DS4_LOCAL_PGO=", "-DS4_LOCAL_PSQ_ZERO=", "-DS4_LOCAL_PAIRED_LOAD=", "-DS4_LOCAL_HEAP_TAIL="):
                     self.assertEqual([v for v in config if str(v).startswith(option)], [option + "OFF"])
 

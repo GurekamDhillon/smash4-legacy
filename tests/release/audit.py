@@ -198,6 +198,7 @@ def check_build(platform, build):
     # Comparing identical logs does not catch two runs of the same diagnostic
     # executable. Check the declared flags before normalizing platform labels.
     tokens = build.split()
+    need(not any(t.startswith("local-jump-") for t in tokens), platform, "private jump calibration")
     local = {"local-hot-units", "local-step-math", "local-single-transfer",
              "-march=native", "-mcpu=native"}
     need(not local.intersection(tokens), platform, "host-specific CPU experiment")
