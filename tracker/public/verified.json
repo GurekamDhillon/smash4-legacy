@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T01:50:42.031Z",
+  "updated": "2027-01-01T03:36:20.294Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1696,11 +1696,11 @@
     },
     "fighter-pikachu": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Pikachu source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T03:36:20.294Z",
+      "note": "In the earlier two-player movement sweep, P2 Pikachu held the starting height through tick 14, then rose 11 units per tick through tick 17. The corrections covered ticks 0 through 6, before travel. Redirection, the second segment, landing, Melee parity and in-game outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "milestone": "partial"
     },
     "fighter-olimar": {
       "state": "active",
@@ -1786,11 +1786,11 @@
     },
     "fighter-samus": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Samus source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T03:36:20.294Z",
+      "note": "In the archived two-player Legacy run, P2 Samus rose from 56.009609 to 60.827610 at tick 11 and descended to 59.528606 at tick 17. Idle height stayed fixed. Only ticks 0 through 6 were corrected. Bomb interaction, stored charge, missiles, grapple recovery, Melee parity and in-game outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "milestone": "partial"
     },
     "fighter-sheik": {
       "state": "active",
@@ -7830,6 +7830,38 @@
       "source": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
       "name": "Hero · Built an independent check for both landing windows",
       "note": "The optimized runner linked and rejected 17 invalid combinations before launch. All ten installed aerial motion pairs resolved. The reader passed tests for both seats and rejected altered samples. This adds no gameplay credit."
+    },
+    {
+      "at": "2027-01-01T02:55:36.203Z",
+      "id": "live-crossplay",
+      "author": "Hero",
+      "source": "292cea8906a028a69382301e71e66cf51b95031e",
+      "name": "Hero · Checked both 4Glory release numbers before pairing",
+      "note": "The public feed listed 0.3.37 as current and 0.3.34 as the online minimum. The version check accepted 0.3.37 and rejected 0.3.34 and 0.3.31. Both clients still require independent gameplay tests. No connection or release was approved."
+    },
+    {
+      "at": "2027-01-01T03:36:20.294Z",
+      "id": "fighter-samus",
+      "author": "Hero",
+      "source": "9d04765d88de459381896e86e20fb472b2b932f6",
+      "name": "Hero · Checked the rise and fall during down-special",
+      "note": "In the archived two-player Legacy run, P2 Samus rose from 56.009609 to 60.827610 at tick 11 and descended to 59.528606 at tick 17. Idle height stayed fixed. Only ticks 0 through 6 were corrected. Bomb interaction, stored charge, missiles, grapple recovery, Melee parity and in-game outfits remain open."
+    },
+    {
+      "at": "2027-01-01T03:36:20.294Z",
+      "id": "fighter-pikachu",
+      "author": "Hero",
+      "source": "9d04765d88de459381896e86e20fb472b2b932f6",
+      "name": "Hero · Measured the first three ticks of Quick Attack travel",
+      "note": "In the earlier two-player movement sweep, P2 Pikachu held the starting height through tick 14, then rose 11 units per tick through tick 17. The corrections covered ticks 0 through 6, before travel. Redirection, the second segment, landing, Melee parity and in-game outfits remain open."
+    },
+    {
+      "at": "2027-01-01T03:36:20.294Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "9d04765d88de459381896e86e20fb472b2b932f6",
+      "name": "Hero · Stopped held buttons from retriggering after a fighter change",
+      "note": "The original manual landing and fighter adapter tests failed with a held shoulder. Both passed after the change. The offline launcher and replay fixtures also checked independent X and Y selections. Actual Y jumps, respawn timing, live hitlag and physical controllers need in-game verification."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
