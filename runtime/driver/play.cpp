@@ -13,6 +13,8 @@
 // --legacy-record DIR or --legacy-replay DIR/replay-NNNNNN: fresh Legacy boot with --frames N
 // and optional --time TICKS. Recording rounds controls to the file's 1/100 precision before play.
 // --legacy-save-mode auto|previous and --legacy-retry DIR are recording-only, as in headless.
+// Windows: --legacy-save-prompt yes asks X to save or B to discard in previous mode.
+// The choice screen runs after rendering and cannot advance the simulation.
 // No --saves on either route. Playback ignores live controls and cannot take --gc-pads.
 // --gc-pads: use two fixed ports on a single GameCube adapter instead (optional Windows build).
 // Controllers: the first two XInput ones. Keyboard: WASD moves, J attack, K special, I and U jump, L shield, O grab, arrows
@@ -28,6 +30,7 @@
 #include "run_watch.h"
 #include "present_pacing.h"
 #include "display_clock.h"
+#include "replay_choice.h"
 #include "../../host/title_replay.h"
 #include "../platform/trace_target.h"
 #include "../state/save.h"
@@ -77,7 +80,7 @@ int main(int argc, char** argv) {
   bool free_running = false;
   os::Options options;
   host::title_replay::Request replay;
-  bool time_seen = false;
+  bool time_seen = false, prompt = false;
   std::optional<driver::landing::Windows> jump_windows;
 #ifdef S4_NEUTRAL_LANDING
   std::optional<driver::neutral::Modes> modes;
@@ -94,6 +97,9 @@ int main(int argc, char** argv) {
     else if (k == "--legacy-replay" && !replay.record && !replay.replay) replay.replay = v;
     else if (k == "--legacy-save-mode" && !replay.mode) replay.mode = v;
     else if (k == "--legacy-retry" && !replay.retry) replay.retry = v;
+#ifdef _WIN32
+    else if (k == "--legacy-save-prompt" && !prompt) ok = prompt = !std::strcmp(v, "yes");
+#endif
     else if (k == "--time" && !time_seen) {
       time_seen = true;
       const auto r = std::from_chars(v, v + std::strlen(v), options.start_time);
@@ -132,6 +138,10 @@ int main(int argc, char** argv) {
     if (!ok) { std::fprintf(stderr, "wrong argument: %s\n", k.c_str()); return 2; }
   }
   if (!image) { std::fputs("needs --image\n", stderr); return 2; }
+  if (prompt && (!replay.record || (replay.mode && std::strcmp(replay.mode, "previous")))) {
+    std::fputs("--legacy-save-prompt yes requires --legacy-record in previous mode\n", stderr);
+    return 2;
+  }
   if ((time_seen && !replay) || (replay && ((replay.replay && gc_file) ||
       !replay.valid(options, replay.record != nullptr, options.saves != nullptr, frames)))) {
     std::fputs("Use --legacy-record DIR or --legacy-replay FILE with --profile legacy, "
@@ -197,6 +207,10 @@ int main(int argc, char** argv) {
     }
     if (replay.record) {
       const auto& policy = recording->save_mode();
+      if (prompt && policy.automatic) {
+        std::fputs("Select --legacy-save-mode previous for the replay prompt\n",stderr);
+        return 2;
+      }
       std::fprintf(stderr, "Legacy replay mode %s (%s)\n", policy.automatic ? "auto" : "previous",
                    replay.mode ? "explicit" : policy.persisted ? "persisted" : "default");
     }
@@ -321,6 +335,35 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "%s\nsound: %llu pairs too many, %llu missing\n", card->report().c_str(), (unsigned long long)speakers->dropped(), (unsigned long long)speakers->silenced());
   for (const auto& [name, n] : bridge->left_out()) std::fprintf(stderr, "LEFT OUT %llu %s\n", (unsigned long long)n, name.c_str());
   bridge.reset(); speakers.reset();
+  using Decision = play::ReplayChoice::Result;
+  Decision answer = Decision::Save;
+#ifdef _WIN32
+  // The simulation is over. Keep the already-open window and the current
+  // controller session, but never pass prompt inputs back to the title.
+  if (prompt && !lost && step == driver::Step::Done && driver::frame() == frames) {
+    card.reset();
+    window.title("Legacy | Save replay?");
+    constexpr auto tick = std::chrono::milliseconds(16);
+    play::ReplayChoice choice(play::Clock::now());
+    answer = Decision::Interrupted;
+    for (;;) {
+      window.replay_prompt(choice.remaining(play::Clock::now()), gc_file != nullptr);
+      window.pump();
+      if (window.closing) break;
+      play::InputTiming::Frame reads;
+      const bool focused = window.focused();
+#ifdef S4_PLAYER_GC
+      const auto held = mapping ? cube.poll(focused,&reads) : window.pads(&reads);
+      if (mapping && cube.fault()) { lost = true; break; }
+#else
+      const auto held = window.pads(&reads);
+#endif
+      answer = choice.tick(play::Clock::now(), focused, held, reads);
+      if (answer != Decision::Wait) break;
+      std::this_thread::sleep_for(tick);
+    }
+  }
+#endif
   if (save_failed) std::fprintf(stderr, "The save data was not written: %s\n", save_error.c_str());
 #ifdef S4_PLAYER_GC
   if (mapping && !cube.finish()) {
@@ -331,6 +374,14 @@ int main(int argc, char** argv) {
   if (recording) {
     if (lost || step != driver::Step::Done || driver::frame() != frames) {
       std::fputs("Legacy replay stopped before successful completion\n", stderr);
+      return 1;
+    }
+    if (answer == Decision::Discard) {
+      std::fputs("Legacy replay discarded by player\n",stderr);
+      return 0;
+    }
+    if (answer != Decision::Save) {
+      std::fputs("Legacy replay prompt closed or timed out without saving\n",stderr);
       return 1;
     }
     const auto hashes = driver::hashes();

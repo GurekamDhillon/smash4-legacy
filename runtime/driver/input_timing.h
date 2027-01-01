@@ -9,7 +9,7 @@
 namespace play {
 struct InputTiming {
   using Time = std::chrono::steady_clock::time_point;
-  struct Read { Time at; bool keyboard; bool cube = false; };
+  struct Read { Time at; bool keyboard; bool cube = false; unsigned port = 0; };
   struct Group {
     std::vector<float> begin, done, shown;
     uint64_t omitted = 0;

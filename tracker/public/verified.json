@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2026-12-31T11:42:04.341Z",
+  "updated": "2027-01-01T01:32:31.703Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1051,11 +1051,12 @@
     },
     "te-access": {
       "state": "active",
-      "at": "2026-12-31T06:51:51.284Z",
-      "note": "Hold Z or ZR and tap A to restore the active options page. Failed saves can be retried or discarded without reviving stale warnings. All 11,960 checks passed in 46 host and menu cases. In-game use on physical controls remains open.",
-      "proof": "tests/host/menu_bridge.cpp",
-      "revision": "c08992200833f2a29f04c241ad10c6644f36a1bd",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "Two scripted controllers edited named settings independently in the stock title. Both changes persisted through restart and both unsaved edits reverted. Legacy settings, physical pads, rumble, reset behavior and readable discard text still need testing.",
+      "proof": "tests/driver/save-restart-review.md",
+      "revision": "dd035aefb48cceecffada3703f399366d1e67493",
+      "proofRevision": "d7d39299b6cd55265f50fd275bead2bfde362b1e",
+      "milestone": "partial"
     },
     "te-friendlies": {
       "state": "active",
@@ -1419,11 +1420,12 @@
     },
     "fighter-king-dedede": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "King Dedede source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "Across three opponents the first aerial jump raised Dedede 1.912115 units versus 1.194653. Further jumps, revised gravity, Gordo behavior and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-diddy-kong": {
       "state": "active",
@@ -1475,11 +1477,12 @@
     },
     "fighter-ganondorf": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Ganondorf source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The grounded side special moved Ganondorf 10.855743 units horizontally through tick 17 with unchanged endpoint height. A separate forward air began at tick 10. Air special, timing, recovery, reference and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-greninja": {
       "state": "active",
@@ -1507,11 +1510,12 @@
     },
     "fighter-kirby": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Kirby source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The first aerial jump increased the next rise from 0.707844 to 1.609951 units. Inhale startup was observed separately. Further jumps, copying, stock loss and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-bowser": {
       "state": "active",
@@ -1659,11 +1663,12 @@
     },
     "fighter-ness": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Ness source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The second jump at tick 10 increased the next rise from 1.023888 to 1.881935 units. Melee comparison, Thunder self-launch and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-pac-man": {
       "state": "active",
@@ -1707,11 +1712,12 @@
     },
     "fighter-pit": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Pit source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Newcomer tuning remains open. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The first aerial jump raised Pit 1.918999 units versus 1.030037 over the next step. More jumps, arrow steering, ledge recovery and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-dark-pit": {
       "state": "active",
@@ -1723,11 +1729,12 @@
     },
     "fighter-jigglypuff": {
       "state": "active",
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Jigglypuff source review found seven movement keys and five aerial and landing pairs. Eight native sets and two additions passed offline texture, portrait and stock checks. Melee parameter row tested on both ports. Five aerials linked to attack scripts and landing parameters. Both ports replayed all five scripted landings against every other row with GameCube and Pro inputs, including automatic, manual and Vanilla controls. Live move and outfit checks remain open.",
-      "proof": "tests/host/verify_layer.py",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "milestone": "integration"
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The first aerial jump raised Jigglypuff 1.596912 units versus 0.748383. Inward drift added 8.387993 units through tick 17. Later jumps, Rest, reference comparison and live outfits remain open.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "88e90a422506b3516976da2ef71b625abf6062ad",
+      "proofRevision": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "milestone": "partial"
     },
     "fighter-robin": {
       "state": "active",
@@ -1933,11 +1940,12 @@
     },
     "sixty-fps": {
       "state": "active",
-      "at": "2026-12-30T18:51:22.000Z",
-      "proof": "tests/gfx/heap-and-register-review.md",
-      "revision": "91ee5f162e721ce5e8ab6ef6574cc043580a3f0a",
-      "milestone": "partial",
-      "note": "The experimental one-third-scale run averaged 51.29 FPS. 7,532 of 12,111 frames missed the deadline. A separate native-size run matched 36 short replays and 34 sampled images. Displayed 60 FPS remains open."
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "Continuous scaled headless throughput was 64.43 FPS overall, 68.98 in combat, 46.02 in results and 58.64 in rematch. The rematch missed 853 of 1,438 deadlines. Sustained native display performance remains open.",
+      "proof": "tests/gfx/indexed-match.md",
+      "revision": "b5d30e1211d87a3e50e699b39ea47b17a445bc77",
+      "proofRevision": "b5d30e1211d87a3e50e699b39ea47b17a445bc77",
+      "milestone": "partial"
     },
     "training-slots": {
       "state": "active",
@@ -2537,12 +2545,24 @@
       "milestone": "fixture"
     },
     "save-roundtrip": {
-      "state": "active",
-      "at": "2026-12-30T19:07:44.000Z",
+      "state": "pass",
+      "kind": "match",
+      "environment": "target",
+      "at": "2027-01-01T01:32:31.703Z",
+      "revision": "dd035aefb48cceecffada3703f399366d1e67493",
       "proof": "tests/driver/save-restart-review.md",
-      "revision": "9b7294a73b512a753dbbe9f17e5fccc16534a57d",
-      "milestone": "partial",
-      "note": "The full title wrote 107 files and a marker. Two reloads matched ticks 3190 through 3200 with unchanged file digests. The menu host passed 292 additional checks across three processes. Saving and discarding a visible in-game change remain open."
+      "proofRevision": "d7d39299b6cd55265f50fd275bead2bfde362b1e",
+      "review": "Reviewed Seimy’s full-title procedure, comparison code and regression tests. The ten original panel images stayed on the test machine.",
+      "metrics": {
+        "runs": 3,
+        "inputs": 2,
+        "profiles": 2,
+        "settings": 2,
+        "frames": 10913,
+        "panels": 10,
+        "files": 108
+      },
+      "note": "Two named controller profiles retained different Tap Jump and Smash Attack settings through a restart. Both discarded edits reverted when reopened in the same process and again on cold start. All 108 files stayed unchanged on reload. The discard prompt still lacks text."
     },
     "platform-regression": {
       "state": "active",
@@ -2586,11 +2606,12 @@
     },
     "video-playback": {
       "state": "active",
-      "at": "2026-12-31T02:23:35.453Z",
-      "note": "Reused one decoder buffer across 13 pictures instead of allocating 27. All pictures, skip, restart and 13 successive prefixes passed on the short clip. Live playback and sound still need a match build.",
+      "at": "2027-01-01T01:32:31.703Z",
+      "note": "The full title decoded 120 packets through 43 Begin and End pairs with zero failures and returned to the menus. Both movie outputs were black. Visible playback, output order and synchronization remain open.",
       "proof": "tests/os/video_checks.md",
-      "revision": "213eeeb4f630edc8e0510beeae15e3d195ca2cda",
-      "milestone": "integration"
+      "revision": "dd035aefb48cceecffada3703f399366d1e67493",
+      "proofRevision": "dd035aefb48cceecffada3703f399366d1e67493",
+      "milestone": "partial"
     },
     "linux": {
       "state": "active",
@@ -7689,6 +7710,118 @@
       "source": "35b0977521c4783789e21b79cabadeb756d6c580",
       "name": "Hero · Compared three optimized builds with the same corrected inputs",
       "note": "All 2,880 checked points matched in 360 real corrections. Batching locked-cache work lowered the median from 46.42 to 43.55 ms in this comparison. Every trial missed 12 ms. The full 10,000-trial result remains unchanged."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "code-menu",
+      "author": "Seimy",
+      "source": "c7b78a6b008c9b2d21f4e1307e4546aa1a473705",
+      "name": "Seimy · Checked simultaneous guest claims",
+      "note": "The menu host tested saved mappings on both ports after restart. The guest settings path still needs live validation."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "stage-select",
+      "author": "Seimy",
+      "source": "d6c6ae0a58a6117e3a32bc4e014174cb4b7efa03",
+      "name": "Seimy · Checked both stage previews after a catalog reorder",
+      "note": "Both pads kept the selected stage through the rematch in the host tests. Live menu approval is open."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "video-playback",
+      "author": "Seimy",
+      "source": "dd035aefb48cceecffada3703f399366d1e67493",
+      "name": "Seimy · Recovered decoder state between movie segments",
+      "note": "The full title decoded 120 packets through 43 Begin and End pairs with zero failures and returned to the menus. Both movie outputs were black. Visible playback, output order and synchronization remain open."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "save-roundtrip",
+      "author": "Seimy",
+      "source": "d7d39299b6cd55265f50fd275bead2bfde362b1e",
+      "name": "Seimy · Verified saving and discarding settings for both players",
+      "note": "Two named controller profiles retained different Tap Jump and Smash Attack settings through a restart. Both discarded edits reverted when reopened in the same process and again on cold start. All 108 files stayed unchanged on reload. The discard prompt still lacks text."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "te-replays",
+      "author": "Seimy",
+      "source": "69342f69ed48dfd709eb6371a2a85ff91bb48e6c",
+      "name": "Seimy · Followed two replay pairs through results and rematch",
+      "note": "Four full-title launches reached 14,601 frames each with 36 successful restores apiece. The 21 logged rows and 16 images matched per pair. Final states differed across builds."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "stage-collision",
+      "author": "Seimy",
+      "source": "69342f69ed48dfd709eb6371a2a85ff91bb48e6c",
+      "name": "Seimy · Read 110 mounted stages and checked restores",
+      "note": "The archive reader checked 185 collision layouts and rejected 550 changed layouts and 550 changed restores. Synthetic trajectories still need live comparisons."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "sixty-fps",
+      "author": "Seimy",
+      "source": "b5d30e1211d87a3e50e699b39ea47b17a445bc77",
+      "name": "Seimy · Measured combat, results and rematch separately",
+      "note": "Continuous scaled headless throughput was 64.43 FPS overall, 68.98 in combat, 46.02 in results and 58.64 in rematch. The rematch missed 853 of 1,438 deadlines. Sustained native display performance remains open."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "vulkan-output",
+      "author": "Seimy",
+      "source": "1144114a70830d272480149602b227b18e17a1cd",
+      "name": "Seimy · Tested all 16 parts of two retained pages",
+      "note": "The write test checks that only the changed page gets another full read. The alternate cache layout slowed rematches and was discarded."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "roster-catalog",
+      "author": "Hero",
+      "source": "7491406c750d99c518966423d6398d622991577f",
+      "name": "Hero · Pinned starting profiles for two-player roster tests",
+      "note": "Two saved starts and a fresh control ran 57 branches each. All 1,197 corrected steps matched their own references. Two branches changed position across starting profiles. No save file changed."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "te-replays",
+      "author": "Hero",
+      "source": "7491406c750d99c518966423d6398d622991577f",
+      "name": "Hero · Replayed from a second copy of the saved profile",
+      "note": "The capture and cold replay matched all 3,352 frames and 223 restores per process. A different starting profile failed before frame one. The recording prompt still needs a physical controller check."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "vulkan-output",
+      "author": "Hero",
+      "source": "d53aa1fd589edfd634341f151604c26e4ef08daa",
+      "name": "Hero · Rejected oversized embedded shader buffers",
+      "note": "An explicit short program could mask an overflowing storage length. The corrected size check passed all 1,373 draw bridge checks, including the direct pointer control."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "sixty-fps",
+      "author": "Hero",
+      "source": "d53aa1fd589edfd634341f151604c26e4ef08daa",
+      "name": "Hero · Checked continuous screen samples before measuring rates",
+      "note": "The optional pacing verifier checks both screen streams and all timing components. Eleven fixture tests passed, including valid slow runs with deadline misses."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "fighter-ness",
+      "author": "Hero",
+      "source": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "name": "Hero · Compared first aerial jumps against matched single jumps",
+      "note": "Ness, Kirby, Jigglypuff, Pit and King Dedede showed different rises after a second jump input. This review covers one extra jump for each. Further jumps and individual move checks remain open."
+    },
+    {
+      "at": "2027-01-01T01:32:31.703Z",
+      "id": "fighter-ganondorf",
+      "author": "Hero",
+      "source": "53afc160b6c6416af360d907a13ecc18e718c38d",
+      "name": "Hero · Measured grounded side-special movement",
+      "note": "The grounded side special moved Ganondorf 10.855743 units horizontally through tick 17 with unchanged endpoint height. A separate forward air began at tick 10. Air special, timing, recovery, reference and live outfits remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"

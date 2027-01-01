@@ -2,10 +2,20 @@ import {queues} from './public/queues.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {teamScore,teamBreakdown,checkShare} from './public/team-score.mjs'
-import {score,fingerprint} from './public/rules.mjs'
+import {evidenceLink,score,fingerprint} from './public/rules.mjs'
 const read=name=>JSON.parse(fs.readFileSync(new URL('./public/'+name+'.json',import.meta.url)))
 const c=read('course'),r=read('verified'),b=score(c,r,await fingerprint(c))
 const current=teamScore(b,{},r.seimyOriginalPercent)
+const run='1'.repeat(40), report='2'.repeat(40), demo='3'.repeat(40)
+const record={revision:run,proof:'tests/driver/save-restart-review.md'}
+assert.equal(evidenceLink(record).href,'blob/'+run+'/'+record.proof)
+assert.equal(evidenceLink({...record,proofRevision:report}).href,'blob/'+report+'/'+record.proof)
+assert.equal(evidenceLink({...record,proofRevision:report,demo:{proofRevision:demo}}).revision,demo)
+for(const change of [{proofRevision:'old'},{proof:'../private'},{proof:'private/trace'}, {proof:'//path'}])
+  assert.equal(evidenceLink({...record,...change}),null)
+assert.equal(evidenceLink(null),null)
+for(const evidence of Object.values(r.results).filter(v=>v.proofRevision))
+  assert.equal(evidenceLink(evidence)?.revision,evidence.proofRevision)
 assert.deepEqual(Object.values(current.assignments).flat().sort(),b.checks.map(x=>x.id).sort())
 for(const [owner,id] of Object.entries({Hero:'rollback-budget',Seimy:'vulkan-output',Peace:'menu-navigation',T26:'legal-stages'}))
   assert.ok(current.assignments[owner].includes(id))

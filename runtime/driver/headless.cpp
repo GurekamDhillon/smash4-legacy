@@ -221,6 +221,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  options.read_only_saves = options.saves && !new_saves;
   // Never truncate the recording, policy or a hard link to either as a log.
   FILE* log = std::fopen(log_path, replay ? "wbx" : "wb");
   if (!log) { std::fprintf(stderr, "cannot write %s\n", log_path); return 2; }

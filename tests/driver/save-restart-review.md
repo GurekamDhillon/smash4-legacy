@@ -32,13 +32,12 @@ landing for player one and buffer 1 for player two. The next process
 verified both, edited both settings and exited before pressing Back.
 The last process confirmed the original settings on both ports.
 
-## Remaining validation
+## Earlier validation before the full title follow-up
 
 The title run verified persistence and repeat loading. The two specific
 option edits and discarded changes were exercised in the menu host.
-For save-roundtrip, repeat a visible setting change inside the title,
-relaunch and verify its value, then abandon a second change and check
-again. Keep all save files and local input scripts private.
+The follow-up below covers the remaining in-game edit, discard and
+restart steps. Keep all save files and local input scripts private.
 
 ## Full title follow-up on dd035ae
 

@@ -93,6 +93,7 @@ struct Options {
   bool legacy_auto_landing = false;                       // offline US v304 experimental rule
   bool legacy_jump_startup = false;                       // opt-in movement profile only
   const char* legacy_dash = nullptr;                       // optional private, prepared movement table
+  bool read_only_saves = false;                          // never create or attach a host destination
   bool valid_landing() const {
     if (legacy_jump_startup && !legacy_dash) return false;
     if (!legacy_auto_landing && !legacy_dash) return true;

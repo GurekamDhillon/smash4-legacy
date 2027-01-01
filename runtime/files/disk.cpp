@@ -159,20 +159,41 @@ void rollback(ppc::Context& c, uint32_t folder) {
 }
 bool pending() { return !folder_on_pc.empty() && rd32(FLUSHES) != stored; }
 
-bool load(ppc::Context& c, const char* folder, std::string& problem) {
+bool load(ppc::Context& c, const char* folder, std::string& problem, bool read_only) {
   detach();
   const fs::path root = path_of(folder);
   std::error_code e;
-  fs::create_directories(root, e);
-  if (!fs::is_directory(root, e)) { problem = "cannot make the folder for saves"; return false; }
-  if (!fs::exists(root / MARK, e)) {
+  if (read_only) {
+    if (!fs::is_directory(fs::symlink_status(root, e)) || e) {
+      problem = "cannot open the existing save folder"; return false;
+    }
+    // A new empty profile is valid for a headless control. A nonempty
+    // directory must already be a complete host-managed save tree.
+    if (fs::is_empty(root, e) && !e) return true;
+    if (e || !fs::is_regular_file(fs::symlink_status(root / MARK, e)) || e) {
+      problem = "missing save folder marker"; return false;
+    }
+  } else {
+    fs::create_directories(root, e);
+    if (e || !fs::is_directory(root, e)) { problem = "cannot make the folder for saves"; return false; }
+  }
+  if (!read_only && !fs::exists(root / MARK, e)) {
     if (!fs::is_empty(root, e) || e) { problem = "the folder for saves has other files in it. Choose an empty one"; return false; }
     std::ofstream(root / MARK) << "Save data of Smash 4 Legacy. The game may change or delete the files it wrote in this folder.\n";
     if (!fs::exists(root / MARK, e)) { problem = "cannot write in the folder for saves"; return false; }
   }
   std::vector<std::string> list;
-  for (fs::recursive_directory_iterator i(root, e), end; !e && i != end; i.increment(e))
-    if (!i->is_symlink() && (i->is_directory() || i->is_regular_file())) list.push_back(text_of(i->path().lexically_relative(root)));
+  for (fs::recursive_directory_iterator i(root, e), end; !e && i != end; i.increment(e)) {
+    const auto status = i->symlink_status(e);
+    if (e) break;
+    if (!fs::is_directory(status) && !fs::is_regular_file(status)) {
+      if (read_only) { problem = "unsupported save snapshot entry"; return false; }
+      continue;
+    }
+    const auto path = text_of(i->path().lexically_relative(root));
+    if (read_only && path.ends_with(HALF)) { problem = "incomplete save snapshot"; return false; }
+    list.push_back(path);
+  }
   if (e) { problem = "cannot read the folder for saves"; return false; }
   std::sort(list.begin(), list.end());                        // the order decides the node numbers
   for (const std::string& s : list) {
@@ -200,7 +221,8 @@ bool load(ppc::Context& c, const char* folder, std::string& problem) {
     on_pc[s] = dir;
   }
   finish(c, ROOT, false);                                  // the loaded files are the initial committed view
-  folder_on_pc = root;
+  if (read_only) detach();
+  else folder_on_pc = root;
   return true;
 }
 
