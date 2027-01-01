@@ -1,5 +1,31 @@
 # Locating slow seven-frame replays
 
+## Windows scheduling measurement on 1 January 2027
+
+The archived Windows WATCH host with a private scheduler observer
+replayed six starting points, two seats and five trials per seat.
+All 60 changed forecasts matched through 420 corrected steps and
+the 60 following steps. All 60 missed the strict 12 ms deadline.
+Restore plus seven steps took 42.302 ms at best, 52.557 ms at the
+median, 64.371 ms at p95 and 68.201 ms at worst. This diagnostic
+does not replace the 10,000-trial candidate check.
+
+Out of 89,070 switches, 77,790 slices were observed. The reader
+located all 74,200 poll returns in those slices. Slots 8, 18 and
+25 accounted for 14,750, 21,150 and 38,300 respectively. In two
+matched comparisons of frames 3143 and 3144, slot 25 ran 65 extra
+polls and took about 1.57 ms longer. Frames 3152 and 3149 differed
+by 38 polls and 1.16 ms in that slot.
+
+Two compilation units accounted for 29,420 of the slot's poll
+returns. The time belongs to the whole slice preceding each poll.
+Attribution to its return address cannot isolate a particular guest
+instruction. Keep the poll sequence and step boundaries intact when
+testing a change and compare the same frames in both execution orders.
+
+Diagnostic receipt SHA-256
+`fd150f7eb21291bc5916c3eb02c8116bd63a3be99d1bf0c3df525a87a710e4a5`.
+
 ## Comparing free-list insertion
 
 Use separate build folders with `-DS4_LOCAL_HEAP_TAIL=OFF` (default)

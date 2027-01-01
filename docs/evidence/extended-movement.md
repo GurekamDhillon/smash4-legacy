@@ -1,5 +1,47 @@
 # Movement from a standing start on the full title
 
+## Ground settings in the two-seat Luigi match
+
+On 1 January 2027 a Windows x64 mixed diagnostic compared the same
+level-stage Legacy recording with two settings. Both enabled the
+prepared dash and startup. The second added run, walk and traction.
+The full-title probe used the movement implementation on the
+`fb86304` base. Both runs matched the table readback. Each ran
+19 branches for 1,302 ticks, repeated them in reverse order and
+matched 133 corrected steps. Eighteen branches changed an actor
+under prediction. The idle control matched across settings.
+
+| Measurement | Dash and startup | With all ground options |
+| --- | ---: | ---: |
+| Both seats, speed at tick 23 before release | 1.499847 | 1.340080 |
+| Both seats, travel after release at tick 24 | 36.035865 | 34.465103 |
+| Both seats, first stable stop tick | 79 | 77 |
+| P1, peak on a ramp to full walk | 1.026949 | 1.042870 |
+| P2, peak on a ramp to full walk | 1.023163 | 1.038671 |
+| Both seats, stable stop after releasing walk | 74 | 73 |
+
+Tick zero is the first movement input. A stop requires zero speed
+and a stable position through the end of the trial. Neither run
+entered the dedicated run-brake motion. The ramp did not reach the
+table cap or follow the unscaled walk acceleration formula. Some
+position changes at action boundaries differed from simply adding
+that tick's velocity. Check the entry and exit states independently
+before attributing distance to a single parameter.
+
+On each seat, reversing at tick 4 produced a turn and a reverse dash
+at tick 5. Reversals at 8 and 14 produced a turn without reversing
+velocity during the test. A second isolated flick at 14 did not
+reenter dash. These trials describe the native response under the
+selected movement settings. They leave the requested Legacy reversal
+window, foxtrot and pivot behavior open.
+
+The SHA-256 receipt digests are
+`b3983f22d35e7a2661008b348078274b67a551078c5bfdd6cf9c7d4e3a5695f0`
+and `7545e8fd7699fe297c9121e00ff3de3ad9cd0b0bdc1e5ed3d94802b2a387946a`.
+See also the [air settings comparison](legacy-parameters.md).
+
+## Earlier Vanilla control
+
 A local Windows diagnostic restored frame 3253 of the established two-player
 Vanilla route. It uses the historical 2611fb9 observer host with the paired
 memory and seat routing changes from 6944ccd. This was a headless
