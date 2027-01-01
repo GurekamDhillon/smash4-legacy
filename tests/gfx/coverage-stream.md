@@ -220,3 +220,33 @@ screen rows and final frame hashes matched. Combat p95 regressed.
 The opening sample ends before scripted rematch movement. Results
 still need about 3.02 ms less per frame on average. No stable 60 FPS
 or external visual parity claim.
+
+### Continuous two-match check on 671bb6e
+
+Same optional settings as the #196 pair. Draw 2490-25420 with warm-up
+60, --frames 25421 --from 25420. The two sets of picture samples above
+plus 10580, 13144 and 13763 gave 48 private BMPs. All 5688862 draws
+were issued. Both matches ran in a single process with zero scene clears.
+
+| Phase | FPS | p95 ms | Late |
+|---|---:|---:|---:|
+| Combat 2673-10580 | 72.07 | 16.688 | 405/7908 |
+| Results 11201-12378 | 49.06 | 22.591 | 1173/1178 |
+| Opening 13163-14600 | 59.70 | 20.194 | 657/1438 |
+| Active rematch 14640-20500 | 58.24 | 20.117 | 3375/5861 |
+| Second victory and scores 20900-22500 | 64.85 | 21.699 | 708/1601 |
+| Extended 13163-25420 | 56.63 | 23.050 | 7527/12258 |
+
+The first five windows passed verify_window individually. The entire
+record contains 40 frames without swaps outside those phases, including
+13144. Standard --verify fails first at 2628 and --extended --verify
+at 23240. Both 23240 and 23241 repeated the previous samples again.
+Keep these failures visible. No presentation or steady 60 FPS claim.
+
+All 18 samples overlapping the previous continuous control matched.
+Against the separate long run starting drawing at 13163 with stream
+fences enabled, final hashes matched and 28 of 38 BMPs matched. Both
+screens differed at 13349, 13351, 13430, 18400 and 20700. The first
+three matched the continuous control. Compare identical draw histories
+and synchronization flags before attributing those differences.
+No matched Cemu capture was available.
