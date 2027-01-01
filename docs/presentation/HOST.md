@@ -34,24 +34,55 @@ if (menus.place() == Place::Fighters) draw(fighter_status(preview(menus)));     
 
 ## Installed outfits
 
-```cpp
-menus.open({fighters, stages, options, replays}, setup);    // reads the lists
-const OutfitBinding binding(fighters.installed());          // right after it, from the same reading
+Use [BoundMenus](../../host/bound_menus.h) for local Legacy sessions. Pass the stage catalog and replay store
+by shared ownership, plus an optional settings store. Otherwise the Legacy profile folder holds the options.
+Pass the reviewed fighter and stage maps, their dependencies, the mounted index and separate authorized IDs.
+Omitting the authorized set leaves only explicitly listed base content. Reopen on a new mount or rights change.
+A failed open closes the previous session and discards any pending launch.
 
-const auto looks = binding.bind(menus);                     // when a match starts, next to match_settings()
-if (looks.pair) load(fighters.resolve(looks.pair->seat(port).model));
+```cpp
+host::menu::BoundMenus owner(list, profile, stages, replays);
+if (!owner.open(setup, ids, dependencies, content::addons(), authorized)) return;
+// For each committed menu sample, or use the event from owner.ended() for a rematch.
+const auto event = owner.frame(raw);
+if (event == Go::Game) {
+    const auto result = owner.load_versus(base);
+    if (!result.ready) return show_refusal(result.port);
+    const auto& match = *result.ready;
+    start(match.launch.descriptor, match.files.at(match.launch.outfits.seat(port).model));
+}
 ```
+
+For `Go::Practice` use `owner.load_practice(mode)`. Skip absent seats. Pass the committed
+`launch.settings` and raw controls to `PracticeSession`. Call the matching loader once before starting the game.
+It uses the physical sample that committed the selection. A refusal returns to fighter select. Use
+`owner.cancel_launch()` to abandon a pending start. Draw from `owner.menus()` while its owner lives.
+Only the versus descriptor may go on the wire. Keep these bytes and file IDs out of reports, replays and sessions.
+
+Hosts managing their own lifetimes can still use [the generic loaders](../../host/menu_load.h). Build
+`ids.outfits = OutfitBinding(fighters.installed())` from the same catalog reading as the menus. A generic
+caller handles invalid requests itself and calls `menus.cancel_launch(raw)` for a refused pending start.
 
 | Beside `review/` | Each row, between tabs | Without it |
 |---|---|---|
 | `outfits.txt` | `Fx`, `Fox`, `c03` | No outfits |
-| `parts.txt`, from `recolor.py --all` | `Fx`, `c03`, `model`, `Fx/c03`. Also `select`, `stock` and `results`. The last column is the slot the file was made for | An older folder. A file's place is all there is to go by, so a file copied to the wrong slot is not noticed |
+| `parts.txt`, from `recolor.py --all` | `Fx`, `c03`, `model`, `Fx/c03`, its SHA-256. Also `select`, `stock` and `results`. The fourth column is the slot the file was made for | An older folder. A file's place is all there is to go by, so a file copied to the wrong slot is not noticed |
 | `teams.txt`, written by hand | `Fx`, `c03`, `red`. Also `blue` and `green` | No team colors |
 
 The first lines are `s4-outfits-1`, `s4-parts-1` and `s4-teams-1`.
 
-- **File IDs are not paths.** `Fx/c03/stock` says nothing about the PC. `resolve(id)` gives the path to whoever loads it, and
-  nothing for an unknown ID or a file that is gone or has become a link. Do not put its answer into a snapshot, log or session.
+- **A match takes `load()`.** It reads each file of both seats once and compares it with its record, so a file that is gone,
+  edited or swapped for another one stops the launch and names the seat. A file check failure publishes no bytes or
+  launch. The host loader calls `menus.cancel_launch(raw)` to return to fighter select, preserving both picks and
+  the previous result and replay. Change the failed seat's outfit and confirm again. Reserve `ended()` for games
+  that actually started, since it can advance the rotation. Stale requests leave a running game alone.
+- **Once the right file is back, `load()` takes it again**, in the same menus and without reading the lists. After a change to
+  `teams.txt` or `parts.txt`, call `fighters()` and make a new `OutfitBinding`. That leaves the picks alone.
+- **In an older folder** `load()` and `resolve()` can only tell that a file was touched since the list was read, by its size and
+  time. What was swapped before that is not noticed.
+- **File IDs are not paths.** `Fx/c03/stock` says nothing about the PC. `resolve(id)` gives the path for the pictures of the
+  menus, without looking inside, and nothing for an unknown ID or a file that is gone, a link or touched. Do not put its answer
+  into a snapshot, log or session.
 - **A slot is offered only if `OutfitBinding` takes it.** One with a missing file, a part without a record or with two, files made
   for another slot, or two rows in `outfits.txt` is passed over, and the others stay.
 - **Team colors** are only for teams without glow. A slot without a row, or with more than one, is not offered for any color.
