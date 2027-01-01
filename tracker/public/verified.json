@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T09:30:36.214Z",
+  "updated": "2027-01-01T10:32:24.456Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1285,18 +1285,18 @@
     },
     "short-hop": {
       "state": "active",
-      "at": "2026-12-31T11:00:49.260Z",
-      "note": "Checked ten holds per seat across seven preliminary runs and 10 expanded runs. Short and full jump thresholds matched in both sets, including repeats. Still compare the full arcs, peak heights, both facing directions and landing ticks.",
-      "proof": "docs/evidence/roster-movement.md",
-      "revision": "779994202a52bc6b8affcc5ae24c0d289755c4b7",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "In the two-seat Luigi comparison both changed short hops left the ground on tick 4, peaked at 24 and landed at 45. Launch was one float step below the prepared target. Compare separate settings and other fighters.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
       "milestone": "partial"
     },
     "full-hop": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "The full-title held jump for Luigi peaked at 43.997549 on tick 38 and entered light landing at 49. Meta Knight changed motion at 20. The complete reference comparison is still open.",
-      "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "Both Luigis launched at the reference speed, peaked at tick 38 and landed at 77 with the combined air settings. The control landed at 81. Verify separate options, more fighters and hardware.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
       "milestone": "partial"
     },
     "landing-neutral": {
@@ -2160,18 +2160,18 @@
     },
     "normal-fall": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "With no down input the observed vertical speed decreases were 0.075 and 0.110 per tick before contact or a plateau. Luigi held -1.25 for seven ticks. Meta Knight reached the floor before a plateau. Independent ground contact and reference checks remain open.",
-      "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "The Luigi mirror reached terminal descent in the fall action. Both seats held that speed for 15 ticks, compared with 26 on the control. Check short descents, other fighters and separate effects.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
       "milestone": "partial"
     },
     "fast-fall": {
       "state": "active",
-      "at": "2026-12-31T01:56:05.871Z",
-      "note": "Meta Knight matched the plain hop with a down tap one tick before peak height. One tick after peak, the tap moved the landing from 35 to 26. Both Luigi taps changed action and were excluded. Live Legacy timing remains open.",
-      "proof": "docs/evidence/neutral-contact.md",
-      "revision": "4f9406b92b454deb38308da297f08ab8540834ec",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "Both Luigi seats reached fast fall one step after the down tap. First contact changed from tick 38 to 34 with the air options. Compare taps on both sides of the apex and other fighters.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
       "milestone": "partial"
     },
     "credits": {
@@ -2262,10 +2262,10 @@
     },
     "walk-traction": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "At 0.35 tilt both players entered slow walk and returned to idle on release at tick 16. Luigi coasted 3.107414 units and stopped at 32. Meta Knight coasted 0.687065 and stopped at 21. More surfaces and reference comparison remain open.",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "Both Luigis stopped on tick 73 after the full walk ramp with the ground options, compared with 74 in the control. Neither reached the table cap. Resolve acceleration and partial tilt before acceptance.",
       "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "revision": "2090a49d29111b71ac232a4c773a5765dfd9033b",
       "milestone": "partial"
     },
     "special-moves": {
@@ -2278,10 +2278,10 @@
     },
     "air-drift": {
       "state": "active",
-      "at": "2026-12-31T06:51:51.284Z",
-      "note": "Both fighters held their full-stick speed caps. After release, four Vanilla windows matched the predicted velocities and positions exactly on 124 fighter ticks. Reversed input, other fighters and Legacy remain open.",
-      "proof": "docs/evidence/released-drift.md",
-      "revision": "c08992200833f2a29f04c241ad10c6644f36a1bd",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "Full inward stick for six steps reached 0.45 in the control and 0.24 with air settings on both seats. Half tilt produced different velocities on GamePad and Pro. Verify matched effective tilt, reversal and more fighters.",
+      "proof": "docs/evidence/legacy-parameters.md",
+      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
       "milestone": "partial"
     },
     "rage-off": {
@@ -2348,10 +2348,10 @@
     },
     "run-stop": {
       "state": "active",
-      "at": "2026-12-31T00:27:29.247Z",
-      "note": "At 0.75 and 1.00 Luigi switched from dash to run on tick 10. He exited run before release in both branches. A level-ground braking comparison is still required.",
+      "at": "2027-01-01T10:32:24.456Z",
+      "note": "Both seats reached a stable stop at tick 77 with all ground options, compared with 79 in the control. Neither entered the dedicated braking action. Review transition positions and isolate each setting.",
       "proof": "docs/evidence/extended-movement.md",
-      "revision": "97f60bf306ce38fed638cabadc356187249c92a8",
+      "revision": "2090a49d29111b71ac232a4c773a5765dfd9033b",
       "milestone": "partial"
     },
     "double-jump": {
@@ -7932,6 +7932,38 @@
       "source": "a72eb4316fb3a5cc69dbe0a832ffa3c7d1f1145f",
       "name": "Hero · Checked both seats at 144 landing input boundaries",
       "note": "On the calibrated Windows build, 80 stock and 64 automatic recovery boundaries passed across four directional aerials. All 1,162 corrected steps matched. A separate X/Y test matched 112 steps. Physical devices, other fighters and independent PCs remain open."
+    },
+    {
+      "at": "2027-01-01T10:32:24.453Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
+      "name": "Hero · Checked simultaneous zero windows on both seats",
+      "note": "Stock, automatic and zero-window captures matched 525 corrected steps. Early neutral jumps were suppressed on both seats. Directional inputs passed through on this standard path."
+    },
+    {
+      "at": "2027-01-01T10:32:24.454Z",
+      "id": "movement-traces",
+      "author": "Hero",
+      "source": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
+      "name": "Hero · Applied air movement in a Luigi mirror match",
+      "note": "The two runs matched 910 corrected steps. An independent reader reproduced 1,484 vertical positions. Reference landing ticks agreed for short hop, full hop and fast fall. Half-stick response differed by controller."
+    },
+    {
+      "at": "2027-01-01T10:32:24.455Z",
+      "id": "rollback-budget",
+      "author": "Hero",
+      "source": "2090a49d29111b71ac232a4c773a5765dfd9033b",
+      "name": "Hero · Measured the cost of seven steps across 60 corrections",
+      "note": "All 420 corrected steps and 60 following steps matched. Every trial missed 12 ms. Median 52.557 ms, worst 68.201 ms. This instrumented diagnostic does not replace the 10,000-trial test."
+    },
+    {
+      "at": "2027-01-01T10:32:24.456Z",
+      "id": "run-stop",
+      "author": "Hero",
+      "source": "2090a49d29111b71ac232a4c773a5765dfd9033b",
+      "name": "Hero · Checked movement through release and reversal",
+      "note": "Two full-title runs covered 19 branches each and matched 266 corrected steps. Early reversal worked. Later turns did not reverse speed and the second flick did not restart dash. Braking and foxtrot remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
