@@ -7,4 +7,6 @@
 namespace gfx {
 // nullptr when there is no usable card; why says what is missing. Name of the card: Card::fault() before the first draw.
 Card* open_vulkan(std::string& why, bool check_shaders = false, bool for_window = false);
+// Headless comparison only. Override the environment for this device alone.
+Card* open_coverage_probe(std::string& why, bool fixed);
 }  // namespace gfx

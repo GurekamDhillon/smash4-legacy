@@ -1,0 +1,126 @@
+# Vulkan coverage and stream readback after PR 181
+
+Integration base `86dea0c88d70c2011ebcf21cbfd8a047b484ff1a`.
+The two coverage choices now run on separate Vulkan devices in a
+single headless process. Use `--draw coverage` with a private image,
+game, input script and `--pictures`. Native coverage is first, fixed
+coverage second, regardless of S4_FIXED_COVERAGE. This probe uses the
+same headless bridge as CPU comparison. Keep scene clears off and use
+native resolution for attachment checks.
+
+The log identifies the first color attachment beyond the existing
+SideBySide tolerance in each requested frame (channel error above
+8/255 on more than 0.1% of pixels). It separately counts exact RGBA
+differences on both screens. Missing or incompatible images count as
+unwritten. It does not compare depth, external references or physical
+presentation. Readbacks can change surface lifetimes and timings.
+Exclude this mode from performance reports.
+
+## Continuous route
+
+Windows x64, UHD 630, US base v16 with update v304, two scripted pads,
+Clang 23.1.7 x86-64-v3, previous local PGO profile, PSQ zero fast path.
+Clang discarded stale profile records for changed functions. Hero's
+adjacent PSQ codegen options were not enabled. Warm pipelines, no
+scene clears, S4_HEAP_INDEX=1, S4_WIDE_BLEND=1, S4_THIRD_SCENE=1.
+Default below refers only to coverage, not a stock or full-resolution
+build. Same local extended input as indexed-match.md.
+
+```text
+--draw card --frames 14601 --from 14600 --draw-from-to 2490-14600 --warm-up 60
+--pictures 2940,10580,11480,13144,13349,13351,13430,13763,14600
+python -B tools/match_pacing.py RUN --costs
+```
+
+| Coverage / readback | Combat FPS / p95 ms | Results FPS / p95 ms | Rematch FPS / p95 ms | Late frames by interval |
+|---|---:|---:|---:|---|
+| Fixed / original | 55.42 / 27.228 | 39.66 / 37.203 | 45.13 / 31.147 | 4042 / 1156 / 1285 |
+| Default / original | 53.57 / 28.263 | 41.65 / 34.496 | 49.99 / 24.350 | 4168 / 1155 / 1251 |
+| Default / selective | 52.35 / 28.444 | 30.48 / 47.040 | 45.05 / 31.692 | 4965 / 1178 / 1399 |
+
+Denominators are 7908, 1178 and 1438 frames. One run each with varying
+host load. Offline fixture checks overlapped part of the default control.
+Do not attribute changes in total throughput to any one code change.
+All three ran 2,570,960/2,570,960 draws and matched final state and 18
+sampled BMPs. Fixed vs default had 16 different lit-fraction rows,
+first at 9097. Default vs selective had 20. Screen change flags matched.
+
+The optional `S4_STREAM_FENCES=1` path tracks a conservative stream
+output range for each batch. It submits an open producer when necessary
+and waits on overlapping submitted producers before reading coherent
+memory. The normal batch cycle still owns reset, retirement and timing.
+A wrap can add an unnecessary wait. The trial used the same algorithm
+before adding the opt-in switch. With default coverage the rematch
+had 49 frames with over 1 ms of waiting vs 7 with selective waits.
+At 13170 wait time dropped from 29.894 to 0.001 ms. End-to-end rates
+did not improve, so the original synchronization stays on by default.
+
+## Native coverage probe
+
+```text
+--draw coverage --frames 13431 --from 13349 --draw-from-to 13349-13430
+--warm-up 60 --pictures 13349,13351,13430
+```
+
+The probe used the selective readback build above, S4_TRACE_SCANOUT=1,
+S4_WIDE_BLEND=0, S4_THIRD_SCENE=0, S4_HEAP_INDEX=1 and S4_SCENE_CLEARS=0.
+35,437/35,437 draws, zero approximations or omitted draws reported,
+721 draw comparisons, no color difference beyond tolerance. Exact RGBA
+counts on the two output images at each sample follow.
+
+| Frame | TV differing pixels | GamePad differing pixels |
+|---|---:|---:|
+| 13349 | 0/2073600 | 0/409920 |
+| 13351 | 0/2073600 | 0/409920 |
+| 13430 | 0/2073600 | 0/409920 |
+
+No divergent color attachment was observed under these conditions.
+This does not resolve the earlier CPU-to-Vulkan discrepancy, test
+Cemu parity or prove equality at every frame. The local TV and GamePad
+samples show the countdown, both fighters, stage and HUD. Keep #78
+separate. Physical refresh and latency remain unmeasured.
+
+## Other checks
+
+- 2511 CPU and 7661 Vulkan checks passed with fixed coverage and stream
+  fences, including a two-export strip with active, submitted and recycled
+  command batches. The runner now relinks Vulkan for CPU output checks
+  because Pictures also references the comparison device factory.
+- 12 adjacent PSQ tests passed including the native differentials.
+- The private stage audit counted 110 stages, 185 forms, 458 ledges and
+  3776 slopes. All 110 static restore checks matched. The outfit index
+  reported 448 complete entries across 55 fighters. These are catalog
+  and synthetic trajectory checks, not live collision or outfit approval.
+- The local archive contains 123 content entries under the v96 add-on.
+  The runtime AOC list still reports zero titles. Inventory does not
+  establish ownership, availability or successful gameplay with add-ons.
+
+## Extended rematch with the opt-in switch
+
+The final binary used default coverage, S4_STREAM_FENCES=1 and the
+same scaled settings as the continuous route. Simulation began at
+zero and rendering resumed at 13103 with 60 warm-up frames. This is
+a separate run from the full first match. The native comparison above
+does not apply to the scaled timing run.
+
+```text
+--draw card --frames 25421 --from 25420 --draw-from-to 13163-25420 --warm-up 60
+--pictures 13349,13351,13430,14600,14780,15800,17000,18400,19800,20500,20700,20900,21100,21500,21800,22500,23000,24000,25420
+```
+
+| Interval | FPS | p95 ms | Late frames |
+|---|---:|---:|---:|
+| 13163-14600 standard rematch sample | 55.24 | 20.956 | 1144/1438 |
+| 14640-20500 active script to countdown | 53.87 | 21.075 | 5311/5861 |
+| 20900-22500 victory through scores | 58.07 | 24.660 | 716/1601 |
+| 13163-25420 including selection | 53.35 | 23.630 | 10143/12258 |
+
+3,532,059 draws, zero reported omissions, approximations or scene clears.
+38 private BMPs. TV showed final countdown at 20500, victory at 21100,
+scores at 22500 and fighter selection by 24000, still present at 25420.
+The standard sample ends before the scripted stick movement at 14640.
+The default synchronization build also passed 7658 Vulkan fixture checks
+without fixed coverage. Physical presentation has not been tested.
+
+Stable 60 FPS, high refresh, media, external visual comparison,
+physical controller checks and Hero's approvals remain open.

@@ -97,6 +97,7 @@ private:
       std::snprintf(text, sizeof text, "target %u at %08X, format %02X, tiles %u: %s. Programs %08X and %08X, shape %u, %u corners, blend %08X, depth %08X, masks %08X, alpha test %03X", i, b.color[i].address, b.color[i].info >> 2 & 63,
                     b.color[i].info >> 8 & 15, what.c_str(), b.stages[0].descriptor, b.stages[1].descriptor, p.draw.shape, p.draw.count, b.blend[i], b.depth_control, b.channel_masks, b.alpha_test);
       std::string all = text;
+      if (b.alpha_to_mask) all += ", alpha to mask enabled";
       for (uint32_t k = 0; k < p.draw.shaders[1].sampler_count && k < gfx::DrawPacket::sampler_slots; ++k) {
         const auto* entry = ppc::span(p.draw.shaders[1].samplers + k * 12 + 8, 4, false);
         uint32_t slot = 0;

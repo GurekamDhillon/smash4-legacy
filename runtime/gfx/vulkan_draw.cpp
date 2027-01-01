@@ -80,7 +80,13 @@ uint64_t mix(uint64_t h, const void* data, size_t n) {
 class VulkanDraw final : public Card {
 public:
   bool check_shaders = false, for_window = false;
-  const bool fixed_coverage_ = latte::fixed_coverage();
+  explicit VulkanDraw(bool fixed) : fixed_coverage_(fixed) {}
+  const bool fixed_coverage_;
+  // Experimental until repeated trials establish an end-to-end gain.
+  const bool stream_fences_ = [] {
+    const char* mode = std::getenv("S4_STREAM_FENCES");
+    return mode && !std::strcmp(mode, "1");
+  }();
   const bool wide_blend_ = [] {
     const char* value = std::getenv("S4_WIDE_BLEND");
     return value && std::strcmp(value, "1") == 0;
@@ -541,6 +547,7 @@ public:
     vkCmdPushConstants(command_, layout_, stages, 0, 4, &base);
     vkCmdDispatch(command_, (total + latte::STREAM_GROUP - 1) / latte::STREAM_GROUP, 1, 1);
     streaming_ = true;
+    if (stream_fences_) batches_[now_].note_stream(start, next);
     heap_ = next - segment_ * batches_.size();
     for (unsigned i = 0; i < 4; ++i) if ((s->from.streams >> i & 1) && !memory.hold(to[i].address, total * to[i].stride, at[i])) return fail("stream buffer memory");
     written = s->from.streams;
@@ -548,7 +555,19 @@ public:
     return true;
   }
   bool fetch(uint32_t offset, uint32_t bytes, uint8_t* to) override {
-    if (!flush(true)) return false;
+    // The last segment of the coherent ring holds stream output. Submit
+    // only if the open batch may write these bytes. Earlier producers
+    // already have a host barrier at submission. Leave fence reset,
+    // timestamp collection and screen delivery in normal batch order.
+    if (!stream_fences_) {
+      if (!flush(true)) return false;
+    } else {
+      if (batches_[now_].writes_stream(offset, bytes) && !flush()) return false;
+      for (auto& b : batches_) if (b.busy && b.writes_stream(offset, bytes)) {
+        if (!wait_for_batch(b)) return false;
+        b.stream_end = 0;
+      }
+    }
     std::memcpy(to, ring_.data + offset, bytes);
     return true;
   }
@@ -1086,6 +1105,16 @@ private:
     VkSemaphore arrived = VK_NULL_HANDLE;        // the window has a free picture
     uint64_t begin = 0;                          // its part of the large buffer
     bool busy = false;
+    // Bounds of the stream outputs written by this batch. On wrap this
+    // may include a gap, which only causes an extra wait.
+    uint32_t stream_begin = UINT32_MAX, stream_end = 0;
+    void note_stream(uint32_t from, uint32_t end) {
+      stream_begin = std::min(stream_begin, from);
+      stream_end = std::max(stream_end, end);
+    }
+    bool writes_stream(uint32_t at, uint32_t bytes) const {
+      return at < stream_end && uint64_t(at) + bytes > stream_begin;
+    }
     uint64_t frame = 0;                          // the one it was begun in
     uint32_t moves = 0;                          // so many times pictures were rearranged
     retile::Kind kinds[64]{};
@@ -1295,6 +1324,8 @@ private:
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(command_, &info)) return false;
     batches_[now_].moves = 0;
+    batches_[now_].stream_begin = UINT32_MAX;
+    batches_[now_].stream_end = 0;
     batches_[now_].pass_keys.clear();
     if (fills_) std::memset(ring_.data + batches_[now_].begin, int(fill_ & 255), segment_);
     if (clock_) { vkCmdResetQueryPool(command_, clock_, now_ * times_each, times_each); vkCmdWriteTimestamp(command_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, clock_, now_ * times_each); }
@@ -1320,11 +1351,15 @@ private:
   void destroy(Buffer& b) { vkDestroyBuffer(device_, b.buffer, nullptr); vkFreeMemory(device_, b.memory, nullptr); b = {}; }
   void retire(Buffer& b) { if (b.buffer) batches_[now_].emptied.push_back(b); b = {}; }
   void retire(Image& i) { texture_bytes_ -= i.bytes; i.bytes = 0; batches_[now_].retired.push_back(std::move(i)); i = {}; }   // the card may still be using it
-  bool finished(Batch& b) {
-    if (!b.busy) return true;
+  bool wait_for_batch(Batch& b) {
     const auto start = std::chrono::steady_clock::now();
     { const Phases::In timing(&phases, Phases::Waiting); if (vkWaitForFences(device_, 1, &b.fence, VK_TRUE, UINT64_MAX)) return fail("the graphics card stopped answering"); }
     count_.waited += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); ++count_.waits;
+    return true;
+  }
+  bool finished(Batch& b) {
+    if (!b.busy) return true;
+    if (!wait_for_batch(b)) return false;
     vkResetFences(device_, 1, &b.fence);
     vkResetCommandPool(device_, b.commands, 0);
     vkResetDescriptorPool(device_, b.descriptors, 0);
@@ -2901,8 +2936,8 @@ private:
   }
 };
 
-Card* open_vulkan(std::string& why, bool check_shaders, bool for_window) {
-  auto* v = new VulkanDraw;
+static Card* make_vulkan(std::string& why, bool check_shaders, bool for_window, bool fixed) {
+  auto* v = new VulkanDraw(fixed);
   v->check_shaders = check_shaders; v->for_window = for_window;
   if (v->open(why)) {
     if (for_window && !check_shaders) v->window_cache.load(*v);
@@ -2910,5 +2945,11 @@ Card* open_vulkan(std::string& why, bool check_shaders, bool for_window) {
   }
   delete v;
   return nullptr;
+}
+Card* open_vulkan(std::string& why, bool check_shaders, bool for_window) {
+  return make_vulkan(why, check_shaders, for_window, latte::fixed_coverage());
+}
+Card* open_coverage_probe(std::string& why, bool fixed) {
+  return make_vulkan(why, false, false, fixed);
 }
 }  // namespace gfx

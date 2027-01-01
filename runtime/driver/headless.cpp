@@ -1,7 +1,7 @@
 // Plays the game with no picture, no sound and an input script, and writes down a hash of every frame.
 //
 //     headless --image image.bin --script input.txt --frames N --log out.txt [--game game.wua] [--saves folder | --new-test-saves folder]
-//              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu|both [--pictures 1500,2940]]
+//              [--time ticks] [--from frame] [--check-restore every] [--draw card|cpu|both|coverage [--pictures 1500,2940]]
 //              [--sample-only] [--draw-from-to 2673-3190,13250-13850 [--warm-up 60]]
 //              [--probe-update-only --probe-base-files DIR --probe-pictures]
 //
@@ -19,6 +19,7 @@
 // --new-test-saves: exclusively create a fresh test profile and store on successful completion.
 // --from: log only from that frame on, for example the start of a match. The frames before it still run.
 // --check-restore E: after every E frames go back 7 and play them again; they must end the same.
+// --draw coverage compares native and fixed Vulkan color targets at requested frames. Ignore its timings.
 // --draw: draw it too, on the graphics card or slowly on the CPU, and save the frames named by --pictures in pictures/.
 // Drawing never changes the game: the log is the same with and without it.
 // --sample-only: draw only the frames named by --pictures and the two before each.

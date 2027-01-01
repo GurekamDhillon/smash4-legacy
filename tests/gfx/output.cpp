@@ -1486,6 +1486,24 @@ void streams() {
     call("GX2SetFetchShader", {FETCH + 0x40});                       // the same attributes without a byte swap
     call("GX2SetAttribBuffer", {0, 32 * vertices, 32, OUT});
   };
+  // Reading one strip across two distinct held ranges forces both
+  // streams back to the CPU. Exercise active, submitted and retired
+  // producers, including reuse of a command batch after its fence.
+  for (unsigned advance : {0u, 1u, 4u}) {
+    Stage s;
+    start(256);
+    corners(-1, 0, RED);
+    call("GX2DrawEx", {1, 4, 0, 1});
+    call("GX2SaveStreamOutContext", {0, STREAM_INFO});
+    if (card) for (unsigned i = 0; i < advance; ++i) card->next_frame();
+    corners(0, 1, GREEN);
+    call("GX2SetStreamOutContext", {0, STREAM_INFO, 0});
+    call("GX2DrawEx", {1, 4, 0, 1});
+    show(8);
+    call("GX2DrawEx", {6, 8, 0, 1});
+    s.expect(R, G, "a single strip spanning two stream outputs");
+    check(!card || s.bridge.scan().vertices_back() == 2, "both parts of the strip came back");
+  }
   { Stage s; start(256);
     const auto memory = state::hash_memory();
     corners(-1, 0, RED); const auto drawn = state::hash_memory();

@@ -49,7 +49,8 @@ def main():
             source.extend(current)
         # Relink the renderer under test too. A prebuilt fixture can predate
         # changes in vulkan_draw.cpp or any of its shader headers.
-        if args.card or args.shaders:
+        # CPU output tests also link Pictures and its coverage device factory.
+        if args.output or args.card or args.shaders:
             objects = [obj for obj in objects if obj.name != "vulkan_draw.cpp.obj"]
             source.append("runtime/gfx/vulkan_draw.cpp")
         subprocess.run(["clang++", "-std=c++20", "-O2", "-fms-runtime-lib=dll", "-DS4_CHECK_RETURNS",

@@ -27,12 +27,13 @@ public:
   // frames: numbers with commas between them.
   bool open(const std::string& where, const std::string& frames, std::string& why, bool clear_signed_scene = false) {
     if (clear_signed_scene && where != "card") { why = "--clear-signed-scene requires --draw card"; return false; }
-    if (where == "card" || where == "both") {
-      card_.reset(gfx::open_vulkan(why));
+    const bool coverage = where == "coverage";
+    if (where == "card" || where == "both" || coverage) {
+      card_.reset(coverage ? gfx::open_coverage_probe(why, false) : gfx::open_vulkan(why));
       if (!card_) { why = "NO GRAPHICS CARD: " + why; return false; }
       std::fprintf(stderr, "drawing on %s\n", card_->fault());
       cache_.load(*card_);
-    } else if (where != "cpu") { why = "--draw takes card, cpu or both"; return false; }
+    } else if (where != "cpu") { why = "--draw takes card, cpu, both or coverage"; return false; }
     for (size_t at = 0; at < frames.size();) {
       const size_t end = std::min(frames.find(',', at), frames.size());
       const std::string one = frames.substr(at, end - at);
@@ -52,10 +53,16 @@ public:
     bridge_->surfaces().prevent_light_feedback = cpu_preview ||
         (where == "card" && !clear_signed_scene && !(help && *help == '0'));
     if (cpu_preview) std::fputs("CPU scene clear diagnostic enabled. Exclude from rendering approval.\n", stderr);
-    if (where == "both") {
+    if (where == "both" || coverage) {
+      if (coverage) {
+        fixed_.reset(gfx::open_coverage_probe(why, true));
+        if (!fixed_) return false;
+        std::fputs("COVERAGE native vs fixed Vulkan, diagnostic only. Exclude timings.\n", stderr);
+      }
       other_ = std::make_unique<gfx::DrawBridge>();
+      if (fixed_) other_->use(fixed_.get());
       other_->keep_going();
-      sides_ = std::make_unique<SideBySide>(*bridge_, *other_, "the card", "the CPU");
+      sides_ = std::make_unique<SideBySide>(*bridge_, *other_, coverage ? "native Vulkan" : "the card", coverage ? "fixed Vulkan" : "the CPU");
     }
     if (!wanted_.empty()) std::filesystem::create_directories("pictures");
     for (const auto& w : windows.all) watch_.only(w.first, w.last);
@@ -95,6 +102,25 @@ public:
     const auto& row = watch_.rows().at(frame);
     for (const uint32_t screen : {1u, 4u}) {
       const auto* image = bridge_->presented(screen);
+      if (fixed_) {
+        const auto* ref = other_->presented(screen);
+        const char* label = screen == 1 ? "TV" : "GamePad";
+        if (!image || !ref || !image->width || !image->height || image->width != ref->width ||
+            image->height != ref->height || image->rgba.size() != size_t(image->width) * image->height ||
+            image->rgba.size() != ref->rgba.size()) {
+          std::fprintf(stderr, "COVERAGE %llu %s unavailable or different sizes\n", (unsigned long long)frame, label);
+          ++unwritten;
+        } else {
+          size_t different = 0, first = 0;
+          for (size_t i = 0; i < image->rgba.size(); ++i) if (image->rgba[i] != ref->rgba[i]) {
+            if (!different) first = i;
+            ++different;
+          }
+          std::fprintf(stderr, "COVERAGE %llu %s %zu/%zu RGBA pixels differ", (unsigned long long)frame, label, different, image->rgba.size());
+          if (different) std::fprintf(stderr, ", first (%zu,%zu)", first % image->width, first / image->width);
+          std::fputc('\n', stderr);
+        }
+      }
       if (image && std::getenv("S4_TRACE_SCANOUT")) {
         if (const auto* src = bridge_->surfaces().screen_source(screen))
           std::fprintf(stderr, "SCANOUT %llu %s source=%08x pitch=%u rows=%u mode=%u format=%x\n",
@@ -126,7 +152,9 @@ public:
       std::fprintf(stderr, "SCENE CLEARS %llu, diagnostic only\n", (unsigned long long)bridge_->surfaces().scene_clears);
     watch_.report(card_.get(), "screens.txt", "times.txt");
     if (card_) cache_.save(*card_);
-    if (sides_) std::fprintf(stderr, "COMPARED %llu draws on the card and the CPU, %llu differences\n", (unsigned long long)sides_->compared, (unsigned long long)sides_->found);
+    if (fixed_) std::fprintf(stderr, "COVERAGE compared %llu draws, %llu differences, fixed omissions %llu\n",
+                             (unsigned long long)sides_->compared, (unsigned long long)sides_->found, (unsigned long long)other_->draws_left_out());
+    else if (sides_) std::fprintf(stderr, "COMPARED %llu draws on the card and the CPU, %llu differences\n", (unsigned long long)sides_->compared, (unsigned long long)sides_->found);
   }
   uint64_t drawn() const { return bridge_->rendered() - bridge_->draws_left_out(); }
   uint64_t left_out() const { return bridge_->draws_left_out(); }
@@ -148,7 +176,7 @@ public:
   }
 
 private:
-  std::unique_ptr<gfx::Card> card_;              // goes after the bridge that uses it
+  std::unique_ptr<gfx::Card> card_, fixed_;              // goes after the bridge that uses it
   std::unique_ptr<gfx::DrawBridge> bridge_, other_;
   std::unique_ptr<SideBySide> sides_;            // goes before both
   std::set<uint64_t> wanted_;
