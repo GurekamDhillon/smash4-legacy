@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Synthetic layout and button tests. No title or player needed.
 #include "../../runtime/driver/landing_reader.h"
+#include "../../runtime/driver/landing_routes.h"
 #include <cassert>
 #include <cstdio>
 #include <map>
@@ -35,12 +36,18 @@ static Ram world() {
   }
   return m;
 }
-static auto resolve(const Ram& m, std::array<uint32_t,PLAYERS>* locations=nullptr) {
-  return observe([&](uint32_t at)->std::optional<uint32_t>{
+static auto reader(const Ram& m) {
+  return [&m](uint32_t at)->std::optional<uint32_t>{
     assert(at>=0x10000000 && at<=0x1ffffffc && !(at&3));
     if(auto it=m.find(at);it!=m.end())return it->second;
     return {};
-  },0x20000000,locations);
+  };
+}
+static auto resolve(const Ram& m, std::array<uint32_t,PLAYERS>* locations=nullptr) {
+  return observe(reader(m),0x20000000,locations);
+}
+static auto active(const Ram& m, std::array<uint32_t,PLAYERS>* locations=nullptr) {
+  return observe_active(reader(m),0x20000000,locations);
 }
 static void at(Actor& a, unsigned age) {
   float last=0,clock=0;
@@ -92,6 +99,157 @@ static void directional(Actors actors) {
     assert(!early(a,rows));
   }
 }
+static void measured_windows(Actors actors) {
+  const auto rows=select_timings({},true);
+  assert(rows.size()==16 && select_timings({},false).empty());
+  const Timing local[]={{11,110,0x3f800000u,17}};
+  assert(select_timings(local,false).data()==local && select_timings(local,true).data()==local);
+  const auto sample=[&]{ return std::optional{actors}; };
+  unsigned tested=0;
+  for (unsigned s=0;s<2;s++) {
+    auto& a=actors[s];
+    for (const auto& route:driver::neutral::routes) {
+      a.motion=route.landing;
+      const auto full=s ? route.second_lag : route.first_lag;
+      for (unsigned ticks:{full,full/2}) {
+        // Independent rational expression, rounded once at the end.
+        const auto numerator=(s && a.motion==109) ? 700. : 600.;
+        a.rate=std::bit_cast<uint32_t>(float(numerator/(27.*ticks)));
+        for (unsigned t=0;t<=ticks;t++) {
+          at(a,t);
+          const auto lead=t+1>=ticks ? 0 : ticks-t-1;
+          assert(early(a,rows)==lead);
+          assert(early(a)==(a.motion==109 ? lead : 0));
+          assert(early(a,select_timings(local,true))==(a.motion==109 ? lead : 0));
+          for (int delta:{-1,1}) {
+            Actor other=a;
+            other.rate+=delta;
+            at(other,t);
+            assert(!early(other,rows));
+          }
+          for (unsigned w=0;w<=10;w++) {
+            History h{};
+            Windows limits{10,10};
+            limits[s]=w;
+            Pads p{{{os::PadKind::GamePad,os::PAD_Y|os::PAD_A},{os::PadKind::Pro,os::PAD_X|os::PAD_B}}};
+            const JumpButtons keys{os::PAD_Y,os::PAD_X};
+            const auto want=p.player[s].buttons & ~(w<10 && lead>w ? keys[s] : 0u);
+            auto result=h.filter(p,limits,sample,keys,rows);
+            assert(result.player[s].buttons==want && result.player[1-s].buttons==p.player[1-s].buttons);
+            const auto saved=h;
+            at(a,ticks);
+            assert(h.filter(p,limits,sample,keys,rows).player[s].buttons==want);
+            h=saved;
+            assert(h.filter(p,limits,sample,keys,rows).player[s].buttons==want);
+            p.player[s].buttons=0;
+            h.filter(p,limits,sample,keys,rows);
+            p.player[s].buttons=keys[s];
+            assert(h.filter(p,limits,sample,keys,rows).player[s].buttons==keys[s]);
+            at(a,t);
+          }
+        }
+        ++tested;
+      }
+    }
+  }
+  assert(tested==20);
+}
+static void vacancies(const Ram& ram, const Actor& link) {
+  const auto both=resolve(ram);
+  const auto complete=active(ram);
+  assert(both && complete && (*complete)[0]==(*both)[0] && (*complete)[1]==(*both)[1]);
+  const auto invalid=[](const Ram& m){
+    std::array<uint32_t,PLAYERS> clocks{42,73};
+    assert(!active(m,&clocks) && !clocks[0] && !clocks[1]);
+  };
+  const Pads p{{{os::PadKind::GamePad,os::PAD_Y|os::PAD_A},{os::PadKind::Pro,os::PAD_X|os::PAD_B}}};
+  const JumpButtons keys{os::PAD_Y,os::PAD_X};
+  const Windows w{};
+  for(unsigned gone=0;gone<2;++gone) for(bool empty:{false,true}) {
+    const unsigned live=1-gone;
+    auto m=ram;
+    const auto address=root+36+4*gone, entry=m.at(address), old=m.at(entry+0xdc0);
+    const auto b=m.at(m.at(root+36+4*live)+0xdc0), a=b+560;
+    const auto r=m.at(a+32), q=m.at(a+0x44);
+    if(empty) m[entry+12]=m[entry+0xdb4]=m[entry+0xdc0]=0;
+    else m[address]=0;
+    std::array<uint32_t,PLAYERS> clocks{42,73};
+    const auto pair=active(m,&clocks);
+    assert(!resolve(m) && pair && !(*pair)[gone] && (*pair)[live]==(*both)[live]);
+    assert(!clocks[gone] && clocks[live]==q+0x3c);
+    assert(!takeoff_byte((*pair)[live],clocks[live]));
+    auto takeoff=m;
+    takeoff[b+4]=link.kind; takeoff[r+160]=link.status<<16;
+    takeoff[q+0x38]=link.motion; takeoff[q+0x3c]=link.clock;
+    takeoff[q+0x40]=link.previous; takeoff[q+0x48]=link.rate;
+    const auto aligned=active(takeoff,&clocks);
+    assert(aligned && takeoff_byte((*aligned)[live],clocks[live])==q+0x3f);
+    assert(!takeoff_byte((*aligned)[live],0) && !takeoff_byte((*aligned)[gone],clocks[live]));
+
+    // Never infer a vacancy from a missing word or a partially cleared entry.
+    auto bad=m; bad.erase(address); invalid(bad);
+    bad=m; bad[root+36+4*live]=0; invalid(bad);
+    bad=m; bad[address]=bad.at(root+36+4*live); invalid(bad);
+    if(empty) {
+      bad=m; bad[entry+0xdc0]=old; invalid(bad);
+      bad=m; bad.erase(entry+12); invalid(bad);
+      bad=m; bad[entry+0xdb4]=1; invalid(bad);
+    }
+    for(auto key:{a,a+0x727c,r+156,q+4,b+8}) {
+      bad=m; bad[key]^=4; invalid(bad);
+    }
+    bad=m; bad.erase(q+0x48); invalid(bad);
+
+    auto now=[&]{return active(m);};
+    auto gap=[&]{return active(bad);};
+    auto occupied=[&]{return active(ram);};
+    auto check=[&](const Pads& out,bool mask_live,bool mask_gone){
+      assert(out.player[live].buttons==(p.player[live].buttons & ~(mask_live?keys[live]:0u)));
+      assert(out.player[gone].buttons==(p.player[gone].buttons & ~(mask_gone?keys[gone]:0u)));
+    };
+    History h;
+    check(h.filter(p,w,gap,keys),false,false);
+    check(h.filter(p,w,now,keys),false,false);
+    h={};
+    check(h.filter(p,w,now,keys),true,false);
+    const auto single=h;
+    assert((single.seats[gone]==Seat{keys[gone],0,0,p.player[gone].kind}));
+    assert(single.seats[live].owner==(*both)[live].handle);
+    h={};
+    check(h.filter(p,w,occupied,keys),true,true);
+    check(h.filter(p,w,gap,keys),true,true);
+    const auto saved=h;
+    check(h.filter(p,w,now,keys),true,true);
+    const auto masked=h;
+    assert(masked.seats[gone].held==keys[gone] && masked.seats[gone].owner==0);
+    h=saved;
+    check(h.filter(p,w,now,keys),true,true);
+    assert(h==masked);
+    auto reentry=ram;
+    reentry[old]=reentry[old+560]=ram.at(old)+1;
+    auto next=[&]{return active(reentry);};
+    assert(next());
+    check(h.filter(p,w,next,keys),true,true);
+    const auto resumed=h;
+    h=masked;
+    check(h.filter(p,w,next,keys),true,true);
+    assert(h==resumed && h.seats[gone].owner==reentry.at(old));
+    auto up=p; up.player[gone].buttons&=~keys[gone];
+    h=masked;
+    h.filter(up,w,now,keys);
+    check(h.filter(p,w,now,keys),true,false);
+    assert(h==single);
+    check(h.filter(p,w,next,keys),true,false);
+    assert(h.seats[gone].owner==reentry.at(old) && !h.seats[gone].held);
+    h.filter(up,w,next,keys);
+    check(h.filter(p,w,next,keys),true,true);
+
+    m[q+0x38]=110; m[q+0x48]=directional_rate(live?16:22);
+    check(History{}.filter(p,w,now,keys),false,false);
+    check(History{}.filter(p,w,now,keys,select_timings({},true)),true,false);
+    check(History{}.filter(p,{10,10},now,keys,select_timings({},true)),false,false);
+  }
+}
 int main(){
   for(auto bad:{"","1","0,","0,2,","0,00","-1,2","11,0","0,11","10,+0"," 1,2"})assert(!parse(bad));
   assert((parse("0,10")==Windows{0,10}) && (parse("10,0")==Windows{10,0}));
@@ -116,6 +274,19 @@ int main(){
   }
   assert(observed && observed->at(1).handle==0 && observed->at(0).handle==0x10017);
   directional(*observed);
+  measured_windows(*observed);
+  vacancies(ram,link);
+  // The comparison reader still requires both seats and returns no partial addresses.
+  for (unsigned i=0;i<2;++i) {
+    auto missing=ram;
+    missing[root+36+4*i]=0;
+    clocks={42,73};
+    assert(!resolve(missing,&clocks) && clocks[0]==42 && clocks[1]==73);
+    missing=ram;
+    auto e=missing[root+36+4*i];
+    missing[e+12]=missing[e+0xdb4]=missing[e+0xdc0]=0;
+    assert(!resolve(missing,&clocks) && clocks[0]==42 && clocks[1]==73);
+  }
   for(const auto& [address,value]:ram){
     auto changed=ram;
     changed.erase(address);

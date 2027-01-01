@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstring>
 #include <limits>
+#include <set>
 
 namespace content {
 static std::string data((1u << 20) + 3, 'x'); // cross a full fingerprint chunk
@@ -71,6 +72,40 @@ os::Options options() {
     o.game = "memory";
     o.legacy_profile = true;
     return o;
+}
+
+Start landing_scope(Start boot, unsigned tag) {
+    boot.manual.reset();
+    if (tag==1 || tag==2 || tag==4) boot.manual=start.manual;
+    boot.all_aerials=tag==2 || tag==4;
+    boot.aerial_window=tag==3 || tag==5;
+    boot.calibrated=tag>=4;
+    return boot;
+}
+
+void landing_tags() {
+    auto legacy=landing_scope(start,0);
+    std::array<std::string,6> bytes;
+    for (unsigned tag=0; tag<bytes.size(); ++tag) {
+        auto boot=landing_scope(start,tag);
+        bytes[tag]=settings(boot,options(),1);
+        assert(!bytes[tag].empty());
+        for (unsigned other=0;other<tag;other++) assert(bytes[tag]!=bytes[other]);
+        // Absent and neutral keep their historical tag and field widths.
+        auto expected=bytes[0].substr(0,bytes[0].size()-8);
+        file::number(expected,tag,8);
+        if (boot.manual) for (const bool mode : *boot.manual) file::number(expected,mode,8);
+        assert(bytes[tag]==expected);
+    }
+    legacy.calibrated=true;
+    assert(settings(legacy,options(),1).empty());
+    legacy.calibrated=false;
+    legacy.aerial_window=true;
+    legacy.manual=start.manual;
+    assert(settings(legacy,options(),1).empty());
+    legacy.manual.reset();
+    legacy.windows.reset();
+    assert(settings(legacy,options(),1).empty());
 }
 
 void requests() {
@@ -259,6 +294,11 @@ void incompatible() {
     assert(settings(boot,options(),1).empty());
     boot = start; (*boot.manual)[1] = true;
     reject(boot);
+    boot = start; boot.all_aerials = true;
+    assert(!settings(boot,options(),1).empty());
+    reject(boot);
+    boot.manual.reset();
+    assert(settings(boot,options(),1).empty());
     auto o = options(); ++o.start_time;
     reject(start,o);
     o = options(); o.legacy_auto_landing = true;
@@ -302,7 +342,8 @@ void incompatible() {
     assert(settings(next_boot,o,1).empty());
     o.legacy_run = o.legacy_jump_startup = true;
     assert(with_run != settings(imported,o,1));
-    std::array<std::string,128> movement_ids;
+    std::array<std::string,256> movement_ids;
+    std::set<std::string> combinations;
     for (unsigned mask = 0; mask < movement_ids.size(); ++mask) {
         o = options();
         o.legacy_jump_startup = mask & 1;
@@ -312,13 +353,37 @@ void incompatible() {
         o.legacy_air_drift = mask & 16;
         o.legacy_fall_speed = mask & 32;
         o.legacy_gravity = mask & 64;
+        o.legacy_jump_momentum = mask & 128;
         if (mask) assert(settings(start,o,1).empty());
         o.legacy_dash = "run-parameters";
         movement_ids[mask] = settings(imported,o,1);
         assert(movement_ids[mask].size() == without_run.size());
         for (unsigned previous = 0; previous < mask; ++previous)
             assert(movement_ids[mask] != movement_ids[previous]);
+        // Every movement set must remain distinct across all four jump-button
+        // pairs, all seat modes and both stock/automatic table choices. The
+        // settings must still bind the original bytes consumed before replacement.
+        for (unsigned tag=0; tag<6; ++tag) {
+            auto scoped = landing_scope(imported,tag);
+            auto rules = o;
+            const unsigned modes = scoped.manual ? 4 : 2;
+            for (unsigned mode=0; mode<modes; ++mode) {
+                if (scoped.manual) *scoped.manual = {bool(mode & 1),bool(mode & 2)};
+                else rules.legacy_auto_landing = bool(mode);
+                for (unsigned pair=0; pair<4; ++pair) {
+                    scoped.jump_buttons = {pair & 1 ? os::PAD_Y : os::PAD_X,
+                                           pair & 2 ? os::PAD_Y : os::PAD_X};
+                    const auto id = settings(scoped,rules,1);
+                    assert(!id.empty() && combinations.insert(id).second);
+                    auto changed = scoped;
+                    changed.movement(replacement);
+                    assert(id != settings(changed,rules,1));
+                }
+            }
+        }
     }
+    // Three seat-based tags and three tags with a stock or automatic table.
+    assert(combinations.size() == movement_ids.size() * 4 * (3*4 + 3*2));
     assert(movement_ids[0] == without_run && movement_ids[2] == with_run);
     content::data.back() = 'z';
     reject();
@@ -468,6 +533,7 @@ void menu_previous() {
 
 int main(int argc, char** argv) {
     assert(argc == 2);
+    landing_tags();
     requests();
     const std::string phase(argv[1]);
     if (phase == "record") {

@@ -2,6 +2,7 @@
 // clang++ -std=c++20 -O2 -ffp-contract=off -I runtime/ppc tests/game/manual_landing.cpp -o manual_landing
 // Synthetic module links, input edges and copied histories. No guest or renderer.
 #include "../../runtime/driver/manual_landing.h"
+#include "../../game/presentation/options.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -38,30 +39,32 @@ Ram world() {
   return m;
 }
 
-auto resolve(const Ram& m) {
-  return driver::neutral::bind([&](uint32_t addr)->std::optional<uint32_t>{
+auto resolve(const Ram& m,bool active=false) {
+  auto read=[&](uint32_t addr)->std::optional<uint32_t>{
     CHECK(addr>=0x10000000 && addr<=limit-4 && !(addr&3));
     if (auto p=m.find(addr);p!=m.end()) return p->second;
     return {};
-  },limit);
+  };
+  if (active) return driver::neutral::bind_active(read,limit);
+  return driver::neutral::bind(read,limit);
 }
 
 void ownership() {
   const auto m=world();
-  CHECK(resolve(m)==owners);
+  CHECK(resolve(m)==owners && resolve(m,true)==owners);
   for (const auto& entry:m) {
     auto bad=m;
     bad.erase(entry.first);
-    CHECK(!resolve(bad));
+    CHECK(!resolve(bad) && !resolve(bad,true));
   }
   for (uint32_t k:{root+24,first+0x28,first+0x726c,owners[0].work,owners[0].work+0x1c}) {
     auto bad=m;
     bad[k]=0xffffffffu;
-    CHECK(!resolve(bad));
+    CHECK(!resolve(bad) && !resolve(bad,true));
   }
   auto bad=m;
   bad[first+0x28]=bad[first+0x726c]=owners[1].work;
-  CHECK(!resolve(bad));
+  CHECK(!resolve(bad) && !resolve(bad,true));
 }
 
 Pads input(uint32_t one=0,uint32_t two=0) {
@@ -79,6 +82,145 @@ double land(Seat& seat,double value) {
   c.lag(seat,24,104,again);
   CHECK(again==(seat.owner.kind==11?14.:16.) && seat==done);
   return value;
+}
+
+void independent_ownership() {
+  for (unsigned lost=0;lost<2;++lost) {
+    const unsigned kept=1-lost;
+    const auto link=root+36+4*lost, other=root+36+4*kept;
+    const auto memory=world();
+    const auto entry=memory.at(link), object=memory.at(entry+0xdc0);
+    auto vacancy=memory;
+    vacancy[link]=0;
+    const auto partial=resolve(vacancy,true);
+    CHECK(!resolve(vacancy));
+    // A missing manager entry is distinct from a failed read. The second
+    // fighter has a legitimate zero handle and must still remain usable.
+    CHECK(partial && (*partial)[lost]==Binding{} && (*partial)[kept]==owners[kept]);
+    vacancy=memory;
+    vacancy[entry+12]=vacancy[entry+0xdb4]=vacancy[entry+0xdc0]=0;
+    CHECK(!resolve(vacancy) && resolve(vacancy,true)==partial);
+    for (auto key:{entry+12,entry+0xdb4,entry+0xdc0}) {
+      auto bad=vacancy;
+      bad.erase(key);
+      CHECK(!resolve(bad,true));
+      bad[key]=memory.at(key); // partially cleared entry with stale fields
+      CHECK(!resolve(bad,true));
+      bad[key]=0xffffffffu;
+      CHECK(!resolve(bad,true));
+    }
+    // An unreadable or ambiguous shared path fails for both seats.
+    for (auto key:{root+24,registry,registry+8,other,owners[kept].work,
+                   owners[kept].status+160,owners[kept].motion+0x48}) {
+      auto bad=vacancy;
+      bad.erase(key);
+      CHECK(!resolve(bad,true));
+    }
+    vacancy[other]=0;
+    CHECK(!resolve(vacancy,true));
+    for (int alias=0;alias<6;++alias) {
+      auto bad=memory;
+      const auto peer=memory.at(memory.at(other)+0xdc0);
+      if (alias==0) bad[link]=memory.at(other);
+      if (alias==1) bad[entry+0xdc0]=peer;
+      if (alias==2) bad[object]=bad[object+560]=memory.at(peer);
+      if (alias==3) bad[object+560+32]=bad[object+560+29284]=owners[kept].status;
+      if (alias==4) bad[object+560+0x44]=bad[object+560+0x727c]=owners[kept].motion;
+      if (alias==5) bad[object+560+0x28]=bad[object+560+0x726c]=owners[kept].work;
+      CHECK(!resolve(bad,true));
+    }
+    History h;
+    h.modes=Modes{true,true};
+    const double native=kept?16.:14., other_native=lost?16.:14.;
+    auto both=input(os::PAD_R,os::PAD_L);
+    h.push(owners,both);
+    CHECK(land(h.seats[lost],other_native)==other_native/2);
+    const auto saved=h;
+    auto replay=[&](bool release) {
+      h=saved;
+      // The survivor's edge reaches age six on contact while the other
+      // seat is empty. A corrected edge in the vacant seat cannot affect it.
+      for (unsigned tick=1;tick<=6;++tick) {
+        auto pads=both;
+        pads.player[kept].buttons=0;
+        if (release && tick==6) pads.player[lost].buttons=0;
+        h.push(partial,pads);
+        CHECK(h.seats[lost].owner==Binding{} && !h.seats[lost].duration &&
+              h.seats[lost].timer.flash()==gameplay::LCancelFlash{});
+      }
+      CHECK(land(h.seats[kept],native)==native/2);
+      h.push(owners,both);
+      CHECK(land(h.seats[lost],other_native)==(release?other_native/2:other_native));
+      return h;
+    };
+    const auto predicted=replay(false), corrected=replay(true);
+    CHECK(predicted.seats[kept]==corrected.seats[kept] && predicted.seats[lost]!=corrected.seats[lost]);
+    CHECK(replay(false)==predicted && replay(true)==corrected);
+
+    // Another loss during recovery cannot restore the full lag or restart
+    // the survivor's tint. A shared fault still drops the retained answer.
+    for (int i=0;i<7;++i) h.push(partial,input());
+    CHECK(h.seats[kept].timer.flash().amount==.85f*.5f);
+    double lag=native;
+    Contact{}.lag(h.seats[kept],24,109,lag);
+    CHECK(lag==native/2);
+    h.push(std::nullopt,input());
+    CHECK(h.seats==History{}.seats);
+  }
+}
+
+void mapped_edges() {
+  // The settings belong to the current tag. Only the mapped sample may
+  // reach the manual timer. A trigger mapped away from L/R loses travel.
+  struct Tags final : presentation::OptionStore {
+    std::string load(const std::string& name) override {
+      if (name!="RIGHT" && name!="JUMP") return {};
+      const auto controls=name=="RIGHT" ? "a 0\nb 1\nx 2\ny 3\nl 5\nr 0\n"
+                                        : "a 5\nb 1\nx 2\ny 3\nl 2\nr 0\n";
+      return std::string("s4-options-1\n")+controls+"zl 6\nzr 7\nmanual_landing 1\nbuffer 0\nrumble 1\n";
+    }
+    bool save(const std::string&,const std::string&) override { return false; }
+  } tags;
+  for (unsigned i=0;i<2;++i) {
+    presentation::OptionsMenu menu;
+    std::array<std::string,2> names{"JUMP","JUMP"};
+    names[i]="RIGHT";
+    CHECK(menu.open(tags,names));
+    CHECK(menu.value(i,"l")==5 && menu.value(1-i,"l")==2);
+    auto mapped=[&](float l,uint32_t buttons) {
+      os::Pad raw{os::PadKind::GameCube,buttons};
+      raw.left_trigger=l;
+      raw.right_trigger=1.f;  // R maps to A on both ports.
+      Pads pads{};
+      for (int port=0;port<2;++port) pads.player[port]=menu.remap(port,raw);
+      CHECK(pads.player[i].right_trigger==l && !pads.player[i].left_trigger);
+      CHECK(!pads.player[1-i].right_trigger && !pads.player[1-i].left_trigger);
+      return pads;
+    };
+    const auto lag=i?16.:14., other=i?14.:16.;
+    auto mem=world();
+    mem[root+36+4*(1-i)]=0;
+    const auto partial=resolve(mem,true);
+    CHECK(partial);
+    History h;
+    h.modes=Modes{true,true};
+    h.push(owners,mapped(.30f,0));
+    const auto saved=h;
+    for (bool above:{false,true}) {
+      h=saved;
+      const auto raw=mapped(above?.31f:.30f,os::PAD_A);
+      CHECK(raw.player[i].buttons==os::PAD_A && raw.player[1-i].buttons==os::PAD_R);
+      // P2 or P1 can be absent at the instant its mapped digital edge
+      // arrives. A continuous hold does not re-arm that seat on return.
+      h.push(partial,raw);
+      for (int k=1;k<7;++k) h.push(owners,raw);
+      CHECK(land(h.seats[i],lag)==(above?lag/2:lag));
+      CHECK(land(h.seats[1-i],other)==other);
+      h.push(owners,mapped(.30f,0));
+      h.push(owners,mapped(.31f,os::PAD_A));
+      CHECK(land(h.seats[i],lag)==lag/2 && land(h.seats[1-i],other)==other/2);
+    }
+  }
 }
 
 void order() {
@@ -154,6 +296,89 @@ void timing() {
       CHECK(h==landed);
       for (unsigned k=0;k<10;++k) h.push(owners,input());
       CHECK(h==ended);
+    }
+  }
+}
+
+void all_aerials() {
+  constexpr unsigned native[2][5]={{14,22,16,12,20},{16,16,18,18,22}};
+  for (unsigned i=0;i<2;++i) for (unsigned d=0;d<5;++d) {
+    const auto motion=104+d, key=0x300001cu+d;
+    const double lag=native[i][d];
+    for (bool manual:{true,false}) for (unsigned age:{0u,6u,7u,8u}) {
+      History h{};
+      h.scope=Scope::AllAerials;
+      h.modes=Modes{true,true};
+      (*h.modes)[i]=manual;
+      for (unsigned t=0;t<=age;t++) {
+        auto p=input();
+        if (!t || age==8) p.player[i].buttons=os::PAD_L;
+        h.push(owners,p);
+      }
+      const auto saved=h;
+      const double expected=(!manual || age<7)?lag/2:lag;
+      auto apply=[&] {
+        auto& seat=h.seats[i];
+        Contact c;
+        c.flag(true,52,motion,h.scope);
+        c.committed(52,24,24,motion);
+        c.attack(motion,24,motion);
+        double value=lag;
+        c.lag(seat,24,motion,value,key);
+        CHECK(value==expected && seat.selector==key && seat.duration==expected);
+        const auto color=seat.timer.flash();
+        CHECK(manual ? color.amount==.85f && (age<7?color.g==1:color.r==1)
+                     : color==gameplay::LCancelFlash{});
+        CHECK(h.seats[1-i]==saved.seats[1-i]);
+        for (unsigned t=0;t<7;++t) {
+          h.push(owners,input());
+          const auto prior=seat;
+          for (unsigned j=0;j<5;++j) {
+            // In particular, kind 23 has equal lag for N/F and B/U.
+            double again=native[i][j];
+            Contact{}.lag(seat,24,109+j,again,0x300001cu+j);
+            CHECK(again==(d==j?expected:native[i][j]) && seat==prior);
+            again=lag;
+            Contact{}.lag(seat,24,109+j,again,key);
+            CHECK(again==(d==j?expected:lag) && seat==prior);
+          }
+        }
+      };
+      apply();
+      const auto done=h;
+      h=saved;
+      apply();
+      CHECK(h==done);
+      auto changed=owners;
+      ++changed[i].handle;
+      h.push(changed,input());
+      CHECK(!h.seats[i].selector && !h.seats[i].duration);
+      h=done;
+      h.seats[i].clear_landing();
+      CHECK(!h.seats[i].selector && !h.seats[i].duration);
+      double later=lag;
+      Contact{}.lag(h.seats[i],24,109+d,later,key);
+      CHECK(later==lag);
+    }
+    for (unsigned fault=0;fault<14;++fault) {
+      if (!d && fault==0) continue;
+      Seat seat{};
+      seat.owner=owners[i];
+      if (fault==11) seat.owner.kind=54;
+      if (fault==12) seat.owner.work=0;
+      const auto original=seat;
+      const auto other=104+(d+1)%5;
+      Contact c;
+      c.flag(fault!=1,52,fault==2?other:motion,fault==0?Scope::Neutral:Scope::AllAerials);
+      c.committed(52,fault==3?22:24,24,fault==4?other:motion);
+      c.attack(fault==5?other:motion,24,fault==6?other:motion);
+      const auto selector=fault==7?0x300001cu+(d+1)%5:fault==8?0u:fault==9?0xffffffffu:key;
+      double value=fault==10?lag+1:lag;
+      const auto start=value;
+      c.lag(seat,24,fault==13?other:motion,value,selector);
+      CHECK(value==start && seat==original);
+      c.lag(seat,24,motion,value,key);
+      CHECK(value==start && seat==original);
     }
   }
 }
@@ -321,10 +546,13 @@ int main() {
     CHECK(lag==native);
   }
   ownership();
+  independent_ownership();
+  mapped_edges();
   order();
   timing();
+  all_aerials();
   interrupted_ownership();
   hitlag_edges();
   correction();
-  std::puts("PASS manual landing: owner links, 24 orders, 17 invalid contacts, 4 modes x 9 edge pairs, history replay");
+  std::puts("PASS manual landing: owner links, 24 orders, 17 invalid contacts, 4 modes x 9 edge pairs, history replay, 10 scoped aerials");
 }

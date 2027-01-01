@@ -42,8 +42,11 @@ class Trial(unittest.TestCase):
             overlay.prepare(self.src, self.out)
             self.assertEqual(original, (self.calls.read_bytes(), self.commit.read_bytes()))
             calls = (self.out / self.calls.name).read_text()
-            for selector in ("2100000d", "11000002", "300001c"):
+            for selector in ("2100000d", "11000002"):
                 self.assertEqual(1, calls.count(f"key==0x{selector}u"))
+            self.assertIn("if (key>=0x300001cu && key<=0x3000020u) "
+                          "driver::neutral::adjust(c.r[30], key, c.f[1].ps0);", calls)
+            self.assertIn("const unsigned key=c.r[4]; " + call("200F508"), calls)
             self.assertEqual(2, calls.count("driver::neutral::query("))
             self.assertEqual(1, calls.count("driver::neutral::adjust("))
             self.assertLess(calls.index(call("200F508")), calls.index("driver::neutral::adjust("))

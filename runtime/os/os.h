@@ -100,9 +100,10 @@ struct Options {
   bool legacy_air_drift = false;                         // horizontal acceleration, cap and air friction
   bool legacy_fall_speed = false;                        // ordinary and fast descent speeds together
   bool legacy_gravity = false;                           // gravity plus calibrated full and short jump heights
+  bool legacy_jump_momentum = false;                     // horizontal takeoff impulse, carry and cap
   bool valid_landing() const {
     if ((legacy_jump_startup || legacy_run || legacy_walk || legacy_traction ||
-         legacy_air_drift || legacy_fall_speed || legacy_gravity) && !legacy_dash) return false;
+         legacy_air_drift || legacy_fall_speed || legacy_gravity || legacy_jump_momentum) && !legacy_dash) return false;
     if (!legacy_auto_landing && !legacy_dash) return true;
     return legacy_profile && game && *game && !probe_update_only && !partial_archives &&
            (!legacy_dash || *legacy_dash);

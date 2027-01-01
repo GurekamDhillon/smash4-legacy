@@ -2,7 +2,22 @@
 
 ## Running the pilot
 
-This option is for a complete US v304 installation. It covers neutral aerials by Luigi and Meta Knight. Keep the default build for other rules. The menu, network and renderer still need separate integration.
+These `play` and `headless` options require a complete US v304 installation and `--profile legacy`. The pilot covers Luigi and Meta Knight. The menu, network and renderer still need separate integration.
+
+| Offline selection | Effect |
+|---|---|
+| `--legacy-jump-window 0,10` | Existing neutral jump filter. In a locally calibrated build the private directional table also applies. |
+| `--legacy-aerial-window 0,10` | Standard build. Filter jumps after any of the five verified aerial landings. Leave lag unchanged unless the separate `--legacy-auto-landing yes` rule is active. |
+| `--legacy-neutral-landing manual,auto` | Special build. Apply per-seat lag rules on neutral aerials only. |
+| `--legacy-aerial-landing manual,auto --legacy-jump-window 0,10` | Special build. Apply per-seat lag and jump windows to all five measured aerials. Omit the window option to leave jump inputs alone. |
+
+Each window is 0 through 10 in seat order. Zero suppresses a fresh jump before recovery. Ten passes the original input through. With either window switch, `--legacy-jump-buttons y,x` chooses Y for player one and X for player two. Verify that the title already maps those buttons to jump. Use only one window switch. With per-seat rules, use `--legacy-jump-window` and omit both the standalone aerial window and the shared automatic lag rule.
+
+The directional filter compares the observed rate with the two possible rates for the selected fighter and motion. Both pilots have 30 animation intervals for each directional landing. The denominator is the base or halved lag plus that lag times the common 0.35 modifier. The recovery counter uses the unscaled integer lag. Require the exact rate word, zero offset and two adjacent binary32 clock samples after contact. Unknown motions or clocks pass fresh input through. A previously rejected hold still needs a release. The private `S4_LOCAL_JUMP_TIMINGS` table takes precedence over the entire derived set, including on a miss.
+
+When one seat is explicitly vacant, the offline jump filter and Link startup correction can still use the other fully validated fighter. A null seat or an entry with cleared activity, object count and object pointer qualifies. The vacant seat passes new input through. A jump already suppressed stays suppressed until release, including across reentry. The direct Legacy pilot retains its two-fighter requirement. Missing reads and partial teardown leave fresh presses alone and keep previously rejected holds suppressed. The filter still requires two supported controllers. The match comparison reader still requires two valid fighters. Synthetic vacancy cases do not establish actual stock loss or respawn behavior. Replay these cases only with the same build.
+
+Existing neutral and absent replay settings retain their encodings. The two opt-in scopes and their calibrated builds have separate tags. Replay with the same build, scope and buttons. This does not enable peer play or establish release timing. Verify the native and shortened cases with the independent first-action inputs in `tests/rollback/landing_window_match.cpp`. The earlier match results below cover only their stated scenarios.
 
 1. Configure the existing game build with `-DS4_NEUTRAL_LANDING=ON` and `-DS4_SOURCE_SLOTS=OFF`. The two pilots both replace one translation unit. The build checks the original inputs and creates private copies of two units in the build tree. Keep both the generated and build directories private.
 2. Build `neutral_landing_match`, `headless` or `play`. Use the normal complete local profile with `--profile legacy --legacy-neutral-landing manual,auto`. The left value selects player one. The right selects player two. Each can be `manual` or `auto`. Explicit per-seat rules and the automatic parameter table cannot be used together.
@@ -11,9 +26,23 @@ This option is for a complete US v304 installation. It covers neutral aerials by
 
 ## What the driver does
 
-The input history and feedback timer follow the fighter and controller identity on each seat. Rewinding restores the history and the chosen settings. The first step after a restore resolves the live owners again. During a tick the pilot requires the eligibility flag, a matching status transition, neutral attack ID and the expected lag parameter, in that order on one fighter. Other values keep their original behavior. The pilot changes the base duration returned to the landing initializer and preserves that answer on subsequent reads during the same landing. The title still applies its own modifier, animation duration and playback rate.
+The input history and feedback timer follow the fighter and controller identity on each seat. Rewinding restores the history and the chosen settings. The first step after a restore resolves the live owners again. A verified empty seat clears only its own manual history. Uncertain ownership disables the sample for both seats. Direct comparisons require both actors. Offline jump filtering continues on the occupied seat when the game confirms the other seat is vacant. During a tick the pilot requires the eligibility flag, a matching status transition, attack ID and the corresponding lag selector, in that order on one fighter. Other values keep their original behavior. The pilot changes the base duration returned to the landing initializer and preserves that answer on subsequent reads during the same landing. The title still applies its own modifier, animation duration and playback rate.
 
 The timing check includes the contact frame and the six preceding frames. Holding a shoulder does not renew the window. A fresh press one frame later cannot rescue a miss. With automatic settings, eligible landings use half lag and suppress the flash. The current feedback check reads RGB and strength from the simulation. It does not confirm that the game displayed the flash.
+
+## Two-player replay with the all-aerial window enabled
+
+On 1 January the offline Windows integration build paired X for player one with Y for player two. It used a complete US v304 installation, automatic landing, the standard timing table and two zero windows. Recording and playback used separate copies of the same starting profile.
+
+| Run | Result |
+| --- | --- |
+| Record with X and Y | 3,352 frames, 3,092 picture requests and 223 restores with zero differences |
+| Play with X and X | Rejected for different settings before frame zero |
+| Play with X and Y | Matched the recording byte for byte, including 223 restores with zero differences |
+
+The reader checked the four diagnostic settings lines, the complete sequence of frame numbers, picture counts and the restore footer. The two frame logs share SHA-256 `bc0a5757f01ff65ff7058f1d74904a8d12299ee79df968c93be63cd1df997206`. The replay file remained unchanged across both playback attempts.
+
+This was the private mixed build based on `c618e31` with the two-seat changes, before the settings snapshot merge. It used scripted pads and a headless renderer. The comparison checks replay identity and rejection. It does not measure controller latency, prove a physical remap, or time seven-step corrections.
 
 ## Integrated results
 

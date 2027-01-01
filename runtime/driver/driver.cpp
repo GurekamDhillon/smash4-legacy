@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "driver.h"
 #include "landing_reader.h"
+#include "landing_routes.h"
 #ifdef S4_NEUTRAL_LANDING
 #include "manual_landing.h"
 #endif
@@ -9,6 +10,7 @@
 #include "../state/save.h"
 #include <cstdio>
 #include <deque>
+#include <iterator>
 
 namespace driver {
 static bool started;
@@ -18,6 +20,7 @@ static std::optional<landing::Windows> jump_windows;
 // Fixed before frame zero. Only the windows can change during a session.
 static landing::JumpButtons jump_buttons=landing::default_buttons;
 static landing::History jump_history;
+static bool standalone_aerial_window, offline_windows;
 #ifdef S4_LOCAL_JUMP_TIMINGS
 static constexpr landing::Timing jump_timings[] = {
 #include <s4_jump_timings.inc>
@@ -41,10 +44,13 @@ namespace neutral {
 static History current;
 static bool eligible, sampling;
 static std::array<Contact,PLAYERS> contacts;
-bool enable(Modes modes) {
-  if (!started || !pilot_allowed || !eligible || number || !captures.empty() || current.modes)
+bool enable(Modes modes,Scope scope) {
+  if (!started || !pilot_allowed || !eligible || number || !captures.empty() || current.modes ||
+      standalone_aerial_window)
     return false;
+  if (scope!=Scope::Neutral && scope!=Scope::AllAerials) return false;
   current.modes=modes;
+  current.scope=scope;
   return true;
 }
 History history() { return current; }
@@ -55,42 +61,44 @@ static std::optional<uint32_t> read(uint32_t addr) {
 }
 static void begin(const Pads& pads) {
   if (!current.modes) return;
-  const auto pair=neutral::bind(read,ppc::RAM_SIZE);
+  const auto pair=neutral::bind_active(read,ppc::RAM_SIZE);
   current.push(pair,pads);
   contacts={};
   sampling=pair.has_value();
 }
 
 // These callbacks consume values from the current simulation tick.
-// bind() checked the modules and the bounds before the first query.
+// A vacant seat has no callback owner. bind_active checked every live
+// module and its bounds before the first query.
 void query(uint32_t owner,uint32_t key,uint32_t value) {
-  if (!sampling) return;
+  if (!sampling || !owner) return;
   for (int i=0;i<PLAYERS;i++) {
     const auto& b=current.seats[i].owner;
     if (owner!=b.work) continue;
     const auto state=read(b.status+160).value_or(0)>>16;
     const auto motion=read(b.motion+56).value_or(0);
-    if (key==0x2100000d) contacts[i].flag(value==1,state,motion);
+    if (key==0x2100000d) contacts[i].flag(value==1,state,motion,current.scope);
     if (key==0x11000002) contacts[i].attack(value,state,motion);
   }
 }
 void commit(uint32_t owner,uint32_t before,uint32_t after) {
-  if (!sampling) return;
+  if (!sampling || !owner) return;
   for (int i=0;i<PLAYERS;i++) {
     const auto& b=current.seats[i].owner;
     if (owner!=b.status) continue;
-    current.seats[i].duration=0;
+    current.seats[i].clear_landing();
     contacts[i].committed(before,after,read(b.status+160).value_or(0)>>16,
                           read(b.motion+56).value_or(0));
   }
 }
-void adjust(uint32_t owner,double& value) {
-  if (!sampling) return;
+void adjust(uint32_t owner,uint32_t key,double& value) {
+  if (!sampling || !owner) return;
+  if (current.scope==Scope::Neutral && key!=neutral_lag) return;
   for (int i=0;i<PLAYERS;i++) {
     auto& seat=current.seats[i];
     const auto& b=seat.owner;
     if (owner==b.work)
-      contacts[i].lag(seat,read(b.status+160).value_or(0)>>16,read(b.motion+56).value_or(0),value);
+      contacts[i].lag(seat,read(b.status+160).value_or(0)>>16,read(b.motion+56).value_or(0),value,key);
   }
 }
 } // namespace neutral
@@ -110,6 +118,7 @@ bool start(const char* image, const os::Options& options) {
   neutral::eligible = !options.legacy_auto_landing;
 #endif
   jump_windows.reset();
+  standalone_aerial_window = offline_windows = false;
   jump_buttons = landing::default_buttons;
   jump_history = {};
   gfx::sink = gfx::driver_digest = draw; sound::sink = sound::driver_digest = listen;
@@ -125,6 +134,7 @@ bool start(const char* image, const os::Options& options) {
 bool landing::enable(Windows windows) {
   return enable(windows, default_buttons);
 }
+bool landing::calibrated_windows() { return !std::empty(jump_timings); }
 bool landing::enable(Windows windows, JumpButtons buttons) {
   if (!started || !pilot_allowed || number || !captures.empty() || jump_windows ||
       windows[0] > 10 || windows[1] > 10) return false;
@@ -132,6 +142,15 @@ bool landing::enable(Windows windows, JumpButtons buttons) {
     if (button!=os::PAD_X && button!=os::PAD_Y) return false;
   jump_buttons = buttons;
   jump_windows = windows;
+  return true;
+}
+bool landing::enable_offline(Windows windows, JumpButtons buttons, bool aerial_window) {
+#ifdef S4_NEUTRAL_LANDING
+  if (aerial_window && neutral::current.modes) return false;
+#endif
+  if (!enable(windows,buttons)) return false;
+  offline_windows = true;
+  standalone_aerial_window = aerial_window;
   return true;
 }
 landing::History landing::history() { return jump_history; }
@@ -142,23 +161,29 @@ bool landing::adjust(unsigned seat, unsigned ticks) {
   return true;
 }
 
-static std::optional<landing::Actors> read_actors(std::array<uint32_t,PLAYERS>* clocks) {
-  return landing::observe([](uint32_t address) -> std::optional<uint32_t> {
+static std::optional<landing::ActiveActors> read_actors(std::array<uint32_t,PLAYERS>* clocks) {
+  return landing::observe_active([](uint32_t address) -> std::optional<uint32_t> {
     const auto* p = ppc::span(address,4,false);
     if (!p) return {};
     return (uint32_t(p[0])<<24) | (uint32_t(p[1])<<16) | (uint32_t(p[2])<<8) | p[3];
   },ppc::RAM_SIZE,clocks);
 }
-static std::optional<landing::Actors> sample_actors() { return read_actors(nullptr); }
+static std::optional<landing::ActiveActors> sample_actors() {
+  auto actors = read_actors(nullptr);
+  // Direct play retains the original two-fighter requirement.
+  if (!offline_windows && actors && (!(*actors)[0] || !(*actors)[1])) return {};
+  return actors;
+}
 static void align_takeoff() {
   std::array<uint32_t,PLAYERS> clocks{};
   const auto pair = read_actors(&clocks);
   if (!pair) return;
   for (int i=0; i<PLAYERS; ++i) {
-    if (!landing::short_of_takeoff((*pair)[i])) continue;
+    const auto address = landing::takeoff_byte((*pair)[i], clocks[i]);
+    if (!address) continue;
     // The low byte of the validated big-endian clock is 0xaa. Mark
     // its page through the same write path used by restored frames.
-    if (auto* low = ppc::span(clocks[i]+3,1,true)) ++*low;
+    if (auto* low = ppc::span(*address,1,true)) ++*low;
   }
 }
 Step step(const Pads& pads) {
@@ -169,7 +194,12 @@ Step step(const Pads& pads) {
   neutral::begin(pads);
 #endif
   if (jump_windows) {
-    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors,jump_buttons,jump_timings);
+    bool directional = standalone_aerial_window;
+#ifdef S4_NEUTRAL_LANDING
+    directional = directional || (neutral::current.modes && neutral::current.scope==neutral::Scope::AllAerials);
+#endif
+    const auto timings = landing::select_timings(jump_timings,directional);
+    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors,jump_buttons,timings);
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, effective.player[i]);
   } else {
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);
