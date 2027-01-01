@@ -33,6 +33,49 @@ class Swaps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 route.counters(lines)
 
+    def test_one_complete_run(self):
+        broken = ("25421 frames in ", "25421 frames in 3.0 s, 13 pictures asked",
+                  "25421 frames in 3.0 s, 4294967296 pictures asked for",
+                  "25420 frames in 3.0 s, 13 pictures asked for", self.summary[-1] + " extra")
+        for line in broken:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                route.counters([*self.summary[:-1], line])
+        for extra in (*self.summary, "GUEST_SWAP 2628 1 1"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                route.counters([*self.summary, extra])
+
+    def test_real_report_order_and_final_only_frame_log(self):
+        lines = ["DRAWN 0 of 0 draws, 0 streamed vertices, 0.0 s spent drawing",
+                 "GUEST_SWAP 2628 9 9",
+                 "DRAWN 99 of 100 draws, 200 streamed vertices, 3.2 s spent drawing",
+                 "APPROXIMATE 1 draws including 1 NV12 movie conversions",
+                 "GUEST_SWAP 23240 17 18", "GUEST_SWAP 23241 18 18",
+                 "DRAWN 199 of 200 draws, 400 streamed vertices, 5.1 s spent drawing",
+                 "APPROXIMATE 2 draws including 1 NV12 movie conversions",
+                 "PRESENT not measured: drawn without a graphics card",
+                 "", self.summary[-1], "Legacy playback matched"]
+        guest, draws = route.counters((line + "\r\n" for line in lines), {route.LAST: ["25138"]})
+        self.assertEqual((guest, draws), ({2628: 0, 23240: 1, 23241: 0}, (199, 200, 2)))
+        with self.assertRaises(ValueError):
+            route.counters(lines, {route.LAST: ["25137"]})
+
+    def test_adjacent_guest_counts(self):
+        for before in (3, 102):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                route.counters(["GUEST_SWAP 23240 100 101",
+                                f"GUEST_SWAP 23241 {before} {before}", *self.summary])
+        with self.assertRaises(ValueError):
+            route.counters(["GUEST_SWAP 25420 25136 25137", *self.summary])
+
+    def test_guest_overlap(self):
+        lines = ["GUEST_SWAP 23240 100 101", *self.summary]
+        rows = {23239: ["100"], 23240: ["101"], route.LAST: ["25138"]}
+        self.assertEqual(route.counters(lines, rows)[0], {23240: 1})
+        for frame in (23239, 23240):
+            with self.subTest(frame=frame), self.assertRaises(ValueError):
+                route.counters(lines, {**rows, frame: ["102"]})
+        self.assertEqual(route.counters(self.summary, rows)[0], {})
+
     def capture(self, folder):
         folder.mkdir()
         pictures = folder / "pictures"

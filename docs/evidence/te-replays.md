@@ -34,4 +34,4 @@ The headless demonstration covers file controls, persistence, recovery and playb
 
 Four full-title launches covered autosave, saving the previous match, persistence, an unavailable primary store and a cold restart from the backup. All three replay files matched. Each launch ran 3,329 frames and 221 restores without divergence.
 
-The cold runs were headless. Verify live menu interaction, physical controller capture, longer matches, visible playback and speaker output before acceptance.
+The independent review on 1 January confirmed all five file operations in the replay check on the tested revision. The reviewer reconstructed both players’ 6,658 input samples and checked the backup after the primary store rejected writes. The four launches used the full game in headless mode. They provide no evidence of physical input, visible playback, speaker output or a later release build.
