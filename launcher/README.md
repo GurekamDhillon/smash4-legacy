@@ -102,7 +102,17 @@ aerials and unrecognized motion clocks keep the stock path. The replay
 used GamePad and Pro inputs. Two Pro or two GameCube devices need a
 physical check. See [the test procedure](../docs/evidence/input-buffer.md).
 
-For an optional [two-port adapter](../tests/devices/README.md), add `--gc-pads private/ports.txt` on a USB-enabled build. Both adapter and outfit selection use the command line. Add `--legacy-outfits <folder>` only for a single offline Legacy session. The launcher removes its temporary pack after the player exits. The standalone diagnostic `tools/play.py` keeps its own save locations outside the launcher profiles.
+On a USB-enabled Windows build, open **Controllers** beside **Game files**.
+Choose **GameCube · choose ports…** and select the [calibration file](../tests/devices/README.md).
+The first port shown is P1 and the second is P2. Check the assignment
+before clicking **Play offline**. For travel and reconnection totals, use
+**GameCube · choose ports and check…** instead. After play, open the
+**GC** menu and select **View last check…**. Choosing a file reads its
+current settings once. Reselect it to apply edits. **Default controls**,
+changing profiles or closing the launcher clears the selection and report.
+Save and peer tests ignore this choice.
+
+For a single command-line session, add `--gc-pads private/ports.txt`. Add `--legacy-outfits <folder>` only for a single offline Legacy session. The launcher removes its temporary pack after the player exits. The standalone diagnostic `tools/play.py` keeps its own save locations outside the launcher profiles.
 
 Add `--gc-check` alongside `--gc-pads` and `--play-local` for a private
 controller check. The launcher prints the ports, missing travel directions,
