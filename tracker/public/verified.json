@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T04:18:50.399Z",
+  "updated": "2027-01-01T07:46:41.471Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -855,11 +855,12 @@
     },
     "auto-l-cancel": {
       "state": "active",
-      "at": "2026-12-31T09:35:44.995Z",
-      "note": "The opt-in Legacy rule shortened all 325 aerial lag fields in memory. Eight live fighter and aerial combinations agreed with the new rates. Three autocancels and two no-attack controls retained their landing behavior. Luigi up and down took another route. Defaults, shoulder presses, other fighters and flashes are still open.",
-      "proof": "docs/evidence/legacy-parameters.md",
-      "revision": "662c476b8defe57fe5eaa4be95a8f362dc703373",
-      "milestone": "partial"
+      "at": "2027-01-01T07:46:41.471Z",
+      "note": "On level ground both players recovered in exactly half the stock time on all five aerials. The 261 early presses across both runs left both actors unchanged. All 140 corrected steps matched. The test selected automatic mode explicitly. Default settings, shoulder input, flash suppression, autocancels and the remaining fighters still need verification.",
+      "proof": "docs/evidence/landing-windows.md",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "milestone": "partial",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "launcher-profiles": {
       "state": "pass",
@@ -1300,47 +1301,48 @@
     },
     "landing-neutral": {
       "state": "active",
-      "at": "2026-12-31T05:28:12.091Z",
-      "note": "After a neutral aerial in Vanilla, Luigi jumped from a tap at +4 but not +3. Meta Knight jumped at +6 but not +5. All 94 commits matched the senders, including 14 attack landings. Live Legacy timing and the landing flag remain open.",
-      "proof": "docs/evidence/jump-recovery.md",
-      "revision": "995cdbfb28f504de5cde134d6757910b35476b58",
-      "milestone": "partial"
+      "at": "2027-01-01T07:46:41.471Z",
+      "note": "After neutral air, the first immediate jump moved from 14 to 7 ticks for P1 and 16 to 8 ticks for P2. Approaches and contacts agreed. All 28 corrected steps matched across the paired stock and automatic runs. The exact autocancel boundaries remain open.",
+      "proof": "docs/evidence/landing-windows.md",
+      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "milestone": "partial",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "landing-forward": {
       "state": "active",
       "milestone": "partial",
-      "at": "2027-01-01T04:18:50.398Z",
+      "at": "2027-01-01T07:46:41.471Z",
       "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
       "proof": "docs/evidence/landing-windows.md",
-      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 22 and 16 ticks after forward air contact. All 14 corrected steps matched. Moving in both directions and autocancel boundaries and automatic reduction remain open.",
-      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
+      "note": "After forward air, the first immediate jump moved from 22 to 11 ticks for P1 and 16 to 8 ticks for P2. Approaches and contacts agreed. All 28 corrected steps matched across the paired stock and automatic runs. Both movement directions, momentum and autocancel boundaries remain open.",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "landing-back": {
       "state": "active",
       "milestone": "partial",
-      "at": "2027-01-01T04:18:50.399Z",
+      "at": "2027-01-01T07:46:41.471Z",
       "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
       "proof": "docs/evidence/landing-windows.md",
-      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 16 and 18 ticks after back air contact. All 14 corrected steps matched. Reverse aerial rush and movement comparisons and automatic reduction remain open.",
-      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
+      "note": "After back air, the first immediate jump moved from 16 to 8 ticks for P1 and 18 to 9 ticks for P2. Approaches and contacts agreed. All 28 corrected steps matched across the paired stock and automatic runs. Reverse aerial rush and movement comparisons remain open.",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "landing-up": {
       "state": "active",
       "milestone": "partial",
-      "at": "2027-01-01T04:18:50.399Z",
+      "at": "2027-01-01T07:46:41.471Z",
       "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
       "proof": "docs/evidence/landing-windows.md",
-      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 12 and 18 ticks after up air contact. All 14 corrected steps matched. Comparisons during and after the active phase and automatic reduction remain open.",
-      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
+      "note": "After up air, the first immediate jump moved from 12 to 6 ticks for P1 and 18 to 9 ticks for P2. Approaches and contacts agreed. All 28 corrected steps matched across the paired stock and automatic runs. Repeat at multiple points during and after the active phase.",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "landing-down": {
       "state": "active",
       "milestone": "partial",
-      "at": "2027-01-01T04:18:50.399Z",
+      "at": "2027-01-01T07:46:41.471Z",
       "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
       "proof": "docs/evidence/landing-windows.md",
-      "note": "In the level-ground stock match, P1 and P2 first jumped immediately 20 and 22 ticks after down air contact. All 14 corrected steps matched. Fast-fall comparison and landing hit effects and automatic reduction remain open.",
-      "proofRevision": "3fead855e0c0b325822cb1ae5418ba0e4a522843"
+      "note": "After down air, the first immediate jump moved from 20 to 10 ticks for P1 and 22 to 11 ticks for P2. Approaches and contacts agreed. All 28 corrected steps matched across the paired stock and automatic runs. Compare fall speeds and landing hit effects separately.",
+      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
     },
     "perfect-pivot": {
       "state": "active",
@@ -7906,6 +7908,14 @@
       "source": "3fead855e0c0b325822cb1ae5418ba0e4a522843",
       "name": "Hero · Measured both stock down aerial landings",
       "note": "In the level-ground stock match, P1 and P2 first jumped immediately 20 and 22 ticks after down air contact. All 14 corrected steps matched. Fast-fall comparison and landing hit effects and automatic reduction remain open."
+    },
+    {
+      "at": "2027-01-01T07:46:41.471Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "9e033acad35887538d4188a277cd6e897410d8a8",
+      "name": "Hero · Matched automatic recovery on all five aerials for both players",
+      "note": "On level ground both players recovered in exactly half the stock time on all five aerials. The 261 early presses across both runs left both actors unchanged. All 140 corrected steps matched. The test selected automatic mode explicitly. Default settings, shoulder input, flash suppression, autocancels and the remaining fighters still need verification."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
