@@ -16,6 +16,8 @@ const priority=[
   'pilot-approval','menu-approval','rollback-approval'
 ]
 const rank=new Map(priority.map((id,i)=>[id,i]))
+// The follow-up remains in the ledger, even if the external block clears.
+rank.set('live-crossplay',1000)
 export const titles={
   pass:'Verified',
   build:'Build now',verify:'Validate',approval:'Sign off',blocked:'Blocked'

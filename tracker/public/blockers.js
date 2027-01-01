@@ -13,9 +13,9 @@ const groups=[
   ['04','Legacy and Vanilla','vanilla-match',['launcher-profiles','profile-sync','direct-handshake','vanilla-match','legacy-match','vanilla-direct','legacy-direct'],
    'Legacy and Vanilla each need a direct match and a rematch with separate saves and matching rules.',
    'Compare Vanilla to the unmodified Wii U game. Swap modes, verify separate saves and play a direct match and rematch on two machines for each mode.'],
-  ['05','4Glory crossplay','live-crossplay',['live-crossplay'],
+  ['05','101% · 4Glory crossplay','live-crossplay',['live-crossplay'],
    'A real match must stay synchronized between this client and both 4Glory backends. The speed comparison and our local two-player tests cannot establish this.',
-   'Confirm the US update checksum and use authorized peers. Swap sides, force rollback, rematch, compare replays and refuse mismatched mods before play.']
+   'Finish the core game first. Then confirm the US update checksum and use authorized peers. Swap sides, force rollback, rematch, compare replays and refuse mismatched mods before play.']
 ]
 const get=id=>document.getElementById(id)
 // Use only scored results. A timeline post or a PR cannot qualify a check.
