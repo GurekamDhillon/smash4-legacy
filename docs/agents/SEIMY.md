@@ -2,19 +2,21 @@
 
 ## Seimy’s next runs • 1 January 2027 UTC
 
-At shared main `605c87e` the [live tracker](https://smash4-legacy.pages.dev/#tests)
-showed **33.0/36 for Seimy**, **9.9/13 for Peace** and **11.7/15 for T26**.
-Seimy leads all 31 remaining checks across those three groups. The points
+At shared main `e6aa017` the [live tracker](https://smash4-legacy.pages.dev/#tests)
+showed **33.0/36 for Seimy**, **9.9/13 for Peace** and **11.9/15 for T26**.
+Seimy leads all 30 remaining checks across those three groups. The points
 stay with each original group. Activity can change the estimate between runs.
 Use `python tools/agent_sync.py --role seimy --format json` for current IDs.
 
 ### Parallel coding assignments
 
-Use separate branches from the same main revision. Graphics owns `runtime/gfx` and `tests/gfx`. Compare identical flags and draw history, beginning at missing swap 2628 and checking 23240–41. Time results 11201–12378 and active rematch 14640–20500 separately. Retain the 120+ presentation target on Seimy’s PC after steady 60.
+Use separate branches based on the latest main. Keep each comparison on a single build.
 
-Video owns `runtime/os/misc.cpp` and the video tests. Verify the full opening, skip, resume after restore and restart across decoder boundaries. Route any renderer change through the graphics branch. A third agent can take offline training controls in `game/presentation/practice*.h` and `tests/presentation/practice.cpp`.
+* **Graphics**. #201 added the diagnostic and #203 tightened it. Capture the guest counter before and after each frame in the same run. Separate absent guest requests from missing host submissions at 2628 and 23240–41. Keep draw history and flags identical. Profile drawing in results 11201–12378 and active rematch 14640–20500. Target steady 60 first, then 120+ distinct presentations on Seimy’s PC.
+* **Video**. #199 reported 208 successful decoder calls on the skip route. Capture an uninterrupted run with picture and sound progression, restart and restore. Hero is checking refreshed parameter sets after dependent frames. Coordinate any edits to `runtime/os/misc.cpp` before touching the decoder.
+* **Practice**. #198 added isolated session controls. Connect the offline practice screen to those controls and exercise return from pause and restore. Keep the other seat active. Verify tournament and online exclusion.
 
-[Peace's agent](PEACE.md) has the settings snapshot and reconnect code. Hero takes the live host caller, controller integration, timing and test coordination. These assignments do not imply anyone has started a branch. Share branch names and first failures before changing shared interfaces.
+[Peace’s next settings task](PEACE.md) covers a failed profile write after a tag swap. Hero owns controller integration, host calls and timing. Confirm branch claims before editing shared paths.
 
 ### Your 12 checks for 36
 
@@ -35,14 +37,14 @@ Video owns `runtime/os/misc.cpp` and the video tests. Verify the full opening, s
    candidate against the fixed rules and obtain Hero’s separate review
    of each screen. Keep these open awaiting actual decisions.
 
-### Finish the 19 transfers alongside those runs
+### Finish the 18 transfers alongside those runs
 
 | Original group | What to cover on the same revision |
 |---|---|
 | Peace · 4 menu checks | `menu-style`, `menu-navigation`, `code-menu`, `te-access`. Navigate both seats by controller through results and back. Disconnect and reconnect P2. Save independent tags, mappings, buffer and landing settings. Restart, discard new edits and restart again. Test reset, rumble and in-match settings. |
 | Peace · 4 content checks | `portrait-art`, `costume-selection`, `te-outfits`, `content-audit`. Check artwork history and every outfit against select, model, HUD and results. Include mirror picks, tags, team colors, glow, missing items and duplicates. |
 | T26 · 5 stage checks | `legal-stages`, `te-stages`, `stage-collision`, `stage-camera`, `stage-blast-zones`. Carry the selected ID and seed through load and rematch. Compare spawns, surfaces, slopes, ledges, camera bounds and knockout ticks on all sides. Include filters, alternates, random and disabled selections. |
-| T26 · 3 mode checks | `te-friendlies`, `te-training`, `te-replays`. Check rotation, skipped results and rejoin, offline-only debug controls, autosave, save previous, playback and unavailable storage. Replays already have a demonstration. Verify recovery next. |
+| T26 · 2 mode checks | `te-friendlies`, `te-training`. Check rotation, skipped results and replay retention after a rejoin. Verify offline-only training and visible tools. #203 verified the five `te-replays` file operations separately. |
 | T26 · 3 independent checks | `vanilla-direct`, `legacy-direct`, `platform-regression`. Seimy and Peace can run separate PCs. Use one exact build and matching settings. Complete a match and rematch in each profile. Compare confirmed corrections, profile isolation and Legacy inputs. Run the regression inventory twice per target and compare complete traces. |
 
 For each ID, report the full commit, environment, command or controller
