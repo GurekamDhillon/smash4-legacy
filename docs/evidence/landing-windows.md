@@ -1,5 +1,77 @@
 # Aerial landing and first usable input
 
+## Directional input boundaries • 1 January 2027 UTC
+
+A wider run used the same mixed Windows x64 build and the same
+two-seat GamePad and Pro recording as the first directional test.
+With automatic landing recovery and X on both seats, compare a press
+exactly at the configured limit with the same press when the window is
+one tick shorter. Only presses strictly after ground contact qualify.
+The longest possible early press is ten ticks.
+
+| Player | Aerial | Early ticks tested | Cases | Changed predictions | Suppressed inputs |
+| --- | --- | --- | ---: | ---: | ---: |
+| P1 | Forward | 1–10 | 22 | 11 | 11 |
+| P1 | Back | 1–7 | 17 | 9 | 8 |
+| P1 | Up | 1–5 | 13 | 7 | 6 |
+| P1 | Down | 1–9 | 21 | 11 | 10 |
+| P2 | Forward | 1–7 | 17 | 9 | 8 |
+| P2 | Back | 1–8 | 19 | 10 | 9 |
+| P2 | Up | 1–8 | 19 | 10 | 9 |
+| P2 | Down | 1–10 | 22 | 11 | 11 |
+
+All 64 boundary pairs behaved as expected. Eight immediate taps led to
+jump startup at the first opportunity. Eight rejected holds stayed
+suppressed. Six more taps used the maximum window on shorter recoveries.
+The opposite fighter's observed state remained equal to the control.
+
+The 78 changed predictions matched across all 546 corrected steps.
+The reader checked 504 more steps for 72 suppressed controls and 497
+follow-through rows. A separate reader rejected 20 altered samples.
+These 150 cases include the earlier 24-case subset. Count that subset
+only once. The result SHA-256 was
+`bf07450a4159e19f310f2c4f61047387642af891e43b6216308977e218ea9c79`.
+
+The initial approach used ten ticks on both seats. These results cover
+per-seat input windows with automatic recovery on the locally calibrated
+build. They leave the launcher startup at 0,0, controller hardware,
+custom mappings, ownership changes and independent peers open.
+
+### Stock recovery with the same input filter
+
+Restore the longer stock landing recovery while keeping the same two
+fighters, X/X inputs and per-seat window test. All eight seat and
+direction combinations now have room for inputs one through ten ticks
+early. Each combination passed 20 paired boundary cases, one immediate
+tap and one held input. The stock recovery run therefore checked 176
+cases and the automatic recovery run checked 150.
+
+| Recovery | Pairs at the boundary | Changed predictions | Matched correction steps | Suppressed controls | Follow-through rows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock | 80 | 88 | 616 / 616 | 88 | 716 |
+| Automatic | 64 | 78 | 546 / 546 | 72 | 497 |
+
+The second reader checked all 1,948 stock rows, including 616 replay
+steps for the suppressed controls. It rejected all 23 altered records.
+The stock result SHA-256 was
+`c142c00f8a3df2b071472419dca8ee8d7c72acb235ad5d0cf7bad362496b30f9`.
+
+### X and Y on different seats
+
+The smaller comparison used X for player one and Y for player two
+after the initial X/X approach. Each seat accepted eight taps and
+suppressed four early holds. All 112 corrected steps matched across
+16 changed predictions. The reader also verified 56 suppressed control
+steps and 104 follow-through rows. The result SHA-256 was
+`25273b14ed18d96280b272561cf8e0bfbe7c32f46d3eb5f62a12eabd334455c9`.
+
+Compared with the corresponding X/X run, 1,096 paired fighter samples
+matched. Memory hashes differed on accepted P2 button presses and the
+following ticks. Thread, drawing and audio hashes agreed. Within each
+configuration the corrected branch matched its own uninterrupted run.
+The independent readers rejected 23 altered X/Y records and 20 altered
+X/X sweep records.
+
 ## Directional landing inputs • 1 January 2027 UTC
 
 A full US v304 match on Windows x64 used the level-ground recording

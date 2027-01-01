@@ -2,6 +2,13 @@
 
 The US v304 offline pilot accepts a shorter X buffer on each of two known landings. The title handles takeoff. The host suppresses a fresh early X edge until release when it falls outside that player's window. Window 10 leaves the stock press intact. Window 0 accepts the first actionable tick. This changes which presses take effect, without changing landing lag.
 
+The [wider comparison](landing-windows.md) covered every strictly
+post-contact boundary through ten ticks on the same two seats. All 80
+early-input pairs with stock recovery and 64 with automatic recovery
+produced the expected acceptance and suppression.
+The separate X/Y sample passed all 112 corrected steps. The recorded
+inputs do not establish custom controller mapping or physical latency.
+
 The [directional landing check](landing-windows.md) used a separate
 locally calibrated build for forward, back, up and down air. Standard
 builds still use the two neutral-air timings described here.

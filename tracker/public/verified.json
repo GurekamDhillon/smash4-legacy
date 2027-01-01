@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T08:40:02.037Z",
+  "updated": "2027-01-01T09:30:36.214Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -7924,6 +7924,14 @@
       "source": "79c8b354b82d2449ea0f5bf8de36f8d979dfda91",
       "name": "Hero · Checked directional jump inputs after automatic landings",
       "note": "Offline Legacy now selects automatic recovery and 0,0 jump windows. A calibrated two-player run varied one window at a time after four directional aerials. All 112 replayed steps matched across 16 corrections. Eight rejected holds left both fighters unchanged. Simultaneous defaults, other fighters, autocancels, hitlag and hardware remain open."
+    },
+    {
+      "at": "2027-01-01T09:30:36.214Z",
+      "id": "input-buffer",
+      "author": "Hero",
+      "source": "a72eb4316fb3a5cc69dbe0a832ffa3c7d1f1145f",
+      "name": "Hero · Checked both seats at 144 landing input boundaries",
+      "note": "On the calibrated Windows build, 80 stock and 64 automatic recovery boundaries passed across four directional aerials. All 1,162 corrected steps matched. A separate X/Y test matched 112 steps. Physical devices, other fighters and independent PCs remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
