@@ -6,6 +6,7 @@
 #ifdef S4_DIRECT_TITLE
 #include "title_input.h"
 #include "title_output.h"
+#include "../runtime/driver/landing_jump.h"
 #ifdef S4_TITLE_CPU
 #include "title_cpu.h"
 #include <memory>
@@ -44,10 +45,13 @@ bool pinned_image(const char* path, title::Hash& hash) {
            to_hex(hash.data(), hash.size()) == S4_TITLE_IMAGE_SHA512;
 }
 
-bool mount_identity(const char* path, const char* game, const title::Hash& hash, Bytes32& out) {
+bool mount_identity(const char* path, const char* game, const title::Hash& hash, Bytes32& out,
+                    bool landing_pilot) {
     os::Options boot{};
     boot.game = game;
+    boot.legacy_profile = boot.legacy_auto_landing = landing_pilot;
     if (!game || !driver::start(path, boot)) return false;
+    if (landing_pilot && !driver::landing::enable({0, 0}, driver::landing::default_buttons)) return false;
     title::Hash update{};
     const bool ok = title::fingerprint(hash, update, out);
     return ok && to_hex(update.data(), update.size()) == S4_TITLE_RPX_SHA512;
@@ -117,11 +121,12 @@ struct Confirmations {
 #endif
     }
 #ifdef S4_DIRECT_TITLE
-    void append(const s4net::Completed& frame) {
+    void append(const s4net::Completed& frame, bool landing_pilot) {
         // Test corrected input only. A predicted remote pad can be empty
         // while waiting for the other peer. VPAD exposes a single GamePad.
         const auto a = frame.pads.player[0].kind, b = frame.pads.player[1].kind;
         if (!progressing || a == os::PadKind::None || b == os::PadKind::None ||
+            (landing_pilot && !driver::landing::supported_pair(a, b)) ||
             (a == os::PadKind::GamePad && b == os::PadKind::GamePad) || !sink.accept(frame)) {
 #else
     void append(DrawCapture& capture, const s4net::Completed& frame) {
@@ -210,8 +215,9 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
                       (uint32_t(overlap_input) << 19) |
                       (uint32_t(games) << 16) | frames;
 #ifdef S4_DIRECT_TITLE
-    if (d.profile != GameplayProfile::Vanilla || games != 1 || synthetic_pads) return false;
+    if (!accepts_title(d)) return false;
     d.rules_profile ^= 0x07000000u; // distinct title session domain
+    if (legacy_landing_pilot) d.rules_profile = landing_domain | (d.rules_profile & 0x00ffffffu);
 #ifdef S4_TITLE_CPU
     d.rules_profile ^= 0x02000000u; // do not pair a CPU probe with a timing peer
 #endif
@@ -229,7 +235,8 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
     auto prepare_title = [&]() {
 #ifdef S4_DIRECT_TITLE
         title::Hash hash{};
-        return pinned_image(image, hash) && mount_identity(image, game_root, hash, d.content_hash);
+        return pinned_image(image, hash) &&
+               mount_identity(image, game_root, hash, d.content_hash, legacy_landing_pilot);
 #else
         return true;
 #endif
@@ -261,8 +268,11 @@ bool Simulation::prepare(SessionDescriptor& d, int slot) {
 int Simulation::check_input(const SessionDescriptor& agreed) const {
 #ifdef S4_DIRECT_TITLE
     title::Hash hash{};
-    if (agreed.profile != GameplayProfile::Vanilla || !pinned_image(image, hash))
+    if (!accepts_title(agreed) || !pinned_image(image, hash))
         return fail(5, "The title or profile differs from this build.");
+    if (legacy_landing_pilot && ((agreed.rules_profile & 0xff000000u) != landing_domain ||
+        driver::landing::configured() != driver::landing::Windows{0, 0}))
+        return fail(5, "The agreed Legacy landing rules are unavailable.");
 #else
     Bytes32 current;
     if (!image_digest(image, current, true) || current != agreed.content_hash)
@@ -296,6 +306,10 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
     // Describe the selected transport, never an address or device identity.
     // Preserve existing loopback receipts. A direct route alone does not
     // prove that the two participants used separate physical machines.
+    if (legacy_landing_pilot) {
+        if (loopback) return fail(5, "The Legacy landing pilot requires two direct scripts.");
+        reply << ",\"legacy_landing_pilot\":true";
+    }
     if (!loopback) {
         const std::string_view revision{S4_REVISION};
         reply << ",\"transport\":\"direct\"";
@@ -469,7 +483,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #ifdef S4_TITLE_CPU
                                    cpu->confirm(f);
 #endif
-                                   output.append(f);
+                                   output.append(f, legacy_landing_pilot);
                                },
                                [&](sound::Device d, const int16_t* pcm) { output.sink.audio(d, pcm); },
                                [](int, gameplay::Controls&) -> uint32_t { return 0; },
@@ -533,7 +547,7 @@ int Simulation::run(RollbackSession& session, PeerConnector& link, FaultLink& te
 #ifdef S4_DIRECT_TITLE
             // Late display deadlines can all be in the past during a loading
             // spike. An unchanged stall still sends a redundant heartbeat.
-            // Pace those retries so a delayed loopback peer cannot be flooded.
+            // Pace those retries so a delayed peer cannot be flooded.
             // Never hold a fresh commit, a rewind, or a new confirmation here.
             if (delay_ms && !commit && !depth && driver::frame() == head &&
                 match.confirmed() == prior_confirmed && !match.synced() &&

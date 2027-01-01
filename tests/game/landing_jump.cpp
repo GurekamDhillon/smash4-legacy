@@ -6,6 +6,16 @@
 #include <map>
 using namespace driver;
 using namespace driver::landing;
+static_assert([] {
+  using K = os::PadKind;
+  constexpr K devices[]{K::None, K::GamePad, K::Pro, K::GameCube};
+  constexpr bool permitted[4][4]{
+      {false, false, false, false}, {false, false, true, false},
+      {false, false, true, false}, {false, false, false, true}};
+  for (unsigned a=0; a<4; ++a) for (unsigned b=0; b<4; ++b)
+    if (supported_pair(devices[a],devices[b]) != permitted[a][b]) return false;
+  return true;
+}());
 using Ram = std::map<uint32_t,uint32_t>;
 constexpr uint32_t root=0x11000000, registry=0x12000000, pool=0x13000000;
 static Ram world() {

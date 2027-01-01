@@ -12,7 +12,22 @@ struct Simulation {
     const char* game_root = nullptr;
     bool full_ticks = false;
     bool gesture_probe = false;
+    bool legacy_landing_pilot = false;
     uint16_t delay_ms = 0;
+    // Reserve one title domain for the fixed two-seat Legacy experiment.
+    // Reject all optional assists and nonzero buffers before mounting.
+    static constexpr uint32_t landing_domain = 0x58000000u;
+    bool accepts_title(const mu_net::SessionDescriptor& d) const {
+        if (games != 1 || synthetic_pads || delay_ms > 120 || delay_ms % 40) return false;
+        if (!legacy_landing_pilot) return d.profile == mu_net::GameplayProfile::Vanilla;
+#if defined(S4_TITLE_CPU) || defined(S4_TITLE_OUTPUT_TEST)
+        return false;
+#else
+        return d.profile == mu_net::GameplayProfile::Legacy && script && xinput_port < 0 &&
+               !stress && !gesture_probe && !d.manual_l_cancel && !d.cancel_switches &&
+               !d.action_buffer[0] && !d.action_buffer[1] && !d.input_delay;
+#endif
+    }
 #endif
     const char* image = nullptr;
     const char* script = nullptr;

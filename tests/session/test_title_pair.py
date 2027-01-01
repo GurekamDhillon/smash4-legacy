@@ -36,6 +36,45 @@ def reports(delay, full_ticks=False):
 
 
 class TitleDelay(unittest.TestCase):
+    def test_legacy_pilot_only_on_a_matched_scripted_direct_pair(self):
+        peers = reports(0)
+        for peer in peers:
+            peer.update(profile="legacy", transport="direct", source_revision="a" * 40,
+                        legacy_landing_pilot=True)
+
+        def validate(**options):
+            return pair.validate(peers, 60, "headless-title", legacy_landing_pilot=True, **options)
+
+        self.assertEqual(len(validate()), 2)
+        with self.assertRaises(RuntimeError):
+            pair.validate(peers, 60, "headless-title")
+        with self.assertRaises(RuntimeError):
+            validate(stress=True)
+        for slot, peer in enumerate(peers):
+            for field, invalid in (("legacy_landing_pilot", False), ("legacy_landing_pilot", 1),
+                                   ("profile", "vanilla"), ("transport", "loopback"),
+                                   ("input", "xinput"), ("playable", True),
+                                   ("source_revision", "0" * 40), ("source_revision", "a" * 39),
+                                   ("source_revision", "b" * 40), ("legacy_dash", True)):
+                with self.subTest(slot=slot, field=field, value=invalid), patch.dict(peer, {field: invalid}):
+                    with self.assertRaises(RuntimeError):
+                        validate()
+            for field in ("source_revision", "profile", "legacy_landing_pilot"):
+                with patch.dict(peer):
+                    del peer[field]
+                    with self.assertRaises(RuntimeError):
+                        validate()
+            with patch.dict(peer["games"][0], legacy_landing_pilot=True), self.assertRaises(RuntimeError):
+                validate()
+
+    def test_vanilla_rejects_any_pilot_marker(self):
+        for slot in (0, 1):
+            peers = reports(0)
+            for record in (peers[slot], peers[slot]["games"][0]):
+                for value in (None, 0, False, True, 1, "true"):
+                    with patch.dict(record, legacy_landing_pilot=value), self.assertRaises(RuntimeError):
+                        pair.validate(peers, 60, "headless-title")
+
     def test_overlap_receive_service(self):
         for delay in pair.DELAYS:
             early = reports(delay)
