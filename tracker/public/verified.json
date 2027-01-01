@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T07:46:41.471Z",
+  "updated": "2027-01-01T08:40:02.037Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -855,12 +855,12 @@
     },
     "auto-l-cancel": {
       "state": "active",
-      "at": "2027-01-01T07:46:41.471Z",
-      "note": "On level ground both players recovered in exactly half the stock time on all five aerials. The 261 early presses across both runs left both actors unchanged. All 140 corrected steps matched. The test selected automatic mode explicitly. Default settings, shoulder input, flash suppression, autocancels and the remaining fighters still need verification.",
+      "at": "2027-01-01T08:40:02.037Z",
+      "note": "Offline Legacy now selects automatic recovery and 0,0 jump windows. A calibrated two-player run varied one window at a time after four directional aerials. All 112 replayed steps matched across 16 corrections. Eight rejected holds left both fighters unchanged. Simultaneous defaults, other fighters, autocancels, hitlag and hardware remain open.",
       "proof": "docs/evidence/landing-windows.md",
-      "revision": "0b82c7367574fbe3571d4d1ce615be2d15f156d3",
+      "revision": "e7524aa0a9618509e2c7e74b0fff7d9ffdb1ed8e",
       "milestone": "partial",
-      "proofRevision": "9e033acad35887538d4188a277cd6e897410d8a8"
+      "proofRevision": "79c8b354b82d2449ea0f5bf8de36f8d979dfda91"
     },
     "launcher-profiles": {
       "state": "pass",
@@ -7916,6 +7916,14 @@
       "source": "9e033acad35887538d4188a277cd6e897410d8a8",
       "name": "Hero · Matched automatic recovery on all five aerials for both players",
       "note": "On level ground both players recovered in exactly half the stock time on all five aerials. The 261 early presses across both runs left both actors unchanged. All 140 corrected steps matched. The test selected automatic mode explicitly. Default settings, shoulder input, flash suppression, autocancels and the remaining fighters still need verification."
+    },
+    {
+      "at": "2027-01-01T08:40:02.037Z",
+      "id": "auto-l-cancel",
+      "author": "Hero",
+      "source": "79c8b354b82d2449ea0f5bf8de36f8d979dfda91",
+      "name": "Hero · Checked directional jump inputs after automatic landings",
+      "note": "Offline Legacy now selects automatic recovery and 0,0 jump windows. A calibrated two-player run varied one window at a time after four directional aerials. All 112 replayed steps matched across 16 corrections. Eight rejected holds left both fighters unchanged. Simultaneous defaults, other fighters, autocancels, hitlag and hardware remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
