@@ -66,10 +66,12 @@ def coverage(console, screens, samples=SAMPLES):
     approximated = [line for line in console[final:] if line.startswith("APPROXIMATE ")]
     approx = 0
     if approximated:
-        match = re.fullmatch(r"APPROXIMATE ([0-9]+) draws with an anisotropic filter or four texels of exchanged channels", approximated[0])
+        match = re.fullmatch(r"APPROXIMATE ([0-9]+) draws (?:with an anisotropic filter or four texels of exchanged channels|including ([0-9]+) NV12 movie conversions)", approximated[0])
         if len(approximated) != 1 or not match or int(match[1]) > total:
             raise Failed("invalid approximation count")
         approx = int(match[1])
+        if match[2] is not None and not 0 < int(match[2]) <= approx:
+            raise Failed("invalid movie count")
     # One draw may require multiple assumptions. Keep these occurrences
     # separate from omitted calls and anisotropic-filter approximations.
     assumptions = {}

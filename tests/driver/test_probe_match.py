@@ -69,6 +69,11 @@ class MatchProbe(unittest.TestCase):
         logs = ["DRAWN 1 of 2 draws, ...", "DRAWN 3 of 5 draws, ...",
                 "APPROXIMATE 1 draws with an anisotropic filter or four texels of exchanged channels"]
         result = probe.coverage(logs, rows, [1])
+        movie = logs[:-1] + ["APPROXIMATE 1 draws including 1 NV12 movie conversions"]
+        self.assertEqual(probe.coverage(movie, rows, [1]), result)
+        for n in (0, 2):
+            with self.assertRaises(probe.Failed):
+                probe.coverage(logs[:-1] + [f"APPROXIMATE 1 draws including {n} NV12 movie conversions"], rows, [1])
         self.assertEqual(result, dict(sample_draws=5, sample_draws_omitted=2,
                                       sample_draws_approximate=1, stale_screens=1,
                                       assumption_occurrences=0, omission_occurrences=0))

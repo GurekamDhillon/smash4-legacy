@@ -58,7 +58,7 @@ public:
   using Contexts = std::map<uint32_t, std::shared_ptr<const DrawPacket::Bindings>>;
   struct Moment { DrawPacket::Bindings bindings; Contexts contexts; Scanout::Moment scan; };
   Moment moment() { return {bindings_, contexts_, scan_.moment()}; }
-  void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { bindings_ = m.bindings; contexts_ = m.contexts; scan_.back_to(m.scan, changed, count); }
+  void back_to(const Moment& m, const Scanout::Range* changed, size_t count) { movie_ = {}; bindings_ = m.bindings; contexts_ = m.contexts; scan_.back_to(m.scan, changed, count); }
   void back_to(const Moment& m) { const Scanout::Range everything{0, 0xFFFFFFFF}; back_to(m, &everything, 1); }
   // For runs that only draw some frames: takes over the state that the commands of the others leave, and draws nothing.
   // Surfaces and memory stay as they were.
@@ -115,6 +115,7 @@ private:
   Contexts contexts_;                              // what each one was left with, except the one in use
   DrawPacket last_{};
   Scanout scan_;
+  MoviePlanes movie_;
   bool scan_valid_ = true;
   std::optional<uint32_t> first_unrendered_;
   const char* failed_ = nullptr;
@@ -185,6 +186,12 @@ private:
   bool one(uint32_t op, const uint32_t* words, size_t count) {
     const auto* w = words + 1;
     const auto n = uint32_t(count - 1);
+    MoviePlanes planes;
+    if (op == SWAP || op == CONTEXT || following_ || learning_) movie_ = {};
+    else if (op == TEXTURE && scan_.keep_going) {
+      if (n == 8) movie_.texture(w); else movie_ = {};
+    }
+    else if (op == DRAW || op == DRAW_INDEXED) { planes = movie_; movie_ = {}; }
     if (const bool known = bind(op, w, n); learning_) return true;
     else if (!known) {
       if (!scan_.keep_going) return reject("unsupported packet size, stage or binding slot");
@@ -205,7 +212,7 @@ private:
       { const auto timing = in(Phases::Packets); last_.collect(bindings_, ++draws_, op == DRAW_INDEXED, w, failed_ != nullptr); }
       const auto timing = in(Phases::Surfaces);
       if (scan_valid_) {
-        if (!inspect_only_ && scan_.draw(last_)) last_.draw.issue = DrawIssue::Rendered;
+        if (!inspect_only_ && scan_.draw(last_, planes)) last_.draw.issue = DrawIssue::Rendered;
         else { scan_valid_ = false; first_unrendered_ = op; }
       }
       ++issues_[static_cast<size_t>(last_.draw.issue)];

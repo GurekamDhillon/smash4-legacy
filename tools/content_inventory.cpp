@@ -1,8 +1,10 @@
 // Reads every file of every title in a .wua, once, and says as JSON what is there and what could not be read.
 //     content_inventory game.wua [folder for the programs]
+//     content_inventory --check-addons game.wua  (US v304, counts only)
 // Names of the game's files are in the output: keep it private. SPDX-License-Identifier: GPL-3.0-or-later
 #include "../runtime/files/content.cpp"
 #include <fstream>
+#include <set>
 #ifdef _WIN32
 #include <shellapi.h>
 #endif
@@ -72,6 +74,55 @@ static bool resource_in_archives(const std::vector<Item>& files) {
   }
   return false;
 }
+// Inspect the separate US add-on tree without adding it to the game
+// namespace. A marker is a readable file, never a purchase record.
+static int check_addons(const std::string& archive) {
+  std::string problem;
+  if (!open(archive.c_str(), problem) || !file || !part_again()) return 1;
+  Raw root;
+  std::vector<Raw> top;
+  if (!raw(0, root) || !entries(root, top)) return 1;
+  unsigned bases = 0, updates = 0;
+  const Raw* addon = nullptr;
+  for (const auto& item : top) {
+    const auto name = lower(item.name);
+    if (item.file) continue;
+    if (name.starts_with("00050000")) {
+      if (name != "0005000010144f00_v16" && name != "0005000010144f00_v0") return 1;
+      ++bases;
+    } else if (name.starts_with("0005000e")) {
+      if (name != "0005000e10144f00_v304") return 1;
+      ++updates;
+    } else if (name.starts_with("0005000c")) {
+      if (addon || name != "0005000c10144f00_v96") return 1;
+      addon = &item;
+    }
+  }
+  if (bases != 1 || updates != 1) return 1;
+  std::set<std::string> ids;
+  if (addon) {
+    std::vector<Raw> dirs, folders, files;
+    if (!entries(*addon, dirs)) return 1;
+    bool found = false;
+    for (const auto& dir : dirs) {
+      if (lower(dir.name) != "content") continue;
+      if (found || dir.file || !entries(dir, folders) || folders.empty()) return 1;
+      found = true;
+      for (const auto& folder : folders) {
+        const auto id = lower(folder.name);
+        if (folder.file || id.size() != 4 || id.find_first_not_of("0123456789abcdef") != std::string::npos ||
+            !ids.insert(id).second || folder.b != 1 || !entries(folder, files)) return 1;
+        const auto& marker = files.front();
+        if (!marker.file || lower(marker.name) != "dummy_content.txt" || !marker.b || marker.b > 4096 ||
+            !whole({"", marker.a, marker.b}, nullptr, nullptr)) return 1;
+      }
+    }
+    if (!found) return 1;
+  }
+  std::printf(R"({"addon_present":%s,"readable_markers":%zu,"runtime_verified":false})" "\n",
+              addon ? "true" : "false", ids.size());
+  return 0;
+}
 static int inventory(const std::string& archive, const std::string& programs) {
   std::string problem;
   if (!open(archive.c_str(), problem)) { std::fprintf(stderr, "%s\n", problem.c_str()); return 1; }
@@ -134,5 +185,11 @@ int main(int argc, char** argv) {
     LocalFree(w);
   }
 #endif
+  if (args[0] == "--check-addons") {
+    if (args.size() != 2) return 2;
+    const int status = content::check_addons(args[1]);
+    if (status) std::fputs("Expected US base, update v304 and optional separate readable v96 markers in a WUA.\n", stderr);
+    return status;
+  }
   return content::inventory(args[0], args.size() > 1 ? args[1] : "");
 }

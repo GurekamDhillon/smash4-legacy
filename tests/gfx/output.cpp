@@ -3411,8 +3411,56 @@ void contexts() {
 }
 }  // namespace
 
+static void movie_planes() {
+  gfx::MoviePlanes movie;
+  uint32_t y[8] = {~0u, 0x27F89F09, 0x040002CF, 0x19000000};
+  uint32_t uv[8] = {~0u, 0x13F84F09, 0x1C000167, y[3] + movie.bytes};
+  movie.texture(uv);
+  check(!movie.uv, "chroma alone cannot identify a movie");
+  movie.texture(y); movie.texture(uv);
+  check(movie.y == y[3] && movie.uv == uv[3], "paired linear movie planes");
+  {
+    auto scan = std::make_unique<gfx::Scanout>();
+    scan->keep_going = true;
+    auto packet = std::make_unique<gfx::DrawPacket>();
+    auto& d = packet->draw;
+    d.shape = 6; d.count = 4; d.instances = 1;
+    d.issue = d.firm = gfx::DrawIssue::VertexShader;
+    packet->bindings.scissor = {0x80000000, 0x04380780};
+    packet->bindings.color[0] = {0x1A000000, 0x01FDFCEF, 0, 0x08100468};
+    auto* data = ppc::span(movie.y, movie.bytes * 3 / 2, true);
+    const std::vector<uint8_t> original(data, data + movie.bytes * 3 / 2);
+    std::fill_n(data, movie.bytes, 16);
+    std::fill_n(data + movie.bytes, movie.bytes / 2, 128);
+    data[movie.bytes - 1] = 235;
+    check(scan->draw(*packet, movie) && scan->movie_draws() == 1 && scan->approximate_draws() == 1,
+          "movie conversion recorded separately");
+    const uint32_t copy[] = {gfx::head(gfx::TO_SCREEN, 9), 0x1A000000, 1920, 1080, 1920, 4, 851968, 0, 0x1A, 1};
+    const uint32_t swap[] = {gfx::head(gfx::SWAP, 0)};
+    check(scan->submit(copy, 10) && scan->submit(swap, 1), "movie passes through the normal scanout");
+    const auto* image = scan->presented(1);
+    check(image && image->rgba.size() == 1920 * 1080 && image->rgba.front() == 255 &&
+          image->rgba.back() == 0xFFFFFFFF, "movie samples first and last pixels without padding");
+    d.indexed = true;
+    check(scan->draw(*packet, movie) && scan->movie_draws() == 1 && scan->draws_left_out() == 1,
+          "unrelated indexed draw stays unsupported");
+    std::copy(original.begin(), original.end(), data);
+  }
+  movie.texture(y); ++uv[3]; movie.texture(uv); --uv[3];
+  check(!movie.uv, "reject misaligned chroma");
+  movie.texture(y); uv[0] = 0; movie.texture(uv); uv[0] = ~0u;
+  check(!movie.uv, "valid shader binding takes precedence");
+  movie.texture(y); uv[1] ^= 256; movie.texture(uv);
+  check(!movie.uv, "reject mismatched chroma pitch");
+  check(movie.rgba(16, 128, 128) == 0xFF000000 && movie.rgba(235, 128, 128) == 0xFFFFFFFF,
+        "limited range video endpoints");
+  check((movie.rgba(63, 102, 240) & 255) == 255 && (movie.rgba(32, 240, 118) >> 16 & 255) == 255,
+        "NV12 red and blue channels");
+}
+
 int main(int argc, char** argv) {
   if (!state::init()) return 2;
+  movie_planes();
   mem1_tracking();
   if (argc > 1 && std::string(argv[1]) == "--card") {
     std::string why;

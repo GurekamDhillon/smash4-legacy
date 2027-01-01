@@ -189,3 +189,35 @@ both shader stages and invalid texture and sampler slots. The trace also
 reported invalid color and depth clears. The tests used headless output
 without speakers or a physical display. They do not verify a complete
 opening, output order, lip sync or physical input latency.
+
+## Opening image recovery after #196
+
+The US opening submitted an unindexed four-corner draw with no vertex
+program address. Two invalid texture slots still described contiguous
+1280x720 R8 and 640x360 RG8 linear planes. In keep-going mode this
+specific full-screen draw can now convert those bytes into the existing
+1920x1080 color surface before the ordinary TV and GamePad copies.
+It is reported as approximate. Nearest sampling and limited-range
+BT.709 are provisional. Strict mode continues to reject the bad slots.
+
+Windows, local US WUA, native Vulkan, no scene clears, S4_HEAP_INDEX=1
+and S4_VIDEO_TRACE=1. Draw from 1040 with 60 warm-up frames. Skip at
+1150 and run through 1350. In the initial trial 45 executes succeeded.
+The former black samples at 1130, 1140 and 1149 gained visible pixels
+on both outputs. Ten other sampled BMPs and the final guest hashes
+matched the control. At 1130 TV had 802185 lit pixels and GamePad 158592.
+
+A second launch with skip at 1300 ran through 1820. All 120 execute
+records returned zero. The renderer drew 74987 of 74987 draws, including
+176 approximate movie conversions. Both outputs had lit pixels at 1299,
+1350, 1660 and 1820. Frame 1504 missed a screen update. The packet log
+still reports invalid slots and clears. This does not verify unskipped
+playback, display order, exact color, audio sync or restore behavior.
+Keep the playback check open.
+
+For WUA add-on diagnostics build the content_inventory target and use
+`content_inventory --check-addons game.wua`. Run
+`python -B tests/os/check_addons.py path/to/content_inventory` with
+synthetic archives. The local US v304 archive has a separate v96 tree
+with 123 readable markers. Their presence establishes neither purchase
+status nor runtime access. The test never mounts them as base files.

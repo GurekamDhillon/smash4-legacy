@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "aperture.h"
+#include "movie_planes.h"
 #include "commands.h"
 #include "latte_raster.h"
 #include "phases.h"
@@ -351,8 +352,8 @@ public:
 
   // The bridge supplies the complete state after expanding display lists. An unsupported
   // operation invalidates all output, including any partial raster writes.
-  bool draw(const DrawPacket& packet) {
-    const bool ok = attempt(packet);
+  bool draw(const DrawPacket& packet, MoviePlanes planes = {}) {
+    const bool ok = attempt(packet, planes);
     draws_left_out_ += ok && error_;
     if (error_ && examples_.size() < 64 && !examples_.count(error_)) examples_[error_] = packet.describe();
     if (ok && !error_) {
@@ -373,15 +374,53 @@ public:
   }
   const char* render_error() const { return error_; }
   uint64_t fragments() const { return fragments_; }
+  uint64_t movie_draws() const { return movie_draws_; }
   uint64_t approximate_draws() const { return approximate_; }
   uint64_t streamed() const { return streamed_; }
 
 private:
   uint64_t swaps_ = 0;
-  bool attempt(const DrawPacket& packet) {
+  uint64_t movie_draws_ = 0;
+  // The opening can submit an empty shader address with both linear
+  // planes still bound. Preserve the normal color surface and copies.
+  bool movie_quad(const DrawPacket& packet, MoviePlanes planes) {
+    const auto& d = packet.draw;
+    const auto& b = packet.bindings;
+    const auto& t = b.color[0];
+    constexpr uint32_t width = 1920, height = 1080;
+    if (d.issue != DrawIssue::VertexShader || d.shaders[0].program.address ||
+        d.indexed || d.shape != 6 || d.count != 4 || d.first || d.instances != 1 ||
+        b.stream_out || t.view || (t.info >> 2 & 63) != 0x1A || (t.info >> 12 & 255) ||
+        (t.info >> 8 & 15) != 4 || b.scissor[0] != 0x80000000u ||
+        b.scissor[1] != (width | (height << 16))) return false;
+    const auto s = from_registers(t.address, t.size, 4, 0x1A, 0);
+    if (!planes.y || uint64_t(planes.y) + MoviePlanes::bytes != planes.uv ||
+        s.pitch != width || s.rows != 1088 || uint64_t(planes.y) + MoviePlanes::bytes * 3 / 2 > (1ull << 32)) return false;
+    const auto* data = ppc::span(planes.y, MoviePlanes::bytes * 3 / 2, false);
+    if (!data) return false;
+    ++clock_;
+    Color* c = target(s, true);
+    if (!c || !whole(*c) || !sync(*c, "movie target") || c->pixels.size() < width * height) return false;
+    keep(*c);
+    for (uint32_t row = 0; row < height; ++row) {
+      const auto sy = (2 * row + 1) / 3;
+      const auto* luma = data + sy * MoviePlanes::width;
+      const auto* chroma = data + MoviePlanes::bytes + (sy / 2) * MoviePlanes::width;
+      for (uint32_t x = 0; x < width; ++x) {
+        const auto sx = (2 * x + 1) / 3, pair = sx & ~1u;
+        c->pixels[row * width + x] = MoviePlanes::rgba(luma[sx], chroma[pair], chroma[pair + 1]);
+      }
+    }
+    changed(*c);
+    ++movie_draws_;
+    ++approximate_;
+    return true;
+  }
+  bool attempt(const DrawPacket& packet, MoviePlanes planes) {
     if (!valid_) return false;
     error_ = nullptr;
     meet();
+    if (keep_going && planes.uv && movie_quad(packet, planes)) return true;
     if (!packet.runs(keep_going)) return block(explain(packet.obstacle(keep_going)));
     const auto& b = packet.bindings;
     expose(packet, 0);
