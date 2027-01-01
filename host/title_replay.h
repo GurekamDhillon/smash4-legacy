@@ -130,6 +130,9 @@ struct Start {
     std::optional<std::array<bool,driver::PLAYERS>> manual;
     std::array<uint32_t,driver::PLAYERS> jump_buttons{os::PAD_X,os::PAD_X};
     std::optional<uint64_t> movement_sum{};
+    bool all_aerials = false;
+    bool aerial_window = false;
+    bool calibrated = false;
 
     // Record the exact input consumed by this boot. Never reopen its path
     // during replay setup, which can occur after a long content scan.
@@ -160,11 +163,19 @@ inline std::string settings(const Start& start, const os::Options& o, uint64_t c
     const unsigned movement = o.legacy_run ? 2u : unsigned(o.legacy_dash != nullptr);
     add(movement | (o.legacy_walk ? 4u : 0u) | (o.legacy_traction ? 8u : 0u) |
         (o.legacy_air_drift ? 16u : 0u) | (o.legacy_fall_speed ? 32u : 0u) |
-        (o.legacy_gravity ? 64u : 0u));
+        (o.legacy_gravity ? 64u : 0u) | (o.legacy_jump_momentum ? 128u : 0u));
     if (start.movement_sum) add(*start.movement_sum);
     add(start.windows.has_value());
     if (start.windows) for (auto n : *start.windows) add(n);
-    add(start.manual.has_value());
+    // Keep the absent and neutral-only tags stable. The expanded scope
+    // must never play back as neutral-only, even for matching seat modes.
+    if (start.all_aerials && !start.manual) return {};
+    if (start.aerial_window && (!start.windows || start.manual)) return {};
+    if (start.calibrated && !start.all_aerials && !start.aerial_window) return {};
+    // 0/1 retain the original settings, 2/3 distinguish the per-seat
+    // and window-only pilots. 4/5 use the build's private calibration.
+    const unsigned scope = start.all_aerials ? 2u : start.aerial_window ? 3u : unsigned(start.manual.has_value());
+    add(scope + (start.calibrated ? 2u : 0u));
     if (start.manual) for (bool on : *start.manual) add(on);
     // Keep the original settings bytes for the default X route. A different
     // selection is part of the rules even when the same pad bytes are replayed.

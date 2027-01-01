@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build two optional, local-only neutral landing adapters for the v304 host."""
+"""Build two optional, local-only landing adapters for the v304 host."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -11,7 +11,7 @@ PINS = {
 DECLARATIONS = """namespace driver::neutral {
 void query(unsigned,unsigned,unsigned);
 void commit(unsigned,unsigned,unsigned);
-void adjust(unsigned,double&);
+void adjust(unsigned,unsigned,double&);
 }
 """
 
@@ -33,11 +33,13 @@ def instrument(name, data):
         for fn, ret, selector, callback in (
             ("0200E898", "200EED8", "2100000d", "query(c.r[31], key, c.r[3])"),
             ("0200E898", "200EBD0", "11000002", "query(c.r[31], key, c.r[3])"),
-            ("0200F470", "200F508", "300001c", "adjust(c.r[30], c.f[1].ps0)"),
+            ("0200F470", "200F508", None, "adjust(c.r[30], key, c.f[1].ps0)"),
         ):
             call = f"c.lr = 0x{ret}u; ppc::call(c, m, c.ctr & ~3u); ppc::returned(c, 0x{ret}u);"
+            guard = (f"key==0x{selector}u" if selector is not None
+                     else "key>=0x300001cu && key<=0x3000020u")
             hooked = ("{ const unsigned key=c.r[4]; " + call +
-                      f" if (key==0x{selector}u) driver::neutral::{callback};" + " }")
+                      f" if ({guard}) driver::neutral::{callback};" + " }")
             text = replace_once(text, fn, call, hooked)
     else:
         store = "ppc::st16(c, m, (c.r[31] + 160u), c.r[3]);"

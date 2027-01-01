@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // US v304 pilot. The default build recognizes two neutral-air
-// landings. Local builds may add measured directional landings.
+// landings. Offline callers can explicitly select directional windows.
+// A private build may instead supply measured directional timings.
 // The ordinary jump path and all other actions
 // stay in the title. No reads or filtering in a stock session.
 #pragma once
@@ -45,6 +46,9 @@ struct Actor {
   bool operator==(const Actor&) const = default;
 };
 using Actors = std::array<Actor, PLAYERS>;
+// A missing seat is an observed vacancy. A missing sample means the
+// registry could not establish ownership at all. Handle zero is valid.
+using ActiveActors = std::array<std::optional<Actor>, PLAYERS>;
 
 // Link's seven-frame US v304 animation at a six-tick Legacy startup
 // accumulates to the float immediately below 7. At the last pre-takeoff
@@ -102,17 +106,24 @@ struct History {
   std::array<Seat,PLAYERS> seats{};
   bool operator==(const History&) const = default;
 
-  // A rejected edge stays consumed until release on this controller,
-  // including across a registry gap or a replacement fighter.
+  // An inconclusive read or live replacement keeps a rejected edge
+  // consumed until release, even across a confirmed vacancy.
   template<class Sample>
   Pads filter(const Pads& input, Windows windows, Sample sample,
               JumpButtons buttons=default_buttons, std::span<const Timing> extra={}) {
     const auto first = input.player[0].kind, second = input.player[1].kind;
     Pads result = input;
-    std::optional<Actors> actors;
+    std::optional<ActiveActors> actors;
     if (supported_pair(first, second) &&
-        ((input.player[0].buttons & buttons[0]) || (input.player[1].buttons & buttons[1])))
-      actors = sample();
+        ((input.player[0].buttons & buttons[0]) || (input.player[1].buttons & buttons[1]))) {
+      // Accept the strict pair used by comparison tools as well as
+      // explicitly occupied seats from the offline driver.
+      // Callers such as the tag menu can supply the strict pair directly.
+      if (const auto observed = std::optional{sample()}) {
+        auto& active = actors.emplace();
+        for (unsigned i = 0; i < PLAYERS; ++i) active[i] = (*observed)[i];
+      }
+    }
     for (unsigned i = 0; i < PLAYERS; ++i) {
       auto& seat = seats[i];
       const auto device = input.player[i].kind;
@@ -127,7 +138,14 @@ struct History {
         result.player[i].buttons &= ~seat.held;
         continue;
       }
-      const Actor& a = (*actors)[i];
+      if (!(*actors)[i]) {
+        // Dropping a masked hold on stock loss would synthesize a press.
+        // Only forget the owner. Pass new presses through while vacant.
+        seat = {button, seat.held, 0, device};
+        result.player[i].buttons &= ~seat.held;
+        continue;
+      }
+      const Actor& a = *(*actors)[i];
       if (!seat.raw && windows[i] < 10 && early(a,extra) > windows[i]) seat.held = button;
       seat.device = device;
       seat.raw = button;
@@ -142,6 +160,10 @@ struct History {
 // incompatible profiles, partial installs or a configuration change.
 bool enable(Windows);
 bool enable(Windows, JumpButtons);
+// Explicit standalone directional windows. Per-seat landing rules select
+// their own scope. This setting is immutable after the first capture.
+bool enable_offline(Windows, JumpButtons, bool aerial_window);
+bool calibrated_windows();
 History history();
 // Practice can adjust one seat between steps while its chosen button is up.
 // The new value takes effect at the next step and rewinds with the world.

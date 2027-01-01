@@ -19,6 +19,7 @@ python -m launcher.client --play-local "<title>" --profile legacy --legacy-stock
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-neutral-landing manual,auto
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10 --legacy-jump-buttons x,y
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-aerial-window 0,10 --legacy-jump-buttons x,y
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-tags "P1 name" "P2 name"
 ~~~
 
@@ -37,16 +38,21 @@ speed, including Dr. Mario's. After selecting a file, open **Movement options**.
 * **Gravity and jump heights** imports gravity and adjusts both ground jump heights
   to target the reference takeoff speeds (`--legacy-gravity yes`). This also changes
   gravity in other actions. **Jump timing** still controls startup independently.
+* **Jump momentum** imports the horizontal stick impulse, carried ground
+  speed multiplier and cap for takeoff (`--legacy-jump-momentum yes`). The
+  impulse also applies to footstool jumps. Use the same settings for
+  recording and replay. See the [horizontal jump test](../docs/evidence/legacy-parameters.md#horizontal-jump-test).
 
 Each option starts off. Changing profiles or clearing the file resets every option.
 Choose **Clear** to remove the selection. Use just one of `--legacy-dash` and
 `--legacy-movement`. Keep the file outside the launcher profile folders
 and out of source control.
 
-Offline Legacy starts with **Auto · all aerials** and jump windows of **0,0**.
-To compare with unmodified timing, select **Stock** and uncheck **After
-nair · only if X jumps for both**. The CLI equivalents are `--legacy-stock-landing` and
-`--legacy-stock-buffer`. Each switch controls only its own setting.
+Offline Legacy starts with **Auto · all aerials** for landing lag and
+**After nair** for jump windows, set to **0,0**. To compare with unmodified
+timing, select **Stock** in both menus. The CLI equivalents are
+`--legacy-stock-landing` and `--legacy-stock-buffer`. Each switch controls
+only its own setting.
 
 - **Auto · all aerials** requests shorter landing lag on neutral, forward,
   back, up and down aerials for both players. It has no manual timing or
@@ -61,29 +67,49 @@ Both movement and landing options are experimental. Use a full US v304
 installation. Switching profiles or restarting clears the file selection and
 restores the landing default. Boot checks, Vanilla and peer play omit both.
 
-**After nair · only if X jumps for both** is an independent offline
-Legacy option for Luigi and Meta Knight. Choose a number
-from 0 to 10 for each player, then press **Play offline**. Zero rejects
-early X presses during the calibrated landing. Ten keeps the original
-jump window. The numbers count simulation ticks before the first observed
-jump opportunity. The switch starts on in offline Legacy.
-It is never used in the peer tests.
+### Jump windows
 
-For the same test, turn on **Use tag buffers** and enter the two
-names in seat order. Leave a guest seat blank. **Save** remembers the
-selected names or manual pair in the Legacy launcher settings. The window
-restores these values on return to Legacy. The CLI uses its own arguments.
-If X has been remapped in the title, uncheck the filter and **Save** to
-keep it off. The pair stays available when you turn it back on. The CLI
-needs `--legacy-stock-buffer` on each run with custom controls. An explicit
-`--legacy-jump-window` overrides `--legacy-jump-tags` for that run.
+For offline Legacy, choose a **Jump** mode and the button each player
+already uses to jump. For example, **P1 Y · P2 X** filters Y for player one
+and X for player two. Other buttons pass through unchanged. The selector
+leaves in-game bindings alone. This experiment covers Luigi and Meta Knight
+on US v304. The jump menu is independent of landing lag.
+
+- **Stock** leaves the original jump window in place.
+- **After nair** is the default. It filters early presses after a neutral
+  aerial. Use `--legacy-jump-window 0,10` for the example pair.
+  Private builds with `S4_LOCAL_JUMP_TIMINGS` also filter the directional
+  timings in their calibration table when **After nair** is selected.
+- **All aerials** adds forward, back, up and down aerials. Use
+  `--legacy-aerial-window 0,10` with a player that supports this flag.
+  Choose **Stock** or **Auto · all aerials** for landing lag. Per-player
+  nair landing rules cannot be combined with this jump option.
+
+Choose 0 to 10 ticks per seat and press **Play offline**. Zero rejects
+early presses until the first observed jump opportunity. Ten keeps the
+original jump window. Switching profiles or restarting clears the
+**All aerials** choice. **Save** remembers the buttons, window values or
+tag names, and whether the filter is off. An enabled filter comes back as
+**After nair**. Choose **P1 X · P2 X** and save to restore the original
+button choice. Older profiles start with X for both players.
+
+For either filter, turn on **Use tag buffers** and enter the two
+names in seat order. Leave a guest seat blank. Switching names keeps the
+button choices with their seats. With custom controls, choose **Stock**
+for jumps and **Save** to keep the filter off. Your pair remains available.
+The CLI uses its own arguments each run. Use `--legacy-stock-buffer` to
+turn the filter off. Either explicit window pair overrides
+`--legacy-jump-tags` for that run. Choose only one window flag.
 
 The optional CLI flag `--legacy-jump-buttons` selects X or Y independently
 for each seat. Use `x,x` (default), `x,y`, `y,x` or `y,y` with a window
 or tag pair. The example above filters early X on P1 and leaves the
 original Y window on P2. Other buttons pass through. The game must
-already use that button for jumping. Replay with the same selection.
-Full-match evidence for the Y option is still pending.
+already use that button for jumping. For native recording and replay,
+use the same build, window flag, resolved pair, buttons, landing rules and
+movement settings on both runs. The player distinguishes the two jump
+scopes even when the pair matches. Full-match evidence for the Y option
+and physical controller checks are still pending.
 
 At launch the tag option reads the buffer values saved by the
 [Options menu](../docs/presentation/OPTIONS.md) in
@@ -94,11 +120,11 @@ remaps are refused. Only the two numbers reach the player. The launcher
 leaves the menu files untouched. This option imports only the jump
 buffer for this test. It does not apply other assists or remap buttons.
 
-Use the US v304 installation, two local players in seat order and the
-default X mapping. Keep custom controls off for this test. The jump
+Use the US v304 installation and two local players in seat order.
+Keep custom controls off for this test. The jump
 buffer alone does not change landing lag. A held press that was
-rejected stays consumed until release. Other
-aerials and unrecognized motion clocks keep the stock path. The replay
+rejected stays consumed until release. Aerials outside the active timing table and
+unrecognized motion clocks keep the stock path. The replay
 used GamePad and Pro inputs. Two Pro or two GameCube devices need a
 physical check. See [the test procedure](../docs/evidence/input-buffer.md).
 

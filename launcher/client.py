@@ -66,20 +66,25 @@ def buffer_preference(mode, stock):
     return {"stock_buffer": True} if stock else {}
 
 
-def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_landing=False,
-                run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
+def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_landing=False, aerial_window=False,
+                run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False,
+                jump_momentum=False):
     """Session-only offline choices. Call before creating a report or launching."""
     if type(auto_landing) is not bool or (auto_landing and mode != "legacy"):
         raise Unavailable("Experimental auto landing requires offline Legacy play.")
     if neutral_landing is not None and (
             mode != "legacy" or auto_landing or neutral_landing not in NEUTRAL_LANDING):
         raise Unavailable("Choose one Legacy landing mode. Neutral air needs a setting for each player.")
+    if type(aerial_window) is not bool or (aerial_window and mode != "legacy"):
+        raise Unavailable("All-aerial jump windows require offline Legacy play.")
+    if aerial_window and neutral_landing is not None:
+        raise Unavailable("For per-seat nair landing, choose After nair or Stock in the jump menu.")
     if movement is not None and (mode != "legacy" or dash is not None):
         raise Unavailable("Choose either dash alone or dash with jump timing for offline Legacy.")
     if dash is not None and mode != "legacy":
         raise Unavailable("Initial dash parameters require offline Legacy play.")
     extras = dict(run_speed=run_speed, walk_speed=walk_speed, traction=traction,
-                  air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
+                  air_drift=air_drift, fall_speed=fall_speed, gravity=gravity, jump_momentum=jump_momentum)
     if any(type(v) is not bool for v in extras.values()) or (
             any(extras.values()) and dash is None and movement is None):
         raise Unavailable("Additional ground and air options require a Legacy movement file.")
@@ -87,18 +92,26 @@ def local_rules(mode, *, dash=None, movement=None, neutral_landing=None, auto_la
                if v is not None}
     if auto_landing:
         options["auto_landing"] = True
+    if aerial_window:
+        options["aerial_window"] = True
     options.update((k, True) for k, v in extras.items() if v)
     return options
 
 
-def jump_settings(mode, windows=None, tags=None):
+def jump_settings(mode, windows=None, tags=None, buttons=None):
     if tags is not None and (mode != "legacy" or not valid_jump_tags(tags)):
         raise Unavailable("Choose two different Legacy tags or leave guest seats blank. The name rules is reserved.")
     if windows is not None:
         if mode != "legacy" or not valid_jump_windows(windows):
             raise Unavailable("Legacy landing jump windows need two values from 0 to 10, such as 0,10.")
-        return {"jump_windows": windows}
-    return {} if tags is None else {"jump_tags": list(tags)}
+        source = {"jump_windows": windows}
+    else:
+        source = {} if tags is None else {"jump_tags": list(tags)}
+    if buttons is not None:
+        if not source or not isinstance(buttons, str) or buttons not in JUMP_BUTTONS:
+            raise Unavailable("Choose X or Y for each seat with a Legacy jump window or tags.")
+        source["jump_buttons"] = buttons
+    return source
 
 
 def tag_buffer(profile, tag):
@@ -281,19 +294,22 @@ class Profile:
             return {}
         try:
             val = json.loads(p.read_text("utf-8"))
-            if not isinstance(val, dict) or val.get("profile") != self.mode:
+            if (not isinstance(val, dict) or val.get("profile") != self.mode
+                    or ("jump_buttons" in val and val["jump_buttons"] is None)):
                 raise ValueError
             return {"game": str(val.get("game", "")), "port": port(val.get("port", 51420)),
                     **buffer_preference(self.mode, val.get("stock_buffer", False)),
-                    **jump_settings(self.mode, val.get("jump_windows"), val.get("jump_tags"))}
+                    **jump_settings(self.mode, val.get("jump_windows"), val.get("jump_tags"),
+                                    val.get("jump_buttons"))}
         except (ValueError, TypeError) as e:
             raise Unavailable("Invalid or cross-profile settings. Check this profile’s settings file.") from e
 
-    def configure(self, game, local_port, *, jump_windows=None, jump_tags=None, stock_buffer=False):
+    def configure(self, game, local_port, *, jump_windows=None, jump_tags=None, jump_buttons=None,
+                  stock_buffer=False):
         # Keep the source even while disabled. Never persist a peer or invite.
         values = {"profile": self.mode, "game": str(game), "port": port(local_port),
                   **buffer_preference(self.mode, stock_buffer),
-                  **jump_settings(self.mode, jump_windows, jump_tags)}
+                  **jump_settings(self.mode, jump_windows, jump_tags, jump_buttons)}
         self.prepare()
         dest = child(self.directory, "settings.json")
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=self.directory,
@@ -375,13 +391,15 @@ class Profile:
 
     def play_local(self, game, native=NATIVE, *, outfits=None, gc_pads=None, gc_check=False, jump_windows=None,
                    jump_tags=None, auto_landing=False, dash=None, movement=None, neutral_landing=None,
-                   jump_buttons=None, run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
+                   jump_buttons=None, aerial_window=False, run_speed=False, walk_speed=False, traction=False,
+                   air_drift=False, fall_speed=False, gravity=False, jump_momentum=False):
         """Offline Vulkan preview. Use only the supplied settings, including for control runs."""
         if type(gc_check) is not bool or (gc_check and gc_pads is None):
             raise Unavailable("Choose two calibrated GameCube ports for the controller check.")
         local_rules(self.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
-                    auto_landing=auto_landing, run_speed=run_speed, walk_speed=walk_speed, traction=traction,
-                    air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
+                    auto_landing=auto_landing, aerial_window=aerial_window, run_speed=run_speed, walk_speed=walk_speed,
+                    traction=traction, air_drift=air_drift, fall_speed=fall_speed, gravity=gravity,
+                    jump_momentum=jump_momentum)
         if movement is not None:
             dash = movement
         if dash is not None:
@@ -389,10 +407,9 @@ class Profile:
             if dash.is_symlink() or not dash.is_file() or not 0 < dash.stat().st_size < 65536:
                 raise Unavailable("Choose a local parameter file generated by game/prepare.py.")
             dash = dash.resolve()
-        pilot = jump_settings(self.mode, jump_windows, jump_tags)
-        if jump_buttons is not None and (
-                not pilot or not isinstance(jump_buttons, str) or jump_buttons not in JUMP_BUTTONS):
-            raise Unavailable("Choose x or y for each seat with a Legacy jump window or tags.")
+        pilot = jump_settings(self.mode, jump_windows, jump_tags, jump_buttons)
+        if aerial_window and not pilot:
+            raise Unavailable("Choose a pair of windows or tags for all-aerial jumps.")
         if outfits is not None and self.mode != "legacy":
             raise Unavailable("Vanilla cannot load Legacy outfits.")
         self.check_title(game)
@@ -439,7 +456,7 @@ class Profile:
         command = [target.resolve(), "--profile", self.mode, "--image", image.resolve(),
                    "--game", Path(game).resolve(), "--saves", child(self.directory, "saves").resolve()]
         if jump_windows is not None:
-            command.extend(["--legacy-jump-window", jump_windows])
+            command.extend(["--legacy-aerial-window" if aerial_window else "--legacy-jump-window", jump_windows])
             if jump_buttons is not None:
                 command.extend(["--legacy-jump-buttons", jump_buttons])
         if auto_landing:
@@ -447,7 +464,8 @@ class Profile:
         if dash is not None:
             command.extend(["--legacy-movement" if movement is not None else "--legacy-dash", dash])
             for flag, enabled in (("run", run_speed), ("walk", walk_speed), ("traction", traction),
-                                  ("air-drift", air_drift), ("fall-speed", fall_speed), ("gravity", gravity)):
+                                  ("air-drift", air_drift), ("fall-speed", fall_speed), ("gravity", gravity),
+                                  ("jump-momentum", jump_momentum)):
                 if enabled:
                     command.extend(["--legacy-" + flag, "yes"])
         if neutral_landing is not None:
@@ -484,7 +502,8 @@ class Profile:
                 ("The save data was not written", "GameCube adapter unavailable", "stopped in frame"))),
                 before[-1] if before else "")
             raise Unavailable(f"Local player stopped ({result.returncode}). {fault[:320]} See {log}")
-        detail = f" Landing pilot P1,P2 = {jump_windows}." if jump_windows is not None else ""
+        label = "All-aerial jump windows" if aerial_window else "Landing pilot"
+        detail = f" {label} P1,P2 = {jump_windows}." if jump_windows is not None else ""
         if auto_landing:
             detail += " Experimental auto landing requested."
         if dash is not None:
@@ -568,10 +587,15 @@ def main():
                         help="apply horizontal air acceleration, speed cap and friction from the movement file")
     parser.add_argument("--legacy-fall-speed", action="append", choices=("yes",),
                         help="apply terminal and fast-fall speeds together without changing gravity")
+    parser.add_argument("--legacy-jump-momentum", action="append", choices=("yes",),
+                        help="apply horizontal jump impulse, carried ground speed and takeoff cap")
     parser.add_argument("--legacy-gravity", action="append", choices=("yes",),
                         help="apply gravity with matching full and short ground jump heights")
-    parser.add_argument("--legacy-jump-window", action="append", metavar="P1,P2",
-                        help="offline Legacy pilot, 0 to 10 ticks per player. Overrides tag buffers for this run")
+    window_options = parser.add_mutually_exclusive_group()
+    window_options.add_argument("--legacy-jump-window", action="append", metavar="P1,P2",
+                                help="offline Legacy nair filter, 0 to 10 ticks per player, overrides tag buffers")
+    window_options.add_argument("--legacy-aerial-window", action="append", metavar="P1,P2",
+                                help="offline Legacy filter for all five Luigi and Meta Knight aerials, 0 to 10 ticks")
     parser.add_argument("--legacy-jump-tags", action="append", nargs=2, metavar=("P1", "P2"),
                         help="offline Legacy pilot using each named player's saved buffer. Empty names are guests")
     parser.add_argument("--legacy-jump-buttons", action="append", choices=JUMP_BUTTONS,
@@ -596,9 +620,10 @@ def main():
     if args.legacy_stock_landing and (
             args.profile != "legacy" or args.play_local is None or args.legacy_stock_landing != 1):
         parser.error("Specify --legacy-stock-landing once with Legacy --play-local")
+    windows = args.legacy_aerial_window or args.legacy_jump_window
     if args.legacy_stock_buffer and (
             args.profile != "legacy" or args.play_local is None or args.legacy_stock_buffer != 1
-            or args.legacy_jump_window or args.legacy_jump_tags or args.legacy_jump_buttons):
+            or windows or args.legacy_jump_tags or args.legacy_jump_buttons):
         parser.error("Specify --legacy-stock-buffer once with Legacy --play-local and no jump options")
     if args.legacy_auto_landing is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_auto_landing) != 1):
@@ -613,21 +638,23 @@ def main():
     if args.legacy_dash is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_dash) != 1):
         parser.error("--legacy-dash requires Legacy --play-local and one parameter file")
-    for option in ("run", "walk", "traction", "air-drift", "fall-speed", "gravity"):
+    for option in ("run", "walk", "traction", "air-drift", "fall-speed", "gravity", "jump-momentum"):
         selected = getattr(args, "legacy_" + option.replace("-", "_"))
         if selected and (len(selected) != 1 or not (args.legacy_dash or args.legacy_movement)):
             parser.error(f"--legacy-{option} yes requires a Legacy movement file and can only be specified once")
-    if args.legacy_jump_window is not None and (
-            args.profile != "legacy" or args.play_local is None or len(args.legacy_jump_window) != 1
-            or not valid_jump_windows(args.legacy_jump_window[0])):
-        parser.error("--legacy-jump-window requires Legacy --play-local and a pair such as 0,10")
+    if windows is not None and (
+            args.profile != "legacy" or args.play_local is None or len(windows) != 1
+            or not valid_jump_windows(windows[0])):
+        parser.error("Specify one jump window with Legacy --play-local and a pair such as 0,10")
+    if args.legacy_aerial_window and args.legacy_neutral_landing:
+        parser.error("Use --legacy-jump-window with per-seat neutral landing")
     if args.legacy_jump_tags is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_jump_tags) != 1
             or not valid_jump_tags(args.legacy_jump_tags[0])):
         parser.error("--legacy-jump-tags requires Legacy --play-local and two different tags or blank guests")
     if args.legacy_jump_buttons is not None and (
-            len(args.legacy_jump_buttons) != 1 or not (args.legacy_jump_window or args.legacy_jump_tags)):
-        parser.error("Specify --legacy-jump-buttons once with --legacy-jump-window or --legacy-jump-tags")
+            len(args.legacy_jump_buttons) != 1 or not (windows or args.legacy_jump_tags)):
+        parser.error("Specify --legacy-jump-buttons once with a jump window or --legacy-jump-tags")
     if args.gc_pads is not None and args.play_local is None:
         parser.error("--gc-pads requires --play-local")
     if args.gc_check > 1 or (args.gc_check and args.gc_pads is None):
@@ -649,10 +676,11 @@ def main():
     if args.rollback_check or args.full_check:
         print(client.rollback(args.bin_dir, args.full_check))
     elif args.play_local:
-        pilot = jump_settings(args.profile, args.legacy_jump_window and args.legacy_jump_window[0],
-                              args.legacy_jump_tags and args.legacy_jump_tags[0])
-        if args.legacy_jump_buttons:
-            pilot["jump_buttons"] = args.legacy_jump_buttons[0]
+        pilot = jump_settings(args.profile, windows and windows[0],
+                              args.legacy_jump_tags and args.legacy_jump_tags[0],
+                              args.legacy_jump_buttons and args.legacy_jump_buttons[0])
+        if args.legacy_aerial_window:
+            pilot["aerial_window"] = True
         defaults = offline_defaults(args.profile)
         if not args.legacy_stock_buffer and not pilot and "jump_windows" in defaults:
             pilot["jump_windows"] = defaults["jump_windows"]
@@ -674,6 +702,8 @@ def main():
             pilot["air_drift"] = True
         if args.legacy_fall_speed:
             pilot["fall_speed"] = True
+        if args.legacy_jump_momentum:
+            pilot["jump_momentum"] = True
         if args.legacy_gravity:
             pilot["gravity"] = True
         if args.gc_check:

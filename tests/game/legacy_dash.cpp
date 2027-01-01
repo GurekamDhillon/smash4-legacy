@@ -39,10 +39,11 @@ Bytes stock() {
     for (unsigned i = 0; i < 65; ++i) {
         b[field(i, 0)] = 5;
         word(b, field(i, 0) + 1, i);
-        for (const auto col : {1u,2u,3u,7u,17u,18u,19u,20u,21u,22u,23u,24u,25u,26u,27u}) {
+        for (const auto col : {1u,2u,3u,7u,13u,14u,15u,16u,17u,18u,19u,20u,21u,22u,23u,24u,25u,26u,27u}) {
             b[field(i, col)] = 7;
             word(b, field(i, col) + 1, std::bit_cast<uint32_t>(float(col)));
         }
+        if (i == 31) word(b, field(i, 14)+1, 0); // allowed only on untouched rows
         word(b, field(i, 17)+1, std::bit_cast<uint32_t>(35.f));
         word(b, field(i, 24)+1, std::bit_cast<uint32_t>(.125f));
         b[field(i, 8)] = 7;
@@ -262,7 +263,8 @@ void running(const char* path, const std::string& src, const gameplay::Table& lo
 void movement_options(const char* path, const std::string& src, const gameplay::Table& local, const Bytes& dash) {
     using os::legacy_dash::Selection;
     for (auto flag : {&os::Options::legacy_walk, &os::Options::legacy_traction,
-                      &os::Options::legacy_air_drift, &os::Options::legacy_fall_speed, &os::Options::legacy_gravity}) {
+                      &os::Options::legacy_air_drift, &os::Options::legacy_fall_speed, &os::Options::legacy_gravity,
+                      &os::Options::legacy_jump_momentum}) {
         os::Options cfg{};
         CHECK(!(cfg.*flag));
         cfg.*flag = true;
@@ -282,9 +284,9 @@ void movement_options(const char* path, const std::string& src, const gameplay::
     }
     Rule rule;
     auto expected = dash;
-    for (unsigned mask = 0; mask < 128; ++mask) {
+    for (unsigned mask = 0; mask < 256; ++mask) {
         const Selection pick{bool(mask & 1),bool(mask & 2),bool(mask & 4),bool(mask & 8),
-                             bool(mask & 16),bool(mask & 32),bool(mask & 64)};
+                             bool(mask & 16),bool(mask & 32),bool(mask & 64),bool(mask & 128)};
         expected = dash;
         for (const auto& owner : roster) {
             const auto* p = local.find(owner.code);
@@ -298,6 +300,11 @@ void movement_options(const char* path, const std::string& src, const gameplay::
                 put(3,p->walk_max_vel);
             }
             if (pick.traction) put(7,p->ground_friction);
+            if (pick.jump_momentum) {
+                put(13,p->jump_h_initial_velocity);
+                put(14,p->ground_to_air_jump_momentum_multiplier);
+                put(15,p->jump_h_max_velocity);
+            }
             if (pick.air_drift) {
                 put(20,p->air_drift_stick_mul);
                 put(21,p->aerial_drift_base);
@@ -331,7 +338,22 @@ void movement_options(const char* path, const std::string& src, const gameplay::
         exercise(rule,expected);
         combined(rule,expected);
     }
-    for (unsigned col : {1u,2u,3u,7u,17u,18u,20u,21u,22u,23u,24u,25u,27u}) {
+    // Corruption in the last returning fighter invalidates the entire
+    // import. The original jump timing option still ignores these columns.
+    Rule timing;
+    CHECK(timing.load(path,true));
+    for (unsigned col : {13u,14u,15u}) {
+        for (uint32_t bits : {0u,0xbf800000u,0x7f800000u,0x7fc00000u,0x3f800000u}) {
+            auto bytes = stock();
+            const auto pos = field(54,col);
+            word(bytes,pos+1,bits);
+            if (bits == 0x3f800000u) bytes[pos] = 5;
+            auto before = bytes;
+            CHECK(!rule.apply(bytes) && bytes == before);
+            CHECK(timing.apply(before));
+        }
+    }
+    for (unsigned col : {1u,2u,3u,7u,13u,14u,15u,17u,18u,20u,21u,22u,23u,24u,25u,27u}) {
         Rule independent;
         CHECK(independent.load(path,Selection{.walk=col==7,.traction=col!=7}));
         for (uint32_t bits : {0u,0xbf800000u,0x7f800000u,0x7fc00000u,0x3f800000u}) {
@@ -340,7 +362,7 @@ void movement_options(const char* path, const std::string& src, const gameplay::
             word(bytes,pos+1,bits);
             if (bits == 0x3f800000u) bytes[pos] = 5;
             auto before = bytes;
-            if (bits == 0 && (col == 2 || col == 21)) CHECK(rule.apply(bytes));
+            if (bits == 0 && (col == 2 || col == 14 || col == 21)) CHECK(rule.apply(bytes));
             else CHECK(!rule.apply(bytes) && bytes == before);
             CHECK(independent.apply(before));
         }
@@ -359,6 +381,7 @@ void movement_options(const char* path, const std::string& src, const gameplay::
     }
     for (const std::string key : {"walk_accel_mul ","walk_accel_base ","walk_max_vel ","ground_friction ",
                                   "air_drift_stick_mul ","aerial_drift_base ","air_drift_max ","aerial_friction ",
+                                  "jump_h_initial_velocity ","ground_to_air_jump_momentum_multiplier ","jump_h_max_velocity ",
                                   "terminal_velocity ","fast_fall_velocity ","gravity ",
                                   "jump_v_initial_velocity ","hop_v_initial_velocity "}) {
         auto text = src;
@@ -368,7 +391,7 @@ void movement_options(const char* path, const std::string& src, const gameplay::
         const auto pos = at+key.size();
         text.replace(pos,text.find('\n',pos)-pos,"0");
         std::istringstream stream(text);
-        const Selection tested{.walk=true,.traction=true,.air_drift=true,.fall_speed=true,.gravity=true};
+        const Selection tested{.walk=true,.traction=true,.air_drift=true,.fall_speed=true,.gravity=true,.jump_momentum=true};
         if (key == "walk_accel_base " || key == "aerial_drift_base ") {
             Rule zero;
             CHECK(zero.load(stream,tested));
@@ -494,5 +517,5 @@ int main(int argc, char** argv) {
     startup(argv[1], src, local, expected);
     running(argv[1], src, local, expected);
     movement_options(argv[1], src, local, expected);
-    std::puts("PASS dash: 23 owners, 42 untouched rows, decode validation, import rollback and landing composition, 128 movement selections");
+    std::puts("PASS dash: 23 owners, 42 untouched rows, decode validation, import rollback and landing composition, 256 movement selections");
 }

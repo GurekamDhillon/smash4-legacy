@@ -11,10 +11,17 @@ These switches require a local Legacy session with a full game. The [offline lau
 
 ## Air movement experiments
 
-All three options use the same private movement file as the ground controls.
+All four options use the same private movement file as the ground controls.
 Each is disabled by default and is included in replay identity. Together
-with the four ground and startup controls there are 128 selections.
+with the four ground and startup controls there are 256 selections.
 
+* `--legacy-jump-momentum yes` copies the horizontal stick impulse, ground-to-air
+  speed multiplier and horizontal cap into US v304 fields 13 through 15.
+  They correspond to the three terms in [Jump::takeoff](../../game/parameters.h).
+  The source formula adds the stick impulse to the retained ground speed
+  and clamps the result in either direction. The native player still
+  performs its own jump calculation. Field 13 is shared with footstool
+  jumps. The aerial jump impulse in field 16 remains unchanged.
 * `--legacy-air-drift yes` copies the two horizontal acceleration terms,
   maximum air speed and air friction to US v304 float fields 20 through 23.
   The native game still processes stick thresholds, reversals and momentum.
@@ -38,11 +45,29 @@ and [down-tap](neutral-contact.md) controls. The earlier captures establish
 stock baselines. They do not establish identical jump apexes, air control,
 fast-fall eligibility or roster behavior with the experimental imports.
 
+### Horizontal jump test
+
+In a comparison of the prepared reference with the installed table,
+18 of 23 returning fighters had a different horizontal impulse, one had
+a different carry multiplier and three had a different cap. These counts
+overlap. The native settings start with the original values.
+
+Use the same dash file with the option off and on. On flat ground, compare
+takeoff from rest at half and full tilt, then jump from a run with the
+stick neutral, held and reversed. Measure the last grounded speed, the
+first airborne velocity and the position on that step. Include both
+directions and both seats. For example, a full tilt from rest can hit
+Luigi's cap in both configurations and hide the impulse difference.
+Check Falco for the carry multiplier and Mario for the cap. Repeat with
+other movement options off before combining them. Verify footstools and
+later air movement separately. The earlier captures below predate this
+option and provide no in-game comparison of horizontal jump momentum.
+
 ## Two-seat air comparison on Windows x64
 
 Two full US v304 runs used the same private mixed diagnostic executable,
 level stage and Luigi mirror match. Both used the same prepared dash and
-startup settings. The second enabled all three air options together.
+startup settings. The second enabled air drift, fall speeds and gravity together.
 The decoded table matched the independent reconstruction in each run.
 These are measurements from the movement implementation on the
 `fb86304` base. The CLI file checks and newer controller rules were

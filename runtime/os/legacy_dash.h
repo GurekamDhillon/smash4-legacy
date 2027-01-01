@@ -16,7 +16,7 @@
 namespace os::legacy_dash {
 struct Selection {
   bool jump = false, run = false, walk = false, traction = false;
-  bool air_drift = false, fall_speed = false, gravity = false;
+  bool air_drift = false, fall_speed = false, gravity = false, jump_momentum = false;
 };
 
 class Rule {
@@ -42,6 +42,7 @@ class Rule {
   std::array<std::array<uint32_t,4>, auto_landing::rows> drift{};
   std::array<std::array<uint32_t,2>, auto_landing::rows> descent{};
   std::array<std::array<uint32_t,3>, auto_landing::rows> vertical{};
+  std::array<std::array<uint32_t,3>, auto_landing::rows> takeoff{};
   Selection selected{};
   std::string source_bytes;
   bool ready = false;
@@ -104,6 +105,16 @@ public:
       if (options.traction) {
         if (!(stats->ground_friction > 0)) return false;
         next.friction[owner.kind] = std::bit_cast<uint32_t>(stats->ground_friction);
+      }
+      if (options.jump_momentum) {
+        // Grounded jump: stick impulse, carried ground speed, then cap.
+        // Keep these independent of airborne acceleration and double jumps.
+        if (!(stats->jump_h_initial_velocity > 0 && stats->ground_to_air_jump_momentum_multiplier > 0 &&
+              stats->jump_h_max_velocity > 0)) return false;
+        next.takeoff[owner.kind] = {
+            std::bit_cast<uint32_t>(stats->jump_h_initial_velocity),
+            std::bit_cast<uint32_t>(stats->ground_to_air_jump_momentum_multiplier),
+            std::bit_cast<uint32_t>(stats->jump_h_max_velocity)};
       }
       if (options.air_drift) {
         // The shared reader already requires finite, nonnegative terms.
@@ -185,6 +196,9 @@ public:
       if (selected.run && !(valid(9,true) && valid(10,true) && valid(11,false))) return false;
       if (selected.walk && !(valid(1,false) && valid(2,true) && valid(3,false))) return false;
       if (selected.traction && !valid(7,false)) return false;
+      // The installed table contains a zero carry value on an untouched
+      // fighter. No returning fighter uses zero for any of these terms.
+      if (selected.jump_momentum && !(valid(13,false) && valid(14,speeds[kind]==0) && valid(15,false))) return false;
       if (selected.air_drift && !(valid(20,false) && valid(21,true) && valid(22,false) && valid(23,false))) return false;
       if (selected.gravity || selected.fall_speed) {
         const auto speed = [&](unsigned col) {
@@ -209,6 +223,8 @@ public:
       if (selected.walk)
         for (unsigned i = 0; i < 3; ++i) store(owner.kind, 1+i, walking[owner.kind][i]);
       if (selected.traction) store(owner.kind, 7, friction[owner.kind]);
+      if (selected.jump_momentum)
+        for (unsigned i = 0; i < 3; ++i) store(owner.kind, 13+i, takeoff[owner.kind][i]);
       if (selected.gravity) {
         store(owner.kind, 17, vertical[owner.kind][0]);
         store(owner.kind, 18, vertical[owner.kind][1]);

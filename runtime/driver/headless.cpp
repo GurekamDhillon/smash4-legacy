@@ -10,11 +10,14 @@
 // --legacy-walk yes and --legacy-traction yes: select walking and ground friction independently.
 // --legacy-air-drift yes: horizontal acceleration, speed cap and air friction.
 // --legacy-fall-speed yes: terminal and fast-fall speeds, retaining native input rules.
+// --legacy-jump-momentum yes: horizontal jump impulse, ground speed carry and takeoff cap.
 // --legacy-gravity yes: gravity and matching full and short ground jump heights together.
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
-// --legacy-jump-window P1,P2: optional jump windows after neutral air, 0..10 each, offline Legacy only.
+// --legacy-aerial-landing manual,auto: opt into all five measured aerial contacts on the same two fighters.
+// --legacy-jump-window P1,P2: neutral by default, all five with --legacy-aerial-landing.
+// --legacy-aerial-window P1,P2: all five with no per-seat rule. Offline Legacy only, 0..10 each.
 // --legacy-jump-buttons x,y: select the jump button per seat for those windows. Default x,x.
 // --legacy-record DIR: save a successful full-title script from boot in the Legacy replay format.
 // --legacy-replay DIR/replay-NNNNNN: replace --script with the recorded pads. Keep --frames and rules.
@@ -101,9 +104,11 @@ int main(int argc, char** argv) {
   driver::DrawWindows windows;
   os::Options options;
   std::optional<driver::landing::Windows> jump_windows;
+  bool aerial_window = false;
   std::optional<driver::landing::JumpButtons> jump_buttons;
 #ifdef S4_NEUTRAL_LANDING
   std::optional<driver::neutral::Modes> modes;
+  auto scope = driver::neutral::Scope::Neutral;
 #endif
   bool profile_seen = false, new_saves = false;
   bool inspect_draws = false, sample_only = false, clear_signed_scene = false, probe_pictures = false;
@@ -154,6 +159,10 @@ int main(int argc, char** argv) {
       options.legacy_fall_speed = !std::strcmp(v, "yes");
       ok = options.legacy_fall_speed;
     }
+    else if (k == "--legacy-jump-momentum" && !options.legacy_jump_momentum) {
+      options.legacy_jump_momentum = !std::strcmp(v, "yes");
+      ok = options.legacy_jump_momentum;
+    }
     else if (k == "--legacy-gravity" && !options.legacy_gravity) {
       options.legacy_gravity = !std::strcmp(v, "yes");
       ok = options.legacy_gravity;
@@ -167,12 +176,14 @@ int main(int argc, char** argv) {
       ok = options.legacy_auto_landing;
     }
 #ifdef S4_NEUTRAL_LANDING
-    else if (k == "--legacy-neutral-landing" && !modes) {
+    else if ((k == "--legacy-neutral-landing" || k == "--legacy-aerial-landing") && !modes) {
+      if (k == "--legacy-aerial-landing") scope = driver::neutral::Scope::AllAerials;
       modes = driver::neutral::parse(v);
       ok = modes.has_value();
     }
 #endif
-    else if (k == "--legacy-jump-window" && !jump_windows) {
+    else if ((k == "--legacy-jump-window" || k == "--legacy-aerial-window") && !jump_windows) {
+      aerial_window = k == "--legacy-aerial-window";
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
     }
@@ -211,14 +222,18 @@ int main(int argc, char** argv) {
     return 2;
   }
 #ifdef S4_NEUTRAL_LANDING
+  if (modes && aerial_window) {
+    std::fputs("Use --legacy-jump-window with per-seat landing rules.\n",stderr);
+    return 2;
+  }
   if (modes && (!options.legacy_profile || !options.game || !*options.game ||
                 options.probe_update_only || options.partial_archives || options.legacy_auto_landing)) {
-    std::fputs("neutral landing requires complete offline Legacy without the automatic table override\n",stderr);
+    std::fputs("Per-seat landing requires complete offline Legacy without the automatic table override.\n",stderr);
     return 2;
   }
 #endif
   if (jump_buttons && !jump_windows) {
-    std::fputs("jump button selection requires --legacy-jump-window\n", stderr);
+    std::fputs("jump button selection requires a landing jump window\n", stderr);
     return 2;
   }
   const auto selected_buttons = jump_buttons.value_or(driver::landing::default_buttons);
@@ -284,9 +299,9 @@ int main(int argc, char** argv) {
   }
   if (!driver::start(image, options)) return 1;
 #ifdef S4_NEUTRAL_LANDING
-  if (modes && !driver::neutral::enable(*modes)) return 1;
+  if (modes && !driver::neutral::enable(*modes, scope)) return 1;
 #endif
-  if (jump_windows && !driver::landing::enable(*jump_windows,selected_buttons)) return 1;
+  if (jump_windows && !driver::landing::enable_offline(*jump_windows,selected_buttons,aerial_window)) return 1;
   std::unique_ptr<host::title_replay::Run> recording;
   if (replay) {
     host::title_replay::Start boot{S4_REVISION, S4_BUILD, platform(), driver::hashes(), jump_windows, {}};
@@ -294,7 +309,10 @@ int main(int argc, char** argv) {
     boot.jump_buttons = selected_buttons;
 #ifdef S4_NEUTRAL_LANDING
     boot.manual = modes;
+    boot.all_aerials = scope == driver::neutral::Scope::AllAerials;
 #endif
+    boot.aerial_window = aerial_window;
+    boot.calibrated = (boot.all_aerials || aerial_window) && driver::landing::calibrated_windows();
     recording = std::make_unique<host::title_replay::Run>();
     if (!recording->start(replay, options, boot, frames, script.id, problem)) {
       std::fprintf(stderr, "%s\n", problem.c_str());
@@ -318,9 +336,11 @@ int main(int argc, char** argv) {
   if (inspect_draws) draw_probe = std::make_unique<gfx::DrawProbe>();
   if (options.probe_update_only) std::fputs("diagnostic incomplete base title\n", log);
 #ifdef S4_NEUTRAL_LANDING
-  if (modes) std::fprintf(log,"diagnostic Legacy neutral landing %s %s\n",
+  if (modes) std::fprintf(log,"diagnostic Legacy %s landing %s %s\n",
+                          scope == driver::neutral::Scope::AllAerials ? "aerial" : "neutral",
                           (*modes)[0] ? "manual" : "auto",(*modes)[1] ? "manual" : "auto");
 #endif
+  if (aerial_window) std::fputs("diagnostic Legacy standalone aerial window\n", log);
   if (jump_windows) std::fprintf(log, "diagnostic Legacy landing jump windows %u %u\n", (*jump_windows)[0], (*jump_windows)[1]);
   if (selected_buttons != driver::landing::default_buttons)
     std::fprintf(log, "diagnostic Legacy landing jump buttons %c %c\n",
@@ -333,6 +353,7 @@ int main(int argc, char** argv) {
   if (options.legacy_traction) std::fputs("diagnostic Legacy ground friction requested\n", log);
   if (options.legacy_air_drift) std::fputs("diagnostic Legacy horizontal air movement requested\n", log);
   if (options.legacy_fall_speed) std::fputs("diagnostic Legacy terminal and fast-fall speeds requested\n", log);
+  if (options.legacy_jump_momentum) std::fputs("diagnostic Legacy horizontal jump momentum requested\n", log);
   if (options.legacy_gravity) std::fputs("diagnostic Legacy gravity and launch heights requested\n", log);
   if (options.legacy_dash) std::fputs("diagnostic Legacy initial dash requested\n", log);
   int missing = 0;

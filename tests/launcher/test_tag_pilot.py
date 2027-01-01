@@ -1,5 +1,7 @@
 """Offline menu-to-launcher checks with temporary profiles and scripted pads."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+from contextlib import contextmanager
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -223,7 +225,7 @@ class TagPilot(unittest.TestCase):
                     self.assertEqual(err.exception.code, 2)
             profile.assert_not_called()
 
-    def test_jump_buttons_are_explicit_and_do_not_remap_or_persist(self):
+    def test_play_alone_does_not_remap_or_persist_jump_buttons(self):
         self.player.touch()
         tags = ["First", "Second"]
         files = [self.write(tags[0], 2), self.write(tags[1], 7)]
@@ -245,6 +247,40 @@ class TagPilot(unittest.TestCase):
             for profile, options in ((Profile("legacy", self.root), dict(jump_tags=tags)), (self.stock, {})):
                 profile.play_local(self.game, self.root, **options)
                 self.assertNotIn(flag, play.call_args.args[0])
+
+    def test_save_restores_buttons_for_windows_and_tags(self):
+        for pair in ("x,x", "x,y", "y,x", "y,y"):
+            for source in (dict(jump_windows="1,7"), dict(jump_tags=["Player", ""])):
+                with self.subTest(pair=pair, source=source):
+                    run_action(self.profile, "save", self.game, (51420,), False,
+                               jump_buttons=pair, **source)
+                    fresh = Profile("legacy", self.root)
+                    self.assertEqual(fresh.settings(), dict(game=str(self.game), port=51420,
+                                                            jump_buttons=pair, **source))
+                    with patch.object(Profile, "play_local") as play:
+                        run_action(fresh, "local", self.game, (), False, jump_buttons=pair, **source)
+                        play.assert_called_once_with(self.game, jump_buttons=pair, **source)
+        self.assertEqual(self.stock.settings(), {})
+
+    def test_button_choice_requires_a_legacy_source_and_local_scope(self):
+        for profile, source in ((self.profile, {}), (self.stock, dict(jump_windows="0,0"))):
+            with self.assertRaises(Unavailable):
+                profile.configure(self.game, 51420, jump_buttons="y,x", **source)
+            self.assertFalse(profile.directory.exists())
+        for task in ("boot", "connect", "session", "rollback"):
+            with self.subTest(task=task), self.assertRaises(Unavailable):
+                run_action(self.profile, task, self.game, (), False, "0,0", jump_buttons="y,y")
+        self.profile.configure(self.game, 51420, jump_windows="1,3")
+        settings = self.profile.directory / "settings.json"
+        old = settings.read_bytes()
+        for value in ("a,y", "x,", ["x", "y"], True, "Y,Y"):
+            with self.assertRaises(Unavailable):
+                self.profile.configure(self.game, 51420, jump_windows="1,3", jump_buttons=value)
+            self.assertEqual(settings.read_bytes(), old)
+        for value in (None, "Y,Y", False, 1, ["x,y"]):
+            settings.write_text(json.dumps(dict(json.loads(old), jump_buttons=value)), encoding="utf-8")
+            with self.assertRaises(Unavailable):
+                self.profile.settings()
 
     def test_invalid_jump_buttons_cannot_create_reports_or_start_play(self):
         self.player.touch()
@@ -375,7 +411,109 @@ class TagPilot(unittest.TestCase):
                     self.profile.play_local(self.game, self.root, dash=path)
             run.assert_not_called()
 
-    def test_movement_menu_binding_clear_save_and_profile_switch(self):
+    def test_aerial_window_cli_resolves_one_native_option_per_launch(self):
+        self.player.touch()
+        path = self.root / "params.txt"
+        path.write_bytes(b"prepared")
+        cli = ["launcher", "--play-local", str(self.game)]
+        flag = "--legacy-aerial-window"
+        original = Profile.play_local
+
+        def local(profile, game, **choices):
+            return original(Profile(profile.mode, self.root), game, self.root, **choices)
+
+        with patch.object(Profile, "play_local", local), patch("builtins.print"), \
+                patch.object(client.subprocess, "run") as play:
+            play.return_value.returncode = 0
+            for buttons in client.JUMP_BUTTONS:
+                for stock in (False, True):
+                    args = [*cli, flag, "0,10", "--legacy-jump-buttons", buttons,
+                            "--legacy-jump-tags", "First", "Second", "--legacy-movement", str(path),
+                            "--legacy-gravity", "yes", "--legacy-jump-momentum", "yes"]
+                    if stock:
+                        args.append("--legacy-stock-landing")
+                    with patch.object(sys, "argv", args):
+                        client.main()
+                    command = play.call_args.args[0]
+                    self.assertEqual(command.count("--legacy-auto-landing"), int(not stock))
+                    self.assertNotIn("--legacy-jump-window", command)
+                    self.assertNotIn("--legacy-jump-tags", command)
+                    for key, value in ((flag, "0,10"), ("--legacy-jump-buttons", buttons),
+                                       ("--legacy-movement", str(path)), ("--legacy-gravity", "yes"),
+                                       ("--legacy-jump-momentum", "yes")):
+                        self.assertEqual(command.count(key), 1)
+                        self.assertEqual(command[command.index(key) + 1], value)
+            for mode in ("vanilla", "legacy"):
+                with patch.object(sys, "argv", [*cli, "--profile", mode]):
+                    client.main()
+                command = play.call_args.args[0]
+                self.assertNotIn(flag, command)
+                self.assertNotIn("--legacy-jump-momentum", command)
+                self.assertEqual(command.count("--legacy-jump-window"), int(mode == "legacy"))
+            self.assertEqual(play.call_count, 10)
+
+    def test_aerial_window_is_local_only_and_mutually_exclusive(self):
+        flag = "--legacy-aerial-window"
+        valid = [flag, "10,1"]
+        local = ["--play-local", "game.wua"]
+        bad = [[*local, flag, value] for value in ("", "0", "1,11", "-1,0", "0, 1", "2,2,3", "00,4")]
+        bad += [[*local, *valid, *args] for args in (
+            valid, ["--profile", "vanilla"], ["--legacy-jump-window", "1,1"],
+            ["--legacy-neutral-landing", "manual,auto"], ["--legacy-stock-buffer"],
+            ["--legacy-jump-buttons", "x,z"], ["--legacy-jump-tags", "same", "same"])]
+        bad += [[*args, *valid] for args in ([], ["--rollback-check"], ["--full-check"],
+                                           ["--boot-check", "game.wua"], ["--session", "127.0.0.1:1"],
+                                           ["--connect", "127.0.0.1:1"])]
+        with patch.object(Profile, "play_local") as play, patch.object(client, "Profile", wraps=Profile) as profile:
+            for args in bad:
+                with patch.object(sys, "argv", ["launcher", *args]), patch.object(sys, "stderr"), \
+                        self.assertRaises(SystemExit) as error:
+                    client.main()
+                self.assertEqual(error.exception.code, 2)
+            profile.assert_not_called()
+            play.assert_not_called()
+        with patch.object(Profile, "report") as report, patch.object(client.subprocess, "run") as start:
+            for profile, args in ((self.stock, dict(jump_windows="3,1")), (self.profile, {}),
+                                  (self.profile, dict(jump_windows="0,10", neutral_landing="auto,auto"))):
+                with self.assertRaises(Unavailable):
+                    profile.play_local(self.game, self.root, aerial_window=True, **args)
+            for value in (1, None, "yes"):
+                with self.assertRaises(Unavailable):
+                    self.profile.play_local(self.game, self.root, aerial_window=value, jump_windows="0,0")
+            for task in ("connect", "session", "boot", "rollback", "save"):
+                with self.assertRaises(Unavailable):
+                    run_action(self.profile, task, self.game, (), False, "0,0", aerial_window=True)
+            with self.assertRaises(Unavailable):
+                run_action(self.profile, "local", self.game, (), False, "0,0", aerial_window=True, stock_buffer=True)
+            report.assert_not_called()
+            start.assert_not_called()
+
+    def test_tag_values_feed_aerial_windows_without_persisting_scope(self):
+        self.player.touch()
+        self.profile.configure(self.game, 51420, jump_tags=["One", "Two"])
+        files = [self.profile.directory / "settings.json", self.write("One", 2), self.write("Two", 7)]
+        before = [f.read_bytes() for f in files]
+        original = Profile.play_local
+
+        def local(profile, game, **choices):
+            return original(profile, game, self.root, **choices)
+
+        with patch.object(Profile, "play_local", local), patch.object(client.subprocess, "run") as start:
+            start.return_value.returncode = 0
+            for pair, value in ((["One", "Two"], "2,7"), (["Two", "One"], "7,2"), (["", "One"], "0,2")):
+                run_action(self.profile, "local", self.game, (), False, jump_tags=pair, aerial_window=True)
+                command = start.call_args.args[0]
+                self.assertEqual(command[command.index("--legacy-aerial-window")+1], value)
+                self.assertNotIn("--legacy-jump-window", command)
+            self.assertEqual([f.read_bytes() for f in files], before)
+            reopened = Profile("legacy", self.root)
+            run_action(reopened, "local", self.game, (), False, jump_tags=reopened.settings()["jump_tags"])
+            command = start.call_args.args[0]
+            self.assertEqual(command[command.index("--legacy-jump-window")+1], "2,7")
+            self.assertNotIn("--legacy-aerial-window", command)
+
+    @contextmanager
+    def mocked_window(self):
         # Exercise open_launcher's actual callbacks without creating a Tcl
         # interpreter, opening a window, spawning a worker or starting a game.
         buttons, options = {}, {}
@@ -398,6 +536,7 @@ class TagPilot(unittest.TestCase):
             control.add_checkbutton.side_effect = lambda label, variable: options.update({label: variable})
             if "text" in kwargs:
                 buttons[kwargs["text"]] = control
+                control.variable = kwargs.get("variable")
                 control.invoke.side_effect = kwargs.get("command")
             return control
 
@@ -407,7 +546,7 @@ class TagPilot(unittest.TestCase):
         reference.write_bytes(b"fixture")
         choices = widget()
         tk = SimpleNamespace(Tk=lambda: root, StringVar=Field, BooleanVar=Field, IntVar=Field,
-                             OptionMenu=lambda *args: MagicMock(), filedialog=Mock(), messagebox=Mock(),
+                             OptionMenu=MagicMock(), filedialog=Mock(), messagebox=Mock(),
                              Menu=Mock(return_value=choices),
                              **{k: widget for k in ("Frame", "Label", "Button", "Entry", "Menubutton",
                                                     "Checkbutton", "Radiobutton", "Spinbox")})
@@ -418,18 +557,134 @@ class TagPilot(unittest.TestCase):
                 patch.object(window, "Thread", side_effect=lambda target, daemon: SimpleNamespace(start=target)), \
                 patch.object(Profile, "play_local") as play:
             window.open_launcher(self.profile)
+            yield tk, buttons, play, options, choices, reference, root
+
+    def test_jump_menu_save_disable_restore_and_reset(self):
+        with self.mocked_window() as (tk, buttons, play, *_):
+            picker, = (call for call in tk.OptionMenu.call_args_list
+                       if call.args[2:] == ("P1 X · P2 X", "P1 X · P2 Y", "P1 Y · P2 X", "P1 Y · P2 Y"))
+            selection = picker.args[1]
+            scope, = (c.args[1] for c in tk.OptionMenu.call_args_list if c.args[2:] == window.JUMP_SCOPES)
+            save, launch = buttons["Save"].invoke, buttons["Play offline"].invoke
+            self.assertEqual(selection.get(), "P1 X · P2 X")
+            selection.set("P1 Y · P2 X")
+            picker.kwargs["command"](selection.get())
+            launch()
+            play.assert_called_once_with(self.game, auto_landing=True, jump_windows="0,0", jump_buttons="y,x")
+            self.assertNotIn("jump_buttons", self.profile.settings())
+            with patch.object(Profile, "boot") as boot, patch.object(Profile, "session") as session:
+                buttons["Check native boot"].invoke()
+                boot.assert_called_once_with(self.game)
+                buttons["Run peer simulation"].invoke()
+                session.assert_called_once_with("51420", "", 0, "", synthetic_pads=False)
+            scope.set("Stock")
+            save()
+            self.assertEqual(self.profile.settings()["jump_buttons"], "y,x")
+            buttons[window.NAME["vanilla"]].invoke()
+            self.assertEqual(selection.get(), "P1 X · P2 X")
+            launch()
+            play.assert_called_with(self.game)
+            buttons[window.NAME["legacy"]].invoke()
+            self.assertEqual(scope.get(), "Stock")
+            self.assertEqual(selection.get(), "P1 Y · P2 X")
+            launch()
+            play.assert_called_with(self.game, auto_landing=True)
+            scope.set("After nair")
+            buttons["Use tag buffers"].variable.set(True)
+            launch()
+            play.assert_called_with(self.game, auto_landing=True, jump_tags=["", ""], jump_buttons="y,x")
+            selection.set("P1 X · P2 X")
+            save()
+            self.assertNotIn("jump_buttons", self.profile.settings())
+            launch()
+            play.assert_called_with(self.game, auto_landing=True, jump_tags=["", ""])
+
+    def test_controller_snapshot_with_each_jump_scope_and_button_pair(self):
+        with self.mocked_window() as (tk, buttons, play, _, choices, *_):
+            menus = {c.args[2:]: c.args[1] for c in tk.OptionMenu.call_args_list}
+            scope, pair = menus[window.JUMP_SCOPES], menus[tuple(window.JUMP_CHOICES)]
+            controller = {c.kwargs["label"]: c.kwargs["command"] for c in choices.add_command.call_args_list}
+            ports = self.root / "calibration.txt"
+            row = b" 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155\n"
+            original = b"4" + row + b"1" + row
+            tk.filedialog.askopenfilename.return_value = str(ports)
+            seen = []
+
+            def observe(title, *, gc_pads, **kwargs):
+                seen.append((title, gc_pads, gc_pads.read_bytes(), kwargs))
+                return "Controller totals"
+
+            play.side_effect = observe
+            for check, item in ((False, "GameCube · choose ports…"), (True, "GameCube · choose ports and check…")):
+                ports.write_bytes(original)
+                controller[item]()
+                ports.unlink()
+                for mode in ("Stock", "After nair", "All aerials"):
+                    scope.set(mode)
+                    for label, keys in window.JUMP_CHOICES.items():
+                        pair.set(label)
+                        with self.subTest(check=check, mode=mode, keys=keys):
+                            buttons["Play offline"].invoke()
+                            (game, staged, contents, actual), = seen
+                            seen.clear()
+                            self.assertEqual((game, contents), (self.game, original))
+                            self.assertFalse(staged.exists())
+                            expected = dict(gc_check=check, auto_landing=True)
+                            if mode != "Stock":
+                                expected["jump_windows"] = "0,0"
+                                if keys != "x,x":
+                                    expected["jump_buttons"] = keys
+                            if mode == "All aerials":
+                                expected["aerial_window"] = True
+                            self.assertEqual(actual, expected)
+            buttons["Save"].invoke()
+            buttons[window.NAME["legacy"]].invoke()
+            self.assertEqual(scope.get(), "After nair")
+            self.assertEqual(pair.get(), "P1 Y · P2 Y")
+            play.reset_mock(side_effect=True)
+            buttons["Play offline"].invoke()
+            play.assert_called_once_with(self.game, auto_landing=True, jump_windows="0,0", jump_buttons="y,y")
+
+    def test_movement_menu_binding_clear_save_and_profile_switch(self):
+        with self.mocked_window() as (tk, buttons, play, options, choices, reference, root):
             menu = buttons["Movement options ▾"]
             menu.configure.assert_called_once_with(menu=choices)
             select = buttons["Movement file…"].invoke
             launch = buttons["Play offline"].invoke
             self.assertEqual(list(options), ["Jump timing", "Run speed", "Walk speed", "Traction",
-                                             "Air drift", "Fall speeds", "Gravity and jump heights"])
+                                             "Air drift", "Fall speeds", "Gravity and jump heights", "Jump momentum"])
             self.assertFalse(menu.winfo_manager())
             select()
             self.assertTrue(menu.winfo_manager())
             defaults = dict(auto_landing=True, jump_windows="0,0")
+            menus = {c.args[2:]: c.args[1] for c in tk.OptionMenu.call_args_list}
+            scope = menus[window.JUMP_SCOPES]
+            landing = menus[tuple(LANDING)]
+            self.assertEqual(scope.get(), "After nair")
+            scope.set("All aerials")
+            launch()
+            play.assert_called_once_with(self.game, **defaults, dash=reference, aerial_window=True)
+            play.reset_mock()
+            landing.set("Nair \u00b7 manual / auto")
+            launch()
+            play.assert_not_called()
+            landing.set("Stock")
+            launch()
+            play.assert_called_once_with(self.game, jump_windows="0,0", dash=reference, aerial_window=True)
+            play.reset_mock()
+            landing.set("Auto \u00b7 all aerials")
+            scope.set("Stock")
+            launch()
+            play.assert_called_once_with(self.game, auto_landing=True, dash=reference)
+            play.reset_mock()
+            buttons["Save"].invoke()
+            self.assertTrue(self.profile.settings()["stock_buffer"])
+            buttons[window.NAME["legacy"]].invoke()
+            self.assertEqual(scope.get(), "Stock")
+            select()
+            scope.set("After nair")
             for name, key in zip(options, ("movement", "run_speed", "walk_speed", "traction",
-                                           "air_drift", "fall_speed", "gravity")):
+                                           "air_drift", "fall_speed", "gravity", "jump_momentum")):
                 options[name].set(True)
                 launch()
                 expected = {"movement": reference} if key == "movement" else {"dash": reference, key: True}
@@ -438,6 +693,12 @@ class TagPilot(unittest.TestCase):
                 options[name].set(False)
             for field in options.values():
                 field.set(True)
+            scope.set("All aerials")
+            launch()
+            play.assert_called_once_with(self.game, **defaults, movement=reference, aerial_window=True,
+                                         run_speed=True, walk_speed=True, traction=True, air_drift=True,
+                                         fall_speed=True, gravity=True, jump_momentum=True)
+            play.reset_mock()
             buttons["Save"].invoke()
             self.assertEqual(self.profile.settings(), dict(game=str(self.game), port=51420, jump_windows="0,0"))
             self.assertNotIn("params.txt", (self.profile.directory / "settings.json").read_text("utf-8"))
@@ -445,7 +706,7 @@ class TagPilot(unittest.TestCase):
             self.assertFalse(menu.winfo_manager())
             self.assertFalse(any(v.get() for v in options.values()))
             launch()
-            play.assert_called_once_with(self.game, **defaults)
+            play.assert_called_once_with(self.game, **defaults, aerial_window=True)
             play.reset_mock()
             # The controller menu belongs to the local preview. A later error
             # or a profile switch must hide the previous result.
@@ -474,13 +735,25 @@ class TagPilot(unittest.TestCase):
             select()
             for field in options.values():
                 field.set(True)
+            with patch.object(Profile, "connect") as peer, patch.object(Profile, "session") as session, \
+                    patch.object(Profile, "boot") as boot, patch.object(Profile, "rollback") as rollback:
+                buttons["Check peer"].invoke()
+                buttons["Run peer simulation"].invoke()
+                buttons["Check native boot"].invoke()
+                buttons["Test local rollback"].invoke()
+                peer.assert_called_once_with("51420", "", 0, "")
+                session.assert_called_once_with("51420", "", 0, "", synthetic_pads=False)
+                boot.assert_called_once_with(self.game)
+                rollback.assert_called_once_with()
             buttons[window.NAME["vanilla"]].invoke()
+            self.assertEqual(scope.get(), "Stock")
             self.assertFalse(menu.winfo_manager())
             self.assertFalse(any(v.get() for v in options.values()))
             launch()
             play.assert_called_once_with(self.game)
             play.reset_mock()
             buttons[window.NAME["legacy"]].invoke()
+            self.assertEqual(scope.get(), "After nair")
             launch()
             play.assert_called_once_with(self.game, **defaults)
 
@@ -490,8 +763,9 @@ class TagPilot(unittest.TestCase):
         self.player.touch()
         cli = ["launcher", "--play-local", str(self.game)]
         features = {"run": "run_speed", "walk": "walk_speed", "traction": "traction",
-                    "air-drift": "air_drift", "fall-speed": "fall_speed", "gravity": "gravity"}
-        for mask in range(128):
+                    "air-drift": "air_drift", "fall-speed": "fall_speed", "gravity": "gravity",
+                    "jump-momentum": "jump_momentum"}
+        for mask in range(256):
             mode = "movement" if mask & 1 else "dash"
             flags, selected = [], {mode: path}
             for i, (flag, key) in enumerate(features.items(), 1):
