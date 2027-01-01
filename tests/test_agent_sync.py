@@ -243,13 +243,30 @@ class AgentSyncTests(unittest.TestCase):
             transfer = r["transfers"][key]
             self.assertEqual(transfer["to"], "seimy")
             self.assertEqual(len(transfer["checks"]), size)
-            self.assertIn("Hold new implementation", r["lanes"][key]["next_action"])
+            expected = "per-seat settings snapshot" if key == "peace" else "Hold new implementation"
+            self.assertIn(expected, r["lanes"][key]["next_action"])
             ids.extend(transfer["checks"])
         self.assertEqual(len(set(ids)), 19)
         guide = (Path(__file__).resolve().parents[1] / "docs/agents/SEIMY.md").read_text(encoding="utf8")
         for check in ids:
             self.assertIn(check, sync.markdown(r))
             self.assertIn(f"`{check}`", guide)
+
+    def test_agent_runs_exclude_closed_and_blocked_work(self):
+        course = json.loads((Path(__file__).resolve().parents[1] / "tracker/public/course.json").read_bytes())
+        plan = dict(course=course, passed={"gamecube-pad", "code-menu"},
+                    later={"Hero": {"blocked": ["menu-navigation"]}})
+        rows = sync.sessions(plan)
+        self.assertEqual(len(rows), 13)
+        ids = [k for row in rows for k in row["checks"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse({"gamecube-pad", "code-menu", "menu-navigation", "live-crossplay"} & set(ids))
+        self.assertEqual([r["checks"] for r in rows if r["lead"] == "Peace"], [["te-access"]])
+        plan["passed"].add("te-access")
+        self.assertFalse(any(r["lead"] == "Peace" for r in sync.sessions(plan)))
+        self.assertEqual(sync.sessions(None), [])
+        with patch.object(Path, "read_text", return_value=json.dumps(rows * 2)):
+            self.assertEqual(sync.sessions(plan | {"passed": set()}), [])
 
     def test_shared_collision(self):
         self.pr.update(areas=["menus", "graphics", "unknown-private"])

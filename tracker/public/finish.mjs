@@ -65,6 +65,27 @@ export function finishPlan(checks,assignments){
   for(const id of bins.build)groups[batchFor(byId.get(id),leads.get(id),owners.get(id))].push(id)
   return {bins,leads,groups,total:checks.length}
 }
+
+// A run can gather evidence across teams. It never sets a check's state.
+export function sharedRuns(runs,checks){
+  if(!Array.isArray(runs))return []
+  const allowed=new Map(checks.filter(c=>c.kind!=='approval'&&c.id!=='live-crossplay').map(c=>[c.id,c]))
+  const seen=new Set(),open=[]
+  for(const r of runs){
+    if(!r||!['Hero','Seimy','Peace'].includes(r.lead)||!['local','hardware','peers','review'].includes(r.needs)||
+       ![r.name,r.task].every(v=>typeof v==='string'&&v.trim())||!Array.isArray(r.checks)||!r.checks.length)return []
+    const pending=[]
+    for(const id of r.checks){
+      const c=allowed.get(id)
+      if(!c||seen.has(id))return []
+      seen.add(id)
+      if(c.state!=='pass'&&c.state!=='blocked')pending.push(c)
+    }
+    if(pending.length)open.push({...r,checks:pending})
+  }
+  return open
+}
+
 export function workFilter(plan,key,group,batch){
   if(!Object.hasOwn(plan.bins,key))return group
   const ids=key==='build'&&Object.hasOwn(plan.groups,batch)?plan.groups[batch]:plan.bins[key]

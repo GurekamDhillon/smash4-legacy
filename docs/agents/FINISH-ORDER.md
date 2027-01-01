@@ -2,6 +2,10 @@
 
 Run `python tools/agent_sync.py --role hero` or `python tools/agent_sync.py --role seimy` on the current checkout. The default view shows the first test for each parallel work group. Add `--format json` for all IDs in `parallel`, plus `current` for validation, approvals and blockers. Acceptance text comes from the checked-out course. If live assignments fail validation, compare the tracker with the checkout before resuming. Keep branch ownership in [START](START.md). Preserve the original credits, opt-outs and off switch.
 
+## Run related checks together
+
+Use `python tools/agent_sync.py --role peace` for the settings assignment. The `sessions` section in JSON shares the tracker’s test sequences. Each run lists open checks that can use the same setup. Validate every assertion individually. Hardware, independent PC tests, sign-off and release review can proceed separately from implementation. Skip checks that have passed or are blocked. See [the current coding assignments](SEIMY.md) before editing.
+
 ## Start together
 
 | Lead | Work to start | What the other lead needs |

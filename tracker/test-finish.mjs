@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {score,fingerprint} from './public/rules.mjs'
 import {teamScore,checkShare,remainingPoints} from './public/team-score.mjs'
-import {finishPlan,workFilter} from './public/finish.mjs'
+import {finishPlan,workFilter,sharedRuns} from './public/finish.mjs'
 const [course,report]=['course','verified'].map(k=>JSON.parse(readFileSync(new URL('./public/'+k+'.json',import.meta.url))))
 const board=score(course,report,await fingerprint(course))
 const team=teamScore(board,{},report.seimyOriginalPercent)
@@ -23,6 +23,15 @@ assert.deepEqual([...workFilter(plan,'build',null,'constructor')],bins.build)
 assert.ok(plan.groups.fighters.includes('legacy-match')||!bins.build.includes('legacy-match'))
 assert.deepEqual(team,teamScore(board,{},report.seimyOriginalPercent))
 const before=JSON.stringify(board)
+const runs=JSON.parse(readFileSync(new URL('./public/runs.json',import.meta.url)))
+const raw=board.checks.map(c=>({...c,state:'active'}))
+assert.equal(sharedRuns(runs,raw).length,13)
+assert.deepEqual(sharedRuns(runs,raw.map(c=>({...c,state:'pass'}))),[])
+assert.deepEqual(sharedRuns([...runs,runs[0]],raw),[])
+for(const id of ['release-approval','live-crossplay','unknown'])
+  assert.deepEqual(sharedRuns([{...runs[0],checks:[id]}],raw),[])
+const partial=raw.map(c=>({...c,state:c.id==='menu-navigation'?'blocked':c.id==='code-menu'?'pass':c.state}))
+assert.deepEqual(sharedRuns(runs,partial).find(r=>r.lead==='Peace').checks.map(c=>c.id),['te-access'])
 for(const input of [board,{checks:board.checks.map(c=>({...c,state:'pass'}))}]){
   for(const reported of [null,20,44,70,72]){
     const signals=Object.fromEntries(input.checks.map(c=>[c.id,c.state==='pending'?20:70]))

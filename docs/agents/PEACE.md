@@ -1,6 +1,16 @@
 # Peace | Player menus and content
 
-## Current coverage • 29 December 2026
+## Coding assignment • 1 January 2027
+
+Start a separate branch from current main. Implement two independent settings snapshots and reconnect handling in `game/presentation` and `tests/presentation`. Use OptionsMenu and MenuPads. Leave practice files to Seimy and the host caller to Hero.
+
+* Apply both tags, button maps, assist values and rumble independently. Keep Vanilla isolated.
+* Exercise disconnect while holding a button, reconnect, release, then press. Verify the other seat and unsaved edits survive.
+* Use synthetic pads and a temporary store. Check save, reopen, discard and reset. Include a minimal caller in the tested PR and identify the exact head. No manual playtesting requested.
+
+This assignment supersedes the earlier hold for these files. Coordinate overlaps with Seimy before editing.
+
+## Historical coverage • 29 December 2026
 
 [Seimy](SEIMY.md) takes all unfinished work in this group. Preserve completed work, working files and attribution. Link any existing branch, draft, tested revision and first failure to Seimy and Hero when authorized. Hold new implementation unless explicitly reassigned. Report conflicting edits before they are merged. Respect stops and local sync preferences.
 
