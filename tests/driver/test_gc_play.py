@@ -52,6 +52,20 @@ class GameCubePlay(unittest.TestCase):
         self.assertFalse((self.private / "vanilla-saves").exists())
         self.assertFalse((self.private / "play-log.txt").exists())
 
+    def test_invalid_limits_stop_before_build(self):
+        for value in ("0", "-1", str(2**64)):
+            with self.subTest(frames=value):
+                self.reject("--measure requires", "--fast", "--measure", value)
+        for value in ("0", "-1"):
+            with self.subTest(jobs=value):
+                self.reject("--jobs must", "--fast", "--jobs", value)
+        self.optimize.assert_not_called()
+
+    def test_bounded_player(self):
+        self.assertEqual(self.invoke("--measure", "1", "--jobs", "1"), 0)
+        self.build.assert_called_once_with(self.normal, self.work / "card-src", 1, "play")
+        self.assertEqual(self.run_player.call_args.args[0][-4:], ["--frames", "1", "--fast-forward", "yes"])
+
     def test_default_does_not_require_usb(self):
         self.assertEqual(self.invoke(), 0)
         self.optimize.assert_not_called()

@@ -68,6 +68,10 @@ def main():
     parser.add_argument("--measure", type=int, metavar="N", help="stop after N frames and do not wait for the clock")
     parser.add_argument("--fixture", action="store_true", help="the made-up game of tests/driver/fixture.py: build is its folder")
     args = parser.parse_args()
+    if args.measure is not None and not 1 <= args.measure < 2**64:
+        parser.error("--measure requires a positive 64-bit frame count")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.gc_check and (not args.gc_pads or args.fixture or args.measure is not None):
         parser.error("--gc-check requires --gc-pads and normal full-game play")
     if args.profile and len(args.profile) != 1:
@@ -121,7 +125,7 @@ def main():
         command += ["--gc-pads", str(args.gc_pads.resolve())]
         if args.gc_check:
             command += ["--gc-check", "yes"]
-    if args.measure:
+    if args.measure is not None:
         command += ["--frames", str(args.measure), "--fast-forward", "yes"]
     print(f"Playing. Messages: {log.relative_to(private.parent)}", flush=True)
     with log.open("wb") as to:
