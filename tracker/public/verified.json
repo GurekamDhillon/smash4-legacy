@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T20:41:02.145Z",
+  "updated": "2027-01-01T21:13:17.846Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1239,12 +1239,15 @@
       "milestone": "partial"
     },
     "full-hop": {
-      "state": "active",
-      "at": "2027-01-01T10:32:24.456Z",
-      "note": "Both Luigis launched at the reference speed, peaked at tick 38 and landed at 77 with the combined air settings. The control landed at 81. Verify separate options, more fighters and hardware.",
+      "state": "pass",
+      "at": "2027-01-01T21:13:17.845Z",
+      "note": "Holding X through takeoff in the US v304 Luigi mirror matched all 146 airborne height and velocity pairs against the imported reference. The full jump peaked on tick 38 and landed on 77. Tapping X peaked on 24 and landed on 45. Short-hop speed remains one floating-point step low.",
       "proof": "docs/evidence/legacy-parameters.md",
-      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
-      "milestone": "partial"
+      "revision": "7927c59c8a91001a6e16e3c448e4948d9e7155a0",
+      "kind": "reference",
+      "environment": "target",
+      "review": "Hero checked the source pins and reran an independent reader on both title recordings. It checked both input scripts, both actor identities, ascent, peak, descent and the complete reverse-order repeat.",
+      "proofRevision": "e9f0fd81425c154007ebff7bde0521d2ad7890af"
     },
     "landing-neutral": {
       "state": "active",
@@ -2107,12 +2110,15 @@
       "milestone": "integration"
     },
     "normal-fall": {
-      "state": "active",
-      "at": "2027-01-01T10:32:24.456Z",
-      "note": "The Luigi mirror reached terminal descent in the fall action. Both seats held that speed for 15 ticks, compared with 26 on the control. Check short descents, other fighters and separate effects.",
+      "state": "pass",
+      "at": "2027-01-01T21:13:17.846Z",
+      "note": "With no down input, both Luigis matched the reference gravity of 0.069 and held terminal speed from tick 62 through 76 at −1.6. Both first landed on tick 77 with zero vertical speed. The control landed at 81. This comparison uses the recorded air settings on the Windows diagnostic.",
       "proof": "docs/evidence/legacy-parameters.md",
-      "revision": "fc2469ab0e606011aa3918664f7bb0eec84617ab",
-      "milestone": "partial"
+      "revision": "7927c59c8a91001a6e16e3c448e4948d9e7155a0",
+      "kind": "reference",
+      "environment": "target",
+      "review": "Hero and an independent verifier compared the vertical trace with separately imported parameters. The reader checked terminal descent across the fall action, first ground contact and the remaining grounded frames.",
+      "proofRevision": "e9f0fd81425c154007ebff7bde0521d2ad7890af"
     },
     "fast-fall": {
       "state": "active",
@@ -8041,6 +8047,22 @@
       "author": "Hero",
       "name": "Hero · Verified independent input windows from zero through ten",
       "note": "With both seats at zero, changing one window at a time through ten preserved immediate jump timing and the other seat. Both seat orders matched the stock comparison across 132 boundary cases and 4,928 actor observations. This check used the default X jump after neutral air for Luigi and Meta Knight. Other actions, controller mapping, physical latency and online play remain separate."
+    },
+    {
+      "id": "full-hop",
+      "at": "2027-01-01T21:13:17.845Z",
+      "source": "7927c59c8a91001a6e16e3c448e4948d9e7155a0",
+      "author": "Hero",
+      "name": "Hero · Compared full and short jumps on both seats",
+      "note": "Holding X through takeoff in the US v304 Luigi mirror matched all 146 airborne height and velocity pairs against the imported reference. The full jump peaked on tick 38 and landed on 77. Tapping X peaked on 24 and landed on 45. Short-hop speed remains one floating-point step low."
+    },
+    {
+      "id": "normal-fall",
+      "at": "2027-01-01T21:13:17.846Z",
+      "source": "7927c59c8a91001a6e16e3c448e4948d9e7155a0",
+      "author": "Hero",
+      "name": "Hero · Matched normal descent through first contact",
+      "note": "With no down input, both Luigis matched the reference gravity of 0.069 and held terminal speed from tick 62 through 76 at −1.6. Both first landed on tick 77 with zero vertical speed. The control landed at 81. This comparison uses the recorded air settings on the Windows diagnostic."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
