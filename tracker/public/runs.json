@@ -55,17 +55,25 @@
     ]
   },
   {
+    "name": "Two-seat outfit binding",
+    "lead": "Peace",
+    "needs": "local",
+    "task": "Reject model and icon mixups within a slot. Supply team colors and private file IDs from the catalog. Test mirrors, glow, tag swaps and rejoin. Hero checks both loaded outfits.",
+    "checks": [
+      "costume-selection",
+      "te-outfits"
+    ]
+  },
+  {
     "name": "Select through results",
     "lead": "Seimy",
     "needs": "local",
-    "task": "Use two cursors, mirrored outfits, tags and a stage seed. Compare both screens, HUD and results. Return to select and rematch.",
+    "task": "Follow both cursors from mode select through results. Capture the stage, both screens and the return to select. Use Peace’s locked choices for outfit checks.",
     "checks": [
       "main-menu",
       "fighter-select",
       "stage-select",
       "menu-style",
-      "costume-selection",
-      "te-outfits",
       "legal-stages",
       "te-stages"
     ]
@@ -87,19 +95,19 @@
   },
   {
     "name": "Replay and recovery",
-    "lead": "Seimy",
+    "lead": "Hero",
     "needs": "local",
-    "task": "Check rotation and skipped results, then disconnect and rejoin. Verify replay retention. #203 already covered file recovery.",
+    "task": "Interrupt an automatic save during rotation. Check results, reconnect P2, retry and confirm the original replay survives without changing the next stage.",
     "checks": [
       "te-friendlies",
       "te-replays"
     ]
   },
   {
-    "name": "Settings and reconnect",
-    "lead": "Peace",
+    "name": "Mapped controls and buffers",
+    "lead": "Hero",
     "needs": "local",
-    "task": "After #200 and #202, fail one profile write. Track its warning through a tag swap and P2 reconnect. Test retry, discard, reset and Vanilla isolation with synthetic pads.",
+    "task": "Launch both saved profiles together after #208 and #209. Swap seats, retry an interrupted save, reconnect P2 and check the live actions and timing. Reset both seats and verify Vanilla isolation.",
     "checks": [
       "menu-navigation",
       "code-menu",
@@ -119,7 +127,7 @@
   },
   {
     "name": "High refresh on Seimy’s PC",
-    "lead": "Hero",
+    "lead": "Seimy",
     "needs": "hardware",
     "task": "Repeat the same match at 60, 120 and a higher supported rate. Compare distinct poses, physical latency and authoritative replay hashes.",
     "checks": [
@@ -168,7 +176,7 @@
     "name": "Content and packaging",
     "lead": "Hero",
     "needs": "review",
-    "task": "Match the catalog to the candidate. Check art history, licensing, the actual archive and public history before distribution.",
+    "task": "Compare all fighters, moves, outfits and stage variants to the candidate. Review licenses, archive contents and public history. Repeat provenance checks on any art changes since #210.",
     "checks": [
       "content-audit",
       "portrait-art",

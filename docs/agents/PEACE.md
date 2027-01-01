@@ -1,10 +1,12 @@
 # Peace | Player menus and content
 
-## Two-seat outfit binding after #208
+## Two-seat outfit binding and catalog for #211
 
 The settings snapshot, host consumer, per-tag write warning and paired launcher settings merged in #200, #202, #208 and #209. The [portrait source review](../evidence/portrait-art.md) covers donor art. Hero takes the native host and in-game comparison.
 
-On current main, take `costume-selection` and `te-outfits` in a separate branch. Add `game/presentation/outfit_binding.h` and `tests/presentation/outfit_binding.cpp`. Use existing locked picks and return an immutable pair that the host can read beside the settings snapshot. Include the model, select portrait, stock icon, results portrait, team color and glow. Reject mixed or incomplete slots.
+For `costume-selection` and `te-outfits`, finish #211 in `game/presentation/outfit_binding.h` and `tests/presentation/outfit_binding.cpp`. Reject conflicting roles within a single slot, including a model that uses the stock file. Allow the select and results portraits to share an image. Keep all file IDs private.
+
+In a separate change, connect `game/presentation/host_files.h` to validated team metadata and opaque part IDs. Reject ambiguous entries. Preserve support for older review folders. Cover missing data and both seats. Hero owns `host/menu_bridge.h` and the runtime packer.
 
 Use synthetic data for all slots on each seat, mirrors, both team modes, tag swaps, shoulder cycling and P2 reconnect. Check Vanilla isolation. Keep names, raw captures and title material local. Leave practice to Seimy and the replay retry, host, device and launcher changes to Hero. Send a tested PR with a short caller example. No manual playtest requested.
 

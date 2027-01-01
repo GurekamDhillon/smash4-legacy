@@ -55,4 +55,5 @@
 .run{border-top:1px solid #ffffff20}
 .run article{margin:0 0 10px;padding:12px 15px;background:#081934ad}
 .run article div{display:flex;flex-wrap:wrap;gap:6px}
+.run-left{display:inline-block;color:var(--aqua);font-variant-numeric:tabular-nums;margin-inline-start:5px}
 #finish .run article a{display:block;color:#9fdcff;background:#213c66;padding:7px 10px}

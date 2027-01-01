@@ -16,7 +16,7 @@ Use separate branches based on the latest main. Keep each comparison on a single
 * **Video**. #199 reported 208 successful decoder calls on the skip route. Capture an uninterrupted run with picture and sound progression, restart and restore. Hero is checking refreshed parameter sets after dependent frames. Coordinate any edits to `runtime/os/misc.cpp` before touching the decoder.
 * **Practice**. #198 added isolated session controls. Connect the offline practice screen to those controls and exercise return from pause and restore. Keep the other seat active. Verify tournament and online exclusion.
 
-[Peace’s next task](PEACE.md) covers the two-seat outfit binding after #208. Hero owns the replay retry and corresponding screen warnings. Hero owns controller integration, host calls and timing. Confirm branch claims before editing shared paths.
+[Peace’s next task](PEACE.md) covers the two-seat outfit binding and installed catalog for #211. Hero owns the replay retry and corresponding screen warnings. Hero owns controller integration, host calls and timing. Confirm branch claims before editing shared paths.
 
 ### Your 12 checks for 36
 
