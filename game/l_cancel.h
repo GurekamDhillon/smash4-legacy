@@ -41,6 +41,15 @@ public:
         *this = {};
         manual_ = keep;
     }
+    // A fighter can disappear or be replaced while its controller stays
+    // connected. Forget the old timer, hitlag edge and tint, but require
+    // an actual release before a held shoulder can count for a new stock.
+    void clear_fighter() {
+        const auto held_kind = held_ ? kind_ : os::PadKind::None;
+        reset();
+        kind_ = held_kind;
+        held_ = kind_ != os::PadKind::None;
+    }
 
     // Sample once per simulation tick, before checking the landing transition.
     // Melee retains pressed buttons during hitlag. A held button by itself

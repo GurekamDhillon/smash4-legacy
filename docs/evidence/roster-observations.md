@@ -41,6 +41,38 @@ forward aerial entered its attack animation at tick 10. Neither
 observation establishes hitbox timing, a successful hit or recovery
 distance.
 
+## Two more special moves
+
+A separate review checked two archived Windows US v304 recordings against
+their input and source manifests. For both, the recorded movement sources
+match `88e90a422506b3516976da2ef71b625abf6062ad`. The Samus run used the
+42-branch runner. The Pikachu run used the earlier instrumented 39-branch
+runner. These are observations from the [existing sweeps](roster-movement.md).
+They add no new runs or corrections.
+
+For each run, compare P2 against idle from the same neutral checkpoint.
+Check the script ID, both fighter kinds and both owner handles before
+interpreting position. On tick zero, press B with the vertical stick at
+full deflection. Release on the next tick. P2 stayed at the same horizontal
+coordinate in each comparison. Idle height stayed at 56.009609 throughout.
+
+| P2 and input | Script ID | Observed vertical movement |
+| --- | --- | --- |
+| Samus, down + B | `3D93732B0DE229AE` | From 56.009609 at tick 0 to 59.792606 at tick 6. The peak was 60.827610 at tick 11. Height fell to 59.528606 at tick 17. |
+| Pikachu, up + B | `398FBB2FB30E2771` | Height stayed at 56.009609 through tick 14. The next three readings were 67.009605, 78.009605 and 89.009605. |
+
+All 294 and 273 corrected rows matched their original observations.
+For these two specials the corrections only covered ticks 0 through 6.
+Samus's peak and Pikachu's first travel segment occur later. The reader
+rejected eight alterations to the route, idle branch, correction tags
+and completion records. Output digests in table order were
+`7f84784432132392c8a861cb66f8e98bc1e9207342f0fd8a09cf49bccac6e512`
+and `28a73d7748a0965793bc8a412a43fc4f15efb0debfde21fe399d558ec118f442`.
+
+These tests leave bomb creation and hits, stored charge, missile variants,
+grapple recovery, the second Quick Attack segment, redirection, landing,
+Melee comparisons and in-game costume sets unverified.
+
 ## Remaining checks
 
 These samples establish part of each fighter's movement or move

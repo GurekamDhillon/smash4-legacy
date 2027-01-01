@@ -43,6 +43,13 @@ public:
     // A live-edge transition (jump/dodge) already used these current
     // presses. Preserve older requests, unrelated edges and the held pad.
     void consume_live(uint32_t buttons) { history[newest].unused &= ~buttons; }
+    // A new fighter has no outstanding actions. Keep the physical sample
+    // solely to distinguish a continued hold from a fresh press.
+    void clear_fighter(const os::Pad& pad) {
+        history = {};
+        newest = 0;
+        previous = pad.kind == os::PadKind::None ? os::Pad{} : pad;
+    }
     // The caller supplies eligible actions. Take one edge, oldest first,
     // only once. Simultaneous unrelated buttons remain independently eligible.
     bool take(uint32_t eligible, Press& out) {

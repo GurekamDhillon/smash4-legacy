@@ -2,6 +2,42 @@
 
 The US v304 offline pilot accepts a shorter X buffer on each of two known landings. The title handles takeoff. The host suppresses a fresh early X edge until release when it falls outside that player's window. Window 10 leaves the stock press intact. Window 0 accepts the first actionable tick. This changes which presses take effect, without changing landing lag.
 
+## Testing the second jump button
+
+The offline `landing_jump_match` runner accepts a final argument of
+`x,x`, `x,y`, `y,x` or `y,y`. Omitting it preserves the original X route
+and output format. Each letter selects one physical button for both
+the initial hop and the follow-up on that port. The filter leaves all
+other bits unchanged. It never translates a Y press into X. The title
+must already recognize the chosen button as jump.
+
+Run stock, 0,10 and 10,0 with the same selection in separate fresh
+processes. Keep the `buttons` line with each receipt. Compare each
+port's tap, hold, recovery, correction and window sweep with the matching
+stock run. Keep a rejected button suppressed until that controller
+releases it, even when the fighter handle changes during the hold.
+An actual controller change clears the old input history.
+
+The offline Legacy launcher, player and headless host accept
+`--legacy-jump-buttons x,y` with `--legacy-jump-window 0,10`. The launcher
+also accepts a pair of default-mapped tags as the source of the windows.
+This session-only setting selects which button the timing filter sees.
+It does not remap a controller or interpret arbitrary tag mappings. Each
+title replay checks the selected pair before loading inputs. The default
+X pair retains its original settings format. The previous full-title
+receipts below cover only the original X behavior.
+
+Compare the three private stdout captures in stock, 0,10 and 10,0 order.
+For example, use `python -B tests/rollback/landing_jump_compare.py STOCK SHORT_P1 SHORT_P2 --buttons x,y`.
+Omit the option for older captures without a buttons line. Check the
+executable, installation, zero process exits and empty stderr separately.
+The reader checks suppression masks and compares every reported fighter
+state with the appropriate stock branch. Explicit button selections also
+print the seven original and seven restored samples for each boundary.
+The reader compares all 924 pairs across the two Legacy runs, including
+both suppression masks, swaps, memory, threads, drawing and audio.
+Older implicit X runs supply only the sweep counters.
+
 ## Candidate recheck
 
 The full installation ran the stock control and both Legacy configurations again in three fresh processes on the gameplay sources at cbe6b13c79693324e737cf54b4c4159622919ae7. The new integrated test executable had SHA-256 0027a10a1e76064ba8b04834efd6ddf70b2ccbea3b4db4c2ac6883398e1a3e23. The stock, 0/10 and 10/0 output digests reproduced all three original receipts in the table below byte for byte. The renewed runs passed the source, executable, input, reference and output checks. Each Legacy process matched 66 independent boundary trials and 462 corrected ticks. Across both runs 4,928 fighter samples agreed with the stock controls. These results retain the same two-seat neutral-air scope and remaining checks.

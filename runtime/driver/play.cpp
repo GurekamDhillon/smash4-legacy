@@ -9,7 +9,8 @@
 // --legacy-dash FILE: read initial dash speeds from a prepared local table, offline Legacy only.
 // --legacy-auto-landing yes: halve aerial landing parameters on the US v304 offline Legacy profile.
 // --legacy-neutral-landing manual,auto: experimental two-seat neutral aerial rule, special build only.
-// --legacy-jump-window P1,P2: optional X windows after neutral air, 0..10 each, offline Legacy only.
+// --legacy-jump-window P1,P2: optional jump windows after neutral air, 0..10 each, offline Legacy only.
+// --legacy-jump-buttons x,y: select the jump button per seat for those windows. Default x,x.
 // --legacy-record DIR or --legacy-replay DIR/replay-NNNNNN: fresh Legacy boot with --frames N
 // and optional --time TICKS. Recording rounds controls to the file's 1/100 precision before play.
 // --legacy-save-mode auto|previous and --legacy-retry DIR are recording-only, as in headless.
@@ -82,6 +83,7 @@ int main(int argc, char** argv) {
   host::title_replay::Request replay;
   bool time_seen = false, prompt = false;
   std::optional<driver::landing::Windows> jump_windows;
+  std::optional<driver::landing::JumpButtons> jump_buttons;
 #ifdef S4_NEUTRAL_LANDING
   std::optional<driver::neutral::Modes> modes;
 #endif
@@ -129,6 +131,10 @@ int main(int argc, char** argv) {
       jump_windows = driver::landing::parse(v);
       ok = jump_windows.has_value();
     }
+    else if (k == "--legacy-jump-buttons" && !jump_buttons) {
+      jump_buttons = driver::landing::parse_buttons(v);
+      ok = jump_buttons.has_value();
+    }
     else if (k == "--legacy-outfits" && !options.legacy_outfits) options.legacy_outfits = v;
     else if (k == "--gc-pads" && !gc_file && *v) gc_file = v;
     else if (k == "--saves") options.saves = v;
@@ -161,6 +167,11 @@ int main(int argc, char** argv) {
     return 2;
   }
 #endif
+  if (jump_buttons && !jump_windows) {
+    std::fputs("jump button selection requires --legacy-jump-window\n", stderr);
+    return 2;
+  }
+  const auto selected_buttons = jump_buttons.value_or(driver::landing::default_buttons);
   if (jump_windows && (!options.legacy_profile || !options.game || !*options.game ||
                        options.probe_update_only || options.partial_archives)) {
     std::fputs("jump window pilot requires --profile legacy and a complete game\n", stderr);
@@ -188,13 +199,14 @@ int main(int argc, char** argv) {
 #ifdef S4_NEUTRAL_LANDING
     if (modes && !driver::neutral::enable(*modes)) return false;
 #endif
-    return !jump_windows || driver::landing::enable(*jump_windows);
+    return !jump_windows || driver::landing::enable(*jump_windows,selected_buttons);
   };
   std::unique_ptr<host::title_replay::Run> recording;
   if (replay) {
     // Validate playback before opening a window, adapter or audio endpoint.
     if (!boot() || !gfx::driver_digest || !sound::driver_digest) return 1;
     host::title_replay::Start initial{S4_REVISION, S4_BUILD, platform_info::trace_target(), driver::hashes(), jump_windows, {}};
+    initial.jump_buttons = selected_buttons;
 #ifdef S4_NEUTRAL_LANDING
     initial.manual = modes;
 #endif

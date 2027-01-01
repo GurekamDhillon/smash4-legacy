@@ -554,7 +554,8 @@ class RuntimeAdapter {
             for (int i = 0; i < driver::PLAYERS; ++i)
                 if (!valid(i, event[i], pads.player[i], state)) return false;
         }
-        history[n % history.size()] = state;
+        auto& checkpoint = history[n % history.size()];
+        checkpoint = state;
         ++state.frame;
         state.presentation = ++issued;
         if (!legacy) return true;
@@ -582,6 +583,18 @@ class RuntimeAdapter {
             if (reset) {
                 f = {};
                 controls.reset(i);
+                // Corrected ticks already sampled the current pad. Use
+                // the pre-tick hold to distinguish a genuinely new edge.
+                const auto& prior = checkpoint->controls;
+                const auto& sample = e.present ? prior.buttons[i].live() : p;
+                if (sample.kind == p.kind && sample.kind != os::PadKind::None) {
+                    f.held = sample.buttons;
+                    controls.buttons[i].clear_fighter(sample);
+                }
+                if (e.new_stock || !e.present) state.defense[i].previous = f.held;
+                if (e.present) controls.l_cancel[i] = prior.l_cancel[i];
+                else controls.l_cancel[i].push(p);
+                controls.l_cancel[i].clear_fighter();
             }
             if (!e.present) continue;
             f.kind = p.kind;

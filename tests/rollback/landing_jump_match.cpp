@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // US v304 offline integration check. Keep the script, trace and all output private.
-// Usage: landing_jump_match IMAGE SCRIPT TRACE GAME stock|P1,P2
+// Usage: landing_jump_match IMAGE SCRIPT TRACE GAME stock|P1,P2 [x,x|x,y|y,x|y,y]
 // See docs/evidence/input-buffer.md for the control route and limitations.
 #include "../../runtime/driver/script.h"
 #include "../../runtime/driver/landing_reader.h"
@@ -32,15 +32,16 @@ struct Event {
 };
 static Event sample(){return {hashes(),pictures(),actors(),history()};}
 static Script script;
+static JumpButtons jump=default_buttons;
 static constexpr unsigned land[2]={52,35}, squat[2]={66,51},rise[2]={71,55};
 // lead = -1 is no second press.
 static Pads input(unsigned k,int lead,bool hold=false) {
   auto p=script.at(base+k);
   for(unsigned i=0;i<2;++i){
     auto& pad=p.player[i];pad=os::Pad{pad.kind};
-    if (!k)pad.buttons=os::PAD_X;
+    if (!k)pad.buttons=jump[i];
     if (k==(i?30:50))pad.buttons=os::PAD_A;
-    if (lead>=0 && (k==squat[i]-lead || (hold && k>squat[i]-lead && k<squat[i]+1)))pad.buttons=os::PAD_X;
+    if (lead>=0 && (k==squat[i]-lead || (hold && k>squat[i]-lead && k<squat[i]+1)))pad.buttons=jump[i];
   }
   return p;
 }
@@ -56,22 +57,29 @@ static void report(int lead,unsigned k,const Event& e){
     (unsigned long long)e.hash.drawn,(unsigned long long)e.hash.heard);
 }
 int main(int argc,char** argv){
-  if(argc!=6)return 2;
-  std::string why;
-  need(script.read(argv[2],why) && script.id==0x38B97129C0872D9CULL,"script");
+  if(argc!=6 && argc!=7)return 2;
+  if(argc==7){
+    const auto buttons=parse_buttons(argv[6]);
+    if(!buttons)return 2;
+    jump=*buttons;
+  }
   const bool stock=std::string_view(argv[5])=="stock";
   const auto parsed=parse(argv[5]);
   if(!stock && !parsed)return 2;
+  std::string why;
+  need(script.read(argv[2],why) && script.id==0x38B97129C0872D9CULL,"script");
   const auto windows=parsed.value_or(Windows{10,10});
   os::Options config{};
   config.game=argv[4];
   config.legacy_profile=!stock;
   need(start(argv[1],config),"start");
-  need(enable(windows)==!stock && !enable(windows),"scope");
+  need(enable(windows,jump)==!stock && !enable(windows),"scope");
   std::FILE* trace=std::fopen(argv[3],"rb");need(trace,"reference");
   char line[600];
   for(int i=0;i<11;i++)need(std::fgets(line,sizeof line,trace),"header");
-  std::printf("window %s\n",argv[5]);std::fflush(stdout);
+  std::printf("window %s\n",argv[5]);
+  if(argc==7)std::printf("buttons %s\n",argv[6]);
+  std::fflush(stdout);
   for(unsigned i=0;i<3261;++i){
     if(i==base)capture_window_start();
     need(step(script.at(i))==Step::Done && frame()==i+1,"warmup");
@@ -154,7 +162,14 @@ int main(int argc,char** argv){
           need(adjust(side,(w+1)%11) && configured()!=want,"change future window");
           need(restore(base+start)&&configured()==want,"restore window");
           for(unsigned k=start;k<start+7;k++){
-            need(tick(k,int(lead))==trace[k],"rewind window");
+            const auto replay=tick(k,int(lead));
+            if(argc==7){
+              std::printf("reference %u %u ",side,w);
+              report(int(lead),k,trace[k]);
+              std::printf("restored %u %u ",side,w);
+              report(int(lead),k,replay);
+            }
+            need(replay==trace[k],"rewind window");
             ++replayed;
           }
           ++cases;

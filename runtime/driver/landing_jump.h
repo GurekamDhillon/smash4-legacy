@@ -11,6 +11,20 @@
 
 namespace driver::landing {
 using Windows = std::array<unsigned, PLAYERS>;
+// An explicit diagnostic binding, independent of the window duration.
+// Observe the existing pad bits. Never synthesize X from another input.
+using JumpButtons = std::array<uint32_t, PLAYERS>;
+constexpr JumpButtons default_buttons{os::PAD_X, os::PAD_X};
+inline std::optional<JumpButtons> parse_buttons(std::string_view text) {
+  if (text.size()!=3 || text[1]!=',') return {};
+  JumpButtons buttons{};
+  for (unsigned i=0;i<PLAYERS;++i) {
+    if (text[i*2]=='x') buttons[i]=os::PAD_X;
+    else if (text[i*2]=='y') buttons[i]=os::PAD_Y;
+    else return {};
+  }
+  return buttons;
+}
 
 inline std::optional<Windows> parse(std::string_view text) {
   const auto pos = text.find(',');
@@ -70,23 +84,25 @@ struct History {
   std::array<Seat,PLAYERS> seats{};
   bool operator==(const History&) const = default;
 
-  // Only X under the recorded default mapping. A rejected edge stays
-  // consumed until release, so holding it cannot synthesize a later press.
+  // A rejected edge stays consumed until release on this controller,
+  // including across a registry gap or a replacement fighter.
   template<class Sample>
-  Pads filter(const Pads& input, Windows windows, Sample sample) {
+  Pads filter(const Pads& input, Windows windows, Sample sample,
+              JumpButtons buttons=default_buttons) {
     const auto first = input.player[0].kind, second = input.player[1].kind;
     const bool pro = second == os::PadKind::Pro &&
                      (first == os::PadKind::GamePad || first == os::PadKind::Pro);
     const bool cube = first == os::PadKind::GameCube && second == os::PadKind::GameCube;
     Pads result = input;
     std::optional<Actors> actors;
-    if ((pro || cube) && ((input.player[0].buttons | input.player[1].buttons) & os::PAD_X))
+    if ((pro || cube) && ((input.player[0].buttons & buttons[0]) ||
+                          (input.player[1].buttons & buttons[1])))
       actors = sample();
     for (unsigned i = 0; i < PLAYERS; ++i) {
       auto& seat = seats[i];
       const auto device = input.player[i].kind;
       if (seat.device != device) seat = {};
-      const auto button = input.player[i].buttons & os::PAD_X;
+      const auto button = input.player[i].buttons & buttons[i];
       if (!button || device == os::PadKind::None) { seat = {}; continue; }
       if (!actors) {
         // Losing the other seat or missing one sample cannot turn an
@@ -97,7 +113,6 @@ struct History {
         continue;
       }
       const Actor& a = (*actors)[i];
-      if (seat.raw && seat.owner != a.handle) seat.held = 0;
       if (!seat.raw && windows[i] < 10 && early(a) > windows[i]) seat.held = button;
       seat.device = device;
       seat.raw = button;
@@ -111,8 +126,9 @@ struct History {
 // Called once after boot before taking any snapshots. Fail closed on
 // incompatible profiles, partial installs or a configuration change.
 bool enable(Windows);
+bool enable(Windows, JumpButtons);
 History history();
-// Practice can adjust one seat between simulation steps while X is up.
+// Practice can adjust one seat between steps while its chosen button is up.
 // The new value takes effect at the next step and rewinds with the world.
 bool adjust(unsigned seat, unsigned ticks);
 std::optional<Windows> configured();

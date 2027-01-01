@@ -37,8 +37,15 @@ int save_menu(const char* folder) {
 int main(int argc, char** argv) {
     using namespace driver::landing;
     if (argc == 3 && std::string_view(argv[1]) == "save-menu") return save_menu(argv[2]);
-    if (argc != 11 || std::string_view(argv[1]) != "--profile" || std::string_view(argv[2]) != "legacy" ||
+    if ((argc != 11 && argc != 13) || std::string_view(argv[1]) != "--profile" || std::string_view(argv[2]) != "legacy" ||
         std::string_view(argv[9]) != "--legacy-jump-window") return 4;
+    auto buttons = default_buttons;
+    if (argc == 13) {
+        if (std::string_view(argv[11]) != "--legacy-jump-buttons") return 4;
+        auto selected = parse_buttons(argv[12]);
+        if (!selected) return 5;
+        buttons = *selected;
+    }
     const auto windows = parse(argv[10]);
     if (!windows) return 5;
     Actors actors{};
@@ -55,8 +62,9 @@ int main(int argc, char** argv) {
         }
         if (early(a) != 5) return 6;
     }
-    const driver::Pads x{{{os::PadKind::GamePad, os::PAD_X}, {os::PadKind::Pro, os::PAD_X}}};
-    const auto result = History{}.filter(x, *windows, [&] { return actors; });
+    const driver::Pads x{{{os::PadKind::GamePad, buttons[0]}, {os::PadKind::Pro, buttons[1]}}};
+    const auto result = History{}.filter(x, *windows, [&] { return actors; }, buttons);
+    if (argc == 13) std::printf("%u,%u ", buttons[0], buttons[1]);
     std::printf("%u,%u -> %d,%d\n", (*windows)[0], (*windows)[1],
                 !!result.player[0].buttons, !!result.player[1].buttons);
 }

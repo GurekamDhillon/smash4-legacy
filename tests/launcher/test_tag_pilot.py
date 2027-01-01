@@ -114,6 +114,83 @@ class TagPilot(unittest.TestCase):
                 self.assertEqual(err.exception.code, 2)
             play.assert_not_called()
 
+    def test_jump_buttons_cli_requires_offline_legacy_window_or_tags(self):
+        cli = ["launcher", "--play-local", "game.wua"]
+        window = ["--legacy-jump-window", "0,10"]
+        tags = ["--legacy-jump-tags", "First", "Second"]
+        flag = "--legacy-jump-buttons"
+        with patch.object(Profile, "play_local") as play, patch("builtins.print"):
+            for pair in ("x,x", "x,y", "y,x", "y,y"):
+                for source, expected in ((window, dict(jump_windows="0,10")),
+                                         (tags, dict(jump_tags=tags[1:])),
+                                         (tags + window, dict(jump_windows="0,10"))):
+                    with patch.object(sys, "argv", [*cli, flag, pair, *source]):
+                        client.main()
+                    play.assert_called_once_with(Path("game.wua"), outfits=None, gc_pads=None,
+                                                 jump_buttons=pair, **expected)
+                    play.reset_mock()
+        buttons = [flag, "x,y"]
+        invalid = [[*cli, *window, flag, value] for value in
+                   ("", "x", "x,y,y", "a,y", "X,Y", "x, y", "x,y\n", "y,x ")]
+        invalid.extend(([*cli, *buttons], [*cli, *window, flag], [*cli, *window, *buttons, *buttons],
+                        [*cli, *tags, *buttons, flag, "y,x"], [*cli, *window, *buttons, "--profile", "vanilla"],
+                        [*cli, *buttons, "--legacy-jump-window", "0,11"],
+                        [*cli, *buttons, "--legacy-jump-tags", "Same", "Same"],
+                        ["launcher", "--boot-check", "game.wua", *buttons],
+                        ["launcher", "--rollback-check", *buttons],
+                        ["launcher", "--session", "127.0.0.1:51420", *buttons]))
+        with patch.object(client, "Profile") as profile, patch.object(sys, "stderr"), \
+                patch("getpass.getpass", side_effect=AssertionError):
+            for command in invalid:
+                with self.subTest(command=command), patch.object(sys, "argv", command):
+                    with self.assertRaises(SystemExit) as err:
+                        client.main()
+                    self.assertEqual(err.exception.code, 2)
+            profile.assert_not_called()
+
+    def test_jump_buttons_are_explicit_and_do_not_remap_or_persist(self):
+        self.player.touch()
+        tags = ["First", "Second"]
+        files = [self.write(tags[0], 2), self.write(tags[1], 7)]
+        self.profile.configure(self.game, 51420, jump_tags=tags)
+        files.append(self.profile.directory / "settings.json")
+        before = [path.read_bytes() for path in files]
+        flag = "--legacy-jump-buttons"
+        with patch.object(client.subprocess, "run") as play:
+            play.return_value.returncode = 0
+            for pair in ("x,x", "x,y", "y,x", "y,y"):
+                for options, windows in ((dict(jump_tags=tags), "2,7"), (dict(jump_windows="0,0"), "0,0")):
+                    self.profile.play_local(self.game, self.root, jump_buttons=pair, **options)
+                    command = play.call_args.args[0]
+                    for option, expected in ((flag, pair), ("--legacy-jump-window", windows)):
+                        self.assertEqual(command.count(option), 1)
+                        self.assertEqual(command[command.index(option)+1], expected)
+                    self.assertNotIn("--legacy-jump-tags", command)
+            self.assertEqual(before, [path.read_bytes() for path in files])
+            for profile, options in ((Profile("legacy", self.root), dict(jump_tags=tags)), (self.stock, {})):
+                profile.play_local(self.game, self.root, **options)
+                self.assertNotIn(flag, play.call_args.args[0])
+
+    def test_invalid_jump_buttons_cannot_create_reports_or_start_play(self):
+        self.player.touch()
+        path = self.write("Other", 3)
+        remapped = path.read_bytes().replace(b"y 3", b"y 0")
+        path.write_bytes(remapped)
+        with patch.object(Profile, "report") as report, patch.object(client.subprocess, "run") as play:
+            for value in (0, True, ("x", "y"), ["y,x"], "y", "y,Y", "x,z", "x, y", "x,y\n"):
+                with self.subTest(value=value), self.assertRaises(Unavailable):
+                    self.profile.play_local(self.game, self.root, jump_windows="0,10", jump_buttons=value)
+            for profile, options in ((self.profile, {}), (self.profile, dict(jump_windows="01,2")),
+                                     (self.stock, dict(jump_windows="0,10")), (self.stock, {}),
+                                     (self.profile, dict(jump_tags=["Other", ""]))):
+                with self.assertRaises(Unavailable):
+                    profile.play_local(self.game, self.root, jump_buttons="x,y", **options)
+            report.assert_not_called()
+            play.assert_not_called()
+        self.assertEqual(path.read_bytes(), remapped)
+        self.assertFalse((self.profile.directory / "reports").exists())
+        self.assertFalse(self.stock.directory.exists())
+
     def test_auto_landing_is_a_separate_explicit_offline_option(self):
         cli = ["launcher", "--play-local", "game.wua"]
         flag = ["--legacy-auto-landing", "yes"]
@@ -285,6 +362,12 @@ class TagPilot(unittest.TestCase):
                         str(source), "-o", str(self.player)], cwd=self.root, **extra)
         self.profile.prepare()
         subprocess.run([str(self.player), "save-menu", "."], cwd=self.profile.directory, **extra)
+        for pair, masks in (("x,y", "4,8"), ("y,x", "8,4"), ("y,y", "8,8"), ("x,x", "4,4")):
+            report = self.profile.play_local(self.game, self.root, jump_tags=("Left/Tag", "Right Tag"),
+                                             jump_buttons=pair)
+            name = report.split("Report in ")[-1].removesuffix(".")
+            actual = (self.profile.directory / "reports" / name / "play.txt").read_text().strip()
+            self.assertEqual(actual, masks + " 3,9 -> 0,1")
         for tags, override, expected in (
             (("Left/Tag", "Right Tag"), None, "3,9 -> 0,1"),
             (("Right Tag", "Left/Tag"), None, "9,3 -> 1,0"),

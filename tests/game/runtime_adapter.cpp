@@ -620,7 +620,112 @@ static void dash_links() {
         CHECK(tick(0) == Turn::None && tick(1) == Turn::None);
     }
 }
+void interrupted_landing() {
+    constexpr gameplay::LCancelFlash hit{.12f, 1.f, .12f, .85f};
+    constexpr gameplay::LCancelFlash miss{1.f, .06f, .05f, .85f};
+    for (bool corrected : {false,true}) for (bool gap : {false,true})
+    for (int i : {0,1}) {
+        auto d = legacy();
+        d.manual_l_cancel = 3;
+        RuntimeAdapter a;
+        CHECK(a.start(d,setup()));
+        Controls c{};
+        c.switches.jump_grab = true;
+        CHECK(c.buttons[0].configure(d.action_buffer[0]));
+        for (auto& timer : c.l_cancel) timer.configure(true);
+        Trace t;
+        Effects out{};
+        auto step = [&] {
+            if (corrected) {
+                c.push(t.pads);
+                CHECK(a.corrected(int(a.frame()+1),c,t.actors,out));
+            } else CHECK(a.tick(a.frame(),t.pads,t.actors,out));
+        };
+        t.pads.player[0].left_trigger = .7f;
+        t.pads.player[1].buttons = os::PAD_L;
+        step();
+        auto before = c;
+        t.actors[i].present = !gap;
+        t.actors[i].new_stock = !gap;
+        step();
+        t.actors[i].present = true;
+        t.actors[i].new_stock = false;
+        for (auto& actor : t.actors) actor.landing = Aerial::Neutral;
+        step();
+        CHECK(out[i].landing_lag == (i?23:19) && out[i].flash == miss);
+        CHECK(out[1-i].landing_lag == (i?9:11) && out[1-i].flash == hit);
+        for (auto& actor : t.actors) actor.landing.reset();
+        const auto held = t.pads;
+        t.pads.player[i] = os::Pad{held.player[i].kind};
+        step();
+        t.pads = held;
+        t.actors[i].landing = Aerial::Neutral;
+        step();
+        CHECK(out[i].landing_lag == (i?11:9) && out[i].flash == hit);
+
+        // Rewind to before the ownership change. This time release
+        // during the last ownerless tick or before the direct replacement.
+        if (!corrected) CHECK(a.restore(1));
+        c = before;
+        t.actors[i].landing.reset();
+        t.actors[i].present = !gap;
+        t.pads.player[i] = os::Pad{held.player[i].kind};
+        if (corrected) {
+            c.push(t.pads);
+            CHECK(a.frame() == 5 && a.corrected(2,c,t.actors,out) && a.frame() == 2);
+        } else step();
+        t.actors[i].present = true;
+        t.actors[i].new_stock = !gap;
+        t.pads = held;
+        step();
+        t.actors[i].new_stock = false;
+        t.actors[i].landing = Aerial::Neutral;
+        step();
+        CHECK(out[i].landing_lag == (i?11:9) && out[i].flash == hit);
+    }
+}
+
+void interrupted_buttons() {
+    for (int slot : {0,1}) for (bool gap : {false,true}) for (bool dodge : {false,true}) {
+        RuntimeAdapter a;
+        CHECK(a.start(legacy(),setup()));
+        Trace t;
+        Effects out{};
+        auto& pad = t.pads.player[slot];
+        auto& e = t.actors[slot];
+        auto tick = [&] { CHECK(a.tick(a.frame(),t.pads,t.actors,out)); };
+        pad.buttons = os::PAD_R;
+        tick();
+        if (gap) {
+            e.present = false;
+            tick();
+            e.present = true;
+        }
+        e.new_stock = !gap;
+        e.eligible_press = os::PAD_R | os::PAD_A;
+        if (dodge) {
+            e.can_dodge = true;
+            e.dodge = DodgeTick::Begin;
+            e.origin = DodgeOrigin::Airborne;
+            pad.left_x = 1;
+        } else pad.buttons |= os::PAD_A;
+        tick();
+        CHECK(!out[slot].dodge_velocity);
+        CHECK(out[slot].press.buttons == (dodge ? 0u : uint32_t(os::PAD_A)));
+        e.new_stock = false;
+        pad.buttons = 0;
+        tick();
+        CHECK(!out[slot].press.buttons && !out[slot].dodge_velocity);
+        pad.buttons = os::PAD_R;
+        tick();
+        CHECK(out[slot].dodge_velocity.has_value() == dodge);
+        CHECK(out[slot].press.buttons == (dodge ? 0u : uint32_t(os::PAD_R)));
+    }
+}
+
 int main(int argc, char** argv) {
+    interrupted_landing();
+    interrupted_buttons();
     paired_jump_windows();
     cardinal_dodge_corrections();
     dash_links();

@@ -128,6 +128,7 @@ struct Start {
     driver::Hashes hashes{};
     std::optional<std::array<unsigned,driver::PLAYERS>> windows;
     std::optional<std::array<bool,driver::PLAYERS>> manual;
+    std::array<uint32_t,driver::PLAYERS> jump_buttons{os::PAD_X,os::PAD_X};
 };
 
 inline std::string settings(const Start& start, const os::Options& o, uint64_t content_id) {
@@ -156,6 +157,15 @@ inline std::string settings(const Start& start, const os::Options& o, uint64_t c
     if (start.windows) for (auto n : *start.windows) add(n);
     add(start.manual.has_value());
     if (start.manual) for (bool on : *start.manual) add(on);
+    // Keep the original settings bytes for the default X route. A different
+    // selection is part of the rules even when the same pad bytes are replayed.
+    if (start.jump_buttons[0] != os::PAD_X || start.jump_buttons[1] != os::PAD_X) {
+        if (!start.windows) return {};
+        for (auto button : start.jump_buttons) {
+            if (button != os::PAD_X && button != os::PAD_Y) return {};
+            add(button);
+        }
+    }
     return bytes;
 }
 
