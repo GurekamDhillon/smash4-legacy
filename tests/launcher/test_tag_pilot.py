@@ -407,7 +407,7 @@ class TagPilot(unittest.TestCase):
         reference.write_bytes(b"fixture")
         choices = widget()
         tk = SimpleNamespace(Tk=lambda: root, StringVar=Field, BooleanVar=Field, IntVar=Field,
-                             OptionMenu=lambda *args: MagicMock(), filedialog=Mock(),
+                             OptionMenu=lambda *args: MagicMock(), filedialog=Mock(), messagebox=Mock(),
                              Menu=Mock(return_value=choices),
                              **{k: widget for k in ("Frame", "Label", "Button", "Entry", "Menubutton",
                                                     "Checkbutton", "Radiobutton", "Spinbox")})
@@ -447,6 +447,30 @@ class TagPilot(unittest.TestCase):
             launch()
             play.assert_called_once_with(self.game, **defaults)
             play.reset_mock()
+            # The controller menu belongs to the local preview. A later error
+            # or a profile switch must hide the previous result.
+            controller = {entry.kwargs["label"]: entry.kwargs["command"]
+                          for entry in choices.add_command.call_args_list}
+            row = b" 128 128 128 128 0 2 80 90 70 60 90 80 60 75 150 155\n"
+            calibration = self.root / "ports.txt"
+            calibration.write_bytes(b"4" + row + b"1" + row)
+            tk.filedialog.askopenfilename.return_value = str(calibration)
+            controller["GameCube · choose ports and check…"]()
+            tk.filedialog.askopenfilename.return_value = ""
+            controller["GameCube · choose ports…"]()
+            play.return_value = "Local controller totals"
+            launch()
+            self.assertIs(play.call_args.kwargs["gc_check"], True)
+            self.assertFalse(play.call_args.kwargs["gc_pads"].exists())
+            choices.entryconfigure.assert_called_with("View last check…", state="normal")
+            controller["View last check…"]()
+            tk.messagebox.showinfo.assert_called_once_with("GameCube controller check",
+                                                          "Local controller totals", parent=root)
+            play.side_effect = Unavailable("Test error")
+            launch()
+            choices.entryconfigure.assert_called_with("View last check…", state="disabled")
+            play.reset_mock(side_effect=True)
+            tk.filedialog.askopenfilename.return_value = str(reference)
             select()
             for field in options.values():
                 field.set(True)

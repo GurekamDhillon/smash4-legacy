@@ -4,6 +4,9 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 from pathlib import Path
 from secrets import token_hex
+from tempfile import TemporaryDirectory
+
+from .gc_ports import PortPair
 
 from .client import Profile, PROFILES, Unavailable, jump_settings, local_rules, offline_defaults
 
@@ -35,9 +38,13 @@ def offline_controls(mode, settings=None):
 
 
 def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=None, *,
+               gc_ports=None, gc_check=False,
                auto_landing=False, dash=None, movement=None, neutral_landing=None, stock_buffer=False,
                run_speed=False, walk_speed=False, traction=False, air_drift=False, fall_speed=False, gravity=False):
     """Use the captured fields for this action. Only Save persists them."""
+    if (type(gc_check) is not bool or (gc_check and gc_ports is None) or
+            (gc_ports is not None and (task != "local" or not isinstance(gc_ports, PortPair)))):
+        raise Unavailable("Select a calibrated pair of GameCube ports for offline play.")
     options = local_rules(obj.mode, dash=dash, movement=movement, neutral_landing=neutral_landing,
                           auto_landing=auto_landing, run_speed=run_speed, walk_speed=walk_speed, traction=traction,
                           air_drift=air_drift, fall_speed=fall_speed, gravity=gravity)
@@ -56,7 +63,17 @@ def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=No
         for key in ("dash", "movement"):
             if key in pilot:
                 pilot[key] = Path(pilot[key])
-        return obj.play_local(Path(path), **pilot) if path else "Select a WUA or title folder first."
+        if not path:
+            return "Select a WUA or title folder first."
+        if gc_ports is None:
+            return obj.play_local(Path(path), **pilot)
+        # Stage exactly the inspected pair. Replacing the original file while
+        # the launcher is open must not change which ports a player selected.
+        with TemporaryDirectory(prefix="s4-pads-") as folder:
+            pads = Path(folder) / "ports.txt"
+            if pads.write_bytes(gc_ports.contents) != len(gc_ports.contents):
+                raise Unavailable("Could not prepare both GameCube ports.")
+            return obj.play_local(Path(path), gc_pads=pads, gc_check=gc_check, **pilot)
     if task == "boot":
         return obj.boot(Path(path)) if path else "Select a WUA or title folder first."
     if task == "rollback":
@@ -66,7 +83,7 @@ def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=No
 
 def open_launcher(initial):
     import tkinter as tk
-    from tkinter import filedialog
+    from tkinter import filedialog, messagebox
     root = tk.Tk()
     root.title("Smash 4 Legacy   /   Launcher")
     root.configure(bg=BG)
@@ -89,6 +106,9 @@ def open_launcher(initial):
     fall_toggle = tk.BooleanVar(value=False)
     gravity_toggle = tk.BooleanVar(value=False)
     dash_path = None
+    ports = None
+    check_ports = False
+    last_check = ""
     jump = [tk.StringVar(value="0"), tk.StringVar(value="0")]
     use_tags = tk.BooleanVar(value=False)
     tags = [tk.StringVar(), tk.StringVar()]
@@ -147,10 +167,36 @@ def open_launcher(initial):
         if path:
             select_dash(path)
 
+    def set_ports(pair=None, check=False):
+        nonlocal ports, check_ports, last_check
+        ports, check_ports, last_check = pair, check, ""
+        port_options.entryconfigure("View last check…", state="disabled")
+        if pair is None:
+            pad_menu.config(text="Controllers ▾", fg=SKY)
+            status.set("Default offline controls selected.")
+        else:
+            p1, p2 = pair.ports
+            tag = "Check" if check else "Play"
+            pad_menu.config(text=f"GC {p1} + {p2} · {tag} ▾", fg=MINT)
+            status.set(f"Offline GameCube · P1 on port {p1} · P2 on port {p2}. "
+                       + ("View totals from the GC menu after play." if check else "Input check off."))
+
+    def browse_ports(check):
+        path = filedialog.askopenfilename(parent=root, title="Choose two calibrated GameCube ports",
+                                          filetypes=[("Calibration", "*.txt"), ("All files", "*")])
+        if path:
+            try:
+                pair = PortPair.read(Path(path))
+            except (OSError, ValueError):
+                status.set("Could not load both ports. Check the calibration file. Controls unchanged.")
+                return
+            set_ports(pair, check)
+
     def choose(which):
         if running:
             return
         mode.set(which)
+        set_ports()
         for name, btn in choices.items():
             btn.config(bg=(MINT if name == "legacy" else SKY) if name == which else BOX,
                        fg=BG if name == which else WHITE, text=("✓   " if name == which else "") + NAME[name])
@@ -192,25 +238,35 @@ def open_launcher(initial):
             status.set(str(exc))
 
     def finish():
-        nonlocal running
+        nonlocal running, last_check
         try:
-            message = events.get_nowait()
+            message, checked = events.get_nowait()
         except Empty:
             root.after(180, finish)
             return
         running = False
         for btn in actions:
             btn.config(state="normal")
-        status.set(message)
+        if checked:
+            last_check = message
+            port_options.entryconfigure("View last check…", state="normal")
+            status.set("GameCube report ready. Choose View last check from the GC menu.")
+        else:
+            status.set(message)
 
     def start(task):
-        nonlocal running
+        nonlocal running, last_check
         if running:
             return
         # Read all Tk variables on the UI thread. A pending check uses one profile.
         obj, path = selected(), game.get().strip()
         args = (local.get(), peer.get(), slot.get(), invite.get())
         poll_pads = synthetic.get()
+        local_ports = ports if task == "local" else None
+        checking = local_ports is not None and check_ports
+        if checking:
+            last_check = ""
+            port_options.entryconfigure("View last check…", state="disabled")
         read_pilot = obj.mode == "legacy" and (task == "save" or (task == "local" and pilot.get()))
         stock_buffer = obj.mode == "legacy" and task == "save" and not pilot.get()
         windows = ",".join(v.get() for v in jump) if read_pilot and not use_tags.get() else None
@@ -230,6 +286,7 @@ def open_launcher(initial):
         def worker():
             try:
                 answer = run_action(obj, task, path, args, poll_pads, windows, names,
+                                    gc_ports=local_ports, gc_check=checking,
                                     auto_landing=automatic, dash=None if movement else dash,
                                     movement=movement, neutral_landing=neutral, stock_buffer=stock_buffer,
                                     run_speed=run_speed, walk_speed=walk_speed, traction=traction,
@@ -238,11 +295,16 @@ def open_launcher(initial):
                 # Always return control to the UI, including on path resolution
                 # errors in the worker. No background access to Tk widgets.
                 answer = str(exc) or type(exc).__name__
-            events.put(answer)
+                events.put((answer, False))
+            else:
+                events.put((answer, checking and bool(path)))
         for btn in actions:
             btn.config(state="disabled")
         running = True
         pilots = []
+        if local_ports is not None:
+            p1, p2 = local_ports.ports
+            pilots.append(f"GameCube P1 = {p1}, P2 = {p2}" + (" · check on" if checking else ""))
         if automatic:
             pilots.append("experimental auto landing")
         if neutral:
@@ -307,6 +369,18 @@ def open_launcher(initial):
     title = row(content)
     label(title, "Game files", WHITE, 13, True).pack(side="left")
     label(title, "One folder per profile for settings and saves", MUTED, 9).pack(side="right")
+    pad_menu = tk.Menubutton(title, text="Controllers ▾", bg=BOX, fg=SKY, activebackground=BAR,
+                             activeforeground=WHITE, padx=8, pady=2)
+    port_options = tk.Menu(pad_menu, tearoff=False, bg=BOX, fg=WHITE, activebackground=MINT, activeforeground=BG)
+    port_options.add_command(label="Default controls", command=set_ports)
+    port_options.add_command(label="GameCube · choose ports…", command=lambda: browse_ports(False))
+    port_options.add_command(label="GameCube · choose ports and check…", command=lambda: browse_ports(True))
+    port_options.add_separator()
+    port_options.add_command(label="View last check…", state="disabled",
+                             command=lambda: messagebox.showinfo("GameCube controller check", last_check, parent=root))
+    pad_menu.configure(menu=port_options)
+    pad_menu.pack(side="left", padx=12)
+    actions.append(pad_menu)
     line = row(content, pady=7)
     field(line, game).pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
     button(line, "Folder", lambda: browse(True)).pack(side="left")
