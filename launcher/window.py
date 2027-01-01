@@ -55,9 +55,11 @@ def run_action(obj, task, path, args, poll_pads, jump_windows=None, jump_tags=No
                jump_momentum=False):
     """Use the captured fields for this action. Only Save persists them."""
     if control_tags is not None and (
-            task != "local" or obj.mode != "legacy" or gc_check or jump_tags is not None
-            or not valid_jump_tags(control_tags) or not all(control_tags)):
-        raise Unavailable("Saved button maps require offline Legacy without tag buffers or a GameCube check.")
+            task != "local" or obj.mode != "legacy" or gc_check
+            or not valid_jump_tags(control_tags) or not all(control_tags)
+            or (jump_tags is not None and (not valid_jump_tags(jump_tags)
+                                          or tuple(control_tags) != tuple(jump_tags)))):
+        raise Unavailable("Use the same two tags in seat order for offline Legacy and turn off controller checks.")
     if jump_buttons is not None and task not in ("local", "save"):
         raise Unavailable("Jump button selection applies only to offline Legacy play.")
     if (type(gc_check) is not bool or (gc_check and gc_ports is None) or
@@ -171,9 +173,10 @@ def open_launcher(initial):
         return Profile(mode.get(), initial.storage)
 
     def show_source():
-        if use_tags.get() and control_tags is not None:
+        if (use_tags.get() and control_tags is not None
+                and tuple(v.get() for v in tags) != control_tags):
             use_tags.set(False)
-            status.set("Clear saved button maps in Controllers before using tag buffers.")
+            status.set("Clear maps first, select both buffer tags, then apply maps for those tags.")
             return
         manual.pack_forget()
         named.pack_forget()
@@ -211,8 +214,12 @@ def open_launcher(initial):
     def edit_maps():
         if running or mode.get() != "legacy":
             return
-        if check_ports or use_tags.get():
-            status.set("Turn off Use tag buffers and GameCube checks before choosing saved button maps.")
+        buffers = tuple(v.get() for v in tags) if use_tags.get() else None
+        if check_ports:
+            status.set("Turn off GameCube checks before choosing saved button maps.")
+            return
+        if buffers and not control_tags and (not valid_jump_tags(buffers) or not all(buffers)):
+            status.set("Enter both saved buffer tags first, or turn off Use tag buffers.")
             return
         dialog = tk.Toplevel(root)
         dialog.title("Saved button maps")
@@ -221,10 +228,10 @@ def open_launcher(initial):
         panel = tk.Frame(dialog, bg=BAR)
         panel.pack(fill="both", expand=True, padx=20, pady=18)
         label(panel, "Offline Legacy", MINT, 13, True).pack(anchor="w")
-        label(panel, "Enter two saved tags in seat order. Only button maps apply.\n"
+        label(panel, "For saved buffers, use the same tags in the same order.\n"
                      "Switching profiles or closing the launcher clears this choice.",
               MUTED, justify="left").pack(anchor="w", pady=(4, 10))
-        names = [tk.StringVar(value=name) for name in (control_tags or ("", ""))]
+        names = [tk.StringVar(value=name) for name in (control_tags or buffers or ("", ""))]
         entries = []
         for i, name in enumerate(names, 1):
             line = row(panel, pady=4)
@@ -251,6 +258,9 @@ def open_launcher(initial):
             pair = tuple(name.get() for name in names)
             if not valid_jump_tags(pair) or not all(pair):
                 issue.set("Enter two different saved tags. The name rules is reserved.")
+                return
+            if buffers and pair != buffers:
+                issue.set("Match both buffer tags in seat order, or turn off Use tag buffers.")
                 return
             try:
                 # Preview validity only. The worker resolves both files again at launch.

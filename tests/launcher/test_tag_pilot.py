@@ -513,7 +513,7 @@ class TagPilot(unittest.TestCase):
             self.assertNotIn("--legacy-aerial-window", command)
 
     @contextmanager
-    def mocked_window(self):
+    def mocked_window(self, *, saved_tags=None):
         # Exercise open_launcher's actual callbacks without creating a Tcl
         # interpreter, opening a window, spawning a worker or starting a game.
         buttons, options = {}, {}
@@ -551,13 +551,39 @@ class TagPilot(unittest.TestCase):
                              **{k: widget for k in ("Frame", "Label", "Button", "Entry", "Menubutton",
                                                     "Checkbutton", "Radiobutton", "Spinbox")})
         tk.filedialog.askopenfilename.return_value = str(reference)
-        self.profile.configure(self.game, 51420)
+        self.profile.configure(self.game, 51420, jump_tags=saved_tags)
         self.stock.configure(self.game, 51421)
         with patch.dict(sys.modules, {"tkinter": tk}), \
                 patch.object(window, "Thread", side_effect=lambda target, daemon: SimpleNamespace(start=target)), \
                 patch.object(Profile, "play_local") as play:
             window.open_launcher(self.profile)
             yield tk, buttons, play, options, choices, reference, root
+
+    def test_same_tags_for_maps_and_buffers(self):
+        names = ("one", "two")
+        for name, ticks in zip(names, (1, 10)):
+            self.write(name, ticks)
+        with self.mocked_window(saved_tags=names) as (tk, buttons, play, _, choices, *_):
+            edit = next(c.kwargs["command"] for c in choices.add_command.call_args_list
+                        if c.kwargs["label"] == "Saved button maps…")
+            tk.Toplevel = Mock()
+            tk.Entry = Mock(wraps=tk.Entry)
+            edit()
+            fields = [c.kwargs["textvariable"] for c in tk.Entry.call_args_list]
+            self.assertEqual(tuple(v.get() for v in fields), names)
+            for v, tag in zip(fields, reversed(names)):
+                v.set(tag)
+            buttons["Apply maps"].invoke()
+            tk.Toplevel.return_value.destroy.assert_not_called()
+            for v, tag in zip(fields, names):
+                v.set(tag)
+            buttons["Apply maps"].invoke()
+            buttons["Play offline"].invoke()
+            play.assert_called_once_with(self.game, control_tags=names, auto_landing=True, jump_tags=list(names))
+            edit()
+            buttons["Clear maps"].invoke()
+            buttons["Play offline"].invoke()
+            play.assert_called_with(self.game, auto_landing=True, jump_tags=list(names))
 
     def test_temporary_button_maps(self):
         names = ("Local/One", "Local Two")
@@ -661,7 +687,7 @@ class TagPilot(unittest.TestCase):
     def test_control_tag_action_is_offline_only(self):
         for obj, task, extra in [(self.profile, "save", {}), (self.profile, "session", {}),
                                  (self.profile, "boot", {}), (self.stock, "local", {}),
-                                 (self.profile, "local", {"jump_tags": ("one", "two")}),
+                                 (self.profile, "local", {"jump_tags": ("two", "one")}),
                                  (self.profile, "local", {"gc_check": True})]:
             with self.subTest(task=task, extra=extra), self.assertRaises(Unavailable):
                 run_action(obj, task, self.game, (), False, control_tags=("one", "two"), **extra)

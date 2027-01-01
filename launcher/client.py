@@ -141,8 +141,13 @@ def tag_buffer(profile, tag):
 
 
 def control_snapshot(profile, tags):
-    """Only two ordered button maps leave the launcher. Never pass names or paths."""
-    maps = []
+    """Preview only. At launch read both fields from the same record."""
+    return control_pair(profile, tags)[0]
+
+
+def control_pair(profile, tags):
+    """One immutable read per seat. No names or paths in the player arguments."""
+    maps, buffers = [], []
     for seat, tag in enumerate(tags, 1):
         try:
             record = tag_record(profile, tag)
@@ -154,7 +159,8 @@ def control_snapshot(profile, tags):
         if "0" not in mapping[:4] or "1" not in mapping[:4]:
             raise Unavailable(f"Keep A and B on the four face buttons for P{seat}.")
         maps.append(mapping)
-    return ",".join(maps)
+        buffers.append(record[9].decode("ascii"))
+    return ",".join(maps), ",".join(buffers)
 
 
 def console_python():
@@ -431,9 +437,10 @@ class Profile:
             dash = dash.resolve()
         pilot = jump_settings(self.mode, jump_windows, jump_tags, jump_buttons)
         if control_tags is not None and (
-                self.mode != "legacy" or jump_tags is not None or gc_check
-                or not valid_jump_tags(control_tags) or not all(control_tags)):
-            raise Unavailable("Choose two saved Legacy control tags without jump tags or controller checks.")
+                self.mode != "legacy" or gc_check
+                or not valid_jump_tags(control_tags) or not all(control_tags)
+                or (jump_tags is not None and list(control_tags) != pilot["jump_tags"])):
+            raise Unavailable("Choose two saved Legacy tags in the same seat order and turn off controller checks.")
         if aerial_window and not pilot:
             raise Unavailable("Choose a pair of windows or tags for all-aerial jumps.")
         if outfits is not None and self.mode != "legacy":
@@ -451,9 +458,13 @@ class Profile:
                     raise Unavailable("Keep game, outfit and parameter sources separate from profile data.")
         # Resolve once per launch in seat order. An explicit pair wins
         # without touching either player's menu files.
-        if "jump_tags" in pilot:
+        controls = None
+        if control_tags is not None:
+            controls, saved_windows = control_pair(self.directory, control_tags)
+            if "jump_tags" in pilot:
+                jump_windows = saved_windows
+        elif "jump_tags" in pilot:
             jump_windows = ",".join(tag_buffer(self.directory, tag) for tag in pilot["jump_tags"])
-        controls = control_snapshot(self.directory, control_tags) if control_tags is not None else None
         folder = child(child(native, "build"), "game")
         target = child(folder, "play-card" + EXT)
         if not target.exists():
@@ -690,9 +701,10 @@ def main():
         parser.error("Specify --legacy-jump-buttons once with a jump window or --legacy-jump-tags")
     if args.legacy_control_tags is not None and (
             args.profile != "legacy" or args.play_local is None or len(args.legacy_control_tags) != 1
-            or args.legacy_jump_tags or args.gc_check or not valid_jump_tags(args.legacy_control_tags[0])
+            or (args.legacy_jump_tags and args.legacy_jump_tags[0] != args.legacy_control_tags[0])
+            or args.gc_check or not valid_jump_tags(args.legacy_control_tags[0])
             or not all(args.legacy_control_tags[0])):
-        parser.error("--legacy-control-tags needs two saved names with Legacy --play-local and no jump tags or check")
+        parser.error("--legacy-control-tags requires offline Legacy, matching seat order and no controller check")
     if args.gc_pads is not None and args.play_local is None:
         parser.error("--gc-pads requires --play-local")
     if args.gc_check > 1 or (args.gc_check and args.gc_pads is None):
