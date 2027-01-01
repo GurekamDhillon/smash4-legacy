@@ -230,8 +230,8 @@ failure was execute at frame 1576, timestamp 8574, result 0x01000000.
 The title supplies later IDRs without repeating SPS and PPS. Appending
 every packet to the first history reached the 256-packet limit.
 
-The decoder now copies only parameter sets from the saved first access
-unit for an IDR missing both sets. That IDR becomes the first packet
+The initial fix copied parameter sets from the first saved access unit
+for an IDR missing both sets. That IDR becomes the first packet
 of a new group after successful decode. The packet limit is unchanged.
 Open and Close still discard history. With S4_VIDEO_TRACE=1, idr and
 resume-idr identify successful independent pictures. Execute is the
@@ -246,3 +246,32 @@ passed 1169 checks including malformed history, repeated IDR without
 headers, dependent output, guest rollback and rejection after reopen.
 This is a decode and replay check. It does not certify wall-clock
 playback, audio sync, screen parity or an uninterrupted full opening.
+
+## IDRs with partial headers
+
+The old decoder kept the previous group when a later IDR supplied only
+SPS or only PPS. The synthetic fixture reproduced this on c618e31. The
+current decoder reads the picture parameter set ID from the new slice,
+then the sequence ID from that picture parameter set. It fills missing
+definitions from the latest matching IDs in the saved group. A dependent
+picture can update a definition or announce another ID without activating
+it. Only the selected sequence supplies the dimensions for the next IDR.
+A leading access unit delimiter stays in front of both sets.
+
+One call contains one picture. The decoder rejects a second delimiter,
+mixed IDR and dependent slices, and parameter sets following a slice.
+A full IDR can start a new group independently of the prior history.
+Only sets in the restarted packet survive that boundary. A later switch
+to a discarded pair requires the caller to supply its definitions again.
+
+Run video_fixture.py as above. Each profile decodes 130 pairs of IDR and
+dependent pictures without a flush, restores the checkpoint, then repeats
+the sequence with 16 queued packets discarded via End and Begin. The IDRs
+cycle through neither set, SPS alone and PPS alone. Checks cover packet
+order and size, independent NV12 reference pixels, callback counts and
+the final guest memory hash. A separate case closes, reopens, decodes a
+fresh pair and rewinds across the restart.
+
+Baseline, Main and High each passed 82,513 checks on Windows. These
+synthetic results cover one active pair of parameter sets. Full title
+playback and renderer output require separate runs.
