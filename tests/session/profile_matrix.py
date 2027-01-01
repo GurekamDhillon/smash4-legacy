@@ -43,6 +43,7 @@ def collect(report, profile):
     refused = set(REFUSALS) if profile == "legacy" else {"profile_mismatch", "desync"}
     result = {}
     by_delay = {}
+    by_seat = {}
     for run in report["runs"]:
         mode = run["test"]
         if mode in REFUSALS:
@@ -84,9 +85,13 @@ def collect(report, profile):
         else:
             require(actions != empty, "missing Legacy actions")
             landing_counts(run["synthetic_landings"], mask, frames)
+            for slot, counts in enumerate(run["synthetic_landings"]):
+                condition = slot, counts["manual"]
+                require(by_seat.setdefault(condition, counts) == counts,
+                        f"slot {slot} landings changed with delay or partner settings")
         outcome = (actions, run["synthetic_landings"])
         require(by_delay.setdefault(ms, outcome) == outcome, "actions or landings changed on replay")
-        result[key] = (frames, tuple(scripts))
+        result[key] = (frames, tuple(scripts), "channels_sha256" in run)
     modes = ("noearly", "play") if report["off_first"] else ("play", "noearly")
     order = [(ms, game, mode) for ms in MASKS for mode in modes
              for game in ((1, 2) if ms == 80 else (1,))]
@@ -105,6 +110,7 @@ def compare(legacy, vanilla):
     right = collect(vanilla, "vanilla")
     require(left == right and len(set(left.values())) == 1, "different frame counts or scripts")
     return dict(revision=legacy["revision"], listener=legacy["listener"],
+                action_channels_checked=all(v[2] for v in left.values()),
                 games_per_profile=len(left), confirmed_frames_per_profile=sum(v[0] for v in left.values()),
                 scope="synthetic profile isolation", gameplay_accepted=False)
 

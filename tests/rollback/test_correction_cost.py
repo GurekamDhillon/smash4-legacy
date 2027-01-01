@@ -451,6 +451,43 @@ class SweepTests(unittest.TestCase):
                                       misses_avoided_if_free=1))
         self.assertEqual(cost._hot_frames([(*row[:-1], False) for row in rows]), [])
 
+    def test_pair_frames_separates_overlapping_predictions_and_requires_a_shared_window(self):
+        with self.assertRaisesRegex(ValueError, "seven-step profile"):
+            self.read(compare_frames=[(3011, 3012)])
+        self.add_slices()
+        self.blocks[2][13] = self.blocks[2][13].removesuffix(" 0"*7) + " 9 8 4 6 5 4 3"
+        report = self.read(compare_frames=[(3011, 3012), (3018, 3015)])
+        pairs = report.pop("frame_comparisons")
+        self.assertEqual(report, self.read())
+        self.assertEqual([(r["start"], r["target"], r["control"]) for r in pairs],
+                         [(3007, 3011, 3012), (3010, 3011, 3012), (3015, 3018, 3015)])
+        self.assertEqual(pairs[0]["ports"], [2])
+        self.assertIsNone(pairs[0]["thread_cycles"]["median_ratio"])
+        self.assertEqual(pairs[1]["thread_cycles"],
+                         dict(samples=1, higher=1, median_delta=4, median_ratio=2))
+        for pair in [(3000, 3007), (3001, 3001), (3005, 3011)]:
+            with self.assertRaises(ValueError):
+                self.read(compare_frames=[pair])
+
+    def test_pair_frames_uses_per_trial_ratios_and_strict_deadline(self):
+        # At the control cost, the first trial lands exactly on 12 ms and
+        # still misses. The second drops one ns below. The last is inert.
+        rows = [((10, port, trial), [x, y, 1, 1, 1, 1, 1], [c, 5, 1, 1, 1, 1, 1],
+                 None, restore, changed)
+                for port, trial, x, y, c, restore, changed in (
+                    (1, 1, 50, 10, 10, 11999975, True),
+                    (2, 1, 40, 20, 0, 11999954, True),
+                    (1, 2, 100, 100, 1, 50, True),
+                    (2, 2, 900, 1, 40, 11999900, False))]
+        pair, = cost._compare_frames(rows, 10, 11)
+        self.assertEqual(pair["ports"], [1, 2])
+        self.assertEqual(pair["wall_ns"], dict(samples=3, higher=2, median_delta=20, median_ratio=2))
+        self.assertEqual(pair["thread_cycles"], dict(samples=2, higher=1, median_delta=0.5, median_ratio=1.1))
+        self.assertEqual(pair["misses_avoided_at_control_cost"], 1)
+        inert, = cost._compare_frames(rows[-1:], 10, 11)
+        self.assertEqual(inert["wall_ns"]["samples"], 0)
+        self.assertIsNone(inert["wall_ns"]["median_delta"])
+
     def test_profile_and_slice_consistency(self):
         self.add_slices()
         self.blocks[1][11] = self.blocks[1][11].removesuffix(" 0"*7) + " 1 2 3 4 5 6 7"

@@ -32,3 +32,25 @@ The generator limits each batch to a single locked-cache bank, stops before a sc
 A separate instrumented run recorded 88,475 predicted and 89,070 corrected scheduler switches over 60 changed predictions. All 480 reference points matched. It executed every switch. The observer paired corresponding slots and checked thread identity, entry and exit CPU state, backedge counts, poll boundaries and elapsed guest time. It found 34,300 candidate switches, accounting for 33.1% of observed slice time. The busiest simulation slot spent only 5.72% of its time in that set.
 
 Applying those proportions per step to the first control run and assuming every candidate costs zero gives a modeled 36.18 ms median and 44.64 ms worst case. No window meets the deadline even under this assumption. The model addresses only this particular reuse scheme. Matching CPU registers cannot prove that memory reads, writes, host calls, stack continuations or outputs are interchangeable. No cache or skipped guest work was enabled.
+
+## Which frames account for the spikes?
+
+Reanalysis of the same six historical launches at `8c86978` compared two pairs of frames selected on earlier runs. Use the following options on the sweep reader above. The historical reference requires `--allow-cross-revision`.
+
+```text
+--compare-frames 3143 3144 --compare-frames 3152 3149
+```
+
+Each comparison uses two steps from a single changed prediction, preserving start, seat and repetition. Overlapping starts stay separate. For each metric the reader reports the count of higher target costs, the median paired difference and the median target/control ratio. A missing cycle counter removes only that cycle pair. The final column gives the range of the six run medians.
+
+| Start | Target / control | Target slower by wall time | Higher thread cycles | Wall ratio |
+|---|---|---:|---:|---:|
+| 3139 | 3143 / 3144 | 59/60 | 59/60 | 1.42–1.49 |
+| 3142, held prediction | 3143 / 3144 | 60/60 | 60/60 | 1.42–1.47 |
+| 3147 | 3152 / 3149 | 58/60 | 58/60 | 1.25–1.31 |
+
+In all 180 comparisons, replacing just the target time with its control time would still miss the strict deadline after charging the actual restore and other six steps. No execution was altered.
+
+The separate scheduler observer gives ten paired samples per start. Frame 3143 in slot 25 took 128 poll-ending slices against 63 on the control, with 1.52 and 1.54 ms of extra median slot time across the two starts. Slot 8 took 36 against 34 but added 0.78 and 0.82 ms. At frame 3152, slot 25 took 139 against 101 (+0.89 ms), and slot 8 took 39 against 32 (+0.72 ms). Slot 18 had a slightly lower median paired cost for all three windows.
+
+Profile the extra work between waits in slot 25 and the duration of individual slices in slot 8, especially at 3143. Check slot 18 separately for recurring cost. A poll-ending slice includes guest work up to the poll. These measurements cannot isolate the cost of polling itself, identify a specific guest function, or justify skipping any work.

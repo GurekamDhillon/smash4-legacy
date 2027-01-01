@@ -3,7 +3,7 @@
 import hashlib
 import unittest
 
-from pair import FIELDS, MASKS, Failed, compare_runs, summary
+from pair import FIELDS, MASKS, Failed, action_channels, compare_runs, summary
 from profile_matrix import compare
 
 
@@ -50,6 +50,79 @@ class ProfileMatrix(unittest.TestCase):
         result = compare(matrix("legacy"), matrix("vanilla"))
         self.assertEqual(result["confirmed_frames_per_profile"], 1200)
         self.assertFalse(result["gameplay_accepted"])
+        self.assertFalse(result["action_channels_checked"])
+
+    def test_partner_setting_cannot_change_confirmed_landings(self):
+        for delay, slot in [(80, 0), (120, 1)]:
+            legacy = matrix("legacy")
+            for r in legacy["runs"]:
+                if r.get("one_way_ms") == delay:
+                    r["synthetic_landings"][slot].update(successes=6, misses=4)
+            with self.assertRaisesRegex(Failed, "landings changed"):
+                compare(legacy, matrix("vanilla"))
+
+    def test_separate_channel_order_and_isolation(self):
+        self.assertEqual(action_channels([0x04030201, 0x08070605]),
+                         [hashlib.sha256(bytes([i,i+4])).hexdigest() for i in range(1,5)])
+        legacy, stock = matrix("legacy"), matrix("vanilla")
+        def set_words(r, words):
+            r["channels_sha256"] = action_channels(words)
+            data = b"".join(x.to_bytes(4, "little") for x in words)
+            r["actions_sha256"] = hashlib.sha256(data).hexdigest()
+
+        def sample(n, manual):
+            if n < 5:
+                return 0
+            index, age = divmod(n-5, 12)
+            if not manual:
+                return int(age == 0)
+            event = 2 + index % 2
+            level = min(4, max(0, 10-age))
+            return (event if not age else 0) | (level << 2) | (32 if level and event == 3 else 0)
+
+        def stream(mask):
+            return [(0x0201 if n % 4 == 0 else 0) | (sample(n, mask & 1) << 16)
+                    | (sample(n, mask & 2) << 24) for n in range(1, 121)]
+
+        for report in (legacy, stock):
+            for r in report["runs"]:
+                if "peers" not in r:
+                    continue
+                m = r["manual_mask"]
+                set_words(r, [0]*120 if report is stock else stream(m))
+        self.assertTrue(compare(legacy, stock)["action_channels_checked"])
+        for channel in (hashlib.sha256(bytes(120)).hexdigest(), action_channels(stream(0))[2]):
+            for r in legacy["runs"]:
+                if "peers" in r:
+                    r["channels_sha256"][2] = channel
+            with self.assertRaisesRegex(Failed, "landing action channel"):
+                compare(legacy, stock)
+            for r in legacy["runs"]:
+                if "peers" in r:
+                    set_words(r, stream(r["manual_mask"]))
+        for i in range(4):
+            # Move one event by a tick in BOTH arms of a delay, leaving
+            # the totals and the early-on/early-off comparison identical.
+            changed = [r for r in legacy["runs"] if r.get("one_way_ms") == 40]
+            original = stream(3)
+            moved = original.copy()
+            pos = 3 if i < 2 else 4
+            difference = (original[pos] ^ original[pos+1]) & (255 << (8*i))
+            self.assertNotEqual(difference, 0)
+            moved[pos] ^= difference
+            moved[pos+1] ^= difference
+            for r in changed:
+                set_words(r, moved)
+            with self.assertRaisesRegex(Failed, "action channel"):
+                compare(legacy, stock)
+            for r in changed:
+                set_words(r, original)
+        stock["runs"][-1]["channels_sha256"][2] = "e"*64
+        with self.assertRaisesRegex(Failed, "channel in Vanilla"):
+            compare(legacy, stock)
+        del legacy["runs"][-1]["channels_sha256"]
+        with self.assertRaisesRegex(Failed, "missing or invalid"):
+            compare(legacy, stock)
 
     def test_unpaired_runs(self):
         for key, value in (("revision", "b"*40), ("listener", 1), ("off_first", True),
