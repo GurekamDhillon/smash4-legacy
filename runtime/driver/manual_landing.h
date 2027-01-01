@@ -6,6 +6,7 @@
 
 namespace driver::neutral {
 using Modes = std::array<bool,PLAYERS>;  // true means manual
+using Hitlag = std::array<bool,PLAYERS>; // observed on this tick, in seat order
 inline std::optional<Modes> parse(std::string_view s) {
   if (s=="auto,auto") return Modes{false,false};
   if (s=="auto,manual") return Modes{false,true};
@@ -58,14 +59,28 @@ struct History {
   std::optional<Modes> modes;
   std::array<Seat,PLAYERS> seats{};
   bool operator==(const History&) const = default;
-  void push(const std::optional<Pair>& pair,const Pads& pads) {
-    if (!modes || !pair) { seats={}; return; }
+  // The offline driver has no verified hitlag reader yet. Only a caller
+  // with a same-tick observation should supply a freeze for either seat.
+  void push(const std::optional<Pair>& pair,const Pads& pads,const Hitlag& hitlag={}) {
+    if (!modes) { seats={}; return; }
     for (int i=0;i<PLAYERS;i++) {
       auto& seat=seats[i];
+      if (!pair) {
+        // Even during a registry gap, track held shoulders without
+        // allowing the unowned tick to start a landing window.
+        seat={};
+        seat.timer.push(pads.player[i]);
+        seat.timer.clear_fighter();
+        continue;
+      }
       const auto& owner=(*pair)[i];
-      if (seat.owner!=owner) seat={owner,{}};
+      if (seat.owner!=owner) {
+        seat.owner=owner;
+        seat.duration=0;
+        seat.timer.clear_fighter();
+      }
       seat.timer.configure((*modes)[i]);
-      seat.timer.push(pads.player[i]);  // only non-hitlag approaches validated
+      seat.timer.push(pads.player[i],hitlag[i]);
     }
   }
 };

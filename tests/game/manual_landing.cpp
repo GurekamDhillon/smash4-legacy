@@ -158,6 +158,104 @@ void timing() {
   }
 }
 
+void interrupted_ownership() {
+  for (unsigned i=0;i<2;++i) for (bool gap:{false,true}) {
+    History h;
+    h.modes=Modes{true,true};
+    auto held=input();
+    held.player[i].buttons=os::PAD_R;
+    const double lag=i?16.:14.;
+    h.push(owners,held);
+    CHECK(land(h.seats[i],lag)==lag/2);
+    auto next=owners;
+    ++next[i].handle;
+    if (gap) h.push(std::nullopt,held);
+    auto before=h;
+    auto replay=[&](bool release) {
+      h.push(next,release?input():held);
+      CHECK(!h.seats[i].duration && !h.seats[i].timer.flash().amount);
+      for (int k=1;k<7;++k) h.push(next,held);
+      CHECK(land(h.seats[i],lag)==(release?lag/2:lag));
+      constexpr gameplay::LCancelFlash hit{.12f,1.f,.12f,.85f};
+      constexpr gameplay::LCancelFlash miss{1.f,.06f,.05f,.85f};
+      CHECK(h.seats[i].timer.flash()==(release?hit:miss));
+    };
+    replay(false);
+    auto miss=h;
+    h=before;
+    replay(true);
+    h=before;
+    replay(false);
+    CHECK(h==miss);
+    if (gap) {
+      // An unowned press cannot be inherited. A release in the gap
+      // still arms a real edge on the first frame with a valid owner.
+      h.push(std::nullopt,input());
+      h.push(std::nullopt,held);
+      h.push(owners,held);
+      CHECK(land(h.seats[i],lag)==lag);
+      h.push(std::nullopt,input());
+      h.push(owners,held);
+      CHECK(land(h.seats[i],lag)==lag/2);
+    }
+  }
+}
+
+void hitlag_edges() {
+  constexpr gameplay::LCancelFlash hit{.12f,1.f,.12f,.85f};
+  constexpr gameplay::LCancelFlash miss{1.f,.06f,.05f,.85f};
+  const auto both=input(os::PAD_L,os::PAD_R);
+  for (unsigned i=0;i<2;++i) {
+    Hitlag frozen{};
+    frozen[i]=true;
+    const double lag=i?16.:14., other=i?14.:16.;
+    History h;
+    h.modes=Modes{true,true};
+    // Both press together. Only one freezes, then releases during hitlag.
+    for (int k=0;k<7;++k) h.push(owners,k<3?both:input(),frozen);
+    const auto saved=h;
+    auto replay=[&](bool last_frozen) {
+      h=saved;
+      h.push(owners,input(),last_frozen?frozen:Hitlag{});
+      for (int k=0;k<6;++k) h.push(owners,input());
+      // The last frozen tick determines whether contact is age 6 or 7.
+      CHECK(land(h.seats[i],lag)==(last_frozen?lag/2:lag));
+      CHECK(h.seats[i].timer.flash()==(last_frozen?hit:miss));
+      CHECK(land(h.seats[1-i],other)==other);
+      CHECK(h.seats[1-i].timer.flash()==miss);
+      return h;
+    };
+    const auto predicted=replay(false);
+    const auto corrected=replay(true);
+    CHECK(predicted.seats[1-i]==corrected.seats[1-i]);
+    CHECK(replay(false)==predicted && replay(true)==corrected);
+
+    // A physical hold predating the freeze has no pressed bit left to
+    // retain. The other seat can still land from its own new press.
+    h={};
+    h.modes=Modes{true,true};
+    auto held=both;
+    held.player[1-i].buttons=0;
+    h.push(owners,held);
+    h.push(owners,held);
+    for (int k=0;k<8;++k) h.push(owners,held,frozen);
+    h.push(owners,both);
+    CHECK(land(h.seats[i],lag)==lag && h.seats[i].timer.flash()==miss);
+    CHECK(land(h.seats[1-i],other)==other/2 && h.seats[1-i].timer.flash()==hit);
+
+    // Losing the owner during the freeze must discard the retained edge.
+    for (bool gap:{false,true}) {
+      h=saved;
+      auto next=owners;
+      if (gap) h.push(std::nullopt,input(),frozen);
+      else ++next[i].handle;
+      h.push(next,input(),frozen);
+      h.push(next,input());
+      CHECK(land(h.seats[i],lag)==lag && h.seats[i].timer.flash()==miss);
+    }
+  }
+}
+
 void correction() {
   History h;
   h.push(owners,input(os::PAD_L,os::PAD_R));
@@ -225,6 +323,8 @@ int main() {
   ownership();
   order();
   timing();
+  interrupted_ownership();
+  hitlag_edges();
   correction();
   std::puts("PASS manual landing: owner links, 24 orders, 17 invalid contacts, 4 modes x 9 edge pairs, history replay");
 }

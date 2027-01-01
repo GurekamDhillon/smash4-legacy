@@ -16,6 +16,7 @@ python -m launcher.client --play-local "<title>" --profile legacy --legacy-movem
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-auto-landing yes
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-neutral-landing manual,auto
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10
+python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-window 0,10 --legacy-jump-buttons x,y
 python -m launcher.client --play-local "<title>" --profile legacy --legacy-jump-tags "P1 name" "P2 name"
 ~~~
 
@@ -57,6 +58,13 @@ selected names or manual pair in the Legacy launcher settings. Enable
 **X after neutral air** again after switching profiles or restarting.
 The command line requires an explicit option on every run. An explicit
 `--legacy-jump-window` overrides `--legacy-jump-tags` for that run.
+
+The optional CLI flag `--legacy-jump-buttons` selects X or Y independently
+for each seat. Use `x,x` (default), `x,y`, `y,x` or `y,y` with a window
+or tag pair. The example above filters early X on P1 and leaves the
+original Y window on P2. Other buttons pass through. The game must
+already use that button for jumping. Replay with the same selection.
+Full-match evidence for the Y option is still pending.
 
 At launch the tag option reads the buffer values saved by the
 [Options menu](../docs/presentation/OPTIONS.md) in

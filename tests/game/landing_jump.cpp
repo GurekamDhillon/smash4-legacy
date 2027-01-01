@@ -161,11 +161,61 @@ int main(){
     assert(first.player[0].buttons==0 && first.player[1].buttons==os::PAD_X);
     auto restored=h;
     pair[0].handle++;
-    assert(h.filter(p,Windows{0,10},sample).player[0].buttons==os::PAD_X);
+    assert(h.filter(p,Windows{0,10},sample).player[0].buttons==0);
     pair[0].handle--;
     for(auto& seat:p.player)seat.kind=os::PadKind::None;
     restored.filter(p,Windows{0,10},sample);
     assert(restored==History{});
+  }
+  for(auto invalid:{"","x","x,y,y","x,a","y,1","x, y","x.y","y,X"})
+    assert(!parse_buttons(invalid));
+  for(auto mapping:{"x,x","x,y","y,x","y,y"}){
+    auto buttons=parse_buttons(mapping);
+    assert(buttons);
+    for(unsigned i=0;i<2;++i){
+      const auto key=mapping[2*i]=='x'?os::PAD_X:os::PAD_Y;
+      assert((*buttons)[i]==key);
+      Windows w{10,10}; w[i]=0;
+      History h;
+      Pads p{{{os::PadKind::GamePad,0},{os::PadKind::Pro,0}}};
+      constexpr uint32_t all=os::PAD_A|os::PAD_X|os::PAD_Y;
+      p.player[i].buttons=all & ~key;
+      unsigned reads=0;
+      auto poll=[&]{++reads;return sample();};
+      assert(h.filter(p,w,poll,*buttons).player[i].buttons==(all & ~key) && !reads);
+      for(auto& pad:p.player)pad.buttons=all;
+      auto filtered=h.filter(p,w,poll,*buttons);
+      assert(reads==1 && filtered.player[i].buttons==(all & ~key));
+      assert(filtered.player[1-i].buttons==all && h.seats[i].held==key);
+      const auto saved=h;
+      auto missing=[](){return std::optional<Actors>{};};
+      // If the first sample had no owner, the guest already saw the press.
+      // Recovering ownership must not introduce a late release or new edge.
+      History unknown;
+      assert(unknown.filter(p,w,missing,*buttons).player[i].buttons==all);
+      const auto gap=unknown;
+      assert(unknown.filter(p,w,sample,*buttons).player[i].buttons==all);
+      const auto recovered=unknown;
+      unknown=gap;
+      assert(unknown.filter(p,w,sample,*buttons).player[i].buttons==all && unknown==recovered);
+      p.player[i].buttons&=~key;
+      unknown.filter(p,w,sample,*buttons);
+      p.player[i].buttons=all;
+      assert(unknown.filter(p,w,sample,*buttons).player[i].buttons==(all & ~key));
+      assert(h.filter(p,w,missing,*buttons).player[i].buttons==(all & ~key));
+      auto replacement=pair;
+      ++replacement[i].handle;
+      auto next=[&]{return std::optional{replacement};};
+      assert(h.filter(p,w,next,*buttons).player[i].buttons==(all & ~key));
+      const auto changed=h;
+      h=saved;
+      assert(h.filter(p,w,next,*buttons).player[i].buttons==(all & ~key) && h==changed);
+      p.player[i].buttons&=~key;
+      h.filter(p,w,missing,*buttons);
+      p.player[i].buttons=all;
+      at(replacement[i],i?16:14);
+      assert(h.filter(p,w,next,*buttons).player[i].buttons==all);
+    }
   }
   for(unsigned i=0;i<2;i++){
     History h;

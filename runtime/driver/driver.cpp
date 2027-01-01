@@ -15,6 +15,8 @@ static bool started;
 static uint64_t number, drawn, heard;
 static bool pilot_allowed, movement_timing;
 static std::optional<landing::Windows> jump_windows;
+// Fixed before frame zero. Only the windows can change during a session.
+static landing::JumpButtons jump_buttons=landing::default_buttons;
 static landing::History jump_history;
 struct Capture {
   uint64_t frame, drawn, heard;
@@ -100,6 +102,7 @@ bool start(const char* image, const os::Options& options) {
   neutral::eligible = !options.legacy_auto_landing;
 #endif
   jump_windows.reset();
+  jump_buttons = landing::default_buttons;
   jump_history = {};
   gfx::sink = gfx::driver_digest = draw; sound::sink = sound::driver_digest = listen;
   if (!os::boot(image, options)) return false;
@@ -112,8 +115,14 @@ bool start(const char* image, const os::Options& options) {
   return started = true;
 }
 bool landing::enable(Windows windows) {
+  return enable(windows, default_buttons);
+}
+bool landing::enable(Windows windows, JumpButtons buttons) {
   if (!started || !pilot_allowed || number || !captures.empty() || jump_windows ||
       windows[0] > 10 || windows[1] > 10) return false;
+  for (auto button : buttons)
+    if (button!=os::PAD_X && button!=os::PAD_Y) return false;
+  jump_buttons = buttons;
   jump_windows = windows;
   return true;
 }
@@ -152,7 +161,7 @@ Step step(const Pads& pads) {
   neutral::begin(pads);
 #endif
   if (jump_windows) {
-    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors);
+    const auto effective = jump_history.filter(pads,*jump_windows,sample_actors,jump_buttons);
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, effective.player[i]);
   } else {
     for (int i = 0; i < PLAYERS; ++i) os::set_pad(i, pads.player[i]);

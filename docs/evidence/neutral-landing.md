@@ -51,6 +51,34 @@ Returning to idle takes longer than the first opportunity to act. See [the earli
 
 ## Remaining checks
 
+The offline pilot and the gameplay adapter now discard the timing window,
+hitlag edge, flash and duration on an ownership change. A shoulder held on
+the same device must be released before it can start another window.
+An unowned sample tracks only the physical hold. Recheck both seats with
+a held shoulder, a release during the gap and a new press on return. Repeat
+from the same pre-change checkpoint with corrected inputs. The synthetic
+cases in `manual_landing.cpp` and `runtime_adapter.cpp` use supplied
+ownership changes. They cannot establish when an actual respawn occurs.
+
+Both held-input regressions failed against the original code. The first
+gave the replacement fighter a short landing. The second gave it the
+wrong duration and flash result. With the change, the Windows fixtures
+passed the contact permutations, 5,717,261 adapter checks and 3,191
+landing checks. The adapter also drops the old stock's queued actions.
+A held R cannot become a fresh dodge or buffered press, but a concurrent
+new A still works. The correction test rewinds directly from frame five
+to the input for frame two. Losing the shared registry still invalidates
+both seats until the driver can validate both owners again.
+
+`History::push` accepts a hitlag observation for each seat on the current
+tick. The synthetic `hitlag_edges` test holds a shoulder on each seat for
+three ticks, freezes one seat and releases during the freeze. Replaying seven
+ticks with the last frozen tick changed should move contact between age
+six (green) and age seven (red) without changing the partner. It also
+checks an older hold and loss of ownership during hitlag. The offline
+driver still supplies no hitlag flags. Verify a per-fighter hitlag source
+against actual impacts before enabling that path in a match.
+
 The neutral pilot is off by default. Additional fighter kinds and aerials, mapped analog input, hitlag retention in live play, respawn resets, menu preferences, visible on-model feedback and two PCs remain open. A new controller or fighter handle resets a timer, but a true stock loss with the same handle still needs independent observation. No approval or final pass follows from this pilot.
 
 ## Rollback performance

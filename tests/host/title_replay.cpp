@@ -131,17 +131,30 @@ driver::Pads sampled(uint64_t f, bool quantized) {
     return pads;
 }
 
-void window_pair(bool capture, bool from_script, bool headless) {
+void window_pair(bool capture, bool from_script, bool headless, bool mapped = false) {
     Run replay;
     driver::Script empty;
     std::string problem;
     auto o = options();
     if (!from_script) o.start_time = 0x100000002ull;
-    const Request request = from_script ? watch : capture ? Request{"live"} : Request{nullptr,"live/replay-000001"};
-    assert(replay.start(request,o,profile(),length,empty.id,problem));
+    auto request = from_script ? watch : capture ? Request{"live"} : Request{nullptr,"live/replay-000001"};
+    auto boot = profile();
+    if (mapped) {
+        assert(!from_script);
+        request = capture ? Request{"mapped"} : Request{nullptr,"mapped/replay-000001"};
+        boot.jump_buttons[1] = os::PAD_Y;
+    }
+    assert(replay.start(request,o,boot,length,empty.id,problem));
     assert((empty.id != 0) == from_script);
     unsigned polls = 0;
-    const auto poll = [&]{ return sampled(polls++,false); };
+    const auto input = [&](uint64_t frame, bool quantized) {
+        auto pads = sampled(frame,quantized);
+        auto& second = pads.player[1];
+        if (mapped && second.kind != os::PadKind::None && frame % 3 == 0)
+            second.buttons |= os::PAD_Y;
+        return pads;
+    };
+    const auto poll = [&]{ return input(polls++,false); };
     assert(!replay.next_live(1,poll) && !polls);
     if (capture) {
         auto invalid = sampled(0,false);
@@ -153,7 +166,7 @@ void window_pair(bool capture, bool from_script, bool headless) {
         assert(pair);
         if (from_script) check_pads(*pair,f);
         else {
-            const auto expected = sampled(f,true);
+            const auto expected = input(f,true);
             for (int p = 0; p < driver::PLAYERS; ++p) {
                 const auto& a = pair->player[p];
                 const auto& b = expected.player[p];
@@ -227,6 +240,23 @@ void incompatible() {
     reject(boot);
     boot = start; boot.windows.reset();
     reject(boot);
+    boot.jump_buttons[0] = os::PAD_Y;
+    assert(settings(boot,options(),1).empty());
+    boot = start;
+    const auto original = settings(boot,options(),1);
+    assert(!original.empty());
+    boot.jump_buttons[0] = os::PAD_Y;
+    const auto first = settings(boot,options(),1);
+    assert(first.size() == original.size()+16);
+    reject(boot);
+    boot.jump_buttons = {os::PAD_X, os::PAD_Y};
+    const auto second = settings(boot,options(),1);
+    assert(second != first && second.size() == first.size());
+    reject(boot);
+    boot.jump_buttons[0] = os::PAD_Y;
+    reject(boot);
+    boot.jump_buttons[1] = os::PAD_X | os::PAD_Y;
+    assert(settings(boot,options(),1).empty());
     boot = start; (*boot.manual)[1] = true;
     reject(boot);
     auto o = options(); ++o.start_time;
@@ -391,6 +421,7 @@ int main(int argc, char** argv) {
         unavailable();
         run(save);
         window_pair(true,false,false);
+        window_pair(true,false,false,true);
         replay_choice();
     } else if (phase == "previous") {
         run(previous,true,false);
@@ -401,6 +432,11 @@ int main(int argc, char** argv) {
         menu_previous();
         window_pair(false,false,true);
         window_pair(false,false,false);
+        window_pair(false,false,true,true);
+        window_pair(false,false,false,true);
+        auto same_time = options();
+        same_time.start_time = 0x100000002ull;
+        reject(start,same_time,length,{nullptr,"mapped/replay-000001"});
         window_pair(false,true,false);
         reject(start,options(),length,{nullptr,"live/replay-000001"}); // missing initial time
         run(restored);
