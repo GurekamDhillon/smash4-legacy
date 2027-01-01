@@ -111,9 +111,42 @@ def replay_ranges(games, fight):
 
 
 def review(receipt, trace, recording, revision, frames, fight):
-    check(16 <= frames <= 65535 and 0 < fight < frames, "invalid reference interval")
     check(receipt["scope"] == "headless loopback" and receipt["gameplay_accepted"] is False,
           "expected a headless loopback result")
+    for run in receipt.get("runs", [receipt]):
+        check(isinstance(run, dict), "invalid loopback report")
+        for side in ("peers", "baseline"):
+            for peer in run.get(side, []):
+                check(isinstance(peer, dict), "invalid game receipt")
+                check(peer.get("transport", "loopback") == "loopback",
+                      "unexpected transport in loopback report")
+    return compare_reference(receipt, trace, recording, revision, frames, fight)
+
+
+def review_direct(peers, trace, recording, revision, frames, fight):
+    """Check two raw direct stdout records. No claim of remote provenance."""
+    check(isinstance(peers, (tuple, list)) and len(peers) == 2, "need both direct peers")
+    check(re.fullmatch("[a-f0-9]{40}", revision) and int(revision, 16), "invalid direct revision")
+    for slot, peer in enumerate(peers):
+        check(isinstance(peer, dict) and peer.get("transport") == "direct" and
+              peer.get("source_revision") == revision, "wrong direct transport or revision")
+        games = peer.get("games")
+        check(isinstance(games, list) and len(games) == 1 and isinstance(games[0], dict)
+              and isinstance(games[0].get("depth7_windows"), list), "missing direct timing record")
+        check(peer.get("slot") == slot and isinstance(games[0].get("transcript"), str)
+              and re.fullmatch("[a-f0-9]{64}", games[0]["transcript"])
+              and int(games[0]["transcript"], 16), "missing slot or direct session transcript")
+    receipt = dict(peers=peers, delay_ms=0, stress=False,
+                   overlap_input=peers[0]["games"][0]["overlap_input"])
+    result = compare_reference(receipt, trace, recording, revision, frames, fight)
+    # delay_ms is the local fault injector setting, never measured network lag.
+    result["injected_delay_ms"] = result.pop("delay_ms")
+    result.update(scope="headless direct", independent_machines_verified=False)
+    return result
+
+
+def compare_reference(receipt, trace, recording, revision, frames, fight):
+    check(16 <= frames <= 65535 and 0 < fight < frames, "invalid reference interval")
     pairs = list(checked_runs(receipt, frames))
     meta, rows = verify.read_trace(trace, 0, frames, 0, boot_until=fight-1)
     check(re.fullmatch("[0-9a-f]{40}", revision) and meta["revision"] == revision and
@@ -148,6 +181,16 @@ def review(receipt, trace, recording, revision, frames, fight):
     return result
 
 
+def load_receipt(path):
+    def unique(fields):
+        record = dict(fields)
+        check(len(fields) == len(record), "duplicate receipt field")
+        return record
+    data = json.loads(path.read_text(encoding="utf8"), object_pairs_hook=unique)
+    check(isinstance(data, dict), "expected one receipt object")
+    return data
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("receipt", "trace", "recording"):
@@ -155,10 +198,15 @@ if __name__ == "__main__":
     parser.add_argument("--revision", required=True)
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--fight", type=int, required=True)
+    parser.add_argument("--direct-peer", type=Path, metavar="P2",
+                        help="read the receipt argument as P1 stdout and this file as P2 stdout")
     args = parser.parse_args()
     try:
-        print(json.dumps(review(json.loads(args.receipt.read_text()), args.trace, args.recording,
-                                args.revision, args.frames, args.fight)))
+        receipt = load_receipt(args.receipt)
+        if args.direct_peer is not None:
+            receipt = [receipt, load_receipt(args.direct_peer)]
+        reader = review_direct if args.direct_peer is not None else review
+        print(json.dumps(reader(receipt, args.trace, args.recording, args.revision, args.frames, args.fight)))
     except (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError, RuntimeError,
             verify.Failed) as exc:
         parser.exit(1, str(exc) + "\n")
