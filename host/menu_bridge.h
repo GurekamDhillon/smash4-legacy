@@ -20,12 +20,28 @@ struct Bindings {
     std::map<Choice, Stage> stages;
 };
 
+// Results retains the launched settings for a rematch, but its controls are
+// raw. Never consult the editable profiles for a match already in progress.
+inline std::optional<presentation::MatchSettings> active_settings(const presentation::Menus& menus) {
+    const auto mode = menus.playing();
+    if (mode != presentation::Go::Game && mode != presentation::Go::Practice) return {};
+    return menus.match_settings();
+}
+
 // Call once on a local device sample, before packing it for the simulation.
 // Menus consume raw controls. Remote and recorded pads are already mapped.
 inline os::Pad local_pad(const presentation::Menus& menus, int port, const os::Pad& raw) {
-    const auto mode = menus.playing();
-    if (mode != presentation::Go::Game && mode != presentation::Go::Practice) return raw;
-    return menus.options().remap(port, raw);
+    const auto settings = active_settings(menus);
+    return settings ? settings->remap(port, raw) : raw;
+}
+
+// Permission for a Legacy gameplay rumble request only. The host owns the
+// actual device and must still stop any active effect when a pad is lost.
+inline bool local_rumble(const presentation::Menus& menus, int port, const os::Pad& raw) {
+    if (port < 0 || port >= presentation::PORTS ||
+        raw.kind == os::PadKind::None || raw.kind > os::PadKind::GameCube) return false;
+    const auto settings = active_settings(menus);
+    return settings && settings->players[port].rumble;
 }
 
 // Device -> this provider -> launcher::io::Sampler. The same local mapping
@@ -40,12 +56,12 @@ public:
     MappedDevice(const presentation::Menus& menus, launcher::io::InputProvider& device, int port)
         : menus_(menus), device_(device), port_(port) {}
     bool sample(int frame, launcher::io::Phase phase, os::Pad& result) override {
-        const auto mode = menus_.playing();
-        if (port_ < 0 || port_ >= presentation::PORTS ||
-            (mode != presentation::Go::Game && mode != presentation::Go::Practice)) return false;
+        if (port_ < 0 || port_ >= presentation::PORTS) return false;
+        const auto settings = active_settings(menus_);
+        if (!settings) return false;
         os::Pad raw{};
         if (!device_.sample(frame, phase, raw)) return false;
-        result = local_pad(menus_, port_, raw);
+        result = settings->remap(port_, raw);
         return true;
     }
 };
@@ -77,7 +93,8 @@ inline std::optional<mu_net::SessionDescriptor> versus(
         result.players[i].character = fighter->second.character;
         result.players[i].color = fighter->second.color;
     }
-    if (!menus.options().apply(result) || !mu_net::validate(result, nullptr)) return {};
+    const auto settings = active_settings(menus);
+    if (!settings || !settings->apply(result) || !mu_net::validate(result, nullptr)) return {};
     return result;
 }
 // Explicit selection only. Stock hosts use Singles::resolve directly without
