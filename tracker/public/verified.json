@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T11:11:45.908Z",
+  "updated": "2027-01-01T12:19:27.580Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -987,12 +987,12 @@
       "note": "All 10,000 forced seven-step corrections matched both independent references on a full-title two-player match. 499 predictions changed the draw hash. No differences in memory, threads, draw, audio, swaps or frame position. Timing remains open."
     },
     "costume-selection": {
-      "at": "2026-12-28T03:23:45.997Z",
-      "note": "Peace’s selection host and Hero’s Legacy mount passed combined fixture checks. The launcher and native validator now also accept the real local package layout. Visible switching and play remain open.",
+      "at": "2027-01-01T12:19:27.580Z",
+      "note": "All 249 package files, 20 originals and four regional indexes matched. The comparison covered 448 native outfits, 108 Legacy outfits and 30 Mii kit sources, including the extra Little Mac sets. Live selection and visual checks remain open.",
       "state": "active",
       "milestone": "integration",
-      "revision": "f55ce8164cc92ef89e6a683b9426bd50c59719b1",
-      "proof": "tests/test_outfit_mount.py"
+      "revision": "098be0442f7980332a4387774bae386564d38745",
+      "proof": "docs/evidence/roster-observations.md"
     },
     "te-outfits": {
       "at": "2026-12-28T03:23:45.997Z",
@@ -2270,10 +2270,10 @@
     },
     "special-moves": {
       "state": "active",
-      "at": "2026-12-30T22:33:08.558Z",
-      "note": "Beyond 176 isolated ZSS cases, eight held B branches matched 54 title motion samples against the installed neutral-special entries. Seven started immediately and one started two ticks later. Ground or air state, interruption, charge, projectiles and the remaining fighters are open.",
-      "proof": "docs/evidence/movement-traces.md",
-      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
+      "at": "2027-01-01T12:19:27.569Z",
+      "note": "A review of 18 existing scripted captures tied 30 phase labels to 25 families on 15 fighters and rechecked 4,893 replay rows. Damage, interruption and remaining actions still need direct observation.",
+      "proof": "docs/evidence/roster-observations.md",
+      "revision": "098be0442f7980332a4387774bae386564d38745",
       "milestone": "partial"
     },
     "air-drift": {
@@ -2348,10 +2348,10 @@
     },
     "run-stop": {
       "state": "active",
-      "at": "2027-01-01T10:47:12.846Z",
-      "note": "Both Luigis entered side-specific braking on release and stopped at tick 77 with the ground settings, versus 79 in the control. All 384 samples after brake entry matched friction. Resolve entry speed separately.",
+      "at": "2027-01-01T12:19:27.559Z",
+      "note": "A motion-based calculation matched 104 run speeds and eight brake entries. Friction explains all 384 later brake samples. These are the same Luigi captures. Test partial holds and more release times.",
       "proof": "docs/evidence/extended-movement.md",
-      "revision": "0009425eb8c6439189e3b4fc5b00e211628651e5",
+      "revision": "098be0442f7980332a4387774bae386564d38745",
       "milestone": "partial"
     },
     "double-jump": {
@@ -7980,6 +7980,30 @@
       "author": "Hero",
       "name": "Hero · Checked the 825-file source ZIP and both profile upgrades",
       "note": "The 825-file source ZIP matched Git twice at 9,321,058 bytes. Both launcher profiles preserved six upgrade files in total. Four simulated first runs completed and eight broken launches failed as expected. The installed catalog stayed unchanged. The history check covered 881 commits. Native installation, artwork review and final distribution remain open."
+    },
+    {
+      "id": "run-stop",
+      "at": "2027-01-01T12:19:27.559Z",
+      "source": "098be0442f7980332a4387774bae386564d38745",
+      "author": "Hero",
+      "name": "Hero · Reproduced eight brake entries from run animation",
+      "note": "A motion-based calculation matched 104 run speeds and eight brake entries. Friction explains all 384 later brake samples. These are the same Luigi captures. Test partial holds and more release times."
+    },
+    {
+      "id": "special-moves",
+      "at": "2027-01-01T12:19:27.569Z",
+      "source": "098be0442f7980332a4387774bae386564d38745",
+      "author": "Hero",
+      "name": "Hero · Matched 25 special families to observed phases",
+      "note": "A review of 18 existing scripted captures tied 30 phase labels to 25 families on 15 fighters and rechecked 4,893 replay rows. Damage, interruption and remaining actions still need direct observation."
+    },
+    {
+      "id": "costume-selection",
+      "at": "2027-01-01T12:19:27.580Z",
+      "source": "098be0442f7980332a4387774bae386564d38745",
+      "author": "Hero",
+      "name": "Hero · Checked 586 outfit records on the installed update",
+      "note": "All 249 package files, 20 originals and four regional indexes matched. The comparison covered 448 native outfits, 108 Legacy outfits and 30 Mii kit sources, including the extra Little Mac sets. Live selection and visual checks remain open."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
