@@ -34,21 +34,34 @@ if (menus.place() == Place::Fighters) draw(fighter_status(preview(menus)));     
 
 ## Installed outfits
 
-Use [the host loader](../../host/menu_load.h) synchronously on each committed launch or rematch. Keep the same
-`FileCatalog` alive from menu open through loading. Keep the reviewed numeric IDs and any installation and rights
-filtering in place. The loader validates that the launch agrees with the catalog and returns both seats together.
+Use [BoundMenus](../../host/bound_menus.h) for local Legacy sessions. Pass the stage catalog and replay store
+by shared ownership, plus an optional settings store. Otherwise the Legacy profile folder holds the options.
+Pass the reviewed fighter and stage maps, their dependencies, the mounted index and separate authorized IDs.
+Omitting the authorized set leaves only explicitly listed base content. Reopen on a new mount or rights change.
+A failed open closes the previous session and discards any pending launch.
 
 ```cpp
-ids.outfits = OutfitBinding(fighters.installed());         // after opening menus, from that same reading
-const auto result = host::menu::load_versus(menus, event, raw, ids, base, fighters);
-if (!result.ready) return show_refusal(result.port);
-const auto& match = *result.ready;
-start(match.launch.descriptor, match.files.at(match.launch.outfits.seat(port).model));
+host::menu::BoundMenus owner(list, profile, stages, replays);
+if (!owner.open(setup, ids, dependencies, content::addons(), authorized)) return;
+// For each committed menu sample, or use the event from owner.ended() for a rematch.
+const auto event = owner.frame(raw);
+if (event == Go::Game) {
+    const auto result = owner.load_versus(base);
+    if (!result.ready) return show_refusal(result.port);
+    const auto& match = *result.ready;
+    start(match.launch.descriptor, match.files.at(match.launch.outfits.seat(port).model));
+}
 ```
 
-Practice uses `load_practice(menus, event, raw, ids, mode, fighters)`. Skip absent seats. Pass the committed
-`launch.settings` and raw controls to `PracticeSession`. Only the versus descriptor may go on the wire. Keep
-these bytes and file IDs out of reports, replays and sessions.
+For `Go::Practice` use `owner.load_practice(mode)`. Skip absent seats. Pass the committed
+`launch.settings` and raw controls to `PracticeSession`. Call the matching loader once before starting the game.
+It uses the physical sample that committed the selection. A refusal returns to fighter select. Use
+`owner.cancel_launch()` to abandon a pending start. Draw from `owner.menus()` while its owner lives.
+Only the versus descriptor may go on the wire. Keep these bytes and file IDs out of reports, replays and sessions.
+
+Hosts managing their own lifetimes can still use [the generic loaders](../../host/menu_load.h). Build
+`ids.outfits = OutfitBinding(fighters.installed())` from the same catalog reading as the menus. A generic
+caller handles invalid requests itself and calls `menus.cancel_launch(raw)` for a refused pending start.
 
 | Beside `review/` | Each row, between tabs | Without it |
 |---|---|---|
@@ -62,7 +75,7 @@ The first lines are `s4-outfits-1`, `s4-parts-1` and `s4-teams-1`.
   edited or swapped for another one stops the launch and names the seat. A file check failure publishes no bytes or
   launch. The host loader calls `menus.cancel_launch(raw)` to return to fighter select, preserving both picks and
   the previous result and replay. Change the failed seat's outfit and confirm again. Reserve `ended()` for games
-  that actually started, since it can advance the rotation. A rejected launch request alone has no side effects.
+  that actually started, since it can advance the rotation. Stale requests leave a running game alone.
 - **Once the right file is back, `load()` takes it again**, in the same menus and without reading the lists. After a change to
   `teams.txt` or `parts.txt`, call `fighters()` and make a new `OutfitBinding`. That leaves the picks alone.
 - **In an older folder** `load()` and `resolve()` can only tell that a file was touched since the list was read, by its size and

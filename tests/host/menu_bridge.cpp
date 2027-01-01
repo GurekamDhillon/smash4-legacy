@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The actual host port allocator, menus, option mapper and wire serializer.
 // Only device reports, content IDs and storage are synthetic.
-#include "../../host/menu_load.h"
+#include "../../host/bound_menus.h"
+#include <type_traits>
 #include <filesystem>
 #include <random>
 #include <stdexcept>
@@ -526,6 +527,117 @@ void checked_files() {
         CHECK(event == (practice ? Go::Practice : Go::Game) && m.match_settings() == settings);
         load(true);
         CHECK(m.playing() == event && h.data.games == games);
+    }
+}
+
+void bound_menus() {
+    using host::menu::BoundMenus;
+    static_assert(!std::is_copy_constructible_v<BoundMenus> && !std::is_move_constructible_v<BoundMenus>);
+    const host::menu::Dependencies reviewed{{{"alpha", std::nullopt}, {"beta", 18}},
+                                           {{"arena", std::nullopt}, {"harbor", 19}}};
+    const content::AddonIndex mounted{true, {18, 19}};
+    const PracticeMode mode{Profile::Legacy, true};
+    const std::string profile = "s4-options-1\na 1\nb 1\nx 2\ny 3\nl 4\nr 5\nzl 6\nzr 7\nmanual_landing 1\nbuffer 3\nrumble 0\n";
+    for (bool practice : {false, true}) for (unsigned policy = 0; policy < 4; ++policy) {
+        const bool rights = policy == 1;
+        OutfitFolder folder;
+        Host h;
+        h.setup.friendlies = {Rotation::Same, true};
+        const auto file = folder.root / "outfits.txt", settings = folder.root / "profile";
+        auto stores = std::make_shared<caller::Content>();
+        std::weak_ptr<caller::Content> lifetime = stores;
+        std::shared_ptr<OptionStore> override_store;
+        if (practice) {
+            stores->settings[h.setup.names[0]] = profile;
+            override_store = stores;
+        } else CHECK(FileOptions(settings).save(h.setup.names[0], profile));
+        BoundMenus owner(file, settings, stores, stores, std::move(override_store));
+        stores.reset();
+        CHECK(!lifetime.expired());
+        const auto& menu = owner.menus();
+        auto open = [&](host::menu::Bindings ids) {
+            if (policy == 2) return owner.open(h.setup, std::move(ids), reviewed, {false, {18, 19}}, {18, 19});
+            if (policy == 3) return owner.open(h.setup, std::move(ids), reviewed, {true, {}}, {18, 19});
+            if (rights) return owner.open(h.setup, std::move(ids), reviewed, mounted, {18, 19});
+            return owner.open(h.setup, std::move(ids), reviewed, mounted); // no independent rights
+        };
+        driver::Pads raw{{{PadKind::GameCube}, {PadKind::Pro}}};
+        auto tap = [&](uint32_t one, uint32_t two = 0) {
+            raw.player[0].buttons = one;
+            raw.player[1].buttons = two;
+            const auto event = owner.frame(raw);
+            raw.player[0].buttons = raw.player[1].buttons = 0;
+            owner.frame(raw);
+            return event;
+        };
+        auto enter = [&] {
+            CHECK(owner.frame(raw) == Go::Stay);
+            tap(PAD_A);
+            if (practice) tap(PAD_DOWN);
+            tap(PAD_A);
+            CHECK(menu.place() == Place::Fighters);
+            tap(0, PAD_RIGHT);
+            CHECK(menu.fighters().view(1).focus == (rights ? "beta" : "alpha"));
+            tap(PAD_A, PAD_A);
+            tap(PAD_PLUS);
+            CHECK(menu.place() == Place::Stages && menu.stage_screen().offered().size() == 1u + rights);
+            if (rights) tap(PAD_RIGHT);
+            CHECK(tap(PAD_A) == (practice ? Go::Practice : Go::Game));
+        };
+        // The initial synthetic binding has deliberately incompatible file IDs.
+        CHECK(open(h.ids));
+        enter();
+        CHECK(owner.ended(Outcome::Tie, raw) == Go::Stay);
+        if (practice) {
+            CHECK(!owner.load_versus(h.base).ready);
+            const auto loaded = owner.load_practice(mode);
+            CHECK(loaded.ready && loaded.ready->files.size() == 6 &&
+                  loaded.ready->launch.settings.players[0].buffer == 3 &&
+                  !loaded.ready->launch.settings.players[0].rumble &&
+                  loaded.ready->launch.stage.stage == (rights ? 301 : 511));
+            CHECK(!owner.load_practice(mode).ready && menu.playing() == Go::Practice);
+        } else {
+            CHECK(!owner.load_practice(mode).ready);
+            const auto loaded = owner.load_versus(h.base);
+            CHECK(loaded.ready && loaded.ready->files.size() == 6 &&
+                  loaded.ready->launch.descriptor.action_buffer[0] == 3 &&
+                  loaded.ready->launch.descriptor.stage == (rights ? 301 : 511));
+            CHECK(!owner.load_versus(h.base).ready && menu.playing() == Go::Game);
+            CHECK(owner.ended(Outcome::Tie, raw, {"", "rules", {raw}, 8}) == Go::Game);
+            CHECK(owner.load_versus(h.base).ready.has_value());
+        }
+        CHECK(owner.cancel_launch() == Go::Stay);
+        owner.close();
+        h.ids.outfits = OutfitBinding({});
+        CHECK(open(h.ids));
+        enter();
+        CHECK(owner.cancel_launch() == Go::Moved && menu.place() == Place::Fighters);
+        CHECK(open(h.ids));
+        enter();
+        // A late failure after the file list was read drops the pending request too.
+        auto broken = h.setup;
+        broken.build.clear();
+        CHECK(!owner.open(broken, h.ids, reviewed, mounted, {18, 19}));
+        CHECK(menu.place() == Place::Closed && !owner.load_versus(h.base).ready &&
+              !owner.load_practice(mode).ready && !menu.match_settings());
+        auto missing = h.ids;
+        if (!practice) missing.stages.clear();
+        CHECK(open(missing));
+        enter();
+        auto denied = mode;
+        denied.online = true;
+        if (practice) CHECK(!owner.load_practice(denied).ready);
+        else CHECK(!owner.load_versus(h.base).ready);
+        CHECK(menu.place() == Place::Fighters && !menu.friendly_launch());
+        CHECK(menu.fighters().view(0).confirmed && menu.fighters().view(1).confirmed);
+        CHECK(!owner.open(h.setup, h.ids, {}, mounted, {18, 19}) && menu.place() == Place::Closed);
+        CHECK(open(h.ids));
+        enter();
+        if (practice) CHECK(owner.load_practice(mode).ready.has_value());
+        else CHECK(owner.load_versus(h.base).ready.has_value());
+        auto stock = h.setup;
+        stock.profile = Profile::Vanilla;
+        CHECK(!owner.open(stock, h.ids, reviewed, mounted) && menu.place() == Place::Closed);
     }
 }
 
@@ -1245,6 +1357,7 @@ int main() {
         {"committed models and pictures through rematch", installed_pair},
         {"offline practice seat, settings and stage binding", offline_practice},
         {"checked local files, cancellation and retry", checked_files},
+        {"bound catalog lifetime, rights and failed reopen", bound_menus},
         {"singles preset checks committed teams without changing local play", singles_teams},
         {"P2 disconnect and conflicting inputs", second_port},
         {"both device orders, reconnect deadline and restore", arrival_order},
