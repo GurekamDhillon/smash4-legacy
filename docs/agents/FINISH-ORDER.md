@@ -8,7 +8,7 @@ Use `python tools/agent_sync.py --role peace` for the settings assignment. The `
 
 ## Start together
 
-Use current main for new branches. #219 connected practice to saved controls. #220 integrated #199 with the decoder repair. Carry the source revision with each result.
+Use current main for new branches. #219 connected practice to saved controls. #220 integrated #199 with the decoder repair. #222 integrated #218 with the outfit loader. #224 fixed the Windows player build. Carry the source revision with each result.
 
 | Lead | Work to start | What the other lead needs |
 | --- | --- | --- |

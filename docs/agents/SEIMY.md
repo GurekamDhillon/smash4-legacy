@@ -4,6 +4,10 @@
 
 Run `python tools/agent_sync.py --role seimy --format json` for current IDs. Seimy leads the remaining graphics, menu and mode checks. The original score groups stay separate.
 
+### Windows player
+
+Start from #224 or later. The clean Windows runner built both executables and exercised the player with synthetic data. Hero owns the Windows build and private link. Use your own local install for the renderer. Report the first failing build step or the first incorrect frame and whether the guest requested a swap. Keep local paths, files and captures private.
+
 ### Parallel coding assignments
 
 * **Graphics**. #216 distinguished missing guest requests from host submission failures. Trace the holds at frames 2628 and 23240–41 and isolate the first color difference at 9097. Compare results 11201–12378 and rematch 14640–20500 on one build without concurrent compilation. Establish steady 60 first. Measure distinct presentations at 120 Hz and above with simulation at 60 Hz.

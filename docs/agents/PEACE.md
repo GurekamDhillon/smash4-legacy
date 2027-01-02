@@ -2,7 +2,7 @@
 
 ## Installed outfits and recovery
 
-Keep #211 and #213 as the starting point for `costume-selection` and `te-outfits`. Check the latest #218 revision before editing. Hero owns `host/menu_bridge.h`, the launch caller and cancellation. Coordinate any changes to the catalog interface first.
+Keep #211 and #213 as the starting point for `costume-selection` and `te-outfits`. Start from #222, which includes #218. Upgrade old four-column parts lists using verified local files. Keep the same slots and roles. Test missing files, duplicate parts, failed upgrades and a second run. Preserve the original on failure. Hero owns `host/menu_bridge.h`, the launch caller and cancellation. Coordinate any changes to the catalog interface first.
 
 Compare synthetic installed files with `roster.py` and the per-seat settings snapshot. Swap a regular model or stock file, change a team assignment, swap tags and try a mirror match. Require rejection on the correct port, preserve the other seat and retest after repairing the file. Check the same path on rematch and after P2 reconnect. Document what older lists can detect. Preserve Vanilla isolation.
 
