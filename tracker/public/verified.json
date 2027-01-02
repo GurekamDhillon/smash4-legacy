@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-02T00:01:52.665Z",
+  "updated": "2027-01-02T00:26:09.903Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -1130,12 +1130,13 @@
       "proof": "tests/host/session_fake.py"
     },
     "vanilla-direct": {
-      "at": "2026-12-29T05:42:00.793Z",
-      "note": "Both synthetic peers agreed with offline output for 600 frames per seat in each mode at 120 ms one way. All 332 full-depth calls also advanced the game by one frame. The new replay timer excludes that frame and records restore and all seven steps. Hardware and live match remain open.",
       "state": "active",
-      "milestone": "integration",
-      "revision": "04626782790c358ed46cc434f03c24662bd3163e",
-      "proof": "tests/session/title_pair.py"
+      "at": "2027-01-02T00:24:12.737Z",
+      "note": "The archived Vanilla UDP loopback run on one PC matched offline state, output and both input streams for 3,126 confirmed ticks per seat. The peers rewound 31 and 34 times at maximum depth one and two. Direct launcher transport, independent PCs, rematch and profile isolation remain open.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "4061b48551ed577427392dd8fc21a43b7c334ed6",
+      "milestone": "partial",
+      "proofRevision": "4c845e135d46a79710e65fbc04c1a9215c0e4faa"
     },
     "legacy-direct": {
       "at": "2026-12-27T02:32:15.107Z",
@@ -1203,11 +1204,12 @@
     },
     "air-dodge": {
       "state": "active",
-      "at": "2026-12-27T07:32:29.923Z",
-      "note": "The linked guest received the horizontal velocity of a down-right air dodge at takeoff. The platform crossing was rejected and the later landing applied decay and ten frames of lag. The full angle sweep and action timing still need fighter traces.",
-      "proof": "tests/game/runtime_adapter.cpp",
-      "revision": "0381ea5b7f9137ae513a74c85911c82ed4e6deaf",
-      "milestone": "integration"
+      "at": "2027-01-02T00:24:10.737Z",
+      "note": "Both seats entered EscapeAir on tick 10. All eight positions through tick 17 matched the jump control with zero horizontal speed. Seven corrected ticks matched starting at tick 7. Directional Legacy behavior and full reference comparisons remain open.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "partial",
+      "proofRevision": "4c845e135d46a79710e65fbc04c1a9215c0e4faa"
     },
     "launch-decay": {
       "state": "active",
@@ -1978,11 +1980,12 @@
     },
     "dash-dance": {
       "state": "active",
-      "milestone": "integration",
-      "at": "2026-12-28T01:48:55.761Z",
-      "revision": "c59d28d58ada4a0827b06fc26a7942d8b86d7253",
-      "proof": "tests/host/peer_controls.cpp",
-      "note": "Seven-frame correction restored a fresh reverse, held direction, neutral pivot and reverse jump. The host still supplies legal windows and applies movement. Scripted fighter events on both ports and facings. Real match verification pending."
+      "at": "2027-01-02T00:24:11.737Z",
+      "note": "Both fighters matched the control through tick 4. Reversing on tick 5 changed inward speed from 1.5 to 0.988920 and then -0.429680. Both positions receded through tick 17. The corrected interval covers ticks 0 through 6 only. Other timing windows and Legacy tuning remain open.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "partial",
+      "proofRevision": "4c845e135d46a79710e65fbc04c1a9215c0e4faa"
     },
     "rar": {
       "state": "active",
@@ -2157,11 +2160,12 @@
     },
     "grab-throw": {
       "state": "active",
-      "at": "2026-12-30T10:00:25.702Z",
-      "note": "Replayed 174 throw application schedules from 51 fighters and 55 pummel windows through corrected peer inputs. All 1,612 seven-frame rewinds matched across 68,140 confirmed frames. Contact, damage and escape eligibility were controlled. Separate weapon links, variants and live dispatch remain open.",
-      "proof": "tests/game/grab_peer.py",
-      "revision": "b89e6824f0a336d3bc2345df2f8d99a5c51eeb0a",
-      "milestone": "integration"
+      "at": "2027-01-02T00:26:09.903Z",
+      "note": "One simultaneous ZR press started standing grab on both ports. Motion 114 ran from tick 0 through 17, and the seven corrected rows through tick 6 matched. Both players remained stationary. Contact, pummels, escape, running grabs and throws still require title comparisons.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "partial",
+      "proofRevision": "7878e7895dec2b5f7dc735dc024680fb519a9721"
     },
     "jump-squat": {
       "state": "active",
@@ -2345,11 +2349,12 @@
     },
     "ground-dodges": {
       "state": "active",
-      "at": "2026-12-28T07:39:39.903Z",
-      "note": "Integrated the ordinary escape selector. Checked both facings, main-stick ages, secondary-stick availability, held guard, spot before roll and the platform fallback. Live duration, invulnerability and displacement remain open.",
-      "revision": "5910a08b53bab1375de5044fc24925971fe7a3eb",
-      "proof": "tests/game/platform_drop.cpp",
-      "milestone": "integration"
+      "at": "2027-01-02T00:24:09.737Z",
+      "note": "Two mirrored fighters matched guard controls until tick 5. Inward and down inputs produced distinct ground escapes on both seats, with 19.519554 units inward versus 1.999996 outward by tick 17. Seven corrected rows per trial matched through tick 6. Invulnerability and Legacy reference comparisons remain open.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "cbe6b13c79693324e737cf54b4c4159622919ae7",
+      "milestone": "partial",
+      "proofRevision": "4c845e135d46a79710e65fbc04c1a9215c0e4faa"
     },
     "power-shield": {
       "state": "active",
@@ -2613,11 +2618,12 @@
     },
     "ios": {
       "state": "active",
-      "at": "2026-12-30T22:33:08.558Z",
-      "note": "The iOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested.",
-      "proof": "tests/release/test_apple_resume.py",
-      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
-      "milestone": "fixture"
+      "at": "2027-01-02T00:24:08.737Z",
+      "note": "The iOS 18.5 simulator ran the training boot and replay suite. Both movements matched Linux and Apple silicon across 1,120 synthetic ticks and 17 fields per seat. Real hardware, rendering, sound, suspend and a network match remain untested.",
+      "proof": "docs/evidence/two-seat-review.md",
+      "revision": "27d66bcc389e28a50574cafd091a1b2261bcf4b7",
+      "milestone": "integration",
+      "proofRevision": "4c845e135d46a79710e65fbc04c1a9215c0e4faa"
     },
     "newcomer-balance": {
       "state": "active",
@@ -8197,6 +8203,78 @@
       "author": "Hero",
       "name": "Hero · Kept the paired arithmetic option disabled",
       "note": "Synthetic timing was close to even on one case and 2.3%, 10.1% or 49.6% slower on the other three. The arithmetic comparisons passed. These timings cannot satisfy the full-game correction budget."
+    },
+    {
+      "id": "ios",
+      "at": "2027-01-02T00:24:08.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Compared iOS simulator movement and training",
+      "note": "The iOS 18.5 simulator ran the training boot and replay suite. Both movements matched Linux and Apple silicon across 1,120 synthetic ticks and 17 fields per seat. Real hardware, rendering, sound, suspend and a network match remain untested."
+    },
+    {
+      "id": "ground-dodges",
+      "at": "2027-01-02T00:24:09.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Compared rolls and spot dodges on both seats",
+      "note": "Two mirrored fighters matched guard controls until tick 5. Inward and down inputs produced distinct ground escapes on both seats, with 19.519554 units inward versus 1.999996 outward by tick 17. Seven corrected rows per trial matched through tick 6. Invulnerability and Legacy reference comparisons remain open."
+    },
+    {
+      "id": "air-dodge",
+      "at": "2027-01-02T00:24:10.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Checked a neutral air dodge against jump alone",
+      "note": "Both seats entered EscapeAir on tick 10. All eight positions through tick 17 matched the jump control with zero horizontal speed. Seven corrected ticks matched starting at tick 7. Directional Legacy behavior and full reference comparisons remain open."
+    },
+    {
+      "id": "dash-dance",
+      "at": "2027-01-02T00:24:11.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Compared a reversal against a continued dash",
+      "note": "Both fighters matched the control through tick 4. Reversing on tick 5 changed inward speed from 1.5 to 0.988920 and then -0.429680. Both positions receded through tick 17. The corrected interval covers ticks 0 through 6 only. Other timing windows and Legacy tuning remain open."
+    },
+    {
+      "id": "vanilla-direct",
+      "at": "2027-01-02T00:24:12.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Compared two local title peers with independent offline execution",
+      "note": "The archived Vanilla UDP loopback run on one PC matched offline state, output and both input streams for 3,126 confirmed ticks per seat. The peers rewound 31 and 34 times at maximum depth one and two. Direct launcher transport, independent PCs, rematch and profile isolation remain open."
+    },
+    {
+      "id": "te-friendlies",
+      "at": "2027-01-02T00:24:13.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Retried a rematch through a failed load",
+      "note": "Both seats kept score and the drawn stage across repeated refusals in all three rotations, with results shown or skipped. The next eight games matched an uninterrupted set. A fresh stage selection resets the set. These checks used synthetic outcomes. Full-title rotation and rejoin remain open."
+    },
+    {
+      "id": "te-outfits",
+      "at": "2027-01-02T00:24:14.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Upgraded older outfit lists and protected edits during migration",
+      "note": "The earlier upgrader overwrote a newer list in the staging test. The integrated revision preserved the edit and passed 35 upgrade, installed-menu and recolor tests. Replaced files stopped the affected seat at launch and rematch. Displayed outfit and portrait checks remain open."
+    },
+    {
+      "id": "rollback-budget",
+      "at": "2027-01-02T00:24:15.737Z",
+      "source": "4c845e135d46a79710e65fbc04c1a9215c0e4faa",
+      "author": "Hero",
+      "name": "Hero · Compared the scheduler across restored execution",
+      "note": "The synthetic scheduler comparison matched 1,000 frame hashes and 3,362,278 switch entries per arm. Three runs per arm showed medians of 33.71 and 33.64 ms including saves and hashing. Keep the production scheduler unchanged. No real correction timing credit."
+    },
+    {
+      "id": "grab-throw",
+      "at": "2027-01-02T00:26:09.903Z",
+      "source": "7878e7895dec2b5f7dc735dc024680fb519a9721",
+      "author": "Hero",
+      "name": "Hero · Confirmed standing grab on both seats",
+      "note": "One simultaneous ZR press started standing grab on both ports. Motion 114 ran from tick 0 through 17, and the seven corrected rows through tick 6 matched. Both players remained stationary. Contact, pummels, escape, running grabs and throws still require title comparisons."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"

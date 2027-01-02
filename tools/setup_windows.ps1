@@ -59,21 +59,7 @@ function Update-Path {
     $env:Path = $sessionPath + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:ProgramFiles\LLVM\bin"
 }
 function Has-Command($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
-function Find-Python312 {
-    foreach ($exe in 'python.exe', 'py.exe') {
-        $app = Get-Command $exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $app) { continue }
-        if ($exe -eq 'python.exe' -and $app.Source -like '*\Microsoft\WindowsApps\python.exe') { continue }
-        $options = @()
-        if ($exe -eq 'py.exe') { $options = @('-3.12') }
-        try {
-            $version = & $app.Source @options --version 2>$null
-            if ($LASTEXITCODE -eq 0 -and $version -match '^Python 3\.12\.') {
-                return @{ Exe = $app.Source; Options = $options }
-            }
-        } catch { continue }
-    }
-}
+. (Join-Path $PSScriptRoot 'python312.ps1')
 function Test-FileAudit {
     $python = Find-Python312
     if (-not $python -or -not (Has-Command git)) {
