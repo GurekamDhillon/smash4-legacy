@@ -40,6 +40,33 @@ def child(parent, name):
     return entry
 
 
+def prefer_peer_player(native, image, standalone, peer):
+    """Break a tie only for a current successful peer build. Never run a report path."""
+    try:
+        report = child(child(native, "evidence"), "report.txt")
+        if not report.is_file():
+            return False
+        info = report.stat()
+        if info.st_nlink != 1 or info.st_mtime_ns < max(
+                p.stat().st_mtime_ns for p in (image, standalone, peer)):
+            return False
+        with report.open("rb") as stream:
+            data = stream.read(65537)
+        if len(data) > 65536:
+            return False
+        lines = data.decode("utf-8").splitlines()
+    except (OSError, UnicodeError, Unavailable):
+        return False
+
+    def values(key):
+        return [line[len(key):] for line in lines if line.startswith(key)]
+
+    targets = values("Requested targets: ")
+    return (values("Result: ") == ["DONE"] and len(targets) == 1
+            and "play" in targets[0].split(", ")
+            and values("Player executable: ") == ["build/peers/driver/play" + EXT])
+
+
 def valid_jump_tags(tags):
     """Match the Options menu's two seats, guest names and reserved rules file."""
     if not isinstance(tags, (tuple, list)) or len(tags) != 2:
@@ -465,11 +492,21 @@ class Profile:
                 jump_windows = saved_windows
         elif "jump_tags" in pilot:
             jump_windows = ",".join(tag_buffer(self.directory, tag) for tag in pilot["jump_tags"])
-        folder = child(child(native, "build"), "game")
-        target = child(folder, "play-card" + EXT)
-        if not target.exists():
-            target = child(folder, "play" + EXT)
+        build_dir = child(native, "build")
+        folder = child(build_dir, "game")
         image = child(child(native, "generated"), "image.bin")
+        target = child(folder, "play" + EXT)
+        try:
+            peer = child(child(child(build_dir, "peers"), "driver"), "play" + EXT)
+        except (Unavailable, OSError):
+            # An unusable optional peer directory cannot invalidate a local player.
+            if not target.is_file():
+                raise
+        else:
+            if not target.exists():
+                target = peer if peer.exists() else child(folder, "play-card" + EXT)
+            elif target.is_file() and peer.is_file() and prefer_peer_player(native, image, target, peer):
+                target = peer
         if not target.exists() and image.is_file():
             optimized = child(native, "optimized")
             target = child(optimized, "play" + EXT)
@@ -528,9 +565,12 @@ class Profile:
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith("S4_")}
             env["S4_PIPELINES"] = str(child(self.directory, "pipelines.bin").resolve())
             with log.open("xb") as out:
-                result = subprocess.run([str(a) for a in command], cwd=report,
-                                        env=env, stdin=subprocess.DEVNULL, stdout=out,
-                                        stderr=subprocess.STDOUT, creationflags=FLAGS, shell=False)
+                try:
+                    result = subprocess.run([str(a) for a in command], cwd=report,
+                                            env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                            stderr=subprocess.STDOUT, creationflags=FLAGS, shell=False)
+                except OSError as error:
+                    raise Unavailable(f"Cannot start {target.name}. {error}") from error
         if result.returncode:
             with log.open("rb") as src:
                 src.seek(max(0, log.stat().st_size - 16384))
@@ -541,6 +581,12 @@ class Profile:
             fault = next((line for line in reversed(lines) if line.startswith(
                 ("The save data was not written", "GameCube adapter unavailable", "stopped in frame"))),
                 before[-1] if before else "")
+            if not fault and os.name == "nt":
+                fault = {
+                    0xC0000135: "A required DLL was missing.",
+                    0xC0000139: "A DLL did not provide a required entry point.",
+                    0xC000007B: "Check that the player and its DLLs use the same architecture.",
+                }.get(result.returncode & 0xFFFFFFFF, "")
             raise Unavailable(f"Local player stopped ({result.returncode}). {fault[:320]} See {log}")
         label = "All-aerial jump windows" if aerial_window else "Landing pilot"
         detail = f" {label} P1,P2 = {jump_windows}." if jump_windows is not None else ""

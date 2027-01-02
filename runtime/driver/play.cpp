@@ -106,6 +106,42 @@ int main(int argc, char** argv) {
 #endif
   bool profile_seen = false;
   const auto args = arguments(argc, argv);
+  // This path runs inside the actual player binary but never initializes a
+  // window, audio endpoint, USB backend or user save destination.
+  if (args.size() > 1 && args[1] == "--check-startup") {
+    if ((args.size() != 3 && args.size() != 5) || args[2].empty() ||
+        (args.size() == 5 && (args[3] != "--game" || args[4].empty()))) {
+      std::fputs("usage: play --check-startup IMAGE [--game CONTENT]\n", stderr);
+      return 2;
+    }
+    options.read_only_saves = true;
+    if (args.size() == 5) options.game = args[4].c_str();
+    os::print = messages;
+    if (!driver::start(args[2].c_str(), options)) return 1;
+    constexpr unsigned end = 60, depth = 7;
+    driver::Hashes expected[depth]{};
+    for (unsigned frame = 0; frame < end; ++frame) {
+      if (frame == end - depth) driver::capture();
+      if (driver::step({}) != driver::Step::Done || driver::frame() != frame + 1) {
+        std::fprintf(stderr, "startup stopped at tick %u\n", frame);
+        return 1;
+      }
+      if (frame >= end - depth) expected[frame - (end - depth)] = driver::hashes();
+    }
+    if (!driver::restore(end - depth) || driver::frame() != end - depth) {
+      std::fputs("startup restore failed\n", stderr);
+      return 1;
+    }
+    for (unsigned i = 0; i < depth; ++i) {
+      if (driver::step({}) != driver::Step::Done || driver::frame() != end - depth + i + 1 ||
+          driver::hashes() != expected[i]) {
+        std::fprintf(stderr, "startup replay differs at tick %u\n", end - depth + i);
+        return 1;
+      }
+    }
+    std::puts("PASS player startup, 60 ticks and seven restored ticks (no presentation)");
+    return 0;
+  }
   for (size_t i = 1; i < args.size(); i += 2) {
     const std::string k = args[i];
     const char* v = i + 1 < args.size() ? args[i + 1].c_str() : nullptr;

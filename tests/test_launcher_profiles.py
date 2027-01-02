@@ -19,7 +19,9 @@ class LauncherTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.store = Path(tmp.name)
+        # Windows can return an 8.3 alias for TEMP. Use the real directory
+        # before creating the fixture, keeping diagnostic path checks strict.
+        self.store = Path(tmp.name).resolve(strict=True)
         self.legacy = Profile(storage=self.store)
         self.stock = Profile("vanilla", self.store)
 
@@ -122,7 +124,7 @@ class LauncherTests(unittest.TestCase):
         def play(command, **kw):
             mode = command[command.index("--profile")+1]
             directory = (self.store / mode).resolve()
-            self.assertEqual(command[0], str((card if card.exists() else program).resolve()))
+            self.assertEqual(command[0], str(program.resolve()))
             self.assertEqual(command[command.index("--image")+1], str(image.resolve()))
             self.assertEqual(command[command.index("--game")+1], str(title.resolve()))
             self.assertEqual(command[command.index("--saves")+1], str(directory / "saves"))
@@ -166,6 +168,68 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue(all(not p.exists() for p in packs))
         self.assertFalse((self.legacy.directory / "settings.json").exists())
         self.assertFalse((self.stock.directory / "settings.json").exists())
+
+    def test_offline_player_build_layouts(self):
+        title = self.store / "title.wua"
+        image = self.store / "generated/image.bin"
+        program = self.store / "build/game" / ("play" + client.EXT)
+        card = program.with_name("play-card" + client.EXT)
+        peer = self.store / "build/peers/driver" / program.name
+        report = self.store / "evidence/report.txt"
+        for path in (title, image, card, program, peer, report):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        for path in (title, image, card):
+            path.touch()
+        with patch.object(client.subprocess, "run") as play:
+            play.return_value.returncode = 0
+
+            def check(expected):
+                self.stock.play_local(title, self.store)
+                command = play.call_args.args[0]
+                self.assertEqual(command[0], str(expected.resolve()))
+                self.assertEqual(command[command.index("--image") + 1], str(image.resolve()))
+
+            check(card)
+            peer.touch()
+            check(peer)
+            program.touch()
+            check(program)
+            success = ("Requested targets: headless, rollback_trial, correction_cost, s4_direct_title, play\n"
+                       f"Player executable: build/peers/driver/{program.name}\nResult: DONE\n")
+            for text in (success.replace("DONE", "NOT DONE"), success.replace(", play", ""),
+                         success.replace("peers/driver", "../outside"), success + success,
+                         "X" * 65536 + "\n" + success):
+                report.write_text(text, encoding="utf-8")
+                check(program)
+            report.write_text(success, encoding="utf-8")
+            check(peer)
+            original = Path.is_symlink
+            with patch.object(Path, "is_symlink", lambda p: p == peer.parent or original(p)):
+                check(program)
+            client.os.utime(report, (1, 1))
+            check(program)
+
+    def test_offline_player_refuses_redirected_peer_and_reports_startup_failure(self):
+        title = self.store / "title.wua"
+        peer = self.store / "build/peers/driver" / ("play" + client.EXT)
+        for path in (title, self.store / "generated/image.bin", peer):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        with patch.object(client.subprocess, "run", side_effect=OSError("cannot load")) as launch:
+            original = Path.is_symlink
+            with patch.object(Path, "is_symlink", lambda p: p == peer.parent or original(p)):
+                with self.assertRaisesRegex(Unavailable, "redirection"):
+                    self.stock.play_local(title, self.store)
+            launch.assert_not_called()
+            with self.assertRaisesRegex(Unavailable, "Cannot start play.*cannot load"):
+                self.stock.play_local(title, self.store)
+            launch.assert_called_once()
+        if client.os.name == "nt":
+            with patch.object(client.subprocess, "run") as launch:
+                for code in (0xC0000135, 0xC0000135 - 2**32):
+                    launch.return_value.returncode = code
+                    with self.assertRaisesRegex(Unavailable, "DLL was missing"):
+                        self.stock.play_local(title, self.store)
 
     def test_offline_optimized_player_requires_matching_pair(self):
         title = self.store / "title.wua"

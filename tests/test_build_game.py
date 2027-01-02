@@ -87,6 +87,37 @@ class OwnerBuild(unittest.TestCase):
         self.assertEqual(self.invoke("--build-only"), 0)
         self.assertEqual(self.commands[-1][-5:], ["--target", "headless", "--", "-k", "0"])
 
+    def test_local_player(self):
+        self.assertEqual(self.invoke("--player", "--build-only"), 0)
+        self.assertEqual(self.commands[-1][-6:], ["--target", "headless", "play", "--", "-k", "0"])
+        report = (self.out / "evidence/report.txt").read_text("utf-8")
+        self.assertIn("Player executable: build/game/play" + build.EXE + "\n", report)
+        self.assertIn("Result: DONE", report)
+        self.pending.publish.assert_called_once()
+
+    def test_peer_player_uses_the_shared_driver(self):
+        self.assertEqual(self.invoke("--player", "--full-route-build", "--peer-deps", str(self.deps)), 0)
+        link = self.commands[-1]
+        self.assertEqual(link[link.index("--target")+1:link.index("--")],
+                         ["headless", "play", "rollback_trial", "correction_cost", "s4_direct_title"])
+        report = (self.out / "evidence/report.txt").read_text("utf-8")
+        self.assertIn("Player executable: build/peers/driver/play" + build.EXE + "\n", report)
+        self.assertEqual(len(self.commands), 5)
+
+    def test_missing_player_does_not_publish(self):
+        self.omit = "play"
+        with self.assertRaisesRegex(build.Failed, "missing or empty player output: play"):
+            self.invoke("--player", "--build-only")
+        self.pending.publish.assert_not_called()
+        report = (self.out / "evidence/report.txt").read_text("utf-8")
+        self.assertNotIn("Player executable:", report)
+        self.assertIn("Result: NOT DONE", report)
+
+    def test_no_clean_and_player(self):
+        with self.assertRaises(SystemExit):
+            self.invoke("--player", "--clean")
+        self.assertFalse(self.out.exists())
+
     def test_clear_cached_local_comparisons(self):
         for flags in (["--build-only"], ["--full-route-build"],
                       ["--full-route-build", "--peer-deps", str(self.deps)]):
