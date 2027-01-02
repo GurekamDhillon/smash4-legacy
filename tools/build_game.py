@@ -147,6 +147,8 @@ def protect_inputs(folder, paths, args):
     managed = [*paths, folder / "logs", folder / ".s4-build-owner"]
     reports = folder / "evidence"
     targets = [reports / name for name in ("input.txt", "idle.txt", "report.txt")]
+    if getattr(args, "player", False):
+        targets.append(folder / "build/.s4-player-v1")
     targets.extend(folder / "logs" / (name + ".txt")
                    for name in ("tools", "wua", "recomp", "configure", "compile", "run1", "run2"))
     for path in [*managed, *targets]:
@@ -164,6 +166,22 @@ def protect_inputs(folder, paths, args):
                 continue                                 # already in place and never overwritten
             if path == output or output in path.parents or path in output.parents:
                 raise Failed("input overlaps a managed output, use a separate --folder")
+
+
+def player_receipt(build, peer, image=None, player=None):
+    """Reserve this player build before generation, publish only an exact completed pair."""
+    build.mkdir(exist_ok=True)
+    record = {"pending": True}
+    if player is not None:
+        for artifact in (image, player):
+            if artifact.resolve() != artifact or artifact.is_symlink() or artifact.stat().st_nlink != 1:
+                raise Failed("player output is linked or redirected")
+        record = {"layout": "peer" if peer else "game",
+                  "image": recomp_cache.digest(image), "player": recomp_cache.digest(player)}
+    with tempfile.TemporaryDirectory(dir=build) as temporary:
+        stamp = pathlib.Path(temporary) / "pair"
+        stamp.write_text(json.dumps(record, sort_keys=True), encoding="ascii")
+        stamp.replace(build / ".s4-player-v1")
 
 
 def program(args, folder, common, report):
@@ -351,6 +369,8 @@ def main():
     try:
         t = time.time()
         build = p / "build"
+        if args.player:
+            player_receipt(build, args.peer_deps)
         common = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
         common.append("-DS4_LEGACY_CPU=" + ("ON" if args.legacy_cpu else "OFF"))
         rpx = program(args, p, common, report)
@@ -417,6 +437,8 @@ def main():
             report["Source slots"] = "checked and linked"
         step("3. compiled", t)
         if args.build_only:
+            if args.player:
+                player_receipt(build, args.peer_deps, gen / "image.bin", runner_dir / ("play" + EXE))
             complete = True
             return 0
 
@@ -453,6 +475,8 @@ def main():
             report["Two runs"] = wrong or "the same"
             raise Failed((wrong or "the game stopped") + "\n" + ("\n".join(said) or last))
         report["Two runs"] = "the same on every frame"
+        if args.player:
+            player_receipt(build, args.peer_deps, gen / "image.bin", runner_dir / ("play" + EXE))
         complete = True
         return 0
     except recomp_cache.Unsafe as e:

@@ -8,8 +8,15 @@ for /f "usebackq delims=" %%i in (`call "%vswhere%" -products * -version "[17.0,
 if not defined vsroot goto :missing
 call "%vsroot%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -no_logo
 if errorlevel 1 exit /b 1
-python "%~dp0build_game.py" %*
+set "build_python="
+for /f "usebackq delims=" %%P in (`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0python312.ps1"`) do set "build_python=%%P"
+if not defined build_python goto :missing_python
+"%build_python%" "%~dp0build_game.py" %*
 exit /b %errorlevel%
+
+:missing_python
+echo Python 3.12 not found. Run tools\setup_windows.bat -CheckOnly. 1>&2
+exit /b 1
 
 :missing
 echo Visual Studio 2022 C++ Build Tools not found. See docs\TASK-4.md 1>&2

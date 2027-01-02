@@ -104,6 +104,58 @@ class OwnerBuild(unittest.TestCase):
         self.assertIn("Player executable: build/peers/driver/play" + build.EXE + "\n", report)
         self.assertEqual(len(self.commands), 5)
 
+    def test_player_identity_survives_unrelated_reports(self):
+        with patch.object(sys, "path", [str(build.ROOT), *sys.path]):
+            from launcher import client
+        self.invoke("--player", "--build-only")
+        standalone = self.out / "build/game" / ("play" + build.EXE)
+        self.invoke("--player", "--full-route-build", "--peer-deps", str(self.deps))
+        peer = self.out / "build/peers/driver" / standalone.name
+        self.invoke("--build-only")
+        profile = client.Profile("vanilla", self.out)
+        with patch.object(client.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            profile.play_local(self.title, self.out)
+            self.assertEqual(launch.call_args.args[0][0], str(peer))
+            launch.reset_mock()
+            for path in (peer, self.out / "generated/image.bin", self.out / "build/.s4-player-v1"):
+                data = path.read_bytes()
+                for bad in (b"", b"!" * len(data), b"[" * 1024):
+                    with self.subTest(file=path.name, size=len(bad)):
+                        path.write_bytes(bad)
+                        with self.assertRaisesRegex(client.Unavailable, "--player"):
+                            profile.play_local(self.title, self.out)
+                path.write_bytes(data)
+            peer.unlink()
+            with self.assertRaisesRegex(client.Unavailable, "--player"):
+                profile.play_local(self.title, self.out)
+            launch.assert_not_called()
+        self.invoke("--player", "--build-only")
+        self.assertEqual(client.managed_player(self.out / "build", self.out / "generated/image.bin"), standalone)
+
+    def test_failed_rebuild_does_not_select_old_player(self):
+        with patch.object(sys, "path", [str(build.ROOT), *sys.path]):
+            from launcher import client
+        self.invoke("--player", "--build-only")
+        self.omit = "image"
+        with self.assertRaises(build.Failed):
+            self.invoke("--player", "--build-only")
+        self.omit = None
+        self.invoke("--build-only")
+        with patch.object(client.subprocess, "run") as launch:
+            with self.assertRaisesRegex(client.Unavailable, "--player"):
+                client.Profile("vanilla", self.out).play_local(self.title, self.out)
+            launch.assert_not_called()
+
+    def test_windows_batch_interpreter_gates(self):
+        batch = (build.ROOT / "tools/build_game.bat").read_text()
+        setup = (build.ROOT / "tools/setup_windows.ps1").read_text()
+        self.assertIn('"%~dp0python312.ps1"', batch)
+        self.assertIn("Join-Path $PSScriptRoot 'python312.ps1'", setup)
+        self.assertLess(batch.index("if not defined build_python goto :missing_python"),
+                        batch.index('"%build_python%" "%~dp0build_game.py" %*'))
+        self.assertNotIn('python "%~dp0build_game.py"', batch)
+
     def test_missing_player_does_not_publish(self):
         self.omit = "play"
         with self.assertRaisesRegex(build.Failed, "missing or empty player output: play"):
