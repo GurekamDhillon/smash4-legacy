@@ -1,7 +1,7 @@
 {
   "version": 1,
   "course": "8dae588bc320fcc62351796feb5b13d09cf0126c069cd2bbd5685100b2bd3c48",
-  "updated": "2027-01-01T23:35:55.615Z",
+  "updated": "2027-01-02T00:01:52.665Z",
   "seimyOriginalPercent": 44,
   "results": {
     "update-check": {
@@ -2501,11 +2501,12 @@
     },
     "arm64-parity": {
       "state": "active",
-      "at": "2026-12-29T04:41:05.439Z",
-      "revision": "8ecd40eb4aa9d39b8f0cb8fd59d3d365d9823d10",
-      "proof": "docs/TASK-6.md",
-      "note": "Historical fixture only. The scheduler test with shared floating-point sums matched across 2,000 frames in QEMU ARM64, Wine and Linux x64. No native Apple hardware or real match comparison.",
-      "milestone": "fixture"
+      "at": "2027-01-02T00:01:49.665Z",
+      "note": "The complete two-seat movement trace matched across Linux x86-64, Linux ARM64 and macOS ARM64. All 1,120 simulated ticks and 160 seven-tick corrections matched. Separate headless engine comparisons covered 600 frames per host pair. Real match replays and target devices remain open.",
+      "proof": "docs/evidence/native-platforms.md",
+      "revision": "d4a2ea58a08d36dbcd1e49850e40f4732e12c2af",
+      "milestone": "integration",
+      "proofRevision": "3cf6bfcb43a741650546108e2180c04f50800e76"
     },
     "save-roundtrip": {
       "state": "pass",
@@ -2603,11 +2604,12 @@
     },
     "macos": {
       "state": "active",
-      "at": "2026-12-30T22:33:08.558Z",
-      "note": "The macOS target object and compiled first-frame initializer ran on an emulated ARM64 CPU. All 1,024 switches between two stacks preserved return addresses, registers and rounding mode. No Apple OS, hardware, rendering or match was tested.",
-      "proof": "tests/release/test_apple_resume.py",
-      "revision": "4fc2eb4efccb23d69c2af7e779d72b1918b6409f",
-      "milestone": "fixture"
+      "at": "2027-01-02T00:01:48.665Z",
+      "note": "Native Apple silicon compiled and ran the headless engine. Both 300-frame scripts repeated locally and matched Linux x86-64 across 600 frames. Memory, threads, graphics commands and audio samples responded to the changed input. A full title run with physical devices and completed matches remains open.",
+      "proof": "docs/evidence/native-platforms.md",
+      "revision": "901593658b20e6533f12efdf0c53fb1d7f29ff93",
+      "milestone": "integration",
+      "proofRevision": "3cf6bfcb43a741650546108e2180c04f50800e76"
     },
     "ios": {
       "state": "active",
@@ -8155,6 +8157,46 @@
       "author": "Hero",
       "name": "Hero · Reviewed six mixed matchups in the title",
       "note": "Six Legacy pairings covered four of 35 newcomers against returning fighters. Jump startup and action labels were reviewed against the original recordings. Ladder grabs replaced vertical attacks in seat one. The edge interrupted Meta Knight’s dash in seat two. A separate flat run removed those two effects but the early attack still became a forward smash. Finish the veterans, cover the other 31 newcomers, tune and retest before balance review."
+    },
+    {
+      "id": "macos",
+      "at": "2027-01-02T00:01:48.665Z",
+      "source": "3cf6bfcb43a741650546108e2180c04f50800e76",
+      "author": "Hero",
+      "name": "Hero · Booted the engine on Apple silicon",
+      "note": "Native Apple silicon compiled and ran the headless engine. Both 300-frame scripts repeated locally and matched Linux x86-64 across 600 frames. Memory, threads, graphics commands and audio samples responded to the changed input. A full title run with physical devices and completed matches remains open."
+    },
+    {
+      "id": "arm64-parity",
+      "at": "2027-01-02T00:01:49.665Z",
+      "source": "3cf6bfcb43a741650546108e2180c04f50800e76",
+      "author": "Hero",
+      "name": "Hero · Compared three native processor and OS combinations",
+      "note": "The complete two-seat movement trace matched across Linux x86-64, Linux ARM64 and macOS ARM64. All 1,120 simulated ticks and 160 seven-tick corrections matched. Separate headless engine comparisons covered 600 frames per host pair. Real match replays and target devices remain open."
+    },
+    {
+      "id": "windows",
+      "at": "2027-01-02T00:01:50.665Z",
+      "source": "3cf6bfcb43a741650546108e2180c04f50800e76",
+      "author": "Hero",
+      "name": "Hero · Built and started the Windows player",
+      "note": "The final hosted Windows build passed 53 launcher and build checks, linked play.exe and headless.exe, and compared all seven replayed ticks inside the player after 60 synthetic ticks. The check deliberately left the display, audio endpoint and physical inputs unopened."
+    },
+    {
+      "id": "costume-selection",
+      "at": "2027-01-02T00:01:51.665Z",
+      "source": "3cf6bfcb43a741650546108e2180c04f50800e76",
+      "author": "Hero",
+      "name": "Hero · Rejected replaced outfit files before play",
+      "note": "Peace’s catalog and Hero’s loader passed 30,388 catalog checks and 3,309 host checks. A repeated conflicting part failed 20 assertions on the previous loader. The fix refused that slot, preserved the other player and accepted a corrected list. Synthetic bytes only."
+    },
+    {
+      "id": "rollback-budget",
+      "at": "2027-01-02T00:01:52.665Z",
+      "source": "3cf6bfcb43a741650546108e2180c04f50800e76",
+      "author": "Hero",
+      "name": "Hero · Kept the paired arithmetic option disabled",
+      "note": "Synthetic timing was close to even on one case and 2.3%, 10.1% or 49.6% slower on the other three. The arithmetic comparisons passed. These timings cannot satisfy the full-game correction budget."
     }
   ],
   "demoRevision": "cbe6b13c79693324e737cf54b4c4159622919ae7"
