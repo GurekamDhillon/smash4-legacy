@@ -151,6 +151,10 @@ class OwnerBuild(unittest.TestCase):
         batch = (build.ROOT / "tools/build_game.bat").read_text()
         setup = (build.ROOT / "tools/setup_windows.ps1").read_text()
         self.assertIn('"%~dp0python312.ps1"', batch)
+        self.assertLess(batch.index("goto :tools_ready"), batch.index("call \"%vsroot%"))
+        self.assertIn('"%VSCMD_ARG_TGT_ARCH%"=="x64"', batch)
+        self.assertIn('"%VSCMD_ARG_HOST_ARCH%"=="x64"', batch)
+        self.assertLess(batch.index("call \"%vsroot%"), batch.index("\n:tools_ready"))
         self.assertIn("Join-Path $PSScriptRoot 'python312.ps1'", setup)
         self.assertLess(batch.index("if not defined build_python goto :missing_python"),
                         batch.index('"%build_python%" "%~dp0build_game.py" %*'))
