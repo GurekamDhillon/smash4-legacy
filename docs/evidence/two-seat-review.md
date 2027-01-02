@@ -4,6 +4,7 @@
 
 The archived Windows build used the timing and probe sources at `cbe6b13` with an existing private guest build. Both seats had the same fighter. The review checked the saved starting states, controls and corrected rows across 57 trials. All 399 corrected rows matched. The corrections cover seven ticks per trial, not every tick in the following observations.
 
+* In trial 17 a single tick of ZR input started standing grab on both seats at tick 0. The installation catalog distinguished motion 114 from running grab, pivot grab and pummel. Both motion clocks advanced through frame 17 at rate one without displacement. The control stayed idle. Only ticks 0 through 6 were corrected. Contact and throw outcomes were outside this trial.
 * Trial 33 and its jump control matched through tick 9. Neutral R on tick 10 produced EscapeAir on both seats through tick 17. All eight positions on each seat matched jump-only, with zero horizontal speed. This comparison includes the correction over ticks 7 through 13.
 * Trials 34 and 35 matched the stationary guard control through tick 4. Inward and down inputs on tick 5 produced separate action and motion pairs on both ports. The first motion was on tick 6. By tick 17 the roll had moved 19.519554 units inward and the spot dodge 1.999996 units outward.
 * Trial 38 matched the forward run control through tick 4. Reversing on tick 5 took signed inward speed from 1.5 through 0.988920 to -0.429680 on tick 6. Position receded on each tick from 7 through 17. The control never reversed.
