@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The real menus on an installed folder, one command per line, for test_installed.py to change the folder in between.
+// The real menus on an installed folder, one command per line, for the Python tests to change the folder in between.
 // Without arguments there is nothing to do, so run.py only compiles it.
 #include "../../game/presentation/host_files.h"
 #include "caller.h"
@@ -35,6 +35,7 @@ struct Run {
         if (w[0] == "open") {                               // two tags
             auto setup = Host::named();
             setup.names = {w.at(1), w.at(2)};
+            setup.friendlies.rotation = Rotation::Same;
             if (!menus.open({catalog, other, options, other}, setup)) return "closed";
             binding.emplace(catalog.installed());
             tap(0, 0); tap(PAD_A, 0); tap(PAD_A, 0);
@@ -74,10 +75,23 @@ struct Run {
             return out;
         }
         if (w[0] == "off") {                                // the match does not begin. Both picks stay
-            menus.ended(Outcome::NoContest, held);
-            for (int i = 0; i < 4 && menus.place() != Place::Fighters; ++i) tap(PAD_B, 0);
+            menus.cancel_launch(held);
             pair.reset();
+            if (menus.place() != Place::Fighters) return "not at the fighters";
             return std::string("locked ") + (select.view(0).confirmed ? "1" : "") + (select.view(1).confirmed ? "2" : "");
+        }
+        if (w[0] == "end") return menus.ended(Outcome::Tie, held) == Go::Moved && menus.place() == Place::Results ? "results" : "no";
+        if (w[0] == "again") {                              // from the results, by either player
+            tap(port ? 0u : uint32_t(PAD_A), port ? uint32_t(PAD_A) : 0u);
+            return menus.playing() == Go::Game ? told(binding->bind(menus)) : "no game";
+        }
+        if (w[0] == "lose" || w[0] == "back") {             // a controller, which comes back with a button down
+            held.player[port] = w[0] == "lose" ? Pad{} : Pad{port ? PadKind::Pro : PadKind::GameCube, PAD_X};
+            menus.frame(held);
+            menus.frame(held);
+            held.player[port].buttons = 0;
+            menus.frame(held);
+            return select.view(port).plugged ? "here" : "gone";
         }
         if (w[0] == "free") {
             tap(port ? 0u : uint32_t(PAD_B), port ? uint32_t(PAD_B) : 0u);
