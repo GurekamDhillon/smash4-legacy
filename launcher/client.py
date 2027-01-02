@@ -40,6 +40,36 @@ def child(parent, name):
     return entry
 
 
+def managed_player(build, image):
+    """Keep the last explicit player choice across unrelated reports. Never run a receipt path."""
+    stamp = child(build, ".s4-player-v1")
+    if not stamp.exists():
+        return None
+    try:
+        if not stamp.is_file() or stamp.stat().st_nlink != 1:
+            raise ValueError
+        with stamp.open("rb") as stream:
+            data = stream.read(513)
+        if len(data) > 512:
+            raise ValueError
+        record = json.loads(data)
+        if not isinstance(record, dict) or record.get("layout") not in ("game", "peer"):
+            raise ValueError
+        folder = child(build, "game") if record["layout"] == "game" else child(child(build, "peers"), "driver")
+        target = child(folder, "play" + EXT)
+        expected = {"layout": record["layout"]}
+        for name, path in (("player", target), ("image", image)):
+            if not path.is_file() or path.stat().st_nlink != 1 or not path.stat().st_size:
+                raise ValueError
+            with path.open("rb") as stream:
+                expected[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        if data != json.dumps(expected, sort_keys=True).encode("ascii"):
+            raise ValueError
+        return target
+    except (OSError, ValueError, RecursionError) as error:
+        raise Unavailable("Incomplete or changed local player. Rebuild with --player and its matching image.") from error
+
+
 def prefer_peer_player(native, image, standalone, peer):
     """Break a tie only for a current successful peer build. Never run a report path."""
     try:
@@ -493,20 +523,22 @@ class Profile:
         elif "jump_tags" in pilot:
             jump_windows = ",".join(tag_buffer(self.directory, tag) for tag in pilot["jump_tags"])
         build_dir = child(native, "build")
-        folder = child(build_dir, "game")
         image = child(child(native, "generated"), "image.bin")
-        target = child(folder, "play" + EXT)
-        try:
-            peer = child(child(child(build_dir, "peers"), "driver"), "play" + EXT)
-        except (Unavailable, OSError):
-            # An unusable optional peer directory cannot invalidate a local player.
-            if not target.is_file():
-                raise
-        else:
-            if not target.exists():
-                target = peer if peer.exists() else child(folder, "play-card" + EXT)
-            elif target.is_file() and peer.is_file() and prefer_peer_player(native, image, target, peer):
-                target = peer
+        target = managed_player(build_dir, image)
+        if target is None:
+            folder = child(build_dir, "game")
+            target = child(folder, "play" + EXT)
+            try:
+                peer = child(child(child(build_dir, "peers"), "driver"), "play" + EXT)
+            except (Unavailable, OSError):
+                # An unusable optional peer directory cannot invalidate a local player.
+                if not target.is_file():
+                    raise
+            else:
+                if not target.exists():
+                    target = peer if peer.exists() else child(folder, "play-card" + EXT)
+                elif target.is_file() and peer.is_file() and prefer_peer_player(native, image, target, peer):
+                    target = peer
         if not target.exists() and image.is_file():
             optimized = child(native, "optimized")
             target = child(optimized, "play" + EXT)
