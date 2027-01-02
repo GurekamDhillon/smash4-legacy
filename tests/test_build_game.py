@@ -152,6 +152,7 @@ class OwnerBuild(unittest.TestCase):
         setup = (build.ROOT / "tools/setup_windows.ps1").read_text()
         self.assertIn('"%~dp0python312.ps1"', batch)
         self.assertLess(batch.index("goto :tools_ready"), batch.index("call \"%vsroot%"))
+        self.assertLess(batch.index("if not defined VSCMD_VER goto :find_tools"), batch.index("%VSCMD_VER:~0,3%"))
         self.assertIn('"%VSCMD_ARG_TGT_ARCH%"=="x64"', batch)
         self.assertIn('"%VSCMD_ARG_HOST_ARCH%"=="x64"', batch)
         self.assertLess(batch.index("call \"%vsroot%"), batch.index("\n:tools_ready"))

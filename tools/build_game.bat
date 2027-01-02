@@ -2,7 +2,9 @@
 setlocal
 rem Finds Visual Studio's C++ tools, then runs build_game.py with the same arguments.
 rem Re-entering VsDevCmd in an initialized prompt can overflow cmd's line limit.
+if not defined VSCMD_VER goto :find_tools
 if "%VSCMD_VER:~0,3%"=="17." if /i "%VSCMD_ARG_TGT_ARCH%"=="x64" if /i "%VSCMD_ARG_HOST_ARCH%"=="x64" if defined VCToolsInstallDir if defined WindowsSdkDir goto :tools_ready
+:find_tools
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" goto :missing
 set "vsroot="
