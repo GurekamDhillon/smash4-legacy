@@ -522,8 +522,13 @@ void checked_files() {
         CHECK(m.fighters().view(bad).confirmed && m.fighters().view(other).confirmed == kept.present);
         raw.player[bad].buttons = 0;
         m.frame(raw);
+        CHECK(m.refused_seat() == bad && m.can_retry_rematch() == (path == Rematch));
         press(PAD_X);
-        event = start();
+        if (path == Rematch) {
+            raw.player[bad].buttons = PAD_A;
+            event = m.frame(raw);
+            CHECK(m.after_game().score() == score);
+        } else event = start();
         CHECK(event == (practice ? Go::Practice : Go::Game) && m.match_settings() == settings);
         load(true);
         CHECK(m.playing() == event && h.data.games == games);

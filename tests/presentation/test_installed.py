@@ -37,7 +37,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-class Installed(unittest.TestCase):
+class Folder(unittest.TestCase):
+    """Two whole outfits with their lists, a tag for each, and the real menus on them."""
     @classmethod
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
@@ -117,6 +118,8 @@ class Installed(unittest.TestCase):
         self.assertEqual(say("load"), self.loaded())
         return say
 
+
+class Installed(Folder):
     def test_windows_lists(self):
         for name in ("outfits", "teams", "parts"):
             path = self.root / (name + ".txt")

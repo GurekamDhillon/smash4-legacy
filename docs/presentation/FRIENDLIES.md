@@ -19,6 +19,10 @@ taking turns would need more than two.
 - **In competition** no rotation or skip applies. The settings are only read, so they are still there afterwards.
 - **Vanilla** does nothing here.
 
+## When a rematch cannot load
+
+Fighter select identifies the seat if an outfit failed. Release any buttons held during the load. With both players still confirmed, change the affected outfit or repair its files. A retries the drawn stage with the same score, rotation and settings. Every retry checks the files again. Start opens stage select and confirming a stage starts a new set. Backing out of a fighter pick abandons the rematch. The first sample after refusal only updates connections and held buttons.
+
 ## Replay recovery between games
 
 Pass the finished recording to `Menus::ended` once. A failed automatic
