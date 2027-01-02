@@ -725,6 +725,7 @@ void part_gone_or_replaced() {
 
             // The host calls the match off. Only the seat it names has to change anything.
             CHECK(run.menus.cancel_launch(run.held) == Go::Moved && run.menus.place() == Place::Fighters);
+            CHECK(run.menus.frame(run.held) == Go::Stay); // First post-load sample.
             for (int i : {0, 1}) CHECK(select.view(i).confirmed);
             run.tap(me ? 0u : uint32_t(PAD_B), me ? uint32_t(PAD_B) : 0u);
             CHECK(select.view(1 - me).confirmed && select.choose(me, "Fx", "c03"));

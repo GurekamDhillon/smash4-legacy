@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // By controller from the title through both selections to a game, the results and back.
 #include "../../game/presentation/menus.h"
+#include "../../game/presentation/screens.h"
 #include "cases.h"
 #include "synthetic.h"
 
@@ -107,6 +108,62 @@ void friendlies_and_competition() {
     set.to_stages();
     CHECK(set.press(0, PAD_A) == Go::Game && set.end() == Go::Moved && set.menus.place() == Place::Results && set.go(0, PAD_A, Place::Fighters));
 }
+void refused_rematch() {
+    for (auto rotation : {Rotation::Same, Rotation::Random, Rotation::RoundRobin})
+    for (bool skip : {false, true}) for (int port : {0, 1}) {
+        auto s = session(rotation);
+        s.friendlies.skip_results = skip;
+        s.seed = 573;
+        Player p(s), reference(s);
+        auto next = [&](Player& player) {
+            auto e = player.end(Outcome::PlayerOne);
+            if (!skip) {
+                CHECK(e == Go::Moved && player.menus.place() == Place::Results);
+                e = player.press(port, PAD_A);
+            }
+            CHECK(e == Go::Game);
+        };
+        for (auto* player : {&p, &reference}) {
+            player->to_stages();
+            CHECK(player->press(0, PAD_A) == Go::Game);
+            next(*player);
+        }
+        auto& m = p.menus;
+        const auto settings = m.match_settings();
+        const auto stage = m.game().stage;
+        const auto games = p.content.games;
+        for (int i = 0; i < 3; ++i) {
+            const auto old = m.friendly_launch();
+            CHECK(m.cancel_launch(p.held, port) == Go::Moved);
+            CHECK(!m.match_settings() && m.refused_seat() == port && m.can_retry_rematch());
+            const auto status = fighter_status(preview(m)).id;
+            CHECK(status.starts_with(port ? "P2" : "P1") && status.find("retry") != std::string::npos);
+            CHECK(p.press(port, i ? PAD_A : PAD_PLUS) == Go::Stay && m.place() == Place::Fighters);
+            CHECK(p.press(port, PAD_A) == Go::Game);
+            CHECK(m.friendly_launch() && m.friendly_launch() != old && m.game().stage == stage);
+            CHECK(m.after_game().score().wins[0] == 1 && m.match_settings() == settings && p.content.games == games);
+        }
+        for (int i = 0; i < 8; ++i) {
+            next(p);
+            next(reference);
+            CHECK(m.game().stage == reference.menus.game().stage);
+            CHECK(m.after_game().score() == reference.menus.after_game().score());
+        }
+        CHECK(m.cancel_launch(p.held) == Go::Moved);
+        CHECK(m.frame(p.held) == Go::Stay);
+        const auto pad = p.held.player[1-port];
+        p.held.player[1-port] = {};
+        p.held.player[port].buttons = PAD_A;
+        CHECK(m.frame(p.held) != Go::Game && m.place() == Place::Fighters);
+        p.held.player[port].buttons = 0;
+        p.held.player[1-port] = pad;
+        m.frame(p.held);
+        CHECK(p.go(port, PAD_PLUS, Place::Stages) && p.press(port, PAD_A) == Go::Game);
+        CHECK(m.after_game().score() == Score{});
+        CHECK(m.cancel_launch(p.held) == Go::Moved && !m.can_retry_rematch());
+    }
+}
+
 void practice() {
     for (int me : {0, 1}) {
         Player p;
@@ -248,7 +305,7 @@ void vanilla_bypass() {
 } // namespace
 
 int main() {
-    return run_cases("menu", {{"title to play and back", there_and_back}, {"friendlies and competition", friendlies_and_competition}, {"practice", practice},
+    return run_cases("menu", {{"title to play and back", there_and_back}, {"friendlies and competition", friendlies_and_competition}, {"refused rematch", refused_rematch}, {"practice", practice},
         {"options and replays", options_and_replays}, {"nothing to offer", nothing_to_offer},
         {"unplug during stage select", disconnect_on_stage_select}, {"held P2 reconnect and stage alternate", reconnect_with_held_buttons}, {"random walk", random_walk}, {"Vanilla bypass", vanilla_bypass}});
 }

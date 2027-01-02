@@ -54,6 +54,12 @@ class Menus {
     MainEntry entry = MainEntry::Versus;
     bool stages_open = false, replaying = false, practicing = false;
     bool stage_open_failed = false;
+    // Keep the already drawn stage and original settings only for a refused
+    // results rematch. The host must still validate the new launch in full.
+    struct Retry { Matchup picks; MatchSettings settings; };
+    std::optional<Retry> retry;
+    bool rematch = false, sample_after_load = false;
+    int refused_port = -1;
     Matchup launched;
     std::shared_ptr<const FriendlyLaunch> active_friendly;
     std::optional<MatchSettings> launched_settings;         // taken with it, and kept for its rematches
@@ -82,7 +88,10 @@ class Menus {
         }
         return confirmed && confirmed == plugged && (practicing || plugged == PORTS);
     }
-    Go play() {
+    Go play(bool from_results = false) {
+        retry.reset();
+        refused_port = -1;
+        rematch = from_results;
         at = Place::Play;
         if (!practicing && !setup.competitive)
             active_friendly = std::make_shared<const FriendlyLaunch>(FriendlyLaunch{setup.build, setup.seed, setup.alternates});
@@ -93,7 +102,7 @@ class Menus {
         case Next::None: return Go::Stay;
         case Next::Results: return to(Place::Results);
         case Next::Select: return to(Place::Fighters);
-        case Next::Game: launched.stage = friendlies.stage(); return play();
+        case Next::Game: launched.stage = friendlies.stage(); return play(true);
         }
         return Go::Stay;
     }
@@ -146,7 +155,21 @@ class Menus {
         return to(Place::Fighters);
     }
     Go fighter_select(const MenuInput& input, uint32_t pressed) {
+        // With both original players locked, A was otherwise idle. Retry
+        // before processing edits so a confirming press cannot start play.
+        if (pressed == MENU_CONFIRM && can_retry_rematch() &&
+            std::find(input.plugged.begin(), input.plugged.end(), false) == input.plugged.end() &&
+            can_record_next()) {
+            launched = retry->picks;
+            for (int i = 0; i < PORTS; ++i) launched.players[i] = outfits.view(i);
+            launched_settings = retry->settings;
+            return play(true);
+        }
         const auto events = outfits.tick(input);
+        for (auto e : events) if (e == Event::Cancel || e == Event::Back) {
+            retry.reset();
+            refused_port = -1;
+        }
         for (auto e : events) if (e == Event::Back) return to(Place::Main);
         if (pressed == MENU_RANDOM && ready()) {
             // Opened once, so the cursor stays where it was. Without a stage to offer nobody leaves.
@@ -209,7 +232,10 @@ public:
     // Every menu frame, with committed pads. Not during a game.
     Go frame(const driver::Pads& raw) {
         if (at == Place::Closed || at == Place::Play) return Go::Stay;
-        const auto input = pads.read(raw);
+        auto input = pads.read(raw);
+        // The committed sample predates file I/O. Seed both seats once
+        // more to absorb Start, A or stick motions during a slow load.
+        if (std::exchange(sample_after_load, false)) input.pressed = {};
         if (at != Place::Fighters) connections(input);
         uint32_t pressed = 0;                               // both controllers together, for the shared screens
         for (int i = 0; i < PORTS; ++i) if (input.plugged[i]) pressed |= input.pressed[i];
@@ -235,11 +261,15 @@ public:
     // Synchronous host refusal before the game starts. Never call this
     // from a delayed callback, or for a game that actually ran. Preserve
     // both picks, any previous result and replay, and consume held inputs.
-    Go cancel_launch(const driver::Pads& raw) {
+    Go cancel_launch(const driver::Pads& raw, int port = -1) {
         if (at != Place::Play || replaying) return Go::Stay;
         pads = {};
         connections(pads.read(raw));
         active_friendly.reset();
+        if (rematch && launched_settings) retry = Retry{launched, *launched_settings};
+        rematch = false;
+        refused_port = port >= 0 && port < PORTS ? port : -1;
+        sample_after_load = true;
         launched = {};
         launched_settings.reset();
         return to(Place::Fighters);
@@ -264,6 +294,18 @@ public:
     bool practice() const { return at == Place::Fighters && practicing; }
     bool can_continue() const { return at == Place::Fighters && !stage_open_failed && ready(); }
     bool can_retry_stages() const { return at == Place::Fighters && stage_open_failed && ready(); }
+    int refused_seat() const { return at == Place::Fighters ? refused_port : -1; }
+    bool can_retry_rematch() const {
+        if (!retry || !can_continue() || practicing || setup.competitive) return false;
+        for (int i = 0; i < PORTS; ++i) {
+            const auto current = outfits.view(i);
+            const auto& original = retry->picks.players[i];
+            // A replacement outfit is fine, a different set of players is not.
+            if (current.focus != original.focus || current.tag != original.tag ||
+                current.team != original.team || current.glow != original.glow) return false;
+        }
+        return true;
+    }
     bool practice_available() const { return at == Place::Main && offered(MainEntry::Practice); }
     bool has_tag_shortcuts() const { return !setup.names[0].empty() || !setup.names[1].empty(); }
     Matchup game() const {

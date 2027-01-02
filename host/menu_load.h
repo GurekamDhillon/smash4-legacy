@@ -27,12 +27,12 @@ CheckedLaunch<Launch> checked(presentation::Menus& menus, const driver::Pads& ra
     // particular, it must not substitute a different model or results file.
     const auto installed = presentation::OutfitBinding(catalog.installed()).bind(menus);
     if (!installed.pair || *installed.pair != launch->outfits) {
-        menus.cancel_launch(raw);
+        menus.cancel_launch(raw, installed.port);
         return {{}, installed.port};
     }
     auto loaded = catalog.load(launch->outfits);
     if (loaded.port >= 0) {
-        menus.cancel_launch(raw);
+        menus.cancel_launch(raw, loaded.port);
         return {{}, loaded.port};
     }
     CheckedLaunch<Launch> result;
