@@ -76,6 +76,7 @@ struct Run {
         }
         if (w[0] == "off") {                                // the match does not begin. Both picks stay
             menus.cancel_launch(held);
+            menus.frame(held); // Sample the released pads after file I/O before the next command.
             pair.reset();
             if (menus.place() != Place::Fighters) return "not at the fighters";
             return std::string("locked ") + (select.view(0).confirmed ? "1" : "") + (select.view(1).confirmed ? "2" : "");

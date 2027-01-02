@@ -83,10 +83,14 @@ The first lines are `s4-outfits-1`, `s4-parts-1` and `s4-teams-1`.
 python tools/presentation/upgrade_parts.py --manifest private/full/roster.json
 ```
 
-This adds the digests to a list with four columns and keeps its slots, kinds and order. It takes them from `roster.json`, and only
+This command requires NumPy. It adds the digests to a list with four columns and keeps its slots, kinds and order. It takes them from `roster.json`, and only
 if every file in `review/` still is the recorded one and the old list says the same slots. A digest taken from the files alone
 would approve a wrong one for good. With any finding it writes nothing and leaves the old list as it was. Running it again changes
 nothing. Without a `roster.json`, or with files that differ from it, run `recolor.py --all` again.
+
+Use one writer per folder. The upgrader checks the original list again after staging, immediately before the atomic replacement.
+Other writers do not share a lock. The command preserves a deliberate subset of complete slots. It never adds missing slots
+from the manifest. Run the full roster check separately to find omitted slots before using the list.
 
 - **A match takes `load()`.** It reads each file of both seats once and compares it with its record, so a file that is gone,
   edited or swapped for another one stops the launch and names the seat. A file check failure publishes no bytes or

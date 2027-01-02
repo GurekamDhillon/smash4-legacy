@@ -97,8 +97,7 @@ def main(argv=None):
         done, findings = check(doc, rows, content)
         new = len(rows[0]) == 4
         if new and not findings:
-            need(path.read_bytes() == before, "parts.txt", "changed meanwhile")
-            publish(path, roster.text(NAME, done))
+            publish(path, roster.text(NAME, done), expected=before)
     except (Invalid, Refused) as error:
         print(json.dumps({"status": "unusable", "error": str(error) if args.details else getattr(error, "problem", "refused")}, indent=2))
         return 2

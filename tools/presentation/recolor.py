@@ -233,7 +233,7 @@ def check_output(path, *, folder=False):
          "output", "inside the repository only private/ is ignored by git")
 
 
-def publish(path, data):
+def publish(path, data, *, expected=None):
     """Replace a regular file atomically without opening existing links for writing."""
     check_output(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -242,6 +242,11 @@ def publish(path, data):
     try:
         with tmp:
             tmp.write(data)
+        if expected is not None:
+            # A migration read the old list before inspecting every part.
+            # Only compare after staging, immediately before replacement.
+            check_output(path)
+            need(path.read_bytes() == expected, "output", "list changed during upgrade")
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)

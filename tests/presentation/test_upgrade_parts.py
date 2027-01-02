@@ -149,6 +149,24 @@ class Upgrade(made.Folder):
         self.parts.write_bytes(self.new.replace(made.digest(made.body("c00", "stock")).encode(), made.digest(b"old").encode()))
         self.refused(("changed", "Fx/c00/stock"))
 
+    def test_edit_while_staging(self):
+        import tempfile
+        make_temp = tempfile.NamedTemporaryFile
+        other = self.write(self.rows[::-1])
+        self.write(self.rows)
+        original = set(self.root.iterdir())
+
+        def concurrent_edit(*args, **kwargs):
+            staged = make_temp(*args, **kwargs)
+            self.parts.write_bytes(other)
+            return staged
+
+        with mock.patch("recolor.tempfile.NamedTemporaryFile", concurrent_edit):
+            self.assertEqual(self.upgrade()[0], 2)
+        self.assertEqual(self.parts.read_bytes(), other)
+        self.assertEqual(set(self.root.iterdir()), original)
+        self.assertEqual(self.upgrade()[0], 0)
+
     def test_failed_write(self):
         for where in ("recolor.Path.replace", "recolor.tempfile.NamedTemporaryFile"):
             with self.subTest(where), mock.patch(where, side_effect=OSError("disk full")):
