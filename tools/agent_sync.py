@@ -33,7 +33,7 @@ ROLES = {
               "Use the #224 player build and trace guest holds and the first color difference after #216. Check uninterrupted opening playback after #220 and both practice seats after #219. See docs/agents/SEIMY.md.",
               "Use Hero’s restore and replay interfaces. Link both branches and report the first differing frame. Hero owns rollback, launcher and host integration."),
     "peace": ("Installed outfit recovery and roster consistency",
-              "For costume-selection and te-outfits, test same-slot swaps, team metadata, the per-seat settings snapshot and recovery after repair. Check outfit_binding.h and host_files.h against roster.py. After #222, upgrade four-column lists without changing slots or roles.",
+              "For costume-selection and te-outfits, test same-slot swaps, team metadata, the per-seat settings snapshot and recovery after repair. Check outfit_binding.h and host_files.h against roster.py. After #227, distinguish old lists from damaged ones and retry both rotations with results shown and skipped.",
               "Flag any overlapping branch or unpublished changes before edits."),
     "t26": ("Mode and validation handoff to Seimy",
             "Link existing work and any second platform results for Seimy. Hold new implementation until explicitly reassigned.",
